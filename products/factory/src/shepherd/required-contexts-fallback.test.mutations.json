@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "any 403 falls back to configured contexts, not only the plan refusal",
+      "file": "products/factory/src/shepherd/status-checks.ts",
+      "find": "    if (!isFreePlanRulesRefusal(error) || contexts.length === 0) throw error;",
+      "replace": "    if (contexts.length === 0) throw error;",
+      "kills": [
+        "merge facts when the rules read is refused by GitHub's plan fails closed on a 403 that is not the plan refusal, even with configured contexts"
+      ]
+    },
+    {
+      "name": "a repo with no configured contexts falls back to none instead of failing closed",
+      "file": "products/factory/src/shepherd/status-checks.ts",
+      "find": "    if (!isFreePlanRulesRefusal(error) || contexts.length === 0) throw error;",
+      "replace": "    if (!isFreePlanRulesRefusal(error)) throw error;",
+      "kills": [
+        "merge facts when the rules read is refused by GitHub's plan fails closed for a repo with no configured contexts"
+      ]
+    }
+  ]
+}
