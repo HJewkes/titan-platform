@@ -196,8 +196,9 @@ stays out of the repo.
   before. The list is re-read on every check-run read. When GitHub refuses the repo's rules read
   with its free-plan 403 ("Upgrade to GitHub Pro"), these contexts stand in as the required
   contexts, so the merge-evidence gate and the coordinator's evidence read judge them instead of
-  failing closed (TP-6922). Serve logs `required contexts of <repo>@<base> from config (rules
-  unreadable: HTTP 403)` each time. Readable rules, empty or not, and any other read error are
+  failing closed (TP-6922). The GitHub wire answers that refusal as no rules marked
+  `planRefused`, and only that mark falls back. Serve logs `required contexts of <repo>@<base>
+  from config (rules unreadable: GitHub's free plan refused the read)` each time. Readable rules, empty or not, and any other read error are
   unchanged, and a repo without the key still fails closed.
 - `shepherd.redSeat` says where serve's [main CI watch](/guides/shepherd#main-ci-watch) sends a
   red-main event: `{ "repos": { "acme/widgets": "widgets-coord" }, "fallback": "ops-coord" }`.

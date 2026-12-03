@@ -7,6 +7,13 @@
       "find": "    getContentBytes: (repo, path, ref, maxBytes) => readContentBytes(api, repo, path, ref, maxBytes),",
       "replace": "    getContentBytes: async () => { throw new Error(\"unsupported\"); },",
       "kills": ["gh api adapter, REST only drives every port method with argv that never names graphql or pr view, but for listReviewComments, listForcePushes and readPrOutcome"]
+    },
+    {
+      "name": "the free-plan rules answer loses its planRefused mark",
+      "file": "packages/github/src/rules-read.ts",
+      "find": "    if (isFreePlanRefusal(error)) return { ...NO_REQUIRED_CHECKS, planRefused: true };",
+      "replace": "    if (isFreePlanRefusal(error)) return { ...NO_REQUIRED_CHECKS };",
+      "kills": ["gh api adapter reads a free-plan 403 on either rules read as no required checks, marking the rules read as plan-refused, and any other 403 as an error"]
     }
   ]
 }

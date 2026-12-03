@@ -195,13 +195,13 @@ describe("gh api adapter", () => {
     await expect(ghCliWire(broken.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/502/);
   });
 
-  it("reads a free-plan 403 on either rules read as no required checks, and any other 403 as an error", async () => {
+  it("reads a free-plan 403 on either rules read as no required checks, marking the rules read as plan-refused, and any other 403 as an error", async () => {
     const upgrade = included(403, {}, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" });
     const forbidden = included(403, {}, { message: "Resource not accessible by integration", status: "403" });
     const free = scriptedGh({ "rules/branches/main": upgrade, "protection/required_status_checks": upgrade });
     const denied = scriptedGh({ "rules/branches/main": forbidden, "protection/required_status_checks": forbidden });
 
-    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false });
+    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false, planRefused: true });
     expect(await ghCliWire(free.exec).getClassicRequiredChecks(REPO, "main")).toEqual({ contexts: [], strict: false });
     await expect(ghCliWire(denied.exec).getBranchRules(REPO, "main")).rejects.toThrow(/403/);
     await expect(ghCliWire(denied.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/403/);
