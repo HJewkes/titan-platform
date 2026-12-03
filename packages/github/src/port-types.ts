@@ -48,6 +48,8 @@ export interface RequiredChecks {
   strict: boolean;
   /** Apps a context is pinned to; a context absent here accepts a check from any app. */
   pins?: Record<string, number[]>;
+  /** Set only when GitHub's free plan refused the rules read, so a caller can tell that answer from a read that found none. */
+  planRefused?: true;
 }
 
 /** A PR's head as GitHub reports it, so a delete can tell a same-named branch in a fork from its own. */

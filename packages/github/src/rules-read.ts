@@ -21,7 +21,7 @@ export async function branchRules(api: Rest, repo: string, branch: string): Prom
   try {
     rules = await api.get<unknown>(`repos/${repo}/rules/branches/${branch}`);
   } catch (error) {
-    if (isFreePlanRefusal(error)) return { ...NO_REQUIRED_CHECKS };
+    if (isFreePlanRefusal(error)) return { ...NO_REQUIRED_CHECKS, planRefused: true };
     throw error;
   }
   if (!Array.isArray(rules)) throw new Error("branch rules answered an unexpected shape, so the required contexts are unknown");

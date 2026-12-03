@@ -2,21 +2,21 @@
   "v": 1,
   "mutations": [
     {
-      "name": "any 403 falls back to configured contexts, not only the plan refusal",
+      "name": "any empty rules answer falls back, not only a plan-refused one",
       "file": "products/factory/src/shepherd/status-checks.ts",
-      "find": "    if (!isFreePlanRulesRefusal(error) || contexts.length === 0) throw error;",
-      "replace": "    if (contexts.length === 0) throw error;",
+      "find": "  if (checks.planRefused !== true || contexts.length === 0) return checks;",
+      "replace": "  if (checks.contexts.length > 0 || contexts.length === 0) return checks;",
       "kills": [
-        "merge facts when the rules read is refused by GitHub's plan fails closed on a 403 that is not the plan refusal, even with configured contexts"
+        "merge facts when the rules read succeeds keeps an empty answer empty, so authority still refuses to auto-merge on no required contexts"
       ]
     },
     {
-      "name": "a repo with no configured contexts falls back to none instead of failing closed",
+      "name": "the plan-refused mark is ignored, so the fallback never fires",
       "file": "products/factory/src/shepherd/status-checks.ts",
-      "find": "    if (!isFreePlanRulesRefusal(error) || contexts.length === 0) throw error;",
-      "replace": "    if (!isFreePlanRulesRefusal(error)) throw error;",
+      "find": "  if (checks.planRefused !== true || contexts.length === 0) return checks;",
+      "replace": "  if (checks.planRefused !== true || contexts.length >= 0) return checks;",
       "kills": [
-        "merge facts when the rules read is refused by GitHub's plan fails closed for a repo with no configured contexts"
+        "merge facts when the rules read is refused by GitHub's plan requires the configured status contexts, allows on a green status and a reviewer MERGE, and notes the source"
       ]
     }
   ]
