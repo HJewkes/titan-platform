@@ -30,7 +30,7 @@ export async function readRequiredChecks(port: GitHubPort, repo: RepoSlug, base:
 }
 
 /** Narrow on purpose: the status and GitHub's own plan message, since any other 403 is a real denial. */
-function isFreePlanRulesRefusal(error: unknown): boolean {
+export function isFreePlanRulesRefusal(error: unknown): boolean {
   const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
   return status === 403 && typeof message === "string" && message.includes("Upgrade to GitHub Pro");
 }
