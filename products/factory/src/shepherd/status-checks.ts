@@ -39,6 +39,9 @@ export function withStatusChecks(port: GitHubPort, contextsFor: StatusContexts, 
  * A private repo on GitHub's free plan cannot read its rules at all, so its configured status contexts stand in as the
  * required ones. Only GitHub's plan refusal falls back; a readable answer, empty or not, and any other error pass through,
  * and a repo with no contexts configured still fails closed.
+ * Residual risk, owner-accepted 2026-12-03 for free-plan private repos (TP-6922): a commit status names no trusted poster,
+ * so any holder of the shared token can post a configured context green; a reviewer MERGE at the head is still required.
+ * Pinning the poster is TP-6923.
  */
 async function requiredOrConfigured(port: GitHubPort, contextsFor: StatusContexts, note: FallbackNote, repo: RepoSlug, branch: string): Promise<RequiredChecks> {
   try {
