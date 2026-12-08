@@ -155,7 +155,7 @@ function userValuePerChapter(script: ScriptV1): L0Result {
 function promiseShape(script: ScriptV1): L0Result {
   const promise = script.video.promise;
   const addressed = YOU_VERB.test(promise) || YOU_QUESTION.test(promise);
-  const scriptFailure = isTodo(promise) || !addressed ||TEASER_PROMISE.test(promise) || /\btour of\b/i.test(promise) || CHAPTER_COUNT.test(promise);
+  const scriptFailure = isTodo(promise) || !addressed || TEASER_PROMISE.test(promise) || /\btour of\b/i.test(promise) || CHAPTER_COUNT.test(promise);
   const beats = script.beats.filter((beat) => beat.function === "PROMISE" && (/\btour of\b/i.test(beat.spoken) || CHAPTER_COUNT.test(beat.spoken)));
   return verdict("Q-W5", "tagged", beats.map((beat) => beat.id), scriptFailure ? 1 : 0);
 }
