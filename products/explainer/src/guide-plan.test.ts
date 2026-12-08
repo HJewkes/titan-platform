@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { guidePlan } from "./guide-plan.js";
 import { parseSpine } from "./spine-schema.js";
@@ -33,7 +34,7 @@ describe("guidePlan", () => {
 
     expect(guide).toContain("## Write it to be spoken");
     expect(guide).toContain("Contract as people talk");
-    expect(guide).toContain("Put a short sentence beside a long one");
+    expect(guide).not.toContain("Vary sentence length");
     expect(guide).toContain("Let a sentence run as long as its step of reasoning runs");
     expect(guide).toContain('Talk to the viewer as "you"');
     expect(guide).toContain('never as "I"');
@@ -56,9 +57,25 @@ describe("guidePlan", () => {
     expect(guidePlan("plan")).not.toContain("register-AV3");
   });
 
+  it("opens on a puzzle and asks for the promise as the question the video settles", () => {
+    const guide = guidePlan("script");
+
+    expect(guide).toContain("Open on the puzzle in a particular case.");
+    expect(guide).toContain("The promise is the question the video settles");
+  });
+
+  it.each(["long-line-script.md", "style-rules.md"])("keeps every number out of %s, list markers aside", (name) => {
+    const block = readFileSync(new URL(`../doctrine/guides/${name}`, import.meta.url), "utf8");
+
+    expect(block.replace(/^\d+\. /gm, "")).not.toMatch(/\d/);
+  });
+
   it("appends the long-line and style-rules blocks to the script guide", () => {
     const guide = guidePlan("script");
 
+    expect(guide).toContain("## Long lines for the ear");
+    expect(guide).toContain("## Style rules");
+    expect(guide).not.toContain("Bold type");
     expect(guide).toContain("This will be read aloud by one narrator while pictures play.");
     expect(guide).toContain("Earlier pieces from this workflow were rejected for reading as machine-written.");
     expect(guide).toContain('Speak as "we", never "I"');

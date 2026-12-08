@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the drafting blocks go to the plan stage instead",
+      "file": "products/explainer/src/guide-plan.ts",
+      "find": "if (stage === \"script\") parts.push",
+      "replace": "if (stage === \"plan\") parts.push",
+      "kills": [
+        "guidePlan appends the long-line and style-rules blocks to the script guide"
+      ]
+    },
+    {
+      "name": "the drafting blocks ignore the stage",
+      "file": "products/explainer/src/guide-plan.ts",
+      "find": "if (stage === \"script\") parts.push",
+      "replace": "parts.push",
+      "kills": [
+        "guidePlan keeps the long-line and style-rules blocks out of the plan guide"
+      ]
+    },
+    {
+      "name": "a drafting block leaks a threshold",
+      "file": "products/explainer/doctrine/guides/style-rules.md",
+      "find": "No staccato fragments.",
+      "replace": "No staccato fragments under 30 words.",
+      "kills": [
+        "guidePlan keeps every number out of style-rules.md, list markers aside"
+      ]
+    },
+    {
+      "name": "the guide loses the puzzle opening",
+      "file": "products/explainer/doctrine/guides/planner-v0.md",
+      "find": "Open on the puzzle in a particular case.",
+      "replace": "Open on the topic.",
+      "kills": [
+        "guidePlan opens on a puzzle and asks for the promise as the question the video settles"
+      ]
+    }
+  ]
+}
