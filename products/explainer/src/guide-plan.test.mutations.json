@@ -29,6 +29,15 @@
       ]
     },
     {
+      "name": "the short-sentence clause returns to talks-S11",
+      "file": "products/explainer/doctrine/craft/talks-and-slides.yaml",
+      "find": "Write narration for the ear. Read code identifiers",
+      "replace": "Write narration for the ear: short sentences, no nested clauses. Read code identifiers",
+      "kills": [
+        "guidePlan asks the script stage for long lines without also forbidding nested clauses"
+      ]
+    },
+    {
       "name": "the guide loses the puzzle opening",
       "file": "products/explainer/doctrine/guides/planner-v0.md",
       "find": "Open on the puzzle in a particular case.",

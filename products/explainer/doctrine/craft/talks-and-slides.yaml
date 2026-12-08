@@ -149,7 +149,7 @@ rules:
     stages: [script]
   - id: talks-S11
     source: { doc: talks-and-slides, ref: S11 }
-    text: "Write narration for the ear: short sentences, no nested clauses. Read code identifiers as words or skip them. Never read code aloud character by character."
+    text: "Write narration for the ear. Read code identifiers as words or skip them. Never read code aloud character by character."
     evidence: []
     scope: { layer: U }
     enforcement: [planner]

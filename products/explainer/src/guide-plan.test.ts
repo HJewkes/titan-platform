@@ -81,6 +81,16 @@ describe("guidePlan", () => {
     expect(guide).toContain('Speak as "we", never "I"');
   });
 
+  // Mutation: restoring talks-S11's short-sentence clause contradicts the long-line block.
+  it("asks the script stage for long lines without also forbidding nested clauses", () => {
+    const stage = "script";
+
+    const guide = guidePlan(stage);
+
+    expect(guide).toContain("## Long lines for the ear");
+    expect(guide).not.toContain("no nested clauses");
+  });
+
   it("keeps the long-line and style-rules blocks out of the plan guide", () => {
     const guide = guidePlan("plan");
 
