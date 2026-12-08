@@ -23,6 +23,8 @@ const CHAPTER_COUNT = /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten
 const SHA = /^[0-9a-f]{7,40}$/;
 // The planner guide asks for contractions ("you'll"), so the promise's "you" may carry one before its verb.
 const YOU_VERB = /\byou(?:['’]ll)?\s+\w+/i;
+// A question may address the viewer through their thing, or end on "you", with no verb after it.
+const YOU_QUESTION = /\byour?\b.*\?\s*$/i;
 // "By the end" and "be able to" make the promise a teaser the hallmark rows already flag.
 const TEASER_PROMISE = /^\s*by the end\b|\bbe able to\b/i;
 
@@ -152,7 +154,8 @@ function userValuePerChapter(script: ScriptV1): L0Result {
 
 function promiseShape(script: ScriptV1): L0Result {
   const promise = script.video.promise;
-  const scriptFailure = isTodo(promise) || !YOU_VERB.test(promise) || TEASER_PROMISE.test(promise) || /\btour of\b/i.test(promise) || CHAPTER_COUNT.test(promise);
+  const addressed = YOU_VERB.test(promise) || YOU_QUESTION.test(promise);
+  const scriptFailure = isTodo(promise) || !addressed || TEASER_PROMISE.test(promise) || /\btour of\b/i.test(promise) || CHAPTER_COUNT.test(promise);
   const beats = script.beats.filter((beat) => beat.function === "PROMISE" && (/\btour of\b/i.test(beat.spoken) || CHAPTER_COUNT.test(beat.spoken)));
   return verdict("Q-W5", "tagged", beats.map((beat) => beat.id), scriptFailure ? 1 : 0);
 }
