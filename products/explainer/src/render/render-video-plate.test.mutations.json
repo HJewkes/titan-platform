@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a render with no plate captures transparent frames",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": "...(input.plate ? { transparent: true } : {}),",
+      "replace": "transparent: true,",
+      "kills": [
+        "renderVideo with a plate captures opaque frames and encodes them with no plate input when no plate is given"
+      ]
+    },
+    {
+      "name": "the manifest drops the plate sha",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": ", ...(plate ? { plate } : {}) },",
+      "replace": " },",
+      "kills": [
+        "renderVideo with a plate captures with alpha, encodes over the plate track and records its sha"
+      ]
+    }
+  ]
+}
