@@ -4,10 +4,12 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import { loadQaGate, type QaGate } from "./qa/gate-profile.js";
 import { compileTimeline, writeTimeline } from "./render/compile-timeline.js";
 import { defaultCompositionPage, servePage, type BuiltPage } from "./render/composition-page.js";
+import { plateFromFlags, type PlateFlags } from "./render/plate-option.js";
+import { withPlate } from "./render/plate-track.js";
 import { defaultRenderWorkers, renderVideo, RenderWordsSchema, type RenderInput, type RenderResult, type RenderWords } from "./render/render-video.js";
 import { StoryboardSchema, type Storyboard } from "./storyboard.js";
 
-interface RenderFlags {
+interface RenderFlags extends PlateFlags {
   audio?: string;
   workers: number;
   qa: boolean;
@@ -48,7 +50,9 @@ function readNarration(dir: string, board: Storyboard): Narration {
 async function runRender(beatsFile: string, flags: RenderFlags, deps: Required<RenderCliDeps>): Promise<number> {
   const board = StoryboardSchema.parse(readJson(beatsFile));
   const narration = flags.audio ? readNarration(flags.audio, board) : undefined;
-  const timeline = compileTimeline(board, narration?.raw);
+  const plate = plateFromFlags(flags);
+  const compiled = compileTimeline(board, narration?.raw);
+  const timeline = plate ? withPlate(compiled, plate) : compiled;
   const page = await deps.page();
   mkdirSync(flags.out, { recursive: true });
   const served = await servePage(page.dir, writeTimeline(flags.out, timeline));
@@ -57,6 +61,7 @@ async function runRender(beatsFile: string, flags: RenderFlags, deps: Required<R
       timeline, pageUrl: served.url, pageSha: page.sha, workers: flags.workers, outDir: flags.out, stem: path.parse(beatsFile).name,
       qa: { mode: flags.qa ? "gate" : "skip", gate: deps.gate(board.video_type) },
       ...(narration ? { audio: { words: narration.words, wavDir: narration.wavDir } } : {}),
+      ...(plate ? { plate } : {}),
     });
     deps.out(`render: ${result.data.frames} frames, ${result.data.durationS} s${result.data.draft ? ", DRAFT" : ""}, qa ${result.data.qaGate} -> ${result.mp4}\n`);
     return 0;
@@ -72,6 +77,8 @@ function renderCommand(deps: Required<RenderCliDeps>, onResult: (code: number) =
     .requiredOption("--out <dir>", "where the mp4, captions.vtt, render-manifest.json and timeline.json go")
     .option("--audio <dir>", "narration bundle v1: words.json and <beat id>.wav; without it the render is a silent DRAFT")
     .option("--workers <n>", "capture workers", workerCount, defaultRenderWorkers())
+    .option("--plate <video>", "a background plate under the whole render; every beat's stage goes transparent over it")
+    .option("--plate-beats <map.json>", "a JSON map of beat id to plate video, paths relative to the map; other beats sit on black")
     .option("--no-qa", "render without the pre-capture QA gate; the manifest records qaGate \"skipped\"")
     .exitOverride()
     .configureOutput({ writeOut: deps.out, writeErr: deps.err })

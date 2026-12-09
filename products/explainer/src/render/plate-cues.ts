@@ -41,3 +41,40 @@ export function checkPlateLog(cues: PlateCues, log: PlateLog, toleranceS: number
   }
   return problems;
 }
+
+/** Each plate's length in seconds, shaped as the render's plate: one for the whole video, or one per beat id. */
+export type PlateDurations = { video: number } | { beats: Readonly<Record<string, number>> };
+
+type CueBeat = PlateCues["beats"][number];
+
+const seconds = (s: number): number => Number(s.toFixed(3));
+
+/** Where the beat's plate runs out on the video clock; undefined when no plate covers the beat. */
+function plateEndS(durations: PlateDurations, beat: CueBeat): number | undefined {
+  if ("video" in durations) return durations.video;
+  const own = durations.beats[beat.id];
+  return own === undefined ? undefined : beat.startS + own;
+}
+
+function beatPlateProblems(beat: CueBeat, endS: number, toleranceS: number): string[] {
+  const late = (atS: number): boolean => atS > endS + toleranceS + FLOAT_SLACK_S;
+  const beatEndS = beat.startS + beat.durationS;
+  const short = late(beatEndS) ? [`${beat.id}: plate ends at ${seconds(endS)} s, before the beat ends at ${seconds(beatEndS)} s`] : [];
+  const cues = Object.entries(beat.cues).filter(([, atS]) => late(atS)).map(([cue, atS]) => `${beat.id}: cue ${cue} at ${seconds(atS)} s is past the plate's end at ${seconds(endS)} s`);
+  return [...short, ...cues];
+}
+
+/**
+ * One message per beat whose plate runs out before the beat does, and per cue past its plate's end. The plate track
+ * holds a short plate's last frame, so the render would show a frozen plate there rather than fail.
+ */
+export function checkPlateDurations(cues: PlateCues, durations: PlateDurations, toleranceS: number): string[] {
+  const unknown = "beats" in durations ? Object.keys(durations.beats).filter((id) => !cues.beats.some((beat) => beat.id === id)) : [];
+  return [
+    ...unknown.map((id) => `${id}: plate for an unknown beat`),
+    ...cues.beats.flatMap((beat) => {
+      const endS = plateEndS(durations, beat);
+      return endS === undefined ? [] : beatPlateProblems(beat, endS, toleranceS);
+    }),
+  ];
+}

@@ -18,6 +18,33 @@
       "kills": [
         "renderVideo with a plate captures with alpha, encodes over the plate track and records its sha"
       ]
+    },
+    {
+      "name": "the pre-capture gate is never told which beats a plate fills",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": "input.qa.gate, platedBeats(input.plate, input.timeline.beats));",
+      "replace": "input.qa.gate);",
+      "kills": [
+        "renderVideo fill gates over a plate passes the pre-capture gate on a plate beat its supplied plate covers"
+      ]
+    },
+    {
+      "name": "the encoded check is handed no plated beats",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": "vtt: paths.vtt }, platedBeats(input.plate, input.timeline.beats));",
+      "replace": "vtt: paths.vtt }, new Set());",
+      "kills": [
+        "renderVideo fill gates over a plate hands qa's encoded check the plated beats"
+      ]
+    },
+    {
+      "name": "platedBeats counts a plate beat filled with no plate supplied",
+      "file": "products/explainer/src/render/plate-track.ts",
+      "find": "  if (!plate) return new Set();\n",
+      "replace": "  if (!plate) return new Set(beats.filter((beat) => beat.plate === true).map((beat) => beat.id));\n",
+      "kills": [
+        "renderVideo fill gates over a plate refuses a plate beat as late-fill when no plate is supplied"
+      ]
     }
   ]
 }
