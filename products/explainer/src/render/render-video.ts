@@ -11,7 +11,7 @@ import { sha256 } from "../workflow/artifacts.js";
 import { toVtt, type CaptionWord } from "./captions.js";
 import { assertDurationAgreement } from "./duration-check.js";
 import { chromiumQaGate, failedQaGates, QaRefused, writeGateReport, type GateBeat, type RenderQa, type RenderQaGate } from "./qa-gate.js";
-import { writePlateTrack, type RenderPlate } from "./plate-track.js";
+import { platedBeats, writePlateTrack, type RenderPlate } from "./plate-track.js";
 import { collectRenderHost, renderManifestJson, type RenderHost, type RenderManifest } from "./render-manifest.js";
 import { silentMix } from "./silent-mix.js";
 import { chromiumStageFitScan, StageOverflow, type StageFitScan } from "./stage-fit-scan.js";
@@ -155,7 +155,7 @@ type QaVerdict = Pick<RenderManifest, "qaGate" | "qa">;
 async function gateQa(input: RenderInput, qaJson: string, deps: RenderDeps): Promise<QaVerdict> {
   if (!input.qa) return { qaGate: "absent" };
   if (input.qa.mode === "skip") return { qaGate: "skipped" };
-  const result = await deps.qaGate(input.pageUrl, input.timeline, input.qa.gate);
+  const result = await deps.qaGate(input.pageUrl, input.timeline, input.qa.gate, platedBeats(input.plate, input.timeline.beats));
   await writeGateReport(qaJson, result, input.qa.gate);
   const held = result.held.errors.length;
   if (held > 0) throw new QaRefused(input.stem, qaJson, held);
@@ -165,7 +165,7 @@ async function gateQa(input: RenderInput, qaJson: string, deps: RenderDeps): Pro
 /** After encode, qa's report on the MP4 goes to `qa.json` and qa's gate rows over it; a failing gate row refuses the render. */
 async function gateEncoded(input: RenderInput, paths: OutPaths): Promise<Check[]> {
   if (input.qa?.mode !== "gate" || input.qa.encoded === undefined) return [];
-  const report = await input.qa.encoded(input.pageUrl, { mp4: paths.mp4, vtt: paths.vtt });
+  const report = await input.qa.encoded(input.pageUrl, { mp4: paths.mp4, vtt: paths.vtt }, platedBeats(input.plate, input.timeline.beats));
   const text = `${JSON.stringify(report, null, 1)}\n`;
   await writeFile(paths.qa, text);
   const checks = qaGateChecks(text);

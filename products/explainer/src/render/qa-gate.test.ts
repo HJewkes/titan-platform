@@ -19,3 +19,20 @@ describe("render QA gate lead lines", () => {
     expect(withHint.held.errors).toEqual([]);
   });
 });
+
+describe("render QA gate plated beats", () => {
+  it("skips late-fill on a beat a supplied plate fills, and holds it on the same beat without one", async () => {
+    // Arrange
+    const beat = { id: "beat-01", kind: "held", startS: 0, durationS: 4, cues: { call: 3.9 }, plate: true as const };
+    const lateGate: QaGate = { sha: "e".repeat(64), gate: ["late-fill"], inspect: {} };
+    const gate = qaGateWith(fakeQa({ contentRuns: 1 }));
+
+    // Act
+    const unplated = await gate("http://127.0.0.1:1/", { beats: [beat] }, lateGate);
+    const plated = await gate("http://127.0.0.1:1/", { beats: [beat] }, lateGate, new Set(["beat-01"]));
+
+    // Assert
+    expect(unplated.held.errors.map((held) => held.kind)).toContain("late-fill");
+    expect(plated.held.errors).toEqual([]);
+  });
+});

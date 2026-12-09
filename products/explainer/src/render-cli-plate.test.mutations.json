@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the render CLI never passes its plate to renderVideo",
+      "file": "products/explainer/src/render-cli.ts",
+      "find": "      ...(plate ? { plate } : {}),\n",
+      "replace": "",
+      "kills": [
+        "explainer render --plate passes a whole-video plate to the render and marks every beat plated",
+        "explainer render --plate passes a per-beat map with paths resolved against the map, and marks only the beats it names"
+      ]
+    },
+    {
+      "name": "the render CLI leaves the plated beats unmarked",
+      "file": "products/explainer/src/render-cli.ts",
+      "find": "const timeline = plate ? withPlate(compiled, plate) : compiled;",
+      "replace": "const timeline = compiled;",
+      "kills": [
+        "explainer render --plate passes a whole-video plate to the render and marks every beat plated"
+      ]
+    },
+    {
+      "name": "withPlate marks every beat whatever the plate covers",
+      "file": "products/explainer/src/render/plate-track.ts",
+      "find": "(covers(plate, beat.id) ? { ...beat, plate: true } : beat)",
+      "replace": "({ ...beat, plate: true })",
+      "kills": [
+        "explainer render --plate passes a per-beat map with paths resolved against the map, and marks only the beats it names"
+      ]
+    },
+    {
+      "name": "a plate map's paths resolve against the cwd, not the map",
+      "file": "products/explainer/src/render/plate-option.ts",
+      "find": "[id, path.resolve(dir, file)]",
+      "replace": "[id, path.resolve(file)]",
+      "kills": [
+        "explainer render --plate passes a per-beat map with paths resolved against the map, and marks only the beats it names"
+      ]
+    },
+    {
+      "name": "both plate flags are accepted together",
+      "file": "products/explainer/src/render/plate-option.ts",
+      "find": "  if (plate !== undefined && plateBeats !== undefined) throw new Error(\"--plate and --plate-beats are exclusive: pass one\");\n",
+      "replace": "",
+      "kills": [
+        "explainer render --plate refuses --plate with --plate-beats before rendering"
+      ]
+    }
+  ]
+}

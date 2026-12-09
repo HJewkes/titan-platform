@@ -1,7 +1,24 @@
+import type { Timeline } from "../composition/timeline.js";
 import { runFfmpeg } from "./ffmpeg.js";
 
 /** A background plate under the composition: one mp4 for the whole video, or one per beat id (a beat without one sits on black). */
 export type RenderPlate = { video: string } | { beats: Readonly<Record<string, string>> };
+
+const covers = (plate: RenderPlate, beatId: string): boolean => "video" in plate || plate.beats[beatId] !== undefined;
+
+/**
+ * The beats a supplied plate shows behind: marked `plate: true` and covered by it. The plate track fills the whole
+ * frame, so the DOM-measured fill gates, which cannot see it, skip these beats rather than read them as empty.
+ */
+export function platedBeats(plate: RenderPlate | undefined, beats: readonly { id: string; plate?: true }[]): Set<string> {
+  if (!plate) return new Set();
+  return new Set(beats.filter((beat) => beat.plate === true && covers(plate, beat.id)).map((beat) => beat.id));
+}
+
+/** Marks each beat the plate covers `plate: true`, so the page leaves its stage transparent over the plate. */
+export function withPlate(timeline: Timeline, plate: RenderPlate): Timeline {
+  return { ...timeline, beats: timeline.beats.map((beat) => (covers(plate, beat.id) ? { ...beat, plate: true } : beat)) };
+}
 
 interface TrackShape {
   fps: number;

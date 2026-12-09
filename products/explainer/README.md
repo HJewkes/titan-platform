@@ -1158,7 +1158,7 @@ with `BEAT_SLOTS` until `@titan-design/beats` publishes.
 ### `explainer render`: a storyboard to an MP4
 
 ```
-pnpm explainer render <beats.json> --out <dir> [--audio <dir>] [--workers <n>] [--no-qa]
+pnpm explainer render <beats.json> --out <dir> [--audio <dir>] [--workers <n>] [--no-qa] [--plate <video> | --plate-beats <map.json>]
 ```
 
 `src/render-cli.ts` (TP-2992 S2) parses `beats.json` with `StoryboardSchema`, compiles it with `compileTimeline` and
@@ -1173,6 +1173,11 @@ which writes `<stem>.mp4` (stem from the `beats.json` name), `captions.vtt` and 
 - `--workers` defaults to `min(16, availableParallelism())`.
 - The render is QA-gated with the board video type's policy from `doctrine/qa/gate-profile.yaml`; held errors refuse
   the render and write `qa.json`. `--no-qa` skips the gate and the manifest records `qaGate: "skipped"`.
+- `--plate <video>` composites one plate under the whole render; `--plate-beats <map.json>` takes a JSON map of beat
+  id to video, with paths relative to the map. A beat the map does not name sits on black. Each covered beat is marked
+  `plate: true`, so its stage is transparent. Late-fill, content-fill and stage-empty skip those beats, because they
+  measure the page DOM, which cannot see the plate (TP-6930). The render stage's `RenderConfig.plate` does the same.
+  `explainer plate-cues` takes the same two flags and exits 1 on a plate that ends before its beat or before a cue.
 
 The `render` stage of `explainer run` takes the same path from script and resolved (above). TP-2993 writes the full first-video guide.
 
