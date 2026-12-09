@@ -63,6 +63,7 @@ export interface RenderDeps {
   startEncoder: (out: string, fps: number, audio: string, plate?: string) => Encoder;
   mixAudio: typeof mixAudio;
   silentMix: typeof silentMix;
+  writePlateTrack: typeof writePlateTrack;
   host: () => Promise<RenderHost>;
   now: () => number;
   qaGate: RenderQaGate;
@@ -73,7 +74,7 @@ export interface RenderDeps {
 export function chromiumRenderDeps(browser?: Browser): RenderDeps {
   return {
     captureFrames: (options, sink) => captureFrames({ ...options, browser }, sink),
-    startEncoder, mixAudio, silentMix, host: () => collectRenderHost(browser), now: () => performance.now(), qaGate: chromiumQaGate(browser),
+    startEncoder, mixAudio, silentMix, writePlateTrack, host: () => collectRenderHost(browser), now: () => performance.now(), qaGate: chromiumQaGate(browser),
     stageFit: chromiumStageFitScan(browser),
   };
 }
@@ -194,7 +195,7 @@ async function manifestFor(input: RenderInput, paths: OutPaths, { frames, wallS,
 async function encodeChecked(input: RenderInput, paths: OutPaths, deps: RenderDeps): Promise<FramesResult> {
   try {
     await writeMix(input, paths.mix, deps);
-    if (input.plate) await writePlateTrack(input.plate, input.timeline.beats, { fps: RENDER_FPS, ...VIEWPORT }, paths.plate);
+    if (input.plate) await deps.writePlateTrack(input.plate, input.timeline.beats, { fps: RENDER_FPS, ...VIEWPORT }, paths.plate);
     const frames = await capture(input, paths, deps);
     assertDurationAgreement(frames.pageDurationS, mixDurationS(input.timeline));
     return frames;

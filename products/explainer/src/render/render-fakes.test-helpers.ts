@@ -39,6 +39,7 @@ export function fakeRenderDeps(options: FakeRenderOptions = {}): RenderDeps {
     }),
     mixAudio: async (_beats, _wav, out) => writeFileSync(out, "mix"),
     silentMix: async (_durationS, out) => writeFileSync(out, "silence"),
+    writePlateTrack: async (_plate, _beats, _shape, out) => writeFileSync(out, "plate"),
     host: async () => FAKE_HOST,
     now: () => 0,
     qaGate: qaGateWith(fakeQa(options.qa)),

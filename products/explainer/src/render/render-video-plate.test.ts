@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -51,11 +50,9 @@ describe("renderVideo with a plate", { timeout: 60_000 }, () => {
   });
 
   it("captures with alpha, encodes over the plate track and records its sha", async () => {
-    const plate = path.join(dir, "testsrc.mp4");
-    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30:duration=1", plate]);
     const seen: Seen = { encoderArgs: [] };
 
-    const result = await renderVideo(input({ plate: { beats: { "beat-2": plate } } }), spiedDeps(seen));
+    const result = await renderVideo(input({ plate: { beats: { "beat-2": path.join(dir, "plate.mp4") } } }), spiedDeps(seen));
 
     const track = path.join(dir, "out", "plate.mp4");
     expect(seen.transparent).toBe(true);
