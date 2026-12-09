@@ -55,7 +55,7 @@
     "@titan-design/hitl": "workspace:^",
     "@titan-design/owner-queue": "workspace:^",
     "@titan-design/pm": "workspace:^",
-    "@titan-design/react-ui": "^0.23.1",
+    "@titan-design/react-ui": "^0.24.0",
     "@titan-design/render-qa": "workspace:^",
     "@titan-design/rpc-protocol": "workspace:^",
     "@titan-design/session-read": "workspace:^",

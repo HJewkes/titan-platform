@@ -75,8 +75,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-app
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/rpc-client':
         specifier: workspace:*
         version: link:../../packages/rpc-client
@@ -184,8 +184,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-app
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/registry':
         specifier: workspace:^
         version: link:../../packages/registry
@@ -281,8 +281,8 @@ importers:
   apps/docs:
     dependencies:
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -1591,8 +1591,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/pm
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/render-qa':
         specifier: workspace:^
         version: link:../../packages/render-qa
@@ -3813,14 +3813,14 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@titan-design/chat-protocol@0.1.0':
-    resolution: {integrity: sha512-o5je54FrHS4cUM6FQDIvBep+9N95cypZsT/a2yU4O94TOAeSTyPOdhL6C7C1wwssRE0g77F/+vA9UH7dp3S/Iw==}
+  '@titan-design/chat-protocol@0.3.1':
+    resolution: {integrity: sha512-7mOpLrCm0verRv5kdGATN0Yi2NWQboriPfdEret5IkX6NW5KwhXU/OexCUlgxMOrpF1mpTYmWVu0P7zWJZi73g==}
     engines: {node: '>=20'}
     peerDependencies:
       zod: ^4.0.0
 
-  '@titan-design/react-ui@0.23.1':
-    resolution: {integrity: sha512-EJvtxRuu0AYYr/iiSQ2aP4QqU8oDYCckBLeMHW3y9CEXdDR7mp8OIBA286DD41NrAKBP7SDmCUkYJVcxLUTdyQ==}
+  '@titan-design/react-ui@0.24.0':
+    resolution: {integrity: sha512-dMX0H3N1Lv6Siq5puaDWzzY0VSr4VVnthRvnMzgpGI8fQKpTeJ7FN6b6tbgwSjDyo3aT0hvA60kF6Sf2i5ETgw==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       nativewind: ^4.2.1
@@ -9352,13 +9352,13 @@ snapshots:
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
 
-  '@titan-design/chat-protocol@0.1.0(zod@4.5.4)':
+  '@titan-design/chat-protocol@0.3.1(zod@4.5.4)':
     dependencies:
       zod: 4.5.4
 
-  '@titan-design/react-ui@0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)':
+  '@titan-design/react-ui@0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)':
     dependencies:
-      '@titan-design/chat-protocol': 0.1.0(zod@4.5.4)
+      '@titan-design/chat-protocol': 0.3.1(zod@4.5.4)
       clsx: 2.1.1
       d3-force: 3.0.0
       d3-scale: 4.0.2

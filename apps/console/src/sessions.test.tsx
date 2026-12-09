@@ -107,8 +107,9 @@ describe("the sessions list", () => {
   it("shows each session's agent, tasks, PR, duration, tokens and cost", async () => {
     renderConsole("#/sessions", recorded());
     await screen.findByTestId(`session-row-${NEWEST}`);
-    const [agent, , tasks, pr, , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
-    expect([agent, tasks, pr, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "example/orbit#41 ↗", "1h 05m", "250K", "$3.40"]);
+    const [agent, , tasks, , , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
+    expect([agent, tasks, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "1h 05m", "250K", "$3.40"]);
+    expect(within(screen.getByTestId(`session-row-${NEWEST}`)).getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
     expect(cells(`session-row-${OLDER}`).slice(5)).toEqual(["45s", "250K", "$3.40"]);
   });
 
@@ -187,7 +188,8 @@ describe("a session's detail", () => {
   it("shows a header of facts from the session graph", async () => {
     renderConsole(`#/sessions/${NEWEST}`, recorded());
     expect(await screen.findByText("Retry a dropped handshake")).toBeTruthy();
-    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry", "example/orbit#41 ↗"]) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
   });
 
   it("lists the turns in order and starts with the first turn's tool calls open", async () => {
@@ -218,7 +220,8 @@ describe("a session's detail", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     fireEvent.click(link);
     expect(opened).not.toHaveBeenCalled();
-    expect(cells("touched-src/handshake.ts")).toEqual(["src/handshake.ts ↗", "readwrite", "3"]);
+    expect(link.textContent).toContain("src/handshake.ts");
+    expect(cells("touched-src/handshake.ts").slice(1)).toEqual(["readwrite", "3"]);
     expect(within(screen.getByTestId("touched-/scratch/notes.txt")).queryByRole("link")).toBeNull();
     expect(cells("touched-/scratch/notes.txt")).toEqual(["/scratch/notes.txt", "read", "1"]);
   });
