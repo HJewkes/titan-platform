@@ -63,6 +63,7 @@ Reusable machinery over the primitives.
 | `speech-vad` | Silero v4 voice activity session and a hysteresis speech segmenter over its per-frame probabilities | none |
 | [`test-timing`](/reference/test-timing) | titan.test-timing/v1 per-file vitest timing record and its SQLite corpus store | `store-sqlite` |
 | [`text-ingest`](/reference/text-ingest) |  | none |
+| `turn-detect` | End-of-turn detection: Smart Turn v3.2 over onnxruntime-node with a transformers.js Whisper feature front end | none |
 | [`worktree`](/reference/worktree) | Git worktree mechanics for headless agents: budgeted allocation, release safety, park, re-create and sweep | none |
 
 ## Tier 2 — domain
