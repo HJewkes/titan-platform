@@ -30,12 +30,28 @@ describe("corpus verify", () => {
     const { root, clips } = await builtCorpus();
     flipFirstDataByte(root, clips.find((c) => c.id === "gen-tech/p01/fake-a")!);
 
-    const result = await verifyCorpus(clips, root);
+    const result = await verifyCorpus(clips, root, ["gen-quiet", "gen-tech"]);
 
     expect(result.ok).toBe(false);
     expect(result.lines[0]).toBe("PASS gen-quiet 1/1 clips");
     expect(result.lines[1]).toBe("FAIL gen-tech 1/2 clips: 1 hash");
     expect(result.lines[2]).toMatch(/^ {2}hash gen-tech\/p01\/fake-a: expected /);
+  });
+
+  it("fails a requested set that has no rows in the manifest", async () => {
+    const { root, clips } = await builtCorpus();
+    const quiet = clips.filter((c) => c.set === "gen-quiet");
+
+    const result = await verifyCorpus(quiet, root, ["gen-quiet", "gen-video"]);
+
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual(["PASS gen-quiet 1/1 clips", "FAIL gen-video 0/0 clips: the manifest has no rows for this set"]);
+  });
+
+  it("fails when there is nothing to verify at all", async () => {
+    const result = await verifyCorpus([], tempRoot(), []);
+
+    expect(result).toEqual({ ok: false, lines: ["FAIL no clips to verify"], failures: [] });
   });
 });
 

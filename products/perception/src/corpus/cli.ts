@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { CommanderError, type Command } from "commander";
 import { CORPUS_DIR_ENV, corpusRoot, defaultManifestPath, defaultSpecDir } from "../paths.js";
 import { buildCorpus, resolveSets } from "./build.js";
@@ -65,10 +66,11 @@ function addVerify(corpus: Command, deps: CorpusCliDeps): void {
     .option("--root <dir>", "corpus root")
     .action(async (opts: PathOptions) => {
       const { manifest, root, sets } = paths(opts, deps.env);
+      if (!existsSync(manifest)) throw new Error(`no manifest at ${manifest}: nothing to verify`);
       const clips = readManifest(manifest).clips.filter((clip) => sets.has(clip.set));
-      const result = await verifyCorpus(clips, root);
+      const result = await verifyCorpus(clips, root, [...sets]);
       for (const line of result.lines) deps.write(line);
-      if (!result.ok) throw new CommanderError(EXIT_VERIFY, "corpus.verify", `${result.failures.length} clips failed verify`);
+      if (!result.ok) throw new CommanderError(EXIT_VERIFY, "corpus.verify", `${result.failures.length} clips failed verify, or a set had no rows`);
     });
 }
 

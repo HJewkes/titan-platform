@@ -30,6 +30,29 @@ describe("titan-perception corpus", () => {
     expect(lines).toContain("FAIL gen-quiet 0/1 clips: 1 missing");
   });
 
+  it("fails verify when the manifest file does not exist", async () => {
+    const errors: string[] = [];
+    const deps = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+
+    const code = await runCli(["corpus", "verify", "--manifest", join(tempRoot(), "typo.json"), "--root", tempRoot()], () => undefined, (e) => errors.push(e), deps);
+
+    expect(code).toBe(1);
+    expect(errors[0]).toMatch(/no manifest at .*typo\.json/);
+  });
+
+  it("fails verify for a requested set the manifest has no rows for", async () => {
+    const root = tempRoot();
+    const manifest = join(tempRoot(), "manifest.json");
+    const lines: string[] = [];
+    const deps = { write: (line: string) => lines.push(line), run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: { PERCEPTION_CORPUS_DIR: root } };
+    await runCli(["corpus", "build", "--set", "gen-quiet", "--spec", writeSpecDir(), "--manifest", manifest], deps.write, deps.write, deps);
+
+    const code = await runCli(["corpus", "verify", "--set", "gen-video", "--manifest", manifest], deps.write, deps.write, deps);
+
+    expect(code).toBe(EXIT_VERIFY);
+    expect(lines).toContain("FAIL gen-video 0/0 clips: the manifest has no rows for this set");
+  });
+
   it("refuses push without a remote from the flag or the environment", async () => {
     const errors: string[] = [];
     const deps = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
