@@ -742,6 +742,10 @@ importers:
         version: link:../rpc-protocol
 
   packages/media-replay:
+    dependencies:
+      '@titan-design/speech-stt':
+        specifier: workspace:^
+        version: link:../speech-stt
     devDependencies:
       zod:
         specifier: ^4.4.3

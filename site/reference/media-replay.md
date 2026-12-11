@@ -1,6 +1,6 @@
 # media-replay
 
-**Tier 1.** No titan dependencies. Private: consumed from this workspace, not published to npm.
+**Tier 1.** Depends on `@titan-design/speech-stt` for transcript scoring. Private: consumed from this workspace, not published to npm.
 
 ## The problem it solves
 
@@ -12,7 +12,9 @@ writes its own manifest shape, trusts whatever file sits at a path, and derives 
 an engine's word timings, which drift.
 
 `media-replay` adds the corpus manifest schemas, a sha256 content-addressed blob store, and the
-DSP that mixes noise at a measured SNR and joins phrases with exact gaps.
+DSP that mixes noise at a measured SNR and joins phrases with exact gaps. On top of those it
+replays a clip into a pipeline at real-time pace, logs what the pipeline decides, and scores
+the log against the clip's labels.
 
 ## When to reach for it
 
@@ -24,6 +26,12 @@ DSP that mixes noise at a measured SNR and joins phrases with exact gaps.
 - You build test audio: `mixAtSnr` for noise at a known SNR, `concatWithGaps` for multi-phrase
   turns with sample-exact `turns` labels, `speechBounds` to trim, `toInt16` and `toFloat` for
   the int16 PCM a capture device delivers.
+
+- You replay a clip into a speech or vision pipeline: `paceFrames` for 20 ms frames on a
+  real-time schedule, `pcmReadable` for a capture-shaped byte stream, `runReplay` to drive a
+  pipeline and collect its events, `writeEventLog` and `readEventLog` for the JSONL log.
+- You score a run: `scoreTurnEnds`, `wakesPerHour`, `latencyStats`, `scoreClip` per clip and
+  `endpointClassifierScore` over many clips' clip-level endpoint outcomes.
 
 Reach elsewhere for speech-specific work: `speech-stt` holds the `Audio` type, resampling and
 transcript scoring, `speech-tts` holds WAV encode and decode.
@@ -41,6 +49,48 @@ const { audio, turns } = concatWithGaps(
 const { audio: noisy, scale } = mixAtSnr(audio, noiseBed, 5);
 const pcm = toInt16(noisy);
 ```
+
+Replaying a clip and scoring it:
+
+```ts
+import { runReplay, scoreClip, latencyStats } from "@titan-design/media-replay";
+
+const run = await runReplay({
+  clip,
+  tracks: { audio: { samples, sampleRate: 16_000 } },
+  realtime: false,
+  logPath: "run.jsonl",
+  pipeline: (emit) => ({
+    push: (frame) => { if (endpointer.feed(frame)) emit("endpoint"); },
+    flush: () => emit("final", { text: recogniser.text() }),
+  }),
+});
+const score = scoreClip(clip, run.events, { matchWindowUs: 200_000 });
+const latency = latencyStats(score.turnEnds?.latencyMs ?? []);
+```
+
+## Replay and scoring
+
+- `paceFrames(tracks, { frameUs, tailSilenceUs, clock, sleep, realtime })` yields audio frames
+  (320 samples at 16 kHz for the default 20 ms) and grey video frames in `t_us` order, audio
+  first on a tie. Each frame is scheduled at the run's start plus its `t_us`, never from the
+  previous wake, and carries `scheduled_ns`, `host_ns` and `lateness_ns`. `tailSilenceUs`
+  (default 1.5 s) appends silent frames marked `tail`. `realtime: false` never sleeps and
+  reports zero lateness. `clock` and `sleep` default to `process.hrtime.bigint` and a timer.
+- `runReplay` logs one `frame` event per frame (`attrs.track`, `index`, `lateness_ns`) before
+  pushing it, then whatever the pipeline emits. An emitted event takes the clip time of the
+  latest frame pushed and the host clock at the call.
+- `scoreTurnEnds(turns, events, { matchWindowUs })`: a `complete` turn is a hit when the first
+  endpoint at or after `t1_us - matchWindowUs` lies before the next turn starts; an endpoint in
+  the gap after a `pause` turn is an early close. Latency is signed, in milliseconds: the
+  endpoint's `host_ns` minus that of the audio frame that carried `t1_us`.
+- `wakesPerHour(events, durationUs, addressed)` rates every `wake`; on a clip labelled
+  `addressed: false` all of them are false wakes.
+- `latencyStats(values)` returns linear-interpolated `p10`, `p50`, `p90`, `p95` and `n`.
+- `scoreClip(clip, events, { matchWindowUs, terms })` joins the `final` events' `attrs.text`
+  and scores it for WER and term recall, then turn ends, wakes and, for a clip-level `endpoint`
+  label, a `tp`/`fp`/`fn`/`tn` outcome (predicted is "any endpoint event"). `matchWindowUs`
+  defaults to 200 ms.
 
 ## Schemas
 
@@ -67,6 +117,7 @@ Every time is an integer count of microseconds from clip start, named `t_us`, `t
 - It decodes no media. Callers bring float PCM; WAV lives in `speech-tts`.
 - It holds no corpus, no SNR grid and no thresholds. Those are a product's rule files.
 - It does not fetch or sync blobs between hosts.
+- It sets no pass thresholds and writes no report; a product reads the scores.
 
 ## Gotchas
 
@@ -77,6 +128,12 @@ Every time is an integer count of microseconds from clip start, named `t_us`, `t
   the factor as `scale`; the SNR is unchanged, the absolute level is not.
 - `concatWithGaps` labels each part's whole buffer. Trim a part with `speechBounds` first if it
   carries leading or trailing silence of its own.
+- A ratio with nothing to divide by (`recall` with no complete turns, `earlyCloseRate` with no
+  pauses, a percentile of no values) is `undefined`, not 0 or 1.
+- Latency assumes the pipeline shares the harness's clock. An out-of-process pipeline whose
+  monotonic clock has another base should report latency relative to the frame it received.
+- Real-time pacing on a loaded machine runs late; read the `lateness_ns` of the frame events
+  before trusting a latency figure.
 - `verifyClip` returns `{ ok: false, reason }` for a missing, short or corrupt blob; it throws
   only on an unexpected file system error.
 
