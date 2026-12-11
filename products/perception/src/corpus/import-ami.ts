@@ -9,7 +9,7 @@ import { CORPUS_RATE } from "./speech.js";
 type TurnLabel = NonNullable<Labels["turns"]>[number];
 
 /** One timed word from a channel's words file, in microseconds from meeting start. */
-export interface AmiWord {
+interface AmiWord {
   speaker: string;
   t0_us: number;
   t1_us: number;
@@ -68,7 +68,7 @@ interface WindowRules {
 }
 
 /** A cut of the meeting in samples, with its turns relative to the cut's start. */
-export interface TurnWindow {
+interface TurnWindow {
   startSample: number;
   endSample: number;
   turns: TurnLabel[];

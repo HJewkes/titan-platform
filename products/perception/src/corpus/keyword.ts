@@ -24,7 +24,7 @@ interface VoicedClip {
 }
 
 /** Every carrier once per phrase and once with no phrase, then every near miss. */
-export function keywordScripts(keyword: KeywordSpec): KeywordScript[] {
+function keywordScripts(keyword: KeywordSpec): KeywordScript[] {
   const carriers = keyword.carriers.flatMap((line) => [
     ...keyword.phrases.map((phrase) => ({ id: `${line.id}/${phrase.replaceAll(" ", "-")}`, line, phrase, addressed: true })),
     { id: `${line.id}/none`, line, addressed: true },
