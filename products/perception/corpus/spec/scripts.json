@@ -63,5 +63,35 @@
     { "id": "u18", "phrases": ["Sand it", "then wipe it", "then let it dry."] },
     { "id": "u19", "phrases": ["Where did I", "put the", "pencil?"] },
     { "id": "u20", "phrases": ["Add a", "changeset", "before you push."], "terms": ["changeset"] }
-  ]
+  ],
+  "keyword": {
+    "$comment": "gen-keyword: each carrier is voiced once per wake phrase (phrase, gapMs of silence, then the carrier) and once bare for always-listening mode. Near misses hold words that contain or sound like a phrase without being one, or 'hey' before another name.",
+    "phrases": ["coach", "hey coach", "claude", "hey claude"],
+    "gapMs": 150,
+    "snrDb": 5,
+    "carriers": [
+      { "id": "k01", "text": "set a timer for ten minutes." },
+      { "id": "k02", "text": "what is the torque setting for these bolts?" },
+      { "id": "k03", "text": "read me the last error message." },
+      { "id": "k04", "text": "how long until the glue is dry?" },
+      { "id": "k05", "text": "add sanding belts to the shopping list." },
+      { "id": "k06", "text": "run the test suite again." },
+      { "id": "k07", "text": "remind me to check the clamps after lunch." },
+      { "id": "k08", "text": "what did the build log say?" },
+      { "id": "k09", "text": "turn the shop lights up a little." },
+      { "id": "k10", "text": "how many screws are left in the box?" }
+    ],
+    "nearMisses": [
+      { "id": "n01", "text": "My son has soccer coaching after school today." },
+      { "id": "n02", "text": "The old stagecoach road runs right past the workshop." },
+      { "id": "n03", "text": "The cat clawed a hole in the sofa cover." },
+      { "id": "n04", "text": "Hey Carl, can you pass me the level?" },
+      { "id": "n05", "text": "There is a cockroach under the workbench again." },
+      { "id": "n06", "text": "Read that clause in the contract one more time." },
+      { "id": "n07", "text": "Hey Claudia, the kettle is boiling." },
+      { "id": "n08", "text": "The dog left a muddy clod of earth on the couch." },
+      { "id": "n09", "text": "A dark cloud is moving in, so close the shed door." },
+      { "id": "n10", "text": "Both coaches agreed on a new approach for the season." }
+    ]
+  }
 }

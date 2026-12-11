@@ -22,6 +22,7 @@
   ],
   "sets": {
     "gen-tech": ["af_heart", "am_michael", "Samantha"],
-    "gen-turns": ["af_heart", "am_michael"]
+    "gen-turns": ["af_heart", "am_michael"],
+    "gen-keyword": ["af_heart", "am_michael"]
   }
 }

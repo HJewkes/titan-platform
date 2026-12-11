@@ -5,19 +5,24 @@ import { clipPath, ClipSchema, type Clip, type Manifest } from "@titan-design/me
 import type { CommandRunner } from "./command.js";
 import { sha256Hex, type ClipDraft, type SetItem } from "./draft.js";
 import { SpeechGenerator } from "./generate.js";
+import { keywordSet } from "./keyword.js";
 import { mergeBuild, type ClipOutcome } from "./manifest.js";
 import { noiseSet, quietSet } from "./mix.js";
 import type { CorpusSpec } from "./spec.js";
 import type { SpeechStep } from "./speech.js";
 import { videoSet } from "./video.js";
 
-const CORE_SETS = ["gen-tech", "gen-turns", "gen-noise", "gen-quiet", "gen-video"] as const;
+const CORE_SETS = ["gen-tech", "gen-turns", "gen-noise", "gen-quiet", "gen-video", "gen-keyword"] as const;
 
-/** `core` expands to every generated set; any other name must be one of them. */
-export function resolveSets(names: readonly string[]): string[] {
+/**
+ * `core` expands to every generated set; any other name must be one of them or one of `known`, the sets a manifest
+ * already holds (imported sets can be verified and synced, never built).
+ */
+export function resolveSets(names: readonly string[], known: Iterable<string> = []): string[] {
+  const accepted = new Set<string>([...CORE_SETS, ...known]);
   const sets = names.flatMap((name) => (name === "core" ? [...CORE_SETS] : [name]));
-  const unknown = sets.filter((set) => !(CORE_SETS as readonly string[]).includes(set));
-  if (unknown.length > 0) throw new Error(`unknown set ${unknown.join(", ")}; known: core, ${CORE_SETS.join(", ")}`);
+  const unknown = sets.filter((set) => !accepted.has(set));
+  if (unknown.length > 0) throw new Error(`unknown set ${unknown.join(", ")}; known: core, ${[...accepted].join(", ")}`);
   return [...new Set(sets)];
 }
 
@@ -39,6 +44,7 @@ function setItems(set: string, deps: BuildDeps, speech: SpeechGenerator): AsyncI
   if (set === "gen-turns") return speech.turnSet();
   if (set === "gen-noise") return noiseSet(deps.spec, speech);
   if (set === "gen-quiet") return quietSet(deps.spec);
+  if (set === "gen-keyword") return keywordSet(deps.spec, speech);
   return videoSet(deps.spec, deps.run);
 }
 
