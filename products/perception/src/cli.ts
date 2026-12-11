@@ -1,0 +1,32 @@
+import { Command, CommanderError } from "commander";
+import { addCorpusCommands, type CorpusCliDeps, type Write } from "./corpus/cli.js";
+import { execRunner } from "./corpus/command.js";
+import { kokoroSpeechStep } from "./corpus/kokoro.js";
+import { saySpeechStep } from "./corpus/say.js";
+import type { SpeechStep } from "./corpus/speech.js";
+
+async function realSpeechSteps(): Promise<ReadonlyMap<string, SpeechStep>> {
+  return new Map<string, SpeechStep>([
+    ["kokoro", await kokoroSpeechStep()],
+    ["say", saySpeechStep({ run: execRunner })],
+  ]);
+}
+
+const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, speechSteps: realSpeechSteps, env: process.env });
+
+/**
+ * Command groups: `corpus` (build, verify, push, fetch; import commands attach to the group it returns) and,
+ * beside it, the `replay` group.
+ */
+export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write)): Promise<number> {
+  const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
+  addCorpusCommands(program, deps);
+  try {
+    await program.parseAsync(argv, { from: "user" });
+    return 0;
+  } catch (err) {
+    if (err instanceof CommanderError) return err.exitCode;
+    writeErr(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}
