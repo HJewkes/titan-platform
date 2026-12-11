@@ -5,7 +5,27 @@ import { rowMetrics } from "../replay/report.js";
 import type { SetRow } from "../replay/score.js";
 import type { TableRule } from "./rules.js";
 
-const ReportRow = z.looseObject({ set: z.string(), origin: z.enum(["generated", "human"]), clips: z.number().int() });
+/** JSON drops an undefined field, so the key may be missing; the row type still names it. */
+const Maybe = z.number().optional().transform((value) => value);
+const Stats = z.object({ n: z.number(), p10: Maybe, p50: Maybe, p90: Maybe, p95: Maybe });
+
+const ReportRow: z.ZodType<SetRow> = z.object({
+  set: z.string(),
+  origin: z.enum(["generated", "human"]),
+  clips: z.number().int(),
+  wer: z.number().optional(),
+  termRecall: z.number().optional(),
+  endOfTurnRecall: z.number().optional(),
+  earlyCloses: z.number(),
+  pauses: z.number(),
+  latencyMs: Stats,
+  wakesPerHour: z.number(),
+  latenessP99Ms: Maybe,
+  transcript: z.object({ firstPartialMs: Stats, finalMs: Stats }).optional(),
+  vad: z.object({ speechRecall: Maybe, falseSpeechRate: Maybe, falseOnsets: z.number(), nonSpeechHours: z.number(), falseOnsetsPerHour: Maybe, endDelayMs: Stats }).optional(),
+  keyword: z.object({ spoken: z.number(), hits: z.number(), falseAccepts: z.number(), hours: z.number(), falseAcceptsPerHour: z.number(), falseAcceptsPerHourUpper95: z.number() }).optional(),
+  resources: z.object({ cpuPct: Stats, rssPeakMb: Maybe, childCpuPct: Stats.optional(), childRssPeakMb: z.number().optional(), loadMs: z.number().optional() }).optional(),
+});
 
 const RunReportFile = z.object({
   pipeline: z.string(),
@@ -52,7 +72,7 @@ function runLines(run: BenchRun, rule: TableRule, outDir: string): Line[] {
   const clipsFile = relative(outDir, join(run.dir, "clips.txt"));
   return report.rows.map((row) => {
     const name = measurement(rule, report, row.set);
-    const results = rowMetrics(row as unknown as SetRow).map(([header, value]) => `${header} ${value}`).join("; ");
+    const results = rowMetrics(row).map(([header, value]) => `${header} ${value}`).join("; ");
     const cells = [name, report.pipeline, params, row.set, row.origin, String(row.clips), results || "-", clipsFile, report.hostRole ?? "-", report.machine,
       report.gitSha.slice(0, 12), report.manifestSha256.slice(0, 12), report.mode, report.latenessP99Ms === undefined ? "-" : report.latenessP99Ms.toFixed(2)];
     return { sortKey: [name, row.origin, row.set, run.dir].join("\0"), cells };

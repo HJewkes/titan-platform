@@ -113,9 +113,6 @@ function poolText(scored: readonly Scored[]): Pick<SetRow, "wer" | "termRecall">
   return out;
 }
 
-const present = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
-  (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
-
 function poolTranscript(scored: readonly Scored[]): SetRow["transcript"] {
   const all = scored.flatMap((s) => (s.score.transcript ? [s.score.transcript] : []));
   if (all.length === 0) return undefined;
@@ -191,12 +188,13 @@ function poolResources(scored: readonly Scored[]): PooledResources | undefined {
   const load = noteValues(scored, "load_ms");
   if (cpu.length === 0 && load.length === 0) return undefined;
   const childCpu = noteValues(scored, "child_cpu");
+  const childRssPeakMb = peakMb(noteValues(scored, "child_rss"));
   return {
     cpuPct: latencyStats(cpu),
     rssPeakMb: peakMb(noteValues(scored, "rss")),
-    ...present("childCpuPct", childCpu.length > 0 ? latencyStats(childCpu) : undefined),
-    ...present("childRssPeakMb", peakMb(noteValues(scored, "child_rss"))),
-    ...present("loadMs", load.length > 0 ? sum(load) : undefined),
+    ...(childCpu.length > 0 ? { childCpuPct: latencyStats(childCpu) } : {}),
+    ...(childRssPeakMb === undefined ? {} : { childRssPeakMb }),
+    ...(load.length > 0 ? { loadMs: sum(load) } : {}),
   };
 }
 
@@ -211,11 +209,16 @@ function setRow(set: string, origin: Origin, scored: readonly Scored[], options:
     ...poolTurns(scored),
     wakesPerHour: hours > 0 ? wakes / hours : 0,
     latenessP99Ms: percentile(scored.flatMap((s) => latenessMs(s.events)), 0.99),
-    ...present("transcript", poolTranscript(scored)),
-    ...present("vad", poolVad(scored, options.vadThreshold ?? DEFAULT_VAD_THRESHOLD)),
-    ...present("keyword", poolKeyword(scored)),
-    ...present("resources", poolResources(scored)),
+    ...poolBench(scored, options),
   };
+}
+
+function poolBench(scored: readonly Scored[], options: ScoreSetsOptions): Pick<SetRow, "transcript" | "vad" | "keyword" | "resources"> {
+  const transcript = poolTranscript(scored);
+  const vad = poolVad(scored, options.vadThreshold ?? DEFAULT_VAD_THRESHOLD);
+  const keyword = poolKeyword(scored);
+  const resources = poolResources(scored);
+  return { ...(transcript && { transcript }), ...(vad && { vad }), ...(keyword && { keyword }), ...(resources && { resources }) };
 }
 
 /** Keywords are scored on every clip once the run is a keyword run, so a silent clip still counts its hours. */
@@ -223,7 +226,8 @@ function clipOptions(clips: readonly Clip[], byClip: ReadonlyMap<string, readonl
   const wakes = [...byClip.values()].some((events) => events.some((e) => e.kind === "wake"));
   const labelled = clips.some((c) => byClip.has(c.id) && c.labels.events?.some((e) => e.kind === "keyword"));
   const keywordWindowUs = options.keywordWindowUs ?? (wakes || labelled ? KEYWORD_WINDOW_US : undefined);
-  return { terms, ...present("vadThreshold", options.vadThreshold), ...present("keywordWindowUs", keywordWindowUs) };
+  const { vadThreshold } = options;
+  return { terms, ...(vadThreshold === undefined ? {} : { vadThreshold }), ...(keywordWindowUs === undefined ? {} : { keywordWindowUs }) };
 }
 
 /** One row per set and origin, from every clip the log names; a clip the manifest lacks is an error. */
