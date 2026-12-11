@@ -12,7 +12,7 @@ import { loadPublicSpec, type PublicSpec } from "./import-spec.js";
 import { readManifest, writeManifest } from "./manifest.js";
 import { verifyCorpus } from "./verify.js";
 
-export interface ImportCliDeps extends CorpusCliDeps {
+interface ImportCliDeps extends CorpusCliDeps {
   fetch?: Fetch;
   today?: () => string;
   freeBytes?: (path: string) => Promise<number>;

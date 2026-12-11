@@ -52,7 +52,7 @@ const Esc10Schema = BedSourceBase.extend({
 
 const PulledSchema = z.object({ licence: ReadLicenceSchema.omit({ attribution: true }) });
 
-export const PublicSpecSchema = z.object({
+const PublicSpecSchema = z.object({
   /** Imports refuse to start when the corpus disk has less than this free. */
   diskFloorGB: z.number().positive(),
   sources: z.object({ librispeech: LibriSpeechSchema, smartTurn: SmartTurnSchema, demand: DemandSchema, esc10: Esc10Schema, pulled: PulledSchema }),

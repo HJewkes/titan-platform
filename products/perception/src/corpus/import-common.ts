@@ -8,7 +8,7 @@ import { mergeBuild, type ClipOutcome } from "./manifest.js";
 import { CORPUS_RATE } from "./speech.js";
 
 /** Every request names a generic client and nothing about who runs it. */
-export const USER_AGENT = "Mozilla/5.0 (compatible; corpus-fetch/1.0)";
+const USER_AGENT = "Mozilla/5.0 (compatible; corpus-fetch/1.0)";
 
 export type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
 
@@ -54,7 +54,7 @@ export function wavArgs(inputs: readonly string[], output: string, extra: readon
 }
 
 /** Duration of a 16-bit mono WAV from its data chunk, read without loading the samples. */
-export async function wavDurationUs(path: string): Promise<number> {
+async function wavDurationUs(path: string): Promise<number> {
   const handle = await open(path, "r");
   try {
     const head = Buffer.alloc(4096);

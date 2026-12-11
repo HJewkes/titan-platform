@@ -11,7 +11,7 @@ const rawUrl = (spec: Esc10Spec, path: string): string => `https://raw.githubuse
 const licenceKey = (file: string): string => file.replace(/-\d+\.wav$/, "");
 
 /** The freesound source URL of each clip, from the attribution lines of the dataset's LICENSE file. */
-export function clipSources(licenceText: string): Map<string, string> {
+function clipSources(licenceText: string): Map<string, string> {
   const sources = new Map<string, string>();
   for (const match of licenceText.matchAll(/^- \[([^\]]+)\.ogg\]: clip derived from .*\((https?:\/\/[^)\s]+)\) by /gm)) {
     sources.set(match[1]!, match[2]!);

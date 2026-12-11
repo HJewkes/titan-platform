@@ -29,7 +29,7 @@ export function parseTime(text: string): number {
 const isMissingBinary = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT";
 
 /** Fails with a plain message when yt-dlp is absent, rather than a spawn error. */
-export async function requireYtDlp(run: CommandRunner): Promise<string> {
+async function requireYtDlp(run: CommandRunner): Promise<string> {
   try {
     return (await run("yt-dlp", ["--version"])).stdout.trim();
   } catch (error) {

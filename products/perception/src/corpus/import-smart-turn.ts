@@ -23,7 +23,7 @@ export const FilterPageSchema = z.object({ rows: z.array(RowSchema), num_rows_to
 
 export type FilterPage = z.infer<typeof FilterPageSchema>;
 
-export interface SmartTurnPick {
+interface SmartTurnPick {
   id: string;
   rowIdx: number;
   endpoint: boolean;
@@ -31,7 +31,7 @@ export interface SmartTurnPick {
 }
 
 /** The filter query for one page: the language filter runs on the server, the rest here. */
-export function filterUrl(spec: SmartTurnSpec, offset: number): string {
+function filterUrl(spec: SmartTurnSpec, offset: number): string {
   const params = new URLSearchParams({
     dataset: spec.dataset,
     config: "default",
@@ -47,7 +47,7 @@ export function filterUrl(spec: SmartTurnSpec, offset: number): string {
  * Human recordings in the spec's language, up to `perEndpoint` of each endpoint value, in row order. The asset URL
  * must name the pinned revision: the server only serves the dataset head, so a moved head stops the import.
  */
-export function pickRows(page: FilterPage, spec: SmartTurnSpec, taken: readonly SmartTurnPick[]): SmartTurnPick[] {
+function pickRows(page: FilterPage, spec: SmartTurnSpec, taken: readonly SmartTurnPick[]): SmartTurnPick[] {
   const counts = new Map([true, false].map((value) => [value, taken.filter((p) => p.endpoint === value).length]));
   const picks: SmartTurnPick[] = [];
   for (const { row_idx, row } of page.rows) {

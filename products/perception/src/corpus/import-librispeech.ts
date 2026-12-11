@@ -4,7 +4,7 @@ import type { Clip } from "@titan-design/media-replay";
 import { audioRow, download, wavArgs, type ImportDeps } from "./import-common.js";
 import { assertNotBlocked, clipLicence, type LibriSpeechSpec } from "./import-spec.js";
 
-export interface Utterance {
+interface Utterance {
   id: string;
   speaker: string;
   chapter: string;
@@ -12,7 +12,7 @@ export interface Utterance {
 }
 
 /** Splits `<speaker>-<chapter>-<utterance>` into its parts; the id carries two dashes, never more. */
-export function parseUtteranceId(id: string): { speaker: string; chapter: string; utterance: string } {
+function parseUtteranceId(id: string): { speaker: string; chapter: string; utterance: string } {
   const match = /^(\d+)-(\d+)-(\d+)$/.exec(id);
   if (!match) throw new Error(`not a LibriSpeech utterance id: ${id}`);
   return { speaker: match[1]!, chapter: match[2]!, utterance: match[3]! };
