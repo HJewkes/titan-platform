@@ -32,7 +32,8 @@ describe("ClipSchema", () => {
   });
 
   it("rejects a clip with no licence", () => {
-    const { licence: _dropped, ...clip } = generatedClip();
+    const clip = generatedClip();
+    delete clip.licence;
 
     expect(ClipSchema.safeParse(clip).success).toBe(false);
   });
