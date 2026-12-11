@@ -325,6 +325,7 @@ graph TD
   perception --> speechG2p
   perception --> speechStt
   perception --> speechTts
+  perception --> speechVad
   perception --> speechVet
   retrievalEval --> appPaths
   retrievalEval --> embed

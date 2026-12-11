@@ -23,6 +23,18 @@ export interface OnlineRecognizer {
   getResult(stream: OnlineStream): { text: string };
 }
 
+const isRecognizer = (value: unknown): value is OnlineRecognizer =>
+  typeof value === "object" && value !== null && ["createStream", "isReady", "decode", "isEndpoint", "reset", "getResult"].every((name) => typeof Reflect.get(value, name) === "function");
+
+/** Builds the addon's `OnlineRecognizer` (CommonJS, loaded with `require`) and checks it has the methods the decoder drives. */
+export function createRecognizer(addon: unknown, config: Record<string, unknown>): OnlineRecognizer {
+  const Recognizer: unknown = typeof addon === "object" && addon !== null ? Reflect.get(addon, "OnlineRecognizer") : undefined;
+  if (typeof Recognizer !== "function") throw new Error("sherpa-onnx-node has no OnlineRecognizer");
+  const recognizer: unknown = Reflect.construct(Recognizer, [config]);
+  if (!isRecognizer(recognizer)) throw new Error("sherpa-onnx-node's OnlineRecognizer lacks the streaming methods");
+  return recognizer;
+}
+
 export const SherpaSttParams = z.object({
   /** A `bench/models.json` id whose archive holds a streaming transducer. */
   model: z.string().min(1),
@@ -176,6 +188,9 @@ export interface WorkerInit {
   /** One Int32 the worker sets to LOADED or LOAD_FAILED once the recogniser is built. */
   loaded: SharedArrayBuffer;
 }
+
+export const isWorkerInit = (value: unknown): value is WorkerInit =>
+  typeof value === "object" && value !== null && Reflect.get(value, "loaded") instanceof SharedArrayBuffer && typeof Reflect.get(value, "config") === "object";
 
 export const LOADED = 1;
 export const LOAD_FAILED = 2;

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Vad } from "@titan-design/speech-vad";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { defaultBenchDir } from "../../bench/rules.js";
 import { floatToInt16, segmenterOptions, sileroSegments, termAliases, termsPrompt } from "./stt-common.js";
 
@@ -50,7 +51,8 @@ describe("STT helpers", () => {
   });
 
   it("gives every STT row in bench/pipelines.json the same segmenter, so finalisation latencies compare", () => {
-    const rule = JSON.parse(readFileSync(join(defaultBenchDir(), "pipelines.json"), "utf8")) as { rows: { pipeline: string; params: Record<string, unknown> }[] };
+    const Rows = z.object({ rows: z.array(z.object({ pipeline: z.string(), params: z.record(z.string(), z.unknown()) })) });
+    const rule = Rows.parse(JSON.parse(readFileSync(join(defaultBenchDir(), "pipelines.json"), "utf8")));
     const segmenters = rule.rows.filter((r) => r.pipeline === "whisper-server" || r.params.endpoint === "segmenter").map((r) => segmenterOptions(r.params.segmenter));
 
     expect(segmenters.length).toBeGreaterThan(1);

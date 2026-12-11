@@ -2,21 +2,12 @@
 // blocks the replay's frame pacing on the main thread. Started by `startSherpaStt`.
 import { createRequire } from "node:module";
 import { parentPort, workerData } from "node:worker_threads";
-import { LOAD_FAILED, LOADED, sherpaDecoder, type FromWorker, type OnlineRecognizer, type ToWorker, type WorkerInit } from "./sherpa-stt.js";
-
-type RecognizerClass = new (config: Record<string, unknown>) => OnlineRecognizer;
-
-function recognizerClass(addon: unknown): RecognizerClass {
-  const found: unknown = typeof addon === "object" && addon !== null ? Reflect.get(addon, "OnlineRecognizer") : undefined;
-  if (typeof found !== "function") throw new Error("sherpa-onnx-node has no OnlineRecognizer");
-  return found as RecognizerClass;
-}
+import { createRecognizer, isWorkerInit, LOAD_FAILED, LOADED, sherpaDecoder, type FromWorker, type OnlineRecognizer, type ToWorker, type WorkerInit } from "./sherpa-stt.js";
 
 function load(init: WorkerInit): OnlineRecognizer {
   const flag = new Int32Array(init.loaded);
   try {
-    const Recognizer = recognizerClass(createRequire(import.meta.url)("sherpa-onnx-node"));
-    const recognizer = new Recognizer(init.config);
+    const recognizer = createRecognizer(createRequire(import.meta.url)("sherpa-onnx-node"), init.config);
     Atomics.store(flag, 0, LOADED);
     return recognizer;
   } catch (error) {
@@ -41,4 +32,4 @@ function serve(port: NonNullable<typeof parentPort>, init: WorkerInit): void {
   });
 }
 
-if (parentPort) serve(parentPort, workerData as WorkerInit);
+if (parentPort && isWorkerInit(workerData)) serve(parentPort, workerData);

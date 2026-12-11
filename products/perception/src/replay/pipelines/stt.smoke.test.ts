@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt, type OnlineRecognizer } from "./sherpa-stt.js";
+import { createRecognizer, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt } from "./sherpa-stt.js";
 import { pinnedModelPath, SAMPLE_RATE, sileroFactory, sttContext } from "./stt-common.js";
 import { serverTranscriber, startWhisperServer } from "./whisper-server.js";
 
@@ -32,8 +32,8 @@ describe.skipIf(!modelDir)("STT pipelines on real models", () => {
   it("sherpa-stt decodes the Nemotron archive's own test wav, with Silero v6.3 loaded in the same process", async () => {
     const params = SherpaSttParams.parse({ model: "nemotron-streaming-en-0.6b-560ms-int8", endpoint: "segmenter" });
     const dir = pinnedModelPath(params.model, ctx.modelDir, ctx.models);
-    const Recognizer = (createRequire(import.meta.url)("sherpa-onnx-node") as { OnlineRecognizer: new (c: Record<string, unknown>) => OnlineRecognizer }).OnlineRecognizer;
-    const client = inThreadClient(new Recognizer(recognizerConfig(dir, params)), { useEndpoint: false, tailPaddingSamples: 9600, sampleRate: SAMPLE_RATE });
+    const recognizer = createRecognizer(createRequire(import.meta.url)("sherpa-onnx-node"), recognizerConfig(dir, params));
+    const client = inThreadClient(recognizer, { useEndpoint: false, tailPaddingSamples: 9600, sampleRate: SAMPLE_RATE });
     const finals: string[] = [];
     const pipeline = sherpaStt(client, sileroFactory(ctx, {}))((kind, attrs) => kind === "final" && finals.push(String(attrs?.text)));
 

@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import type { PacedFrame, ReplayEventKind } from "@titan-design/media-replay";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SileroSegments } from "./stt-common.js";
@@ -9,7 +8,7 @@ const TERMS_PROMPT = "pnpm, launchd, SQLite";
 
 async function body(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(Buffer.from(chunk as Uint8Array));
+  for await (const chunk of req) if (Buffer.isBuffer(chunk)) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 
@@ -24,7 +23,9 @@ async function fakeServer(): Promise<{ url: string; forms: FormData[]; server: S
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, forms, server };
+  const address = server.address();
+  if (typeof address !== "object" || address === null) throw new Error("fake server has no port");
+  return { url: `http://127.0.0.1:${address.port}`, forms, server };
 }
 
 let open: Server | undefined;
