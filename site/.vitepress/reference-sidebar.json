@@ -166,10 +166,6 @@
         "link": "/reference/speech-tts"
       },
       {
-        "text": "speech-vad",
-        "link": "/reference/speech-vad"
-      },
-      {
         "text": "test-timing",
         "link": "/reference/test-timing"
       },
