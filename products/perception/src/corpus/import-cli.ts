@@ -2,10 +2,12 @@ import { CommanderError, type Command } from "commander";
 import type { Clip } from "@titan-design/media-replay";
 import { CORPUS_DIR_ENV, corpusRoot, defaultManifestPath, defaultSpecDir } from "../paths.js";
 import { EXIT_VERIFY, type CorpusCliDeps } from "./cli.js";
+import { importAmi } from "./import-ami.js";
 import { checkFreeDisk, mergeImport, type Fetch, type ImportDeps } from "./import-common.js";
 import { importDemand } from "./import-demand.js";
 import { importEsc10 } from "./import-esc10.js";
 import { importLibriSpeech } from "./import-librispeech.js";
+import { importLibriSpeechWhole } from "./import-ls-whole.js";
 import { importPulled, type PullRequest } from "./import-pulled.js";
 import { importSmartTurn } from "./import-smart-turn.js";
 import { loadPublicSpec, type PublicSpec } from "./import-spec.js";
@@ -32,6 +34,8 @@ const PUBLIC_IMPORTERS: Record<string, Importer> = {
   "smart-turn": async (spec, deps) => ({ clips: await importSmartTurn(spec.sources.smartTurn, deps), sets: [spec.sources.smartTurn.set] }),
   demand: async (spec, deps) => ({ clips: await importDemand(spec.sources.demand, deps), sets: [spec.sources.demand.set] }),
   esc10: async (spec, deps) => ({ clips: await importEsc10(spec.sources.esc10, deps), sets: [spec.sources.esc10.set] }),
+  "librispeech-whole": (spec, deps) => importLibriSpeechWhole(spec.sources.librispeech, deps),
+  ami: async (spec, deps) => ({ clips: await importAmi(spec.sources.ami, deps), sets: [spec.sources.ami.meetSet, spec.sources.ami.turnsSet] }),
 };
 
 const withPathOptions = (command: Command): Command =>

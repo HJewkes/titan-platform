@@ -6,7 +6,7 @@ and on what day each licence was read; each manifest row carries its own `licenc
 
 ## Attributions (CC BY sources)
 
-- **LibriSpeech ASR corpus** (sets `ls-read`, `ls-others`): OpenSLR resource SLR12,
+- **LibriSpeech ASR corpus** (sets `ls-read`, `ls-others`, `ls-dev-full`): OpenSLR resource SLR12,
   https://www.openslr.org/12/, licensed CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Changed: utterances selected, flac converted to
   16 kHz mono WAV.
@@ -14,6 +14,11 @@ and on what day each licence was read; each manifest row carries its own `licenc
   Face at revision `22b4ec796d222da74beac14245603fba7653ac3f`, licensed CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Changed: English human recordings selected,
   converted to 16 kHz mono WAV.
+- **AMI Meeting Corpus** (sets `ami-meet`, `ami-turns`): https://groups.inf.ed.ac.uk/ami/corpus/,
+  licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), as its licence page
+  (https://groups.inf.ed.ac.uk/ami/corpus/license.shtml) read on 2026-12-11. Changed: headset mixes
+  of two meetings converted to 16 kHz mono WAV and cut into windows; turn labels derived from the
+  manual word annotations (`ami_public_manual_1.6.2`). Local testing.
 - **ESC-10** (set `noise-esc10`): the ESC-10 subset of ESC-50, https://github.com/karolpiczak/ESC-50,
   licensed CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Changed: six clips per class
   joined into a 30 s bed and converted to 16 kHz mono WAV. Each bed's manifest row lists the

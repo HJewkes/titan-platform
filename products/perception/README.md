@@ -12,7 +12,7 @@ per-user cache (`appDirs("perception").cache` + `/corpus`).
 
 | Rule file | Holds |
 | --- | --- |
-| `scripts.json` | 20 plain and 20 technical utterances, and 20 turn scripts of 2 to 4 phrases |
+| `scripts.json` | 20 plain and 20 technical utterances, 20 turn scripts of 2 to 4 phrases, and the keyword block: wake phrases, 10 carriers, 10 near misses |
 | `terms.json` | each technical term: written form, spoken reading (a `[word](/misaki phonemes/)` override is allowed), recogniser aliases |
 | `voices.json` | voices, the engine that speaks each, and which sets each voices |
 | `pauses.json` | mid-turn gaps, lead-in and trailing silence |
@@ -28,6 +28,12 @@ Generated sets (`core` is all of them):
 | `gen-noise` | the noise beds, then every technical utterance in the mix voice under each bed at each SNR |
 | `gen-quiet` | long clips with no speech, labelled `addressed: false` |
 | `gen-video` | ffmpeg `lavfi` scenes labelled with `motion_start` and `settle` events |
+| `gen-keyword` | each carrier once per wake phrase and once bare, then each near miss, in every `gen-keyword` voice; each clip also under every noise bed at the keyword SNR |
+
+`gen-keyword` speaks the wake phrase and the carrier separately and joins them with `gapMs` of silence,
+so the phrase's `keyword` event (`t_us` its first sample, `attrs.phrase` the exact phrase,
+`attrs.t1_us` its last) comes from sample counts. Carriers with or without a phrase are
+`addressed: true`; near misses are `addressed: false` with no event.
 
 ## Commands
 
@@ -97,6 +103,8 @@ for every set it wrote.
 ```sh
 titan-perception corpus import librispeech   # ls-read (test-clean) and ls-others (dev-clean, addressed: false)
 titan-perception corpus import smart-turn    # st-eot: clip-level endpoint labels only, no transcript
+titan-perception corpus import librispeech-whole  # ls-dev-full: every dev-clean utterance, addressed: false
+titan-perception corpus import ami           # ami-meet (whole headset mixes) and ami-turns (turn windows)
 titan-perception corpus import esc10         # noise-esc10: 30 s chainsaw, helicopter and rain beds
 titan-perception corpus import demand        # noise-demand: refuses while public.json marks it blocked
 titan-perception corpus import pulled --url <url> --start 1:05 --end 1:35 --name <name> [--set video-pulled] [--kind av|audio]
@@ -106,7 +114,10 @@ titan-perception corpus import pulled --url <url> --start 1:05 --end 1:35 --name
 | --- | --- | --- |
 | `ls-read` | LibriSpeech test-clean, 60 utterances | transcript, speaker |
 | `ls-others` | LibriSpeech dev-clean, 150 utterances | transcript, speaker, `addressed: false` |
+| `ls-dev-full` | LibriSpeech dev-clean, all 2,703 utterances | transcript, speaker, `addressed: false` |
 | `st-eot` | Smart Turn v3.1 test set, English human rows, 100 per endpoint value | `endpoint` |
+| `ami-meet` | AMI headset mixes of the meetings public.json names, whole | `addressed: false` |
+| `ami-turns` | the same mixes cut into windows of at most 60 s | turns from word timings, `addressed: false` |
 | `noise-esc10` | ESC-10, six clips per class joined | noise class, `addressed: false` |
 | `noise-demand` | DEMAND 16 kHz, one channel per environment | noise class, `addressed: false` |
 
@@ -120,5 +131,11 @@ titan-perception corpus import pulled --url <url> --start 1:05 --end 1:35 --name
 - **Pulled** clips need `yt-dlp`, which is not installed; installing it is an owner step, and the
   command exits with a message saying so. A pulled row has `source.local: true` and empty labels,
   written by hand from the cut.
-- `corpus verify --set` knows only the generated sets; the import command's own verify lines cover
-  the imported ones.
+- `corpus verify --set` (and `push`, `fetch`) take a generated set or any set the manifest holds;
+  `corpus build` takes only generated sets.
+- **AMI** turn labels are a heuristic over the manual word annotations: words from every channel
+  join into spans wherever the silence between them is under `minGapMs` (300 ms). A span ends in
+  `pause` when the same speaker opens the next span, else `complete`. A quick handover or overlap
+  stays inside one span, since no silence there gives a detector anything to decide. Windows hold
+  whole spans, open `leadMs` before the first word and close before the next span or `maxTailMs`
+  after the last word, whichever comes first. Score `ami-turns` beside `st-eot`, never pooled.
