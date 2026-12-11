@@ -85,3 +85,40 @@ is over 5 ms is flagged **not real-time**: its latencies measured the machine, n
 Video clips are decoded by an ffmpeg child to 320x180 grey frames with `t_us` from each frame's PTS
 (`src/replay/frame-source.ts`). It is product-side and small on purpose until a low-tier raw-frame
 iterator exists.
+
+## Imports
+
+Public datasets and pulled clips come in through `corpus import`. `corpus/spec/public.json` names
+each source: what to pick, the pinned revision or archive size, and its licence as read (where and
+on what day). `corpus/LICENSES.md` holds the attributions and says which sets are local testing
+only. Each import writes its rows into the manifest (sorted by id), then prints a PASS or FAIL line
+for every set it wrote.
+
+```sh
+titan-perception corpus import librispeech   # ls-read (test-clean) and ls-others (dev-clean, addressed: false)
+titan-perception corpus import smart-turn    # st-eot: clip-level endpoint labels only, no transcript
+titan-perception corpus import esc10         # noise-esc10: 30 s chainsaw, helicopter and rain beds
+titan-perception corpus import demand        # noise-demand: refuses while public.json marks it blocked
+titan-perception corpus import pulled --url <url> --start 1:05 --end 1:35 --name <name> [--set video-pulled] [--kind av|audio]
+```
+
+| Set | Source | Labels |
+| --- | --- | --- |
+| `ls-read` | LibriSpeech test-clean, 60 utterances | transcript, speaker |
+| `ls-others` | LibriSpeech dev-clean, 150 utterances | transcript, speaker, `addressed: false` |
+| `st-eot` | Smart Turn v3.1 test set, English human rows, 100 per endpoint value | `endpoint` |
+| `noise-esc10` | ESC-10, six clips per class joined | noise class, `addressed: false` |
+| `noise-demand` | DEMAND 16 kHz, one channel per environment | noise class, `addressed: false` |
+
+- Downloads go to `<root>/raw/`. The two LibriSpeech archives are kept for re-imports; every other
+  download is deleted once cut. Requests carry a generic user agent and nothing else.
+- An import refuses to start when the corpus disk has less than `diskFloorGB` free.
+- **Smart Turn** rows are picked through the Hugging Face datasets-server `filter` endpoint. The
+  server serves only the dataset head, so the import stops if an asset URL names a revision other
+  than the pinned one. Fallback, not built: download the parquet shards of the pinned revision and
+  read the `audio`, `language`, `synthetic` and `endpoint_bool` columns with a parquet reader.
+- **Pulled** clips need `yt-dlp`, which is not installed; installing it is an owner step, and the
+  command exits with a message saying so. A pulled row has `source.local: true` and empty labels,
+  written by hand from the cut.
+- `corpus verify --set` knows only the generated sets; the import command's own verify lines cover
+  the imported ones.

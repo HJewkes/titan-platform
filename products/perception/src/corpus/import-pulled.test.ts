@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { runCli } from "../cli.js";
 import type { CommandRunner } from "./command.js";
 import { tempRoot } from "./fixtures.test-helpers.js";
 import type { Fetch } from "./import-common.js";
@@ -35,5 +38,20 @@ describe("trimArgs", () => {
 
     expect(args.join(" ")).toContain("-ss 1:05 -to 75.5");
     expect(args.join(" ")).toContain("-ac 1 -ar 16000 -c:a pcm_s16le");
+  });
+});
+
+describe("corpus import pulled", () => {
+  it("exits non-zero with the yt-dlp message and leaves the manifest unwritten", async () => {
+    const errors: string[] = [];
+    const manifest = join(tempRoot(), "manifest.json");
+    const deps = { write: () => undefined, run: missingYtDlp, speechSteps: () => Promise.reject(new Error("unused")), env: {}, fetch: noFetch, freeBytes: () => Promise.resolve(1e12) };
+    const argv = ["corpus", "import", "pulled", "--url", req.url, "--start", "0", "--end", "5", "--name", "bench-1", "--manifest", manifest, "--root", tempRoot()];
+
+    const code = await runCli(argv, () => undefined, (e) => errors.push(e), deps);
+
+    expect(code).toBe(1);
+    expect(errors).toEqual([YT_DLP_MISSING]);
+    expect(existsSync(manifest)).toBe(false);
   });
 });
