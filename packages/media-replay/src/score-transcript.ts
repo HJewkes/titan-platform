@@ -29,7 +29,7 @@ export function transcriptLatency(clip: Clip, events: readonly ReplayEvent[]): T
   const last = turns.at(-1);
   if (!first || !last) return undefined;
   const firstPartialMs = sinceFrameMs(events, events.find((e) => e.kind === "partial"), first.t0_us);
-  const finalMs = sinceFrameMs(events, events.findLast((e) => e.kind === "final"), last.t1_us);
+  const finalMs = sinceFrameMs(events, [...events].reverse().find((e) => e.kind === "final"), last.t1_us);
   if (firstPartialMs === undefined && finalMs === undefined) return undefined;
   return { ...(firstPartialMs === undefined ? {} : { firstPartialMs }), ...(finalMs === undefined ? {} : { finalMs }) };
 }
