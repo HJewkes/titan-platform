@@ -972,8 +972,9 @@ You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM i
 
 Key exports:
 
-- `silero-v4`: `createSileroVad`, `VAD_FRAME_SAMPLES`, `Vad`
+- `silero-v4`: `VAD_FRAME_SAMPLES`, `Vad`
 - `segmenter`: `SpeechSegmenter`, `SegmenterOpts`
+- `index`: `SileroVadOpts`, `createSileroVad`
 
 <a id="cap-test-timing"></a>
 

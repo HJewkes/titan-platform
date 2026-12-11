@@ -12,13 +12,15 @@ graph takes a recurrent state that the caller must thread from one call to the n
 probability stream still has to be cut into utterances without clipping onsets or closing on
 every short pause.
 
-`speech-vad` adds a Silero v4 session that owns that state, and a pure segmenter that turns
-the probability stream into one PCM buffer per utterance.
+`speech-vad` adds Silero v4 and v6.3 sessions that own that state (and, for v6.3, the audio
+context carried between frames), and a pure segmenter that turns the probability stream into
+one PCM buffer per utterance.
 
 ## When to reach for it
 
 - You have 16 kHz mono int16 PCM and want a speech probability per 512-sample (32 ms) frame:
   `createSileroVad({ modelPath })`, then `await vad.process(frame)` for each frame in order.
+  Pass `version: "v6"` when `modelPath` holds the Silero v6.3 graph; the default is v4.
 - You want utterances from those probabilities: `new SpeechSegmenter(opts)`, then
   `push(prob, framePcm)` per frame; it returns the finished utterance on the frame that closes
   it, else `null`. `flush()` closes an open one.
@@ -49,6 +51,19 @@ for (let off = 0; off + VAD_FRAME_SAMPLES <= pcm.length; off += VAD_FRAME_SAMPLE
 - int16 samples are divided by 32768.
 - `process` rejects a frame that is not exactly `VAD_FRAME_SAMPLES` (512) long.
 
+### v6.3 (`version: "v6"`)
+
+- Model contract (Silero v6.3, read from the upstream `OnnxWrapper` at tag `v6.3` and the
+  graph itself): inputs `input` float32 `[1,576]`, `state` float32 `[2,1,128]`, `sr` int64
+  scalar 16000; outputs `output` `[1,1]` and `stateN` `[2,1,128]`.
+- The 576 samples are the last 64 samples of the previous model input followed by the 512 of
+  this frame. That 64-sample context is what lets the graph see across frame boundaries: a
+  session that drops it still runs and still returns probabilities, just worse ones.
+- Each call feeds the previous `stateN` back in as `state`; `reset()` zeroes both the state and
+  the context.
+- The segmenter defaults were set for v4. v6.3 is reported to be slightly stricter at the same
+  threshold, so its thresholds are a bench question, not a changed default.
+
 ## Segmenter defaults
 
 | Option | Default | Meaning |
@@ -66,8 +81,8 @@ The emitted buffer is pre-roll plus speech, with the trailing hangover silence t
 ## What it deliberately does not do
 
 - It ships and fetches no model. The caller resolves `modelPath`.
-- It has no Silero v5 or later session yet; those graphs take a different state shape and a
-  carried audio context.
+- It supports Silero at 16 kHz only; the v6.3 graph also takes 8 kHz (256-sample frames, 32
+  samples of context), which no caller needs yet.
 - It reads no microphone and resamples nothing.
 
 ## Gotchas
@@ -78,7 +93,7 @@ The emitted buffer is pre-roll plus speech, with the trailing hangover silence t
   `createSileroVad`. A missing model or binary surfaces there, and a failed load is cached: a
   later call rejects with the same error.
 - Two vitest thread workers loading `onnxruntime-node` at the same time abort the process, so
-  the real-model smoke checks live in one file.
+  the real-model smoke checks for both versions live in one file, `silero-v4.smoke.test.ts`.
 
 ## Where it came from
 
