@@ -11,12 +11,16 @@ const spoken = (t_us: number, phrase: string) => ({ t_us, kind: "keyword", attrs
 const options = { windowUs: 500_000, durationUs: HOUR_US };
 
 describe("keywordScore", () => {
-  it("counts a wake for the labelled phrase as a hit and one for another phrase at that time as a false accept", () => {
-    const events = [wake(1_100_000, "hey bench"), wake(1_100_000, "hey coach")];
+  it("counts a wake for the labelled phrase 100 ms later as a hit", () => {
+    const score = keywordScore([spoken(1_000_000, "hey coach")], [wake(1_100_000, "hey coach")], options);
 
-    const score = keywordScore([spoken(1_000_000, "hey coach")], events, options);
+    expect(score).toEqual({ spoken: 1, hits: 1, falseAccepts: 0, hours: 1, falseAcceptsPerHour: 0 });
+  });
 
-    expect(score).toEqual({ spoken: 1, hits: 1, falseAccepts: 1, hours: 1, falseAcceptsPerHour: 1 });
+  it("counts a wake for a different phrase at the same time as a false accept", () => {
+    const score = keywordScore([spoken(1_000_000, "hey coach")], [wake(1_100_000, "hey bench")], options);
+
+    expect(score).toEqual({ spoken: 1, hits: 0, falseAccepts: 1, hours: 1, falseAcceptsPerHour: 1 });
   });
 
   it("counts a wake outside the window as a false accept", () => {
