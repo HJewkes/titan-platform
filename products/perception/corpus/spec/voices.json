@@ -1,0 +1,27 @@
+{
+  "$comment": "engine names a speech step. sets lists the voices each generated speech set is voiced in. The macOS voice is unconfirmed: check it against `say -v '?'` on the Mac.",
+  "voices": [
+    {
+      "id": "af_heart",
+      "engine": "kokoro",
+      "speed": 1,
+      "licence": { "spdx": "Apache-2.0", "url": "https://huggingface.co/hexgrad/Kokoro-82M", "readOn": "2026-12-10", "attribution": "Kokoro-82M voice; licence of record not yet re-read" }
+    },
+    {
+      "id": "am_michael",
+      "engine": "kokoro",
+      "speed": 1,
+      "licence": { "spdx": "Apache-2.0", "url": "https://huggingface.co/hexgrad/Kokoro-82M", "readOn": "2026-12-10", "attribution": "Kokoro-82M voice; licence of record not yet re-read" }
+    },
+    {
+      "id": "Samantha",
+      "engine": "say",
+      "speed": 1,
+      "licence": { "spdx": "LicenseRef-macos-system-voice", "readOn": "2026-12-10", "attribution": "macOS system voice; local test input only" }
+    }
+  ],
+  "sets": {
+    "gen-tech": ["af_heart", "am_michael", "Samantha"],
+    "gen-turns": ["af_heart", "am_michael"]
+  }
+}

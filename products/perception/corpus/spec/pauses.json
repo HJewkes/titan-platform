@@ -1,0 +1,6 @@
+{
+  "$comment": "Mid-turn gaps rotate through gapsMs by phrase position. Every speech clip gets leadingMs of silence before it and trailingMs after it.",
+  "gapsMs": [300, 600, 900, 1200],
+  "leadingMs": 300,
+  "trailingMs": 1500
+}

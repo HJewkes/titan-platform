@@ -97,7 +97,8 @@
           "products/corpus-query",
           "products/yt-scout",
           "products/fleet-panel",
-          "apps/docs"
+          "apps/docs",
+          "products/perception"
         ]
       },
       "layers": [
@@ -190,7 +191,8 @@
           "products/corpus-query",
           "products/yt-scout",
           "products/fleet-panel",
-          "apps/docs"
+          "apps/docs",
+          "products/perception"
         ]
       ]
     },
@@ -315,6 +317,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/session-miner->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/session-miner/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:products/retrieval-eval->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -433,6 +445,16 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "products/retrieval-eval/**",
       "to": "apps/docs/**"
+    },
+    {
+      "id": "product-isolation:products/retrieval-eval->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/retrieval-eval/**",
+      "to": "products/perception/**"
     },
     {
       "id": "product-isolation:apps/codewatch->products/session-miner",
@@ -555,6 +577,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:apps/codewatch->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "apps/codewatch/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:products/factory->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -673,6 +705,16 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "products/factory/**",
       "to": "apps/docs/**"
+    },
+    {
+      "id": "product-isolation:products/factory->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/factory/**",
+      "to": "products/perception/**"
     },
     {
       "id": "product-isolation:products/evals->products/session-miner",
@@ -795,6 +837,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/evals->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/evals/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:apps/console->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -913,6 +965,16 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "apps/console/**",
       "to": "apps/docs/**"
+    },
+    {
+      "id": "product-isolation:apps/console->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "apps/console/**",
+      "to": "products/perception/**"
     },
     {
       "id": "product-isolation:products/titan->products/session-miner",
@@ -1035,6 +1097,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/titan->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/titan/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:products/explainer->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -1153,6 +1225,16 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "products/explainer/**",
       "to": "apps/docs/**"
+    },
+    {
+      "id": "product-isolation:products/explainer->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/explainer/**",
+      "to": "products/perception/**"
     },
     {
       "id": "product-isolation:products/active-work->products/session-miner",
@@ -1275,6 +1357,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/active-work->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/active-work/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:products/corpus-query->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -1393,6 +1485,16 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "products/corpus-query/**",
       "to": "apps/docs/**"
+    },
+    {
+      "id": "product-isolation:products/corpus-query->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/corpus-query/**",
+      "to": "products/perception/**"
     },
     {
       "id": "product-isolation:products/yt-scout->products/session-miner",
@@ -1515,6 +1617,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/yt-scout->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/yt-scout/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:products/fleet-panel->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -1635,6 +1747,16 @@
       "to": "apps/docs/**"
     },
     {
+      "id": "product-isolation:products/fleet-panel->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/fleet-panel/**",
+      "to": "products/perception/**"
+    },
+    {
       "id": "product-isolation:apps/docs->products/session-miner",
       "type": "forbid-import",
       "$classes": [
@@ -1753,6 +1875,146 @@
       "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
       "from": "apps/docs/**",
       "to": "products/fleet-panel/**"
+    },
+    {
+      "id": "product-isolation:apps/docs->products/perception",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "apps/docs/**",
+      "to": "products/perception/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/session-miner",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/session-miner/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/retrieval-eval",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/retrieval-eval/**"
+    },
+    {
+      "id": "product-isolation:products/perception->apps/codewatch",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "apps/codewatch/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/factory",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/factory/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/evals",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/evals/**"
+    },
+    {
+      "id": "product-isolation:products/perception->apps/console",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "apps/console/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/titan",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/titan/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/explainer",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/explainer/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/active-work",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/active-work/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/corpus-query",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/corpus-query/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/yt-scout",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/yt-scout/**"
+    },
+    {
+      "id": "product-isolation:products/perception->products/fleet-panel",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "products/fleet-panel/**"
+    },
+    {
+      "id": "product-isolation:products/perception->apps/docs",
+      "type": "forbid-import",
+      "$classes": [
+        "other:import-boundary"
+      ],
+      "$comment": "Products talk over a CLI, loopback HTTP or MCP. Move the shared code to a package.",
+      "from": "products/perception/**",
+      "to": "apps/docs/**"
     },
     {
       "id": "code-graph-history-seam",

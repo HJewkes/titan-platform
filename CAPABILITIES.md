@@ -92,6 +92,7 @@ Before adding code:
 | [`explainer`](#cap-explainer) | product | You are building a step of the explainer video pipeline and need its file contracts or its pure helpers. |
 | [`factory`](#cap-factory) | product | You want code, not a coordinating agent, to own a software workflow's transitions, retries, human gates and evidence, and to resume it after a crash. |
 | [`fleet-panel`](#cap-fleet-panel) | product | You want to watch the agent-chat fleet from inside Claude Code: a docked pane of running |
+| [`perception`](#cap-perception) | product | You need the perception test corpus: generated speech, turn, noise, quiet and box-motion video clips with exact labels, built from rule files under `corpus/spec/` and stored by sha256 (`titan-perception corpus build\|verify\|push\|fetch`). |
 | [`retrieval-eval`](#cap-retrieval-eval) | product | You change retrieval behaviour and need recall measured before and after, against the `active-work-search` row, today's shipped ranker. |
 | [`session-miner`](#cap-session-miner) | product | You want a working end-to-end example of the DAG, or to index and search your own Claude Code transcripts from a checkout. |
 | [`titan`](#cap-titan) | product | You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. |
@@ -1771,6 +1772,21 @@ Key exports:
 - `view-model`: `fleetView`
 - `feed`: `Feed`, `ReconcileSchedule`
 - More in `products/fleet-panel/src/index.ts`
+
+<a id="cap-perception"></a>
+
+### `perception`
+
+Tier product, private, `products/perception`. Perception test corpus: generated clips, a content-addressed store and the replay bench
+
+**Use this when:**
+
+You need the perception test corpus: generated speech, turn, noise, quiet and box-motion video clips with exact labels, built from rule files under `corpus/spec/` and stored by sha256 (`titan-perception corpus build|verify|push|fetch`). The manifest and clip schemas, the blob store and the SNR and gap DSP are `media-replay`; text to speech is `speech-tts`.
+
+Key exports:
+
+- `cli`: `runCli`
+- `paths`: `corpusRoot`, `CORPUS_DIR_ENV`
 
 <a id="cap-retrieval-eval"></a>
 

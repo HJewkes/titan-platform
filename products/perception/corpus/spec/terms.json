@@ -1,0 +1,29 @@
+{
+  "$comment": "written: the form in a transcript. spoken: the text the voice is given in its place; a [word](/misaki phonemes/) override is spoken by Kokoro and read as the bare word by say. aliases: forms a recogniser may print, scored by termRecall.",
+  "terms": [
+    { "term": "pnpm", "written": "pnpm", "spoken": "p n p m", "aliases": ["pnpm", "p n p m", "pnp m", "p npm"] },
+    { "term": "launchd", "written": "launchd", "spoken": "launch d", "aliases": ["launchd", "launch d", "launch dee"] },
+    { "term": "systemd", "written": "systemd", "spoken": "system d", "aliases": ["systemd", "system d", "system dee"] },
+    { "term": "SQLite", "written": "SQLite", "spoken": "sequel light", "aliases": ["sqlite", "sequel light", "sequel lite", "s q lite", "s q light"] },
+    { "term": "FTS5", "written": "FTS5", "spoken": "f t s five", "aliases": ["fts5", "fts 5", "f t s 5", "f t s five", "fts five"] },
+    { "term": "zod", "written": "zod", "spoken": "zod", "aliases": ["zod", "zodd", "sod"] },
+    { "term": "vitest", "written": "vitest", "spoken": "vee test", "aliases": ["vitest", "vee test", "v test", "vite test"] },
+    { "term": "tsup", "written": "tsup", "spoken": "t s up", "aliases": ["tsup", "t s up", "ts up", "tea sup"] },
+    { "term": "onnxruntime", "written": "onnxruntime", "spoken": "onyx runtime", "aliases": ["onnxruntime", "onnx runtime", "onyx runtime", "onnx run time", "onyx run time"] },
+    { "term": "Kokoro", "written": "Kokoro", "spoken": "coco roe", "aliases": ["kokoro", "coco roe", "coco row", "cocoro"] },
+    { "term": "Whisper", "written": "Whisper", "spoken": "whisper", "aliases": ["whisper"] },
+    { "term": "wav2vec2", "written": "wav2vec2", "spoken": "wave to [vec](/vˈɛk/) two", "aliases": ["wav2vec2", "wav2vec 2", "wave to vec two", "wave to vec 2", "wave2vec2", "wave2vec 2"] },
+    { "term": "ffmpeg", "written": "ffmpeg", "spoken": "f f m peg", "aliases": ["ffmpeg", "f f m peg", "ff mpeg", "f f mpeg", "ff m peg"] },
+    { "term": "changeset", "written": "changeset", "spoken": "change set", "aliases": ["changeset", "change set"] },
+    { "term": "worktree", "written": "worktree", "spoken": "work tree", "aliases": ["worktree", "work tree"] },
+    { "term": "hono", "written": "hono", "spoken": "hoe no", "aliases": ["hono", "hoe no", "hono's"] },
+    { "term": "MCP", "written": "MCP", "spoken": "M C P", "aliases": ["mcp", "m c p"] },
+    { "term": "SSE", "written": "SSE", "spoken": "S S E", "aliases": ["sse", "s s e"] },
+    { "term": "daemon", "written": "daemon", "spoken": "daemon", "aliases": ["daemon", "demon"] },
+    { "term": "misaki", "written": "misaki", "spoken": "me socky", "aliases": ["misaki", "me socky", "misa ki", "me saki"] },
+    { "term": "Playwright", "written": "Playwright", "spoken": "playwright", "aliases": ["playwright", "play right", "play write"] },
+    { "term": "transformers.js", "written": "transformers.js", "spoken": "transformers dot j s", "aliases": ["transformers.js", "transformers js", "transformers dot js", "transformers dot j s"] },
+    { "term": "CUDA", "written": "CUDA", "spoken": "coo da", "aliases": ["cuda", "cooda", "kuda", "coulda"] },
+    { "term": "Silero", "written": "Silero", "spoken": "sill air oh", "aliases": ["silero", "sillero", "cilero", "sill air oh"] }
+  ]
+}

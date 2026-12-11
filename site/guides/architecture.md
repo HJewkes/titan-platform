@@ -102,6 +102,7 @@ graph TD
     explainer["explainer"]
     factory["factory"]
     fleetPanel["fleet-panel"]
+    perception["perception"]
     retrievalEval["retrieval-eval"]
     sessionMiner["session-miner"]
     titan["titan"]
@@ -317,6 +318,12 @@ graph TD
   factory --> worktree
   fleetPanel --> anthropicAccount
   fleetPanel --> rpcProtocol
+  perception --> appPaths
+  perception --> mediaReplay
+  perception --> speechG2p
+  perception --> speechStt
+  perception --> speechTts
+  perception --> speechVet
   retrievalEval --> appPaths
   retrievalEval --> embed
   retrievalEval --> evidence
@@ -431,7 +438,7 @@ those live in the separate `@titan-design/react-ui` design system.
 command definitions — and gets everything else from the tiers.
 
 <!-- generated:arch-products start -->
-The `product` tier holds thirteen units: `active-work`, `corpus-query`, `evals`, `explainer`, `factory`, `fleet-panel`, `retrieval-eval`, `session-miner`, `titan`, `yt-scout`, and the `codewatch`, `console`, and `docs` apps.
+The `product` tier holds fourteen units: `active-work`, `corpus-query`, `evals`, `explainer`, `factory`, `fleet-panel`, `perception`, `retrieval-eval`, `session-miner`, `titan`, `yt-scout`, and the `codewatch`, `console`, and `docs` apps.
 <!-- generated:arch-products end -->
 
 The usage guides are under [Guides](/guides/#running-the-products).

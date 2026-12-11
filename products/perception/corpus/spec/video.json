@@ -1,0 +1,13 @@
+{
+  "$comment": "A static background with a box that moves only inside each move's window; every move is labelled motion_start at t0 and settle at t1.",
+  "clips": [
+    { "id": "v1", "width": 320, "height": 180, "fps": 30, "seconds": 30, "box": 24, "start": [40, 78],
+      "moves": [{ "t0Ms": 5000, "t1Ms": 7000, "to": [256, 78] }, { "t0Ms": 18000, "t1Ms": 19500, "to": [40, 78] }] },
+    { "id": "v2", "width": 320, "height": 180, "fps": 30, "seconds": 30, "box": 24, "start": [148, 20],
+      "moves": [{ "t0Ms": 3000, "t1Ms": 3600, "to": [148, 136] }, { "t0Ms": 12000, "t1Ms": 15000, "to": [20, 136] }, { "t0Ms": 24000, "t1Ms": 24900, "to": [148, 20] }] },
+    { "id": "v3", "width": 1280, "height": 720, "fps": 30, "seconds": 30, "box": 96, "start": [160, 312],
+      "moves": [{ "t0Ms": 8000, "t1Ms": 10000, "to": [1024, 312] }] },
+    { "id": "v4", "width": 1280, "height": 720, "fps": 30, "seconds": 30, "box": 96, "start": [592, 80],
+      "moves": [{ "t0Ms": 4000, "t1Ms": 4500, "to": [592, 544] }, { "t0Ms": 14000, "t1Ms": 17000, "to": [80, 544] }, { "t0Ms": 22000, "t1Ms": 22300, "to": [592, 80] }] }
+  ]
+}
