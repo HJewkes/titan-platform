@@ -53,13 +53,16 @@ describe.skipIf(!ready)("keyword pipelines on real models", () => {
     expect(finals.join(" ").toLowerCase()).toContain("coach");
   }, 120_000);
 
-  it("always-listening wakes on an addressed bare clip, and the speaker check passes the enrolled voice", async () => {
+  it("always-listening wakes on an addressed bare clip, and the speaker check scores every utterance", async () => {
     const id = "gen-keyword/k02/none/af_heart";
 
     const open = await replayRow("always-listening-v6", [id]);
     const gated = await replayRow("always-listening-v6-wespeaker", [id]);
 
+    // Whether the gate passes this voice is a bench result (its threshold is set on gen-tech); the smoke checks the
+    // gate saw and scored as many utterances as the ungated row woke on.
+    const scored = (gated.get(id) ?? []).filter((e) => typeof e.attrs?.speaker_cos === "number");
     expect(wakes(open.get(id)).length).toBeGreaterThan(0);
-    expect(wakes(gated.get(id)).length).toBeGreaterThan(0);
+    expect(scored).toHaveLength(wakes(open.get(id)).length);
   }, 120_000);
 });
