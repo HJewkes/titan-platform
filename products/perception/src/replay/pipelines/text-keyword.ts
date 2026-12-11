@@ -10,7 +10,7 @@ import { lazyVad, vadSegments, VadParams } from "./always-listening.js";
 import { keywordPhrases } from "./kws.js";
 
 /** Text for one closed utterance; batch, so the whole segment is in hand. */
-export type Transcribe = (samples: Float32Array) => Promise<string>;
+type Transcribe = (samples: Float32Array) => Promise<string>;
 
 const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const normalize = (text: string): string =>
@@ -37,7 +37,7 @@ export function textKeyword(vad: () => Promise<Vad>, segmenter: SegmenterOpts, t
     });
 }
 
-export interface WhisperCliOptions {
+interface WhisperCliOptions {
   binary: string;
   model: string;
   threads?: number;
@@ -47,7 +47,7 @@ export interface WhisperCliOptions {
  * One `whisper-cli` process per utterance, the cold path the baseline listener pays. Kept minimal on purpose: fold it into
  * the STT slice's whisper helper once both are on main.
  */
-export function whisperCli(options: WhisperCliOptions): { transcribe: Transcribe; childPids: () => readonly number[] } {
+function whisperCli(options: WhisperCliOptions): { transcribe: Transcribe; childPids: () => readonly number[] } {
   const running = new Set<number>();
   const transcribe: Transcribe = async (samples) => {
     const dir = await mkdtemp(join(tmpdir(), "text-keyword-"));

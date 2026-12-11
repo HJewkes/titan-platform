@@ -7,7 +7,7 @@ import { z } from "zod";
 const SAMPLE_RATE = 16_000;
 
 /** The ported baseline segmenter's knobs, as a params row sets them; unset ones keep its defaults. */
-export const SegmenterParams = z
+const SegmenterParams = z
   .object({
     enterThreshold: z.number().optional(),
     exitThreshold: z.number().optional(),

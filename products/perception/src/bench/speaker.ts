@@ -30,7 +30,7 @@ const SpeakerRow = z.object({
 });
 
 export const SpeakerRule = z.object({ rows: z.array(SpeakerRow) });
-export type SpeakerRow = z.infer<typeof SpeakerRow>;
+type SpeakerRow = z.infer<typeof SpeakerRow>;
 
 /** One enrolled speaker's trial: who enrols, which of their clips are held out, and which clips are others. */
 interface Trial {
@@ -89,7 +89,7 @@ export function equalErrorRate(targets: readonly number[], impostors: readonly n
   return best.eer;
 }
 
-export interface SpeakerResult {
+interface SpeakerResult {
   speaker: string;
   enrolled: number;
   targets: number;
@@ -126,7 +126,7 @@ async function scoreTrial(trial: Trial, row: SpeakerRow, embed: Embed): Promise<
 }
 
 /** Embeds each clip once, however many trials use it. */
-export function cachedEmbed(embed: Embed): Embed {
+function cachedEmbed(embed: Embed): Embed {
   const cache = new Map<string, Promise<Float32Array>>();
   return (clip) => {
     const hit = cache.get(clip.id) ?? embed(clip);
@@ -135,7 +135,7 @@ export function cachedEmbed(embed: Embed): Embed {
   };
 }
 
-export interface SpeakerSummary {
+interface SpeakerSummary {
   row: string;
   label: string;
   speakers: SpeakerResult[];
@@ -164,7 +164,7 @@ export async function speakerBench(clips: readonly Clip[], row: SpeakerRow, embe
 
 const pct = (x: number): string => `${(100 * x).toFixed(1)}%`;
 
-export function speakerMarkdown(summaries: readonly SpeakerSummary[]): string {
+function speakerMarkdown(summaries: readonly SpeakerSummary[]): string {
   const head = "| Row | Speakers | Held-out targets | Impostor trials | Rejected at 95% acceptance | Mean EER |\n| --- | --- | --- | --- | --- | --- |";
   const lines = summaries.map((s) => `| ${s.row}: ${s.label} | ${s.speakers.length} | ${s.targetTrials} | ${s.impostorTrials} | ${pct(s.rejection)} | ${pct(s.meanEer)} |`);
   return [head, ...lines].join("\n");
