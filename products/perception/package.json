@@ -44,6 +44,7 @@
     "@titan-design/speech-tts": "workspace:^",
     "@titan-design/speech-vet": "workspace:^",
     "commander": "^14.0.3",
+    "sherpa-onnx-node": "2.0.4",
     "zod": "^4.4.3"
   }
 }
