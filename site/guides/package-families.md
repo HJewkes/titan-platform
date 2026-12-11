@@ -206,3 +206,5 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 - `speech-keyword` (private): a streaming keyword spotter and a speaker embedder over the
   optional `sherpa-onnx-node` addon. It turns plain phrases into the model's own tokens, and adds
   `cosine` and an `enrol` that averages L2-normalised embeddings.
+- `turn-detect` (private): end-of-turn detection from audio. Runs the Smart Turn v3 classifier on
+  `onnxruntime-node` over the last 8 s, with its Whisper log-mel front end on transformers.js.
