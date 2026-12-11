@@ -8,7 +8,7 @@ import { CORPUS_RATE } from "./speech.js";
 // Quiet clips draw from their own seed range so adding a bed never changes them.
 const QUIET_SEED_OFFSET = 1000;
 
-interface Bed {
+export interface Bed {
   id: string;
   draft: ClipDraft;
   audio: Float32Array;
@@ -19,7 +19,8 @@ function noiseParams(source: NoiseSource): Record<string, unknown> {
   return Object.fromEntries(Object.entries(source).filter(([key]) => key !== "id" && key !== "seconds"));
 }
 
-function renderBeds(spec: CorpusSpec): Bed[] {
+/** The spec's noise beds, rendered from their seeds; gen-noise stores them and other sets mix under them. */
+export function renderBeds(spec: CorpusSpec): Bed[] {
   const { seed, bedSeconds, beds } = spec.noise;
   return beds.map((bed, index) => {
     const audio = renderNoise(bed, Math.round(bedSeconds * CORPUS_RATE), CORPUS_RATE, seed + index);
@@ -47,18 +48,20 @@ export async function* noiseSet(spec: CorpusSpec, speech: SpeechGenerator): Asyn
           yield { skipped: { id, reason } };
           continue;
         }
-        yield { draft: mixDraft(id, await speech.speechClip(utterance, voice), bed, snrDb, offsetSamples) };
+        yield { draft: mixDraft(id, await speech.speechClip(utterance, voice), bed, { set: "gen-noise", snrDb, offsetSamples }) };
       }
     }
   }
 }
 
-function mixDraft(id: string, speech: { draft: ClipDraft; audio: Float32Array }, bed: Bed, snrDb: number, offsetSamples: number): ClipDraft {
+/** One speech clip under one bed; the mix keeps the speech clip's labels. */
+export function mixDraft(id: string, speech: { draft: ClipDraft; audio: Float32Array }, bed: Bed, at: { set: string; snrDb: number; offsetSamples: number }): ClipDraft {
+  const { snrDb, offsetSamples } = at;
   const { audio } = mixAtSnr(speech.audio, bed.audio, snrDb, offsetSamples);
   const params = { speechClip: speech.draft.id, bed: bed.draft.id, snrDb, offsetSamples };
   const inputs = [sha256Hex(speech.draft.data), sha256Hex(bed.draft.data)];
   const labels = { ...speech.draft.labels, snrDb, noise: { class: bed.id, clipId: bed.draft.id } };
-  const fields = { id, set: "gen-noise", recipe: "mix", params, inputs, tools: speech.draft.tools, licence: speech.draft.licence, labels };
+  const fields = { id, set: at.set, recipe: "mix", params, inputs, tools: speech.draft.tools, licence: speech.draft.licence, labels };
   return audioDraft(fields, audio);
 }
 

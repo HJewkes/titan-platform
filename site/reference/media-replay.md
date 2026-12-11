@@ -32,6 +32,8 @@ the log against the clip's labels.
   pipeline and collect its events, `writeEventLog` and `readEventLog` for the JSONL log.
 - You score a run: `scoreTurnEnds`, `wakesPerHour`, `latencyStats`, `scoreClip` per clip and
   `endpointClassifierScore` over many clips' clip-level endpoint outcomes.
+- You bench speech parts: `transcriptLatency` for a recogniser, `vadScore` for a voice activity
+  detector, `keywordScore` for a keyword spotter.
 
 Reach elsewhere for speech-specific work: `speech-stt` holds the `Audio` type, resampling and
 transcript scoring, `speech-tts` holds WAV encode and decode.
@@ -91,6 +93,22 @@ const latency = latencyStats(score.turnEnds?.latencyMs ?? []);
   and scores it for WER and term recall, then turn ends, wakes and, for a clip-level `endpoint`
   label, a `tp`/`fp`/`fn`/`tn` outcome (predicted is "any endpoint event"). `matchWindowUs`
   defaults to 200 ms.
+- `transcriptLatency(clip, events)`: `firstPartialMs` is the first `partial` minus the frame that
+  carried `turns[0].t0_us`; `finalMs` is the last `final` minus the frame that carried the last
+  turn's `t1_us`. Signed milliseconds of `host_ns`. A latency with no event or frame is omitted,
+  and with neither, or no labelled turns, the result is `undefined`.
+- `vadScore(turns, events, { threshold })` reads `vad` events' `attrs.p`; a frame at or above
+  `threshold` is speech and one whose clip time lies in a turn span is labelled speech. It gives
+  `speechRecall`, `falseSpeechRate` and their frame counts, `falseOnsets` (rises outside every
+  span, not frames) over `nonSpeechHours`, and `endDelayMs`: clip time from each `t1_us` to the
+  first frame below threshold before the next turn.
+- `keywordScore(labelEvents, events, { windowUs, durationUs })`: a `wake` within `windowUs` of a
+  labelled `keyword` event with the same `attrs.phrase` is a hit, once per label; any other `wake`
+  is a false accept. It returns `spoken`, `hits`, `falseAccepts`, `hours` and
+  `falseAcceptsPerHour`, so a caller can bound a rate that came out as zero.
+- `scoreClip` adds `transcript`, `vad` and `keyword` when their events and labels are there.
+  `vadThreshold` defaults to 0.5 and `keywordWindowUs` to 1.5 s. Setting `keywordWindowUs` scores
+  `keyword` on every clip, so a clip with no wake still counts its hours.
 
 ## Schemas
 

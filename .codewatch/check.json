@@ -55,6 +55,8 @@
           "packages/text-ingest",
           "packages/service-supervisor",
           "packages/media-replay",
+          "packages/speech-vad",
+          "packages/speech-keyword",
           "packages/turn-detect"
         ],
         "2": [
@@ -150,6 +152,8 @@
           "packages/text-ingest",
           "packages/service-supervisor",
           "packages/media-replay",
+          "packages/speech-vad",
+          "packages/speech-keyword",
           "packages/turn-detect"
         ],
         [

@@ -40,15 +40,39 @@ export function composeTurns(phrases: readonly Float32Array[], pauses: CorpusSpe
     gapAfterMs: i === phrases.length - 1 ? pauses.trailingMs : gaps[(rotation + i) % gaps.length]!,
   }));
   const joined = concatWithGaps(parts, CORPUS_RATE);
-  const lead = Math.round((pauses.leadingMs * CORPUS_RATE) / 1000);
-  const audio = new Float32Array(lead + joined.audio.length);
-  audio.set(joined.audio, lead);
-  const turns = joined.turns.map(({ samples, end }) => ({
-    t0_us: samplesToMicros(lead + samples.start),
-    t1_us: samplesToMicros(lead + samples.end),
-    end,
-  }));
+  const { audio, lead } = withLeadIn(joined.audio, pauses.leadingMs);
+  const turns = joined.turns.map(({ samples, end }) => ({ ...spanMicros(lead, samples), end }));
   return { audio, turns };
+}
+
+interface Span {
+  t0_us: number;
+  t1_us: number;
+}
+
+/**
+ * A wake phrase, a short gap, then the carrier sentence, as one complete turn. With no phrase, the carrier alone. The
+ * phrase span comes from sample counts, never from engine word timings.
+ */
+export function composeKeyword(carrier: Float32Array, phrase: Float32Array | undefined, gapMs: number, pauses: CorpusSpec["pauses"]): ComposedAudio & { phrase?: Span } {
+  const tail = { audio: carrier, gapAfterMs: pauses.trailingMs };
+  const joined = concatWithGaps(phrase ? [{ audio: phrase, gapAfterMs: gapMs }, tail] : [tail], CORPUS_RATE);
+  const { audio, lead } = withLeadIn(joined.audio, pauses.leadingMs);
+  const first = joined.turns[0]!.samples;
+  const speech = { start: first.start, end: joined.turns.at(-1)!.samples.end };
+  const turns = [{ ...spanMicros(lead, speech), end: "complete" as const }];
+  return { audio, turns, ...(phrase ? { phrase: spanMicros(lead, first) } : {}) };
+}
+
+function withLeadIn(joined: Float32Array, leadingMs: number): { audio: Float32Array; lead: number } {
+  const lead = Math.round((leadingMs * CORPUS_RATE) / 1000);
+  const audio = new Float32Array(lead + joined.length);
+  audio.set(joined, lead);
+  return { audio, lead };
+}
+
+function spanMicros(lead: number, samples: { start: number; end: number }): Span {
+  return { t0_us: samplesToMicros(lead + samples.start), t1_us: samplesToMicros(lead + samples.end) };
 }
 
 export function samplesToMicros(samples: number): number {

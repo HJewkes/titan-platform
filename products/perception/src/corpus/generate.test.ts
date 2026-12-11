@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { encodeWav, type KokoroG2p } from "@titan-design/speech-tts";
+import { clipPath } from "@titan-design/media-replay";
+import { decodeWav, encodeWav, type KokoroG2p } from "@titan-design/speech-tts";
 import { describe, expect, it } from "vitest";
 import { buildCorpus } from "./build.js";
 import type { CommandRunner } from "./command.js";
+import { speakTrimmed } from "./compose.js";
 import { fakeFfmpeg, fakeSpeech, tempRoot, testSpec } from "./fixtures.test-helpers.js";
 import { kokoroSpeechStep } from "./kokoro.js";
 import { saySpeechStep } from "./say.js";
@@ -10,12 +13,13 @@ import { CorpusSpecSchema, type CorpusSpec } from "./spec.js";
 import { motionEvents, positionExpr } from "./video.js";
 
 const LICENCE = { spdx: "CC0-1.0", readOn: "2026-01-01" };
+const sampleAt = (us: number): number => Math.round((us * 16_000) / 1_000_000);
 
 function specWithVoice(voice: { id: string; engine: string }, text: string): CorpusSpec {
   const base = testSpec();
   return CorpusSpecSchema.parse({
     ...base,
-    scripts: { utterances: [{ id: "t01", kind: "technical", text }], turns: [] },
+    scripts: { ...base.scripts, utterances: [{ id: "t01", kind: "technical", text }], turns: [] },
     voices: { voices: [{ ...voice, speed: 1, licence: LICENCE }], sets: { "gen-tech": [voice.id] } },
     noise: { ...base.noise, mix: { voice: voice.id, kind: "technical" } },
   });
@@ -110,5 +114,41 @@ describe("the generated video set", () => {
     expect(motionEvents(clip).map((e) => [e.kind, e.t_us])).toEqual([["motion_start", 1_000_000], ["settle", 1_500_000]]);
     expect(manifest.clips[0]).toMatchObject({ id: "gen-video/v1", kind: "video", ext: "mp4", format: { width: 64, height: 36, fps: 10, durationUs: 3_000_000 } });
     expect(manifest.clips[0]!.labels.events).toHaveLength(2);
+  });
+});
+
+describe("the keyword set", () => {
+  const build = async () => {
+    const root = tempRoot();
+    const { manifest } = await buildCorpus(["gen-keyword"], { spec: testSpec(), root, speech: fakeSpeech(), run: fakeFfmpeg, previous: [] });
+    return { root, clips: manifest.clips };
+  };
+
+  it("places the keyword event on the phrase's samples exactly, from sample counts", async () => {
+    const { root, clips } = await build();
+    const clip = clips.find((c) => c.id === "gen-keyword/k01/hey-bolt/fake-a")!;
+    const voice = testSpec().voices.voices[0]!;
+    const phrase = await speakTrimmed(fakeSpeech().get("fake")!, "Hey Bolt", voice);
+    const samples = decodeWav(readFileSync(clipPath(root, clip.sha256, clip.ext))).samples;
+
+    const [event] = clip.labels.events!;
+    const [t0, t1] = [sampleAt(event!.t_us), sampleAt(Number(event!.attrs!.t1_us))];
+
+    expect(event).toMatchObject({ kind: "keyword", t_us: 300_000, attrs: { phrase: "hey bolt" } });
+    expect(t1 - t0).toBe(phrase.length);
+    expect(samples.slice(t0, t1)).toEqual(decodeWav(encodeWav({ samples: phrase, sampleRate: 16_000 })).samples);
+    expect(samples.slice(t1, t1 + sampleAt(150_000)).every((x) => x === 0)).toBe(true);
+  });
+
+  it("voices each carrier once per phrase and bare, both addressed, and near misses unaddressed with no event", async () => {
+    const { clips } = await build();
+    const clean = clips.filter((c) => c.source.type === "generated" && c.source.recipe === "speech");
+
+    expect(clean.map((c) => [c.id, c.labels.addressed, c.labels.events!.length, c.labels.transcript])).toEqual([
+      ["gen-keyword/k01/hey-bolt/fake-a", true, 1, "Hey Bolt, tighten the clamp"],
+      ["gen-keyword/k01/none/fake-a", true, 0, "Tighten the clamp"],
+      ["gen-keyword/n01/fake-a", false, 0, "The bolts are loose"],
+    ]);
+    expect(clips.find((c) => c.id === "gen-keyword/k01/hey-bolt/fake-a/pink/snr5")!.labels).toMatchObject({ snrDb: 5, events: clean[0]!.labels.events });
   });
 });
