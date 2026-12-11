@@ -1,0 +1,7 @@
+{
+  "rows": [
+    { "id": "energy-1000", "pipeline": "energy-endpointer", "label": "-40 dBFS, 1000 ms silence", "params": { "thresholdDbfs": -40, "silenceUs": 1000000 } },
+    { "id": "energy-500", "pipeline": "energy-endpointer", "label": "-40 dBFS, 500 ms silence", "params": { "thresholdDbfs": -40, "silenceUs": 500000 } },
+    { "id": "energy-700", "pipeline": "energy-endpointer", "label": "-40 dBFS, 700 ms silence (harness fixture)", "params": { "thresholdDbfs": -40, "silenceUs": 700000 } }
+  ]
+}
