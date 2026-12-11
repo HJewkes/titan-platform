@@ -49,6 +49,7 @@ Before adding code:
 | [`health`](#cap-health) | 1 | You emit or read a health route's payload and want one open contract: `healthReportSchema` for health/v1 (pass, warn or fail with named checks, after draft-inadarei-api-health-check) and `parseHealthReport` to read any payload, legacy `ok`-only ones included, without ever reading better than its worst check. |
 | [`hitl`](#cap-hitl) | 1 | A step must pause for a human decision and resume, possibly in another process, after a restart. |
 | [`matrix-bus`](#cap-matrix-bus) | 1 | You talk to a Matrix homeserver without an SDK: appservice sends, the queue item codec, or bootstrapping the `#queue` room. |
+| [`media-replay`](#cap-media-replay) | 1 | You keep a versioned set of audio or video clips for a bench and need a licence-carrying manifest (`ClipSchema`, `ManifestSchema`, `parseManifest`, `ReplayEventSchema`, times in integer microseconds), a sha256 content-addressed blob layout with streaming verification (`clipPath`, `verifyClip`, `sha256File`), or test-audio DSP: noise mixed at an SNR measured over the speech span only (`mixAtSnr`, with a recorded clipping scale), phrases joined with sample-exact turn labels (`concatWithGaps`), `speechBounds`, and `toInt16`/`toFloat`. |
 | [`messaging`](#cap-messaging) | 1 | A program must text a human over iMessage (BlueBubbles) or Telegram, or validate their inbound webhooks, without caring which channel. |
 | [`registry`](#cap-registry) | 1 | You define a command once and want it served as a CLI, an MCP tool and an HTTP route. |
 | [`retrieval`](#cap-retrieval) | 1 | You need search over a store-sqlite corpus that fuses FTS, vectors and graph hops and keeps answering when one retriever is down. |
@@ -773,6 +774,23 @@ Key exports:
 - `size`: `ContentTooLargeError`, `assertSendable`, `contentBytes`
 - `room`: `bootstrapQueueRoom`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/matrix-bus)
+
+<a id="cap-media-replay"></a>
+
+### `media-replay`
+
+Tier 1, private, `packages/media-replay`. Corpus manifest schemas, a sha256 blob store, and SNR mixing and gap DSP for media replay benches
+
+**Use this when:**
+
+You keep a versioned set of audio or video clips for a bench and need a licence-carrying manifest (`ClipSchema`, `ManifestSchema`, `parseManifest`, `ReplayEventSchema`, times in integer microseconds), a sha256 content-addressed blob layout with streaming verification (`clipPath`, `verifyClip`, `sha256File`), or test-audio DSP: noise mixed at an SNR measured over the speech span only (`mixAtSnr`, with a recorded clipping scale), phrases joined with sample-exact turn labels (`concatWithGaps`), `speechBounds`, and `toInt16`/`toFloat`. For WAV encode and decode use `speech-tts`; for resampling and transcript scoring use `speech-stt`.
+
+Key exports:
+
+- `schemas`: `ClipSchema`, `LabelsSchema`, `ManifestSchema`, `ReplayEventSchema`, `parseManifest`
+- `store`: `clipPath`, `sha256File`, `verifyClip`
+- `dsp`: `concatWithGaps`, `mixAtSnr`, `speechBounds`, `toFloat`
+- More in `packages/media-replay/src/index.ts`
 
 <a id="cap-messaging"></a>
 

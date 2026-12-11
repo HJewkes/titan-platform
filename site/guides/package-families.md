@@ -197,3 +197,6 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 - [`speech-g2p`](/reference/speech-g2p): English text to misaki phoneme tokens in pure
   TypeScript. This first release carries the `G2pToken`, `Tokenizer` and `PosTagger` types and
   the vendored misaki 0.9.4 US lexicon; the engine, tokenizer and tagger follow.
+- `media-replay` (private): the corpus side of a replay bench. Clip and manifest schemas with a
+  required licence, a sha256 content-addressed blob store with verification, and test-audio DSP
+  that mixes noise at a measured SNR and joins phrases with sample-exact turn labels.

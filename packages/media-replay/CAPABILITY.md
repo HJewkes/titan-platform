@@ -1,0 +1,3 @@
+# media-replay: use this when
+
+You keep a versioned set of audio or video clips for a bench and need a licence-carrying manifest (`ClipSchema`, `ManifestSchema`, `parseManifest`, `ReplayEventSchema`, times in integer microseconds), a sha256 content-addressed blob layout with streaming verification (`clipPath`, `verifyClip`, `sha256File`), or test-audio DSP: noise mixed at an SNR measured over the speech span only (`mixAtSnr`, with a recorded clipping scale), phrases joined with sample-exact turn labels (`concatWithGaps`), `speechBounds`, and `toInt16`/`toFloat`. For WAV encode and decode use `speech-tts`; for resampling and transcript scoring use `speech-stt`.
