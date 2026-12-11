@@ -48,3 +48,4 @@ export {
 } from "./whisper.js";
 export { alignWords, CTC_START_OFFSET_S, tokenizeIpa, type AlignVoice, type AlignWordsOptions, type VoiceFamily } from "./align-words.js";
 export { ctcForcedAlign, type CtcTokenSpan } from "./ctc-align.js";
+export { termRecall, wordErrorRate, type Term, type TermRecall, type WordEdit, type WordErrorRate } from "./wer.js";
