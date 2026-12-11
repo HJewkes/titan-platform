@@ -29,10 +29,13 @@ interface PathOptions {
 }
 
 const withSetOption = (command: Command): Command =>
-  command.option("--set <name...>", "sets to cover: core, or gen-tech, gen-turns, gen-noise, gen-quiet, gen-video", ["core"]);
+  command.option("--set <name...>", "sets to cover: core, or gen-tech, gen-turns, gen-noise, gen-quiet, gen-video, gen-keyword (verify, push and fetch also take any set in the manifest)", ["core"]);
 
-function paths(opts: PathOptions, env: CorpusCliDeps["env"]): { manifest: string; root: string; sets: Set<string> } {
-  return { manifest: opts.manifest ?? defaultManifestPath(), root: opts.root ?? corpusRoot({ env }), sets: new Set(resolveSets(opts.set)) };
+/** `fromManifest` lets verify and sync name the imported sets the manifest holds; build knows only the generated ones. */
+function paths(opts: PathOptions, env: CorpusCliDeps["env"], fromManifest = false): { manifest: string; root: string; sets: Set<string> } {
+  const manifest = opts.manifest ?? defaultManifestPath();
+  const known = fromManifest && existsSync(manifest) ? readManifest(manifest).clips.map((clip) => clip.set) : [];
+  return { manifest, root: opts.root ?? corpusRoot({ env }), sets: new Set(resolveSets(opts.set, known)) };
 }
 
 function summary(outcomes: readonly ClipOutcome[]): string {
@@ -65,7 +68,7 @@ function addVerify(corpus: Command, deps: CorpusCliDeps): void {
     .option("--manifest <file>", "manifest (default: the product's corpus/manifest.json)")
     .option("--root <dir>", "corpus root")
     .action(async (opts: PathOptions) => {
-      const { manifest, root, sets } = paths(opts, deps.env);
+      const { manifest, root, sets } = paths(opts, deps.env, true);
       if (!existsSync(manifest)) throw new Error(`no manifest at ${manifest}: nothing to verify`);
       const clips = readManifest(manifest).clips.filter((clip) => sets.has(clip.set));
       const result = await verifyCorpus(clips, root, [...sets]);
@@ -82,7 +85,7 @@ function addSync(corpus: Command, deps: CorpusCliDeps): void {
       .option("--root <dir>", "corpus root")
       .option("--remote <host:path>", `rsync remote (default: $${CORPUS_REMOTE_ENV})`)
       .action(async (opts: PathOptions & { remote?: string }) => {
-        const { manifest, root, sets } = paths(opts, deps.env);
+        const { manifest, root, sets } = paths(opts, deps.env, true);
         const remote = opts.remote ?? deps.env[CORPUS_REMOTE_ENV];
         if (!remote) throw new Error(`no remote: pass --remote <host:path> or set ${CORPUS_REMOTE_ENV}`);
         const clips = readManifest(manifest).clips.filter((clip) => sets.has(clip.set));

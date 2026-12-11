@@ -54,7 +54,8 @@
           "packages/egress-scan",
           "packages/text-ingest",
           "packages/service-supervisor",
-          "packages/media-replay"
+          "packages/media-replay",
+          "packages/speech-vad"
         ],
         "2": [
           "packages/session-read",
@@ -148,7 +149,8 @@
           "packages/egress-scan",
           "packages/text-ingest",
           "packages/service-supervisor",
-          "packages/media-replay"
+          "packages/media-replay",
+          "packages/speech-vad"
         ],
         [
           "packages/session-read",

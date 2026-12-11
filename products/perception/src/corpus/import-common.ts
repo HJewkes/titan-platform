@@ -54,7 +54,7 @@ export function wavArgs(inputs: readonly string[], output: string, extra: readon
 }
 
 /** Duration of a 16-bit mono WAV from its data chunk, read without loading the samples. */
-async function wavDurationUs(path: string): Promise<number> {
+export async function wavDurationUs(path: string): Promise<number> {
   const handle = await open(path, "r");
   try {
     const head = Buffer.alloc(4096);

@@ -24,6 +24,19 @@ const TurnScriptSchema = z.object({
   terms: z.array(z.string()).optional(),
 });
 
+const KeywordLineSchema = z.object({ id: z.string().regex(/^[a-z0-9]+$/), text: z.string().min(1) });
+
+/** Wake phrases spoken ahead of carrier sentences, and near-miss sentences that must not wake anything. */
+const KeywordSchema = z.object({
+  phrases: z.array(z.string().regex(/^[a-z]+( [a-z]+)*$/)).min(1),
+  /** Silence between the phrase and its carrier sentence. */
+  gapMs: z.number().int().nonnegative(),
+  /** Each clip is also mixed under every noise bed at this SNR. */
+  snrDb: z.number(),
+  carriers: z.array(KeywordLineSchema).min(1),
+  nearMisses: z.array(KeywordLineSchema),
+});
+
 const LicenceSchema = z.object({
   spdx: z.string().min(1),
   url: z.url().optional(),
@@ -66,7 +79,7 @@ const VideoClipSchema = z.object({
 });
 
 export const CorpusSpecSchema = z.object({
-  scripts: z.object({ utterances: z.array(UtteranceSchema), turns: z.array(TurnScriptSchema) }),
+  scripts: z.object({ utterances: z.array(UtteranceSchema), turns: z.array(TurnScriptSchema), keyword: KeywordSchema }),
   terms: z.object({ terms: z.array(TermSchema) }),
   voices: z.object({ voices: z.array(VoiceSchema), sets: z.record(z.string(), z.array(z.string())) }),
   pauses: z.object({ gapsMs: z.array(z.number().int().positive()).min(1), leadingMs: z.number().int().nonnegative(), trailingMs: z.number().int().nonnegative() }),
@@ -86,6 +99,8 @@ export type Term = z.infer<typeof TermSchema>;
 export type Voice = z.infer<typeof VoiceSchema>;
 export type Utterance = z.infer<typeof UtteranceSchema>;
 export type TurnScript = z.infer<typeof TurnScriptSchema>;
+export type KeywordSpec = z.infer<typeof KeywordSchema>;
+export type KeywordLine = z.infer<typeof KeywordLineSchema>;
 export type NoiseSource = z.infer<typeof NoiseSourceSchema>;
 export type VideoClipSpec = z.infer<typeof VideoClipSchema>;
 
@@ -114,5 +129,15 @@ export function checkSpec(spec: CorpusSpec): CorpusSpec {
     if (missing.length > 0) throw new Error(`voices.sets.${set} names unknown voices ${missing.join(", ")}`);
   }
   if (!voices.has(spec.noise.mix.voice)) throw new Error(`noise.mix.voice ${spec.noise.mix.voice} is not a voice`);
+  checkKeywordLines(spec.scripts.keyword);
   return spec;
+}
+
+/** A carrier or near miss that already holds a wake phrase as whole words would carry an unlabelled keyword. */
+function checkKeywordLines(keyword: KeywordSpec): void {
+  for (const line of [...keyword.carriers, ...keyword.nearMisses]) {
+    const words = ` ${line.text.toLowerCase().replace(/[^a-z']+/g, " ")} `;
+    const held = keyword.phrases.find((phrase) => words.includes(` ${phrase} `));
+    if (held) throw new Error(`keyword line ${line.id} already says "${held}"`);
+  }
 }

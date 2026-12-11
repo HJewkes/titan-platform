@@ -26,6 +26,28 @@ const LibriSpeechSchema = SourceBase.extend({
     z.string(),
     z.object({ archive: z.string(), addressed: z.boolean().optional(), utterances: z.array(z.string().regex(/^\d+-\d+-\d+$/)).min(1) }),
   ),
+  /** Sets that take every utterance in an archive; `utterances` is the count the listing must match. */
+  whole: z
+    .record(z.string(), z.object({ archive: z.string(), addressed: z.boolean().optional(), utterances: z.number().int().positive() }))
+    .optional(),
+});
+
+const AmiSchema = SourceBase.extend({
+  page: z.url(),
+  /** The manual annotations release; word timings come from its `words/<meeting>.<channel>.words.xml` files. */
+  annotations: z.object({ url: z.url(), bytes: z.number().int().positive(), release: z.string() }),
+  /** Headset mix URL with `{meeting}` in place of the meeting id. */
+  mixUrl: z.string().includes("{meeting}"),
+  meetings: z.array(z.string().regex(/^[A-Z]{2}\d{4}[a-d]$/)).min(1),
+  meetSet: z.string(),
+  turnsSet: z.string(),
+  windowSeconds: z.number().positive(),
+  /** Silence that separates two spans of speech; shorter gaps join the spans. */
+  minGapMs: z.number().int().positive(),
+  /** Silence kept before a window's first word. */
+  leadMs: z.number().int().nonnegative(),
+  /** Most silence kept after a window's last word. */
+  maxTailMs: z.number().int().positive(),
 });
 
 const SmartTurnSchema = SourceBase.extend({
@@ -55,7 +77,7 @@ const PulledSchema = z.object({ licence: ReadLicenceSchema.omit({ attribution: t
 const PublicSpecSchema = z.object({
   /** Imports refuse to start when the corpus disk has less than this free. */
   diskFloorGB: z.number().positive(),
-  sources: z.object({ librispeech: LibriSpeechSchema, smartTurn: SmartTurnSchema, demand: DemandSchema, esc10: Esc10Schema, pulled: PulledSchema }),
+  sources: z.object({ librispeech: LibriSpeechSchema, smartTurn: SmartTurnSchema, demand: DemandSchema, esc10: Esc10Schema, ami: AmiSchema, pulled: PulledSchema }),
 });
 
 export type PublicSpec = z.infer<typeof PublicSpecSchema>;
@@ -63,6 +85,7 @@ export type LibriSpeechSpec = PublicSpec["sources"]["librispeech"];
 export type SmartTurnSpec = PublicSpec["sources"]["smartTurn"];
 export type DemandSpec = PublicSpec["sources"]["demand"];
 export type Esc10Spec = PublicSpec["sources"]["esc10"];
+export type AmiSpec = PublicSpec["sources"]["ami"];
 type ReadLicence = z.infer<typeof ReadLicenceSchema>;
 
 export function loadPublicSpec(specDir: string): PublicSpec {

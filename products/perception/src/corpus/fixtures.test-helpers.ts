@@ -9,6 +9,14 @@ import { ttsSpeechStep, type SpeechStep } from "./speech.js";
 
 const LICENCE = { spdx: "CC0-1.0", readOn: "2026-01-01" };
 
+const TEST_KEYWORD = {
+  phrases: ["hey bolt"],
+  gapMs: 150,
+  snrDb: 5,
+  carriers: [{ id: "k01", text: "tighten the clamp" }],
+  nearMisses: [{ id: "n01", text: "the bolts are loose" }],
+};
+
 /** A small spec over the fake TTS's `fake-a` voice: two utterances, one three-phrase turn script, short noise. */
 export function testSpec(): CorpusSpec {
   return checkSpec(
@@ -19,9 +27,10 @@ export function testSpec(): CorpusSpec {
           { id: "t01", kind: "technical", text: "Run pnpm in the worktree", terms: ["pnpm"] },
         ],
         turns: [{ id: "u01", phrases: ["So", "the bracket", "is loose"] }],
+        keyword: TEST_KEYWORD,
       },
       terms: { terms: [{ term: "pnpm", written: "pnpm", spoken: "p n p m", aliases: ["pnpm", "p n p m"] }] },
-      voices: { voices: [{ id: "fake-a", engine: "fake", speed: 1, licence: LICENCE }], sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"] } },
+      voices: { voices: [{ id: "fake-a", engine: "fake", speed: 1, licence: LICENCE }], sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"], "gen-keyword": ["fake-a"] } },
       pauses: { gapsMs: [300, 900], leadingMs: 300, trailingMs: 1500 },
       noise: {
         seed: 7,

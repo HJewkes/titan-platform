@@ -1,5 +1,5 @@
 {
-  "$comment": "Public and pulled sources. licence.readAt is where the licence was read and readOn the day. A source with `blocked` set never imports. LibriSpeech picks: per speaker (numeric order), the lowest-numbered utterances whose flac is 60-180 KB (ls-read: 20 speakers x 3) or 150-350 KB (ls-others: 30 speakers x 5). Smart Turn: rows in row order, human recordings only (synthetic = false), perEndpoint of each endpoint value. ESC-10: per class, the first take of the first six distinct source recordings in filename order.",
+  "$comment": "Public and pulled sources. licence.readAt is where the licence was read and readOn the day. A source with `blocked` set never imports. LibriSpeech picks: per speaker (numeric order), the lowest-numbered utterances whose flac is 60-180 KB (ls-read: 20 speakers x 3) or 150-350 KB (ls-others: 30 speakers x 5). Smart Turn: rows in row order, human recordings only (synthetic = false), perEndpoint of each endpoint value. ESC-10: per class, the first take of the first six distinct source recordings in filename order. ls-dev-full (librispeech.whole): every utterance dev-clean lists. AMI: whole headset mixes (ami-meet) and turn windows cut from the manual word annotations (ami-turns).",
   "diskFloorGB": 60,
   "sources": {
     "librispeech": {
@@ -243,6 +243,13 @@
             "5694-64025-0023"
           ]
         }
+      },
+      "whole": {
+        "ls-dev-full": {
+          "archive": "dev-clean",
+          "addressed": false,
+          "utterances": 2703
+        }
       }
     },
     "smartTurn": {
@@ -343,6 +350,32 @@
           "1-54958-A-10.wav"
         ]
       }
+    },
+    "ami": {
+      "licence": {
+        "spdx": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "readAt": "https://groups.inf.ed.ac.uk/ami/corpus/license.shtml",
+        "readOn": "2026-12-11",
+        "attribution": "AMI Meeting Corpus (https://groups.inf.ed.ac.uk/ami/corpus/), CC BY 4.0; headset mixes converted to 16 kHz WAV and cut into windows, turn labels derived from the manual word annotations"
+      },
+      "page": "https://groups.inf.ed.ac.uk/ami/download/",
+      "annotations": {
+        "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip",
+        "bytes": 22887865,
+        "release": "ami_public_manual_1.6.2"
+      },
+      "mixUrl": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror//amicorpus/{meeting}/audio/{meeting}.Mix-Headset.wav",
+      "meetings": [
+        "ES2002a",
+        "IS1009a"
+      ],
+      "meetSet": "ami-meet",
+      "turnsSet": "ami-turns",
+      "windowSeconds": 60,
+      "minGapMs": 300,
+      "leadMs": 200,
+      "maxTailMs": 3000
     },
     "pulled": {
       "licence": {

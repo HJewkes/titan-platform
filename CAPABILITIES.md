@@ -58,6 +58,7 @@ Before adding code:
 | [`speech-g2p`](#cap-speech-g2p) | 1 | You turn English text into misaki 0.9.4 phoneme tokens without Python, for Kokoro or for vetting pronunciations: `misakiEnglish()` gives per-token phonemes, the joined string and a cache `version`, honours `[word](/phonemes/)` overrides, and `ttsTokens` hands them to speech-tts. |
 | [`speech-stt`](#cap-speech-stt) | 1 | You compare a script with what a recogniser heard, or port Python that calls `difflib`: a CPython-parity `SequenceMatcher` and `roundHalfEven` (Python's `round`), `align` to time script words from a transcript, `diff` and `normalize` to score a take, the `Word` and `Transcript` schemas, and a pure TS `resample` (24 kHz to 16 kHz without ffmpeg). |
 | [`speech-tts`](#cap-speech-tts) | 1 | You need speech audio and the engine must differ per deployment: an in-process model, a GPU box behind a command or ssh, or a hosted HTTP API. |
+| [`speech-vad`](#cap-speech-vad) | 1 | You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath })`, recurrent state carried between frames, `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). |
 | [`test-timing`](#cap-test-timing) | 1 | You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). |
 | [`text-ingest`](#cap-text-ingest) | 1 | You need to clean a transcript before indexing it (drop um, uh, you know, immediate repeats, caller-supplied sponsor segments and near-duplicate paragraphs) and still point every surviving byte at its original position in the source. |
 | [`worktree`](#cap-worktree) | 1 | You give each headless agent its own git worktree and branch under a per-repository budget, and must never lose its commits: allocation adopts a crashed agent's branch, release and park refuse a tree with uncommitted or unpushed work, and a sweep finds trees nobody released. |
@@ -939,6 +940,21 @@ Key exports:
 - `capabilities`: `assertSupported`, `languageMatches`, `missingCapabilities`, `requirementsOf`
 - `wav`: `decodeWav`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/speech-tts)
+
+<a id="cap-speech-vad"></a>
+
+### `speech-vad`
+
+Tier 1, private, `packages/speech-vad`. Silero v4 voice activity session and a hysteresis speech segmenter over its per-frame probabilities
+
+**Use this when:**
+
+You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath })`, recurrent state carried between frames, `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). The caller fetches the model. For transcription use `speech-stt`; for scoring a VAD run against labelled turns use `media-replay`.
+
+Key exports:
+
+- `silero-v4`: `createSileroVad`, `VAD_FRAME_SAMPLES`, `Vad`
+- `segmenter`: `SpeechSegmenter`, `SegmenterOpts`
 
 <a id="cap-test-timing"></a>
 
