@@ -18,7 +18,7 @@ async function fakeServer(): Promise<{ url: string; forms: FormData[]; server: S
   const forms: FormData[] = [];
   const server = createServer((req, res) => {
     void body(req).then(async (raw) => {
-      forms.push(await new Request("http://form", { method: "POST", headers: { "content-type": req.headers["content-type"] ?? "" }, body: raw }).formData());
+      forms.push(await new Request("http://form", { method: "POST", headers: { "content-type": req.headers["content-type"] ?? "" }, body: new Uint8Array(raw) }).formData());
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ text: " turn the lamp on\n" }));
     });

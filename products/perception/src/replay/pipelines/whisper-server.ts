@@ -8,7 +8,7 @@ import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { z } from "zod";
 import { pinnedModelPath, SAMPLE_RATE, sileroFactory, termsPrompt, type SegmentPcm, type SileroSegments, type SttContext } from "./stt-common.js";
 
-export const WhisperParams = z.object({
+const WhisperParams = z.object({
   /** A `bench/models.json` id holding a ggml Whisper model. */
   model: z.string().min(1),
   /** `server`: one warm `whisper-server` child per run. `cli`: one `whisper-cli` process per segment, the cold path. */
@@ -21,10 +21,10 @@ export const WhisperParams = z.object({
   segmenter: z.record(z.string(), z.number()).optional(),
 });
 
-export type WhisperParams = z.infer<typeof WhisperParams>;
+type WhisperParams = z.infer<typeof WhisperParams>;
 
 /** One segment's WAV bytes in, its text out. */
-export type Transcribe = (wav: Uint8Array<ArrayBuffer>) => Promise<string>;
+type Transcribe = (wav: Uint8Array<ArrayBuffer>) => Promise<string>;
 
 /** 16-bit mono PCM in a 44-byte RIFF header, the format whisper.cpp reads without ffmpeg. */
 export function wavBytes(pcm: Int16Array, sampleRate = SAMPLE_RATE): Uint8Array<ArrayBuffer> {
@@ -50,7 +50,7 @@ export function wavBytes(pcm: Int16Array, sampleRate = SAMPLE_RATE): Uint8Array<
  * `final`. Transcription is not awaited on the push path, so a slow engine shows as latency, not
  * as late frames; a failed one becomes a `note` with the error and no `final`.
  */
-export function whisperSegments(transcribe: Transcribe, segments: () => SileroSegments, ready?: Promise<void>) {
+export function whisperSegments(transcribe: Transcribe, segments: () => SileroSegments) {
   return (emit: Emit): ReplayPipeline => {
     const gate = segments();
     const pending: Promise<void>[] = [];
@@ -61,7 +61,6 @@ export function whisperSegments(transcribe: Transcribe, segments: () => SileroSe
     return {
       push: async (frame) => {
         if (frame.kind !== "audio") return;
-        await ready;
         for (const pcm of await gate.push(frame.samples)) send(pcm);
       },
       flush: async () => {
@@ -145,7 +144,7 @@ async function waitHealthy(baseUrl: string, exited: () => string | undefined, ti
   throw new Error(`whisper-server not healthy after ${timeoutMs} ms`);
 }
 
-export interface WhisperServerChild {
+interface WhisperServerChild {
   baseUrl: Promise<string>;
   pid: () => number | undefined;
   stop: () => Promise<void>;
@@ -166,13 +165,16 @@ export function startWhisperServer(server: { exe: string; model: string; threads
     return url;
   });
   void baseUrl.catch(() => undefined);
+  let stopping = false;
   const stop = async () => {
+    stopping = true;
     if (!child || exit !== undefined) return;
     const exited = new Promise((resolve) => child?.once("exit", resolve));
     child.kill("SIGTERM");
     await exited;
   };
-  return { baseUrl, pid: () => child?.pid, stop };
+  // A pid only while the server is up: the sampler's last `ps` runs after dispose.
+  return { baseUrl, pid: () => (stopping || exit !== undefined ? undefined : child?.pid), stop };
 }
 
 function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => string; model: string }, prompt: string | undefined) {
@@ -184,7 +186,7 @@ function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => s
   const server = startWhisperServer({ exe: paths.exe("whisper-server"), model: paths.model, threads: params.threads });
   const transcribe: Transcribe = async (wav) => serverTranscriber(await server.baseUrl, prompt)(wav);
   const childPids = () => [server.pid()].filter((pid): pid is number => pid !== undefined);
-  return { transcribe, childPids, stop: server.stop, ready: server.baseUrl.then(() => undefined) };
+  return { transcribe, childPids, stop: server.stop };
 }
 
 /** The `whisper-server` pipeline (a warm server, or `whisper-cli` per segment) from a `bench/pipelines.json` row. */
@@ -193,7 +195,7 @@ export function loadWhisper(row: unknown, ctx: SttContext) {
   const paths = { exe: (name: string) => join(ctx.modelDir, params.bin, name), model: pinnedModelPath(params.model, ctx.modelDir, ctx.models) };
   const runner = transcriberFor(params, paths, params.prompt ? termsPrompt(ctx.terms) : undefined);
   return {
-    create: whisperSegments(runner.transcribe, sileroFactory(ctx, params.segmenter), runner.ready),
+    create: whisperSegments(runner.transcribe, sileroFactory(ctx, params.segmenter)),
     dispose: runner.stop,
     childPids: runner.childPids,
   };

@@ -2,7 +2,7 @@
 // blocks the replay's frame pacing on the main thread. Started by `startSherpaStt`.
 import { createRequire } from "node:module";
 import { parentPort, workerData } from "node:worker_threads";
-import { sherpaDecoder, type FromWorker, type OnlineRecognizer, type ToWorker, type WorkerInit } from "./sherpa-stt.js";
+import { LOAD_FAILED, LOADED, sherpaDecoder, type FromWorker, type OnlineRecognizer, type ToWorker, type WorkerInit } from "./sherpa-stt.js";
 
 type RecognizerClass = new (config: Record<string, unknown>) => OnlineRecognizer;
 
@@ -12,9 +12,23 @@ function recognizerClass(addon: unknown): RecognizerClass {
   return found as RecognizerClass;
 }
 
+function load(init: WorkerInit): OnlineRecognizer {
+  const flag = new Int32Array(init.loaded);
+  try {
+    const Recognizer = recognizerClass(createRequire(import.meta.url)("sherpa-onnx-node"));
+    const recognizer = new Recognizer(init.config);
+    Atomics.store(flag, 0, LOADED);
+    return recognizer;
+  } catch (error) {
+    Atomics.store(flag, 0, LOAD_FAILED);
+    throw error;
+  } finally {
+    Atomics.notify(flag, 0);
+  }
+}
+
 function serve(port: NonNullable<typeof parentPort>, init: WorkerInit): void {
-  const Recognizer = recognizerClass(createRequire(import.meta.url)("sherpa-onnx-node"));
-  const recognizer = new Recognizer(init.config);
+  const recognizer = load(init);
   const send = (message: FromWorker) => port.postMessage(message);
   let decoder: ReturnType<typeof sherpaDecoder> | undefined;
   port.on("message", (message: ToWorker) => {
@@ -25,7 +39,6 @@ function serve(port: NonNullable<typeof parentPort>, init: WorkerInit): void {
       send({ type: "finished", seq: message.seq });
     }
   });
-  send({ type: "ready" });
 }
 
 if (parentPort) serve(parentPort, workerData as WorkerInit);

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { pinnedModelPath, SAMPLE_RATE, sileroFactory, termAliases, type SileroSegments, type SttContext } from "./stt-common.js";
 
 /** The slice of sherpa-onnx-node's `OnlineStream` the decoder drives. */
-export interface OnlineStream {
+interface OnlineStream {
   acceptWaveform(wave: { samples: Float32Array; sampleRate: number }): void;
   inputFinished(): void;
 }
@@ -44,13 +44,11 @@ export const SherpaSttParams = z.object({
 export type SherpaSttParams = z.infer<typeof SherpaSttParams>;
 
 /** What the pipeline asks of a decoder, in this thread or a worker: one stream per clip. */
-export interface SherpaClient {
+interface SherpaClient {
   open(emit: Emit): void;
   audio(samples: Float32Array, sampleRate: number): void;
   /** Closes the utterance now: pads, decodes what is left, emits its `final`, starts a new stream. */
   finish(): Promise<void>;
-  /** Settles once the recogniser has loaded; a worker loads it off this thread. */
-  ready?: Promise<void>;
 }
 
 /**
@@ -114,7 +112,6 @@ export function sherpaStt(client: SherpaClient, segments?: () => SileroSegments)
     // A finish is not awaited on the push path: a worker decodes it while later frames keep pace.
     const finishing: Promise<void>[] = [];
     const push = async (frame: AudioFrame) => {
-      await client.ready;
       client.audio(frame.samples, frame.sampleRate);
       if (!gate || (await gate.push(frame.samples)).length === 0) return;
       emit("endpoint");
@@ -129,7 +126,7 @@ export function sherpaStt(client: SherpaClient, segments?: () => SileroSegments)
   };
 }
 
-export interface HotwordFiles {
+interface HotwordFiles {
   hotwordsFile: string;
   bpeVocab: string;
 }
@@ -171,18 +168,42 @@ function writeHotwords(dir: string, aliases: readonly string[]): { files: Hotwor
 }
 
 export type ToWorker = { type: "open" } | { type: "audio"; samples: Float32Array; sampleRate: number } | { type: "finish"; seq: number };
-export type FromWorker = { type: "ready" } | { type: "emit"; kind: ReplayEventKind; attrs?: Record<string, unknown> } | { type: "finished"; seq: number };
+export type FromWorker = { type: "emit"; kind: ReplayEventKind; attrs?: Record<string, unknown> } | { type: "finished"; seq: number };
 
 export interface WorkerInit {
   config: Record<string, unknown>;
   decoder: Parameters<typeof sherpaDecoder>[2];
+  /** One Int32 the worker sets to LOADED or LOAD_FAILED once the recogniser is built. */
+  loaded: SharedArrayBuffer;
+}
+
+export const LOADED = 1;
+export const LOAD_FAILED = 2;
+const LOAD_TIMEOUT_MS = 300_000;
+
+/**
+ * Blocks until the worker has built the recogniser, so the model loads inside the run's cold-load
+ * timing rather than as late frames on the first clip.
+ */
+function waitLoaded(loaded: SharedArrayBuffer): void {
+  const flag = new Int32Array(loaded);
+  Atomics.wait(flag, 0, 0, LOAD_TIMEOUT_MS);
+  const state = Atomics.load(flag, 0);
+  if (state === LOAD_FAILED) throw new Error("sherpa-stt: the recogniser failed to load in its worker");
+  if (state !== LOADED) throw new Error(`sherpa-stt: the recogniser did not load within ${LOAD_TIMEOUT_MS} ms`);
 }
 
 interface WorkerPort {
   postMessage(message: ToWorker): void;
-  on(event: "message", listener: (message: FromWorker) => void): void;
-  on(event: "error", listener: (error: Error) => void): void;
+  onMessage(listener: (message: FromWorker) => void): void;
+  onError(listener: (error: Error) => void): void;
 }
+
+const portOf = (worker: Worker): WorkerPort => ({
+  postMessage: (message) => worker.postMessage(message),
+  onMessage: (listener) => worker.on("message", listener),
+  onError: (listener) => worker.on("error", listener),
+});
 
 /** Finish requests awaiting the worker's ack, by sequence number. */
 function finishAcks() {
@@ -212,21 +233,12 @@ function finishAcks() {
 export function workerClient(worker: WorkerPort): SherpaClient {
   let emit: Emit | undefined;
   const acks = finishAcks();
-  const ready = new Promise<void>((resolve, reject) => {
-    worker.on("message", (message) => {
-      if (message.type === "ready") resolve();
-      else if (message.type === "emit") emit?.(message.kind, message.attrs);
-      else acks.settle(message.seq);
-    });
-    worker.on("error", (error) => {
-      reject(error);
-      acks.failAll(error);
-    });
+  worker.onMessage((message) => {
+    if (message.type === "emit") emit?.(message.kind, message.attrs);
+    else acks.settle(message.seq);
   });
-  // Marked handled here; the first push awaits it and sees the failure.
-  void ready.catch(() => undefined);
+  worker.onError((error) => acks.failAll(error));
   return {
-    ready,
     open: (next) => {
       emit = next;
       worker.postMessage({ type: "open" });
@@ -237,7 +249,7 @@ export function workerClient(worker: WorkerPort): SherpaClient {
   };
 }
 
-export interface SherpaSttContext {
+interface SherpaSttContext {
   /** The extracted model archive. */
   dir: string;
   aliases: readonly string[];
@@ -245,17 +257,19 @@ export interface SherpaSttContext {
 }
 
 /** Starts one decoder worker for the run; the hotwords scratch directory goes with it at dispose. */
-export function startSherpaStt(params: SherpaSttParams, ctx: SherpaSttContext): { create: (emit: Emit) => ReplayPipeline; dispose: () => Promise<void> } {
+function startSherpaStt(params: SherpaSttParams, ctx: SherpaSttContext): { create: (emit: Emit) => ReplayPipeline; dispose: () => Promise<void> } {
   const hot = params.hotwords ? writeHotwords(ctx.dir, ctx.aliases) : undefined;
   const init: WorkerInit = {
     config: recognizerConfig(ctx.dir, params, hot?.files),
     decoder: { useEndpoint: params.endpoint === "sherpa", tailPaddingSamples: (params.tailPaddingMs * SAMPLE_RATE) / 1000, sampleRate: SAMPLE_RATE },
+    loaded: new SharedArrayBuffer(4),
   };
   const worker = new Worker(new URL("./sherpa-worker.js", import.meta.url), { workerData: init });
+  waitLoaded(init.loaded);
   const segments = params.endpoint === "segmenter" ? ctx.segments : undefined;
   if (params.endpoint === "segmenter" && !segments) throw new Error("sherpa-stt with endpoint segmenter needs the Silero segmenter");
   return {
-    create: sherpaStt(workerClient(worker), segments),
+    create: sherpaStt(workerClient(portOf(worker)), segments),
     dispose: async () => {
       await worker.terminate();
       if (hot) await rm(hot.scratch, { recursive: true, force: true });

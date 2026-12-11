@@ -85,7 +85,7 @@ describe("sherpa-stt worker client", () => {
   it("forwards the worker's emits and resolves a finish only on its own ack", async () => {
     const posted: ToWorker[] = [];
     let onMessage: (message: FromWorker) => void = () => undefined;
-    const port = { postMessage: (m: ToWorker) => void posted.push(m), on: (event: string, listener: (m: FromWorker) => void) => void (event === "message" && (onMessage = listener)) };
+    const port = { postMessage: (m: ToWorker) => void posted.push(m), onMessage: (listener: (m: FromWorker) => void) => void (onMessage = listener), onError: () => undefined };
     const { emit, events } = recorder();
     const client = workerClient(port);
     client.open(emit);
