@@ -6,7 +6,7 @@ import { spokenSentence, type RepliesRule, type Reply } from "./replies.js";
 /** Spoken once after load, so the cold load covers whatever an engine defers to its first call. */
 const FIRST_CALL_TEXT = "Hello.";
 
-export type ReplyResult =
+type ReplyResult =
   | { id: string; status: "ok"; sentences: number; metrics: ReplyMetrics }
   | { id: string; status: "failed"; reason: string };
 

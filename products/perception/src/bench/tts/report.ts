@@ -3,7 +3,7 @@ import type { SetRow } from "../../replay/score.js";
 import type { ReplyMetrics } from "./measure.js";
 import type { TtsRun } from "./run.js";
 
-export interface TtsRunMeta {
+interface TtsRunMeta {
   machine: string;
   gitSha: string;
   /** sha256 of the replies rule file: the bench's manifest. */
@@ -21,7 +21,7 @@ export interface TtsResources {
  * rides in the latency column of its own set: first audio in ms, underrun ms per reply, and synthesis ms per
  * second of audio (RTF x 1000).
  */
-export const TTS_SETS = { firstAudio: "replies-first-audio", underrun: "replies-underrun", speed: "replies-rtf" } as const;
+const TTS_SETS = { firstAudio: "replies-first-audio", underrun: "replies-underrun", speed: "replies-rtf" } as const;
 
 const measured = (run: TtsRun): ReplyMetrics[] => run.replies.flatMap((r) => (r.status === "ok" ? [r.metrics] : []));
 

@@ -1,6 +1,6 @@
 import type { BenchTtsEngine, Clock } from "./engine.js";
 
-export const RATE = 24_000;
+const RATE = 24_000;
 
 /** A clock that only moves when something sleeps on it. */
 export function fakeClock(): Clock & { advance(ms: number): void } {

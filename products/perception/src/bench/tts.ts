@@ -18,7 +18,7 @@ import { importSherpaTts, pocketEngine, sherpaKokoroEngine } from "./tts/sherpa-
 
 const ENGINES = ["kokoro", "sherpa-kokoro", "pocket"] as const;
 
-export interface TtsOptions {
+interface TtsOptions {
   engine: (typeof ENGINES)[number];
   out: string;
   replies?: string;
@@ -29,7 +29,7 @@ export interface TtsOptions {
   reference?: string;
 }
 
-export interface TtsCliDeps {
+interface TtsCliDeps {
   write: (line: string) => void;
   env: Readonly<Record<string, string | undefined>>;
   /** Tests pass fakes for these; unset, the real engines, clock, process probe and git. */

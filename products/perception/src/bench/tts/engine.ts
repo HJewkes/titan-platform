@@ -1,4 +1,4 @@
-export interface SpokenAudio {
+interface SpokenAudio {
   samples: number;
   sampleRate: number;
 }
