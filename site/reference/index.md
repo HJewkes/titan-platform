@@ -50,6 +50,7 @@ Reusable machinery over the primitives.
 | [`health`](/reference/health) | health/v1 contract, probes, append-only sample store and uptime | `rpc-protocol`, `store-sqlite` |
 | [`hitl`](/reference/hitl) | Human-in-the-loop gate()/resolve() primitive | `authority`, `evidence`, `store-sqlite` |
 | [`matrix-bus`](/reference/matrix-bus) | Matrix client-server API over fetch: appservice client, io.titan.item codec, owner resolution fold, #queue bootstrap | `rpc-protocol` |
+| `media-replay` | Corpus manifest schemas, a sha256 blob store, and SNR mixing and gap DSP for media replay benches | none |
 | [`messaging`](/reference/messaging) | Runtime-neutral messaging transport: contract, BlueBubbles iMessage and Telegram Bot API adapters, mock, inbound validators, liveness | `rpc-protocol` |
 | [`registry`](/reference/registry) | zod command registry projected to CLI, MCP, and HTTP surfaces | `rpc-protocol` |
 | [`retrieval`](/reference/retrieval) | FTS + vector + graph retrieval with RRF fusion, rerank cascade, and fail-open | `embed`, `store-sqlite` |

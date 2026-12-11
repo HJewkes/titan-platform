@@ -741,6 +741,12 @@ importers:
         specifier: workspace:^
         version: link:../rpc-protocol
 
+  packages/media-replay:
+    devDependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
+
   packages/memory:
     dependencies:
       '@titan-design/embed':

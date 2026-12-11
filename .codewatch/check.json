@@ -53,7 +53,8 @@
           "packages/test-timing",
           "packages/egress-scan",
           "packages/text-ingest",
-          "packages/service-supervisor"
+          "packages/service-supervisor",
+          "packages/media-replay"
         ],
         "2": [
           "packages/session-read",
@@ -145,7 +146,8 @@
           "packages/test-timing",
           "packages/egress-scan",
           "packages/text-ingest",
-          "packages/service-supervisor"
+          "packages/service-supervisor",
+          "packages/media-replay"
         ],
         [
           "packages/session-read",
