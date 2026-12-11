@@ -53,3 +53,6 @@ export {
   type TurnEndScore,
   type WakeRates,
 } from "./score.js";
+export { keywordScore, type KeywordScore } from "./score-keyword.js";
+export { transcriptLatency, type TranscriptLatency } from "./score-transcript.js";
+export { vadScore, type VadScore } from "./score-vad.js";

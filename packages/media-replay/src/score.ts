@@ -1,5 +1,8 @@
 import { termRecall, wordErrorRate, type Term, type TermRecall, type WordErrorRate } from "@titan-design/speech-stt";
 import type { Clip, Labels, ReplayEvent } from "./schemas.js";
+import { keywordScore, type KeywordScore } from "./score-keyword.js";
+import { transcriptLatency, type TranscriptLatency } from "./score-transcript.js";
+import { vadScore, type VadScore } from "./score-vad.js";
 
 type TurnLabel = NonNullable<Labels["turns"]>[number];
 
@@ -40,16 +43,28 @@ export interface ClipScore {
   wakes: WakeRates;
   /** Present when the clip carries a clip-level `endpoint` label; predicted is "any endpoint event". */
   endpoint?: EndpointOutcome;
+  /** Present with labelled turns and a `partial` or `final` event. */
+  transcript?: TranscriptLatency;
+  /** Present with labelled turns (`[]` for a clip with no speech) and `vad` events. */
+  vad?: VadScore;
+  /** Present with labelled `keyword` events, a `wake` naming a phrase, or `keywordWindowUs` set. */
+  keyword?: KeywordScore;
 }
 
 export interface ScoreClipOptions {
   matchWindowUs?: number;
   /** Aliases per term; a labelled term with no entry here matches only itself. */
   terms?: readonly Term[];
+  /** Speech probability at or above which a `vad` frame counts as speech; default 0.5. */
+  vadThreshold?: number;
+  /** How far a `wake` may be from its labelled keyword; default 1.5 s. */
+  keywordWindowUs?: number;
 }
 
 const US_PER_HOUR = 3_600_000_000;
 const DEFAULT_MATCH_WINDOW_US = 200_000;
+const DEFAULT_VAD_THRESHOLD = 0.5;
+const DEFAULT_KEYWORD_WINDOW_US = 1_500_000;
 
 const ofKind = (events: readonly ReplayEvent[], kind: ReplayEvent["kind"]) => events.filter((e) => e.kind === kind);
 
@@ -154,5 +169,14 @@ export function scoreClip(clip: Clip, events: readonly ReplayEvent[], options: S
     score.turnEnds = scoreTurnEnds(labels.turns, events, { matchWindowUs: options.matchWindowUs ?? DEFAULT_MATCH_WINDOW_US });
   }
   if (labels.endpoint !== undefined) score.endpoint = endpointOutcome(labels.endpoint, events);
+  const transcript = transcriptLatency(clip, events);
+  if (transcript) score.transcript = transcript;
+  const vad = labels.turns && vadScore(labels.turns, events, { threshold: options.vadThreshold ?? DEFAULT_VAD_THRESHOLD });
+  if (vad) score.vad = vad;
+  const phrased = ofKind(events, "wake").some((e) => e.attrs?.phrase !== undefined);
+  if (options.keywordWindowUs !== undefined || phrased || labels.events?.some((e) => e.kind === "keyword")) {
+    const windowUs = options.keywordWindowUs ?? DEFAULT_KEYWORD_WINDOW_US;
+    score.keyword = keywordScore(labels.events ?? [], events, { windowUs, durationUs: clip.format.durationUs });
+  }
   return score;
 }
