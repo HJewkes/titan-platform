@@ -55,7 +55,8 @@
           "packages/text-ingest",
           "packages/service-supervisor",
           "packages/media-replay",
-          "packages/speech-vad"
+          "packages/speech-vad",
+          "packages/speech-keyword"
         ],
         "2": [
           "packages/session-read",
@@ -150,7 +151,8 @@
           "packages/text-ingest",
           "packages/service-supervisor",
           "packages/media-replay",
-          "packages/speech-vad"
+          "packages/speech-vad",
+          "packages/speech-keyword"
         ],
         [
           "packages/session-read",

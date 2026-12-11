@@ -57,6 +57,7 @@ Reusable machinery over the primitives.
 | [`rpc-client`](/reference/rpc-client) | Browser-safe typed client for titan daemons, with live (HTTP + SSE) and static (snapshot file) data sources | `rpc-protocol` |
 | [`service-supervisor`](/reference/service-supervisor) | Render systemd user units and launchd plists for a long-running job | `daemon` |
 | [`speech-g2p`](/reference/speech-g2p) | English text to misaki phoneme tokens in pure TypeScript: lexicon G2P, spaCy-compatible tokenizer, compromise POS tagger | `rpc-protocol` |
+| `speech-keyword` | Keyword spotting and speaker embeddings over the optional sherpa-onnx-node addon, with cosine scoring and enrolment | none |
 | [`speech-stt`](/reference/speech-stt) | Speech-recognition helpers: a transformers.js Whisper recogniser with an audio-hash cache, a wav2vec2 phone recogniser with CTC logits, a CPython-parity SequenceMatcher, script alignment, transcript diff, Word and Transcript schemas, and a resampler | `rpc-protocol` |
 | [`speech-tts`](/reference/speech-tts) | Swappable text-to-speech provider contract, registry and command/HTTP adapters | `app-paths`, `rpc-protocol` |
 | `speech-vad` | Silero v4 voice activity session and a hysteresis speech segmenter over its per-frame probabilities | none |

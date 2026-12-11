@@ -203,3 +203,6 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 - `speech-vad` (private): a Silero v4 voice activity session over `onnxruntime-node` that
   carries the recurrent state between 32 ms frames, and a segmenter that cuts the probability
   stream into utterances with hysteresis, hangover and pre-roll. The caller fetches the model.
+- `speech-keyword` (private): a streaming keyword spotter and a speaker embedder over the
+  optional `sherpa-onnx-node` addon. It turns plain phrases into the model's own tokens, and adds
+  `cosine` and an `enrol` that averages L2-normalised embeddings.
