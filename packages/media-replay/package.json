@@ -2,7 +2,7 @@
   "name": "@titan-design/media-replay",
   "version": "0.0.0",
   "private": true,
-  "description": "Corpus manifest schemas, a sha256 blob store, and SNR mixing and gap DSP for media replay benches",
+  "description": "Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,6 +31,9 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@titan-design/speech-stt": "workspace:^"
   },
   "peerDependencies": {
     "zod": "^4.0.0"

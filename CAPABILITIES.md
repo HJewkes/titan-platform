@@ -779,7 +779,7 @@ Key exports:
 
 ### `media-replay`
 
-Tier 1, private, `packages/media-replay`. Corpus manifest schemas, a sha256 blob store, and SNR mixing and gap DSP for media replay benches
+Tier 1, private, `packages/media-replay`. Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches
 
 **Use this when:**
 

@@ -22,3 +22,34 @@ export {
   type SpeechBoundsOptions,
   type TurnSpan,
 } from "./dsp.js";
+export { formatEventLog, parseEventLog, readEventLog, writeEventLog } from "./event-log.js";
+export {
+  audioFrames,
+  hrtimeClock,
+  mergeTracks,
+  paceFrames,
+  pcmReadable,
+  timerSleep,
+  type AudioTrack,
+  type Clock,
+  type MediaFrame,
+  type PaceOptions,
+  type PaceTracks,
+  type PacedFrame,
+  type Sleep,
+  type VideoFrame,
+} from "./pace.js";
+export { runReplay, type Emit, type ReplayEventKind, type ReplayPipeline, type ReplayRun, type RunReplayOptions } from "./run.js";
+export {
+  endpointClassifierScore,
+  latencyStats,
+  scoreClip,
+  scoreTurnEnds,
+  wakesPerHour,
+  type ClipScore,
+  type EndpointOutcome,
+  type LatencyStats,
+  type ScoreClipOptions,
+  type TurnEndScore,
+  type WakeRates,
+} from "./score.js";
