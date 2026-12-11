@@ -1,6 +1,7 @@
 import { Command, CommanderError } from "commander";
 import { addCorpusCommands, type CorpusCliDeps, type Write } from "./corpus/cli.js";
 import { execRunner } from "./corpus/command.js";
+import { addImportCommands } from "./corpus/import-cli.js";
 import { kokoroSpeechStep } from "./corpus/kokoro.js";
 import { saySpeechStep } from "./corpus/say.js";
 import { addReplayCommands, realReplayDeps, type ReplayCliDeps } from "./replay/cli.js";
@@ -22,7 +23,8 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
 export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
   replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env)): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
-  addCorpusCommands(program, deps);
+  const corpus = addCorpusCommands(program, deps);
+  addImportCommands(corpus, deps);
   addReplayCommands(program, replayDeps);
   try {
     await program.parseAsync(argv, { from: "user" });
