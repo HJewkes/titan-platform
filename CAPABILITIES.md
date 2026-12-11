@@ -56,6 +56,7 @@ Before adding code:
 | [`rpc-client`](#cap-rpc-client) | 1 | Browser or Node code calls a registry-backed daemon, live over HTTP and SSE or from a static snapshot export, with typed commands. |
 | [`service-supervisor`](#cap-service-supervisor) | 1 | You need the text of a systemd user unit or a launchd LaunchAgent plist for a long-running job (argv, environment, log files, restart policy). |
 | [`speech-g2p`](#cap-speech-g2p) | 1 | You turn English text into misaki 0.9.4 phoneme tokens without Python, for Kokoro or for vetting pronunciations: `misakiEnglish()` gives per-token phonemes, the joined string and a cache `version`, honours `[word](/phonemes/)` overrides, and `ttsTokens` hands them to speech-tts. |
+| [`speech-keyword`](#cap-speech-keyword) | 1 | You need on-device keyword spotting on 16 kHz float audio (`keywordSpotter` takes plain phrases, tokenises them with the model's own SentencePiece model and returns hits that carry the phrase), or speaker embeddings for a same-speaker check (`speakerEmbedder`, `cosine`, `enrol`). |
 | [`speech-stt`](#cap-speech-stt) | 1 | You compare a script with what a recogniser heard, or port Python that calls `difflib`: a CPython-parity `SequenceMatcher` and `roundHalfEven` (Python's `round`), `align` to time script words from a transcript, `diff` and `normalize` to score a take, the `Word` and `Transcript` schemas, and a pure TS `resample` (24 kHz to 16 kHz without ffmpeg). |
 | [`speech-tts`](#cap-speech-tts) | 1 | You need speech audio and the engine must differ per deployment: an in-process model, a GPU box behind a command or ssh, or a hosted HTTP API. |
 | [`test-timing`](#cap-test-timing) | 1 | You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). |
@@ -901,6 +902,24 @@ Key exports:
 - `types`: `G2pToken`, `PosTagger`, `RawToken`, `Tokenizer`
 - `misaki-english`: `misakiEnglish`, `ttsTokens`, `G2p`, `MisakiEnglishOptions`, `TtsReadyToken`
 - `misaki-to-ipa`: `misakiToIpa`, `MisakiToIpaOptions`
+
+<a id="cap-speech-keyword"></a>
+
+### `speech-keyword`
+
+Tier 1, private, `packages/speech-keyword`. Keyword spotting and speaker embeddings over the optional sherpa-onnx-node addon, with cosine scoring and enrolment
+
+**Use this when:**
+
+You need on-device keyword spotting on 16 kHz float audio (`keywordSpotter` takes plain phrases, tokenises them with the model's own SentencePiece model and returns hits that carry the phrase), or speaker embeddings for a same-speaker check (`speakerEmbedder`, `cosine`, `enrol`). Both run over the optional `sherpa-onnx-node` addon, imported lazily. For transcripts and transcript scoring use `speech-stt`; for scoring a replay run use `media-replay`.
+
+Key exports:
+
+- `cosine`: `cosine`, `enrol`
+- `kws`: `keywordSpotter`, `tokeniseKeywords`, `KeywordHit`, `KeywordSpotter`, `KeywordSpotterOptions`
+- `sentencepiece`: `TokenisedPhrase`
+- `speaker`: `speakerEmbedder`, `SpeakerEmbedder`, `SpeakerEmbedderOptions`
+- `sherpa-loader`: `ModuleImporter`
 
 <a id="cap-speech-stt"></a>
 
