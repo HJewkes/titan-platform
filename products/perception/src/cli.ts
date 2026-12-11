@@ -1,4 +1,5 @@
 import { Command, CommanderError } from "commander";
+import { addBenchCommands, realBenchDeps, type BenchCliDeps } from "./bench/cli.js";
 import { addCorpusCommands, type CorpusCliDeps, type Write } from "./corpus/cli.js";
 import { execRunner } from "./corpus/command.js";
 import { addImportCommands } from "./corpus/import-cli.js";
@@ -18,14 +19,15 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
 
 /**
  * Command groups: `corpus` (build, verify, push, fetch; import commands attach to the group it returns) and,
- * beside it, the `replay` group.
+ * beside it, the `replay` and `bench` groups.
  */
 export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
-  replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env)): Promise<number> {
+  replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env), benchDeps: BenchCliDeps = realBenchDeps(write, deps.env)): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
   const corpus = addCorpusCommands(program, deps);
   addImportCommands(corpus, deps);
   addReplayCommands(program, replayDeps);
+  addBenchCommands(program, benchDeps);
   try {
     await program.parseAsync(argv, { from: "user" });
     return 0;

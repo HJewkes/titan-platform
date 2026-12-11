@@ -1,0 +1,60 @@
+{
+  "diskFloorGiB": 20,
+  "models": [
+    {
+      "id": "kws-zipformer-gigaspeech-3.3m",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+      "urlChecked": "HEAD 200, 17626723 bytes, 2026-12-11",
+      "sha256": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+      "bytes": 17626723,
+      "licence": "Apache-2.0",
+      "licenceSource": "the archive's README.md",
+      "hosts": ["mac", "server"],
+      "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", "unpackedBytes": 20126636 }
+    },
+    {
+      "id": "speaker-3dspeaker-campplus-en",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "urlChecked": "HEAD 200, 29596979 bytes, 2026-12-11",
+      "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
+      "bytes": 29596979,
+      "licence": "not re-read (Apache-2.0 as recorded by the PX-11 plan, unverified)",
+      "licenceSource": "not re-read",
+      "hosts": ["mac", "server"],
+      "file": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    },
+    {
+      "id": "speaker-wespeaker-resnet34-lm-en",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
+      "urlChecked": "HEAD 200, 26530589 bytes, 2026-12-11",
+      "sha256": "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b",
+      "bytes": 26530589,
+      "licence": "not re-read (CC-BY-4.0 as recorded by the PX-11 plan)",
+      "licenceSource": "not re-read",
+      "hosts": ["mac", "server"],
+      "file": "wespeaker_en_voxceleb_resnet34_LM.onnx"
+    },
+    {
+      "id": "smart-turn-v3.2-cpu",
+      "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
+      "urlChecked": "HEAD 200, 8679182 bytes, etag matches the sha256, 2026-12-11",
+      "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f",
+      "bytes": 8679182,
+      "licence": "BSD-2-Clause",
+      "licenceSource": "Hugging Face model card",
+      "hosts": ["mac", "server"],
+      "file": "smart-turn-v3.2-cpu.onnx"
+    },
+    {
+      "id": "whisper-ggml-tiny.en",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin",
+      "urlChecked": "HEAD 200 on main at this revision, 77704715 bytes, etag matches the sha256, 2026-12-11",
+      "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+      "bytes": 77704715,
+      "licence": "MIT",
+      "licenceSource": "whisper.cpp and OpenAI Whisper repository licences",
+      "hosts": ["mac", "server"],
+      "file": "ggml-tiny.en.bin"
+    }
+  ]
+}
