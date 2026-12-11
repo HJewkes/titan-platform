@@ -1,5 +1,5 @@
 import { cpus, platform, arch, totalmem } from "node:os";
-import type { ReplayEvent } from "@titan-design/media-replay";
+import type { LatencyStats, ReplayEvent } from "@titan-design/media-replay";
 import { latenessMs, percentile, type SetRow } from "./score.js";
 
 /** Pacing above this p99 lateness means the latencies measured the machine, not the pipeline. */
@@ -12,6 +12,10 @@ export interface RunMeta {
   machine: string;
   gitSha: string;
   manifestSha256: string;
+  /** The `bench/pipelines.json` row the run used, with its free-form label. */
+  params?: { id: string; label: string };
+  /** `mac` or `server`, from the environment; never the hostname. */
+  hostRole?: string;
 }
 
 export interface RunReport extends RunMeta {
@@ -38,6 +42,36 @@ const pct = (value: number | undefined): string => (value === undefined ? "-" : 
 
 const COLUMNS = ["set", "origin", "clips", "WER", "term recall", "EOT recall", "early closes", "latency p10/p50/p90 ms", "wakes/h", "lateness p99 ms"];
 
+const p50p95 = (stats: LatencyStats | undefined): string => (stats ? `${fixed(stats.p50, 1)} / ${fixed(stats.p95, 1)}` : "-");
+
+interface OptionalColumn {
+  header: string;
+  has: (row: SetRow) => boolean;
+  cell: (row: SetRow) => string;
+}
+
+/** Shown only when some row has the score, so a report from a run without it reads as before. */
+const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
+  { header: "first partial p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.firstPartialMs) },
+  { header: "final p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.finalMs) },
+  { header: "VAD recall / false speech", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${pct(r.vad.speechRecall)} / ${pct(r.vad.falseSpeechRate)}` : "-") },
+  { header: "false onsets (per h)", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${r.vad.falseOnsets} (${fixed(r.vad.falseOnsetsPerHour, 1)})` : "-") },
+  { header: "end-of-speech delay p50/p95 ms", has: (r) => r.vad !== undefined, cell: (r) => p50p95(r.vad?.endDelayMs) },
+  { header: "keyword hits", has: (r) => r.keyword !== undefined, cell: (r) => (r.keyword ? `${r.keyword.hits}/${r.keyword.spoken}` : "-") },
+  { header: "false accepts in h (per h, 95% upper)", has: (r) => r.keyword !== undefined, cell: keywordCell },
+  { header: "CPU % p50/p95", has: (r) => r.resources !== undefined, cell: (r) => p50p95(r.resources?.cpuPct) },
+  { header: "RSS peak MiB", has: (r) => r.resources !== undefined, cell: (r) => fixed(r.resources?.rssPeakMb, 0) },
+  { header: "child CPU % p50/p95", has: (r) => r.resources?.childCpuPct !== undefined, cell: (r) => p50p95(r.resources?.childCpuPct) },
+  { header: "cold load ms", has: (r) => r.resources?.loadMs !== undefined, cell: (r) => fixed(r.resources?.loadMs, 1) },
+];
+
+function keywordCell(row: SetRow): string {
+  const k = row.keyword;
+  return k ? `${k.falseAccepts} in ${k.hours.toFixed(2)} (${k.falseAcceptsPerHour.toFixed(2)}, ${k.falseAcceptsPerHourUpper95.toFixed(2)})` : "-";
+}
+
+const optionalColumnsFor = (rows: readonly SetRow[]): OptionalColumn[] => OPTIONAL_COLUMNS.filter((c) => rows.some(c.has));
+
 function rowCells(row: SetRow): string[] {
   const { p10, p50, p90 } = row.latencyMs;
   return [
@@ -54,10 +88,20 @@ function rowCells(row: SetRow): string[] {
   ];
 }
 
+/** Every metric the row has a value for, as (column, value) pairs, for one-cell summaries. */
+export function rowMetrics(row: SetRow): [string, string][] {
+  const core = COLUMNS.map((header, i): [string, string] => [header, rowCells(row)[i]!]).slice(3);
+  const extra = OPTIONAL_COLUMNS.filter((c) => c.has(row)).map((c): [string, string] => [c.header, c.cell(row)]);
+  const empty = new Set(["-", "- / - / -", "- / -", "0/0"]);
+  return [...core, ...extra].filter(([, value]) => !empty.has(value));
+}
+
 /** Generated and human rows are listed apart and never summed into one line. */
 export function reportMarkdown(report: RunReport): string {
   const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
-  const byOrigin = (origin: SetRow["origin"]) => report.rows.filter((r) => r.origin === origin).map((r) => line(rowCells(r)));
+  const extra = optionalColumnsFor(report.rows);
+  const columns = [...COLUMNS, ...extra.map((c) => c.header)];
+  const byOrigin = (origin: SetRow["origin"]) => report.rows.filter((r) => r.origin === origin).map((r) => line([...rowCells(r), ...extra.map((c) => c.cell(r))]));
   const flag = report.realtimeOk ? "" : `\n**not real-time**: frame lateness p99 ${fixed(report.latenessP99Ms, 2)} ms is over ${REALTIME_LATENESS_P99_MS} ms, so latencies are inflated.\n`;
   return [
     `# Replay: ${report.pipeline} (${report.mode})`,
@@ -66,9 +110,11 @@ export function reportMarkdown(report: RunReport): string {
     `- git: ${report.gitSha}`,
     `- manifest sha256: ${report.manifestSha256}`,
     `- frame lateness p99: ${fixed(report.latenessP99Ms, 2)} ms`,
+    ...(report.params ? [`- params: ${report.params.id} (${report.params.label})`] : []),
+    ...(report.hostRole ? [`- host: ${report.hostRole}`] : []),
     flag,
-    line(COLUMNS),
-    line(COLUMNS.map(() => "---")),
+    line(columns),
+    line(columns.map(() => "---")),
     ...byOrigin("generated"),
     ...byOrigin("human"),
     "",

@@ -92,6 +92,42 @@ Video clips are decoded by an ffmpeg child to 320x180 grey frames with `t_us` fr
 (`src/replay/frame-source.ts`). It is product-side and small on purpose until a low-tier raw-frame
 iterator exists.
 
+## Bench
+
+Rule files in `bench/` hold what the owner tunes: model pins, pipeline parameter rows and the names
+of the results-table measurements.
+
+| Rule file | Holds |
+| --- | --- |
+| `models.json` | one row per model: URL (with how it was confirmed), sha256, bytes, licence as read, hosts, and either a file name or an archive's top directory; `diskFloorGiB` (default 20) |
+| `pipelines.json` | named parameter rows: the pipeline, a free-form label (phrase gate, threshold, "always listening") and the parameters it reads; optional scoring settings (`vadThreshold`, `keywordWindowUs`) |
+| `table.json` | measurement names, matched to a run by pipeline, set and (when given) params row |
+
+```sh
+titan-perception bench models fetch --id smart-turn-v3.2-cpu
+titan-perception replay run --set gen-turns --pipeline energy-endpointer --params energy-700 --sample-resources --out runs/e1
+titan-perception bench table --runs runs/e1 runs/k1 --out results.md
+```
+
+- **models fetch** puts the model in `$PERCEPTION_MODEL_DIR` (else the per-user cache, `models/`).
+  A present copy whose sha256 matches the pin is kept without a download. The fetch is refused,
+  before any network call, when free space after it would drop under the floor. Archives stream
+  through `tar` and are never kept; a marker inside the unpacked directory records the archive's
+  hash. A download whose sha256 is not the pin is deleted.
+- **replay run --params** reads a `pipelines.json` row written for the same pipeline, and the report
+  names it. `--sample-resources` adds `note` events: the pipeline's cold load (`load_ms`), and every
+  500 ms this process's CPU % and RSS, plus sidecars' through `ps` (whose %cpu is a lifetime average
+  on Linux). Every run, and `replay score --out`, writes `clips.txt` (one clip id per line) beside
+  `report.json`.
+- The report gains columns only for the scores a run produced: first-partial and final latency,
+  VAD recall and false-speech rate, false onsets per hour (a clip with no `turns` label, such as a
+  noise bed, counts as all non-speech), keyword hits and false accepts per hour with a 95% upper
+  bound, CPU, RSS and cold load. A run with wakes, keyword labels or a `keywordWindowUs` scores
+  keywords on every clip, so clips with no wake still count their hours.
+- **bench table** writes one row per run, set and origin, so generated and human clips are never
+  pooled. Each row names its clips file, the git sha, the manifest sha256, the machine class and
+  the host role from `$PERCEPTION_HOST_ROLE` (`mac` or `server`; never the hostname).
+
 ## Imports
 
 Public datasets and pulled clips come in through `corpus import`. `corpus/spec/public.json` names

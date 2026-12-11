@@ -1,0 +1,8 @@
+{
+  "rows": [
+    { "id": "E1", "measurement": "End-of-turn recall at early-close rate, generated", "pipeline": "energy-endpointer", "sets": ["gen-turns"] },
+    { "id": "E4", "measurement": "Signed end-of-turn latency", "pipeline": "energy-endpointer", "sets": ["ami-turns"] },
+    { "id": "S1", "measurement": "WER, generated", "pipeline": "batch-whisper", "sets": ["gen-tech"] },
+    { "id": "S3", "measurement": "WER, human", "pipeline": "batch-whisper", "sets": ["ls-read"] }
+  ]
+}
