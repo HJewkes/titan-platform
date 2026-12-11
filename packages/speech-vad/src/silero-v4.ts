@@ -28,40 +28,52 @@ export interface Vad {
 
 export function createSileroVad(opts: { modelPath: string }): Vad {
   const { modelPath } = opts;
-  let ort: typeof Ort | null = null;
-  let sessionPromise: Promise<Ort.InferenceSession> | null = null;
+  const ensureSession = lazySession(modelPath);
   let h = new Float32Array(STATE_LEN);
   let c = new Float32Array(STATE_LEN);
-
-  // Lazy: import the native module on first frame, not at module load, so a
-  // missing onnxruntime-node binary surfaces at process() time. Linux CI
-  // imports this module without ever running it.
-  const ensureSession = async (): Promise<Ort.InferenceSession> => {
-    if (sessionPromise === null) {
-      ort = await import('onnxruntime-node');
-      sessionPromise = ort.InferenceSession.create(modelPath);
-    }
-    return sessionPromise;
-  };
 
   return {
     async process(frame: Int16Array): Promise<number> {
       if (frame.length !== VAD_FRAME_SAMPLES) {
         throw new Error(`VAD frame must be ${VAD_FRAME_SAMPLES} samples, got ${frame.length}`);
       }
-      const session = await ensureSession();
-      const feeds = buildFeeds(ort as typeof Ort, int16ToFloat32(frame), h, c);
+      const { ort, session } = await ensureSession();
+      const feeds = buildFeeds(ort, int16ToFloat32(frame), h, c);
       const out = await session.run(feeds);
       // Copy out of the tensor buffers so the next run's feeds own their memory.
-      h = new Float32Array(out.hn.data as Float32Array);
-      c = new Float32Array(out.cn.data as Float32Array);
-      return (out.output.data as Float32Array)[0];
+      h = new Float32Array(floatData(out.hn));
+      c = new Float32Array(floatData(out.cn));
+      return floatData(out.output)[0];
     },
     reset(): void {
       h = new Float32Array(STATE_LEN);
       c = new Float32Array(STATE_LEN);
     },
   };
+}
+
+// Lazy: import the native module on first frame, not at module load, so a
+// missing onnxruntime-node binary surfaces at process() time. Linux CI
+// imports this module without ever running it.
+function lazySession(
+  modelPath: string,
+): () => Promise<{ ort: typeof Ort; session: Ort.InferenceSession }> {
+  let loaded: { ort: typeof Ort; session: Promise<Ort.InferenceSession> } | null = null;
+  return async () => {
+    if (loaded === null) {
+      const ort = await import('onnxruntime-node');
+      loaded = { ort, session: ort.InferenceSession.create(modelPath) };
+    }
+    return { ort: loaded.ort, session: await loaded.session };
+  };
+}
+
+// Every Silero v4 output is float32; the check narrows ORT's tensor data union without a cast.
+function floatData(tensor: Ort.Tensor): Float32Array {
+  if (!(tensor.data instanceof Float32Array)) {
+    throw new Error(`Silero v4 output must be float32, got ${tensor.type}`);
+  }
+  return tensor.data;
 }
 
 /** int16 PCM → float32 normalized to [-1,1) by the full-scale 32768 divisor. */

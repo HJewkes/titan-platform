@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    // The source is a port held byte-for-byte to its original, which was written without this flag (TP-6938).
+    "noUncheckedIndexedAccess": false,
     "outDir": "dist",
     "rootDir": "src"
   },

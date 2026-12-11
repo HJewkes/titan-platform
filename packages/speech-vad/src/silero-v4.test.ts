@@ -24,8 +24,12 @@ vi.mock("onnxruntime-node", () => ({
       Promise.resolve({
         run: (feeds: Record<string, FakeTensor>) => {
           calls.push(feeds);
-          const shift = (t: FakeTensor, by: number) => ({ data: (t.data as Float32Array).map((v) => v + by) });
-          return Promise.resolve({ output: { data: Float32Array.of(0.25) }, hn: shift(feeds.h, 1), cn: shift(feeds.c, 2) });
+          const shift = (t: FakeTensor, by: number) => ({
+            type: "float32",
+            data: new Float32Array(t.data.length).map((_, i) => Number(t.data[i]) + by),
+          });
+          const output = { type: "float32", data: Float32Array.of(0.25) };
+          return Promise.resolve({ output, hn: shift(feeds.h, 1), cn: shift(feeds.c, 2) });
         },
       }),
   },
@@ -64,7 +68,7 @@ describe("createSileroVad with a fake session", () => {
     const prob = await vad.process(pcm);
 
     expect(prob).toBe(0.25);
-    expect(Array.from(calls[0].input.data.slice(0, 2))).toEqual([0.5, -1]);
+    expect(calls[0].input.data.slice(0, 2)).toEqual(Float32Array.of(0.5, -1));
     expect(calls[0].input.dims).toEqual([1, VAD_FRAME_SAMPLES]);
     expect(calls[0].sr.data).toEqual(BigInt64Array.of(16000n));
     expect(calls[0].h.dims).toEqual([2, 1, 64]);

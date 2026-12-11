@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import type * as Port from "./silero-v4.js";
 import { createSileroVad, VAD_FRAME_SAMPLES, type Vad } from "./silero-v4.js";
 
 // Native import plus model load is CPU-bound and took a per-test 5 s budget over under
@@ -100,8 +101,8 @@ async function loadOriginal(path: string): Promise<(opts: { modelPath: string })
   mkdirSync(stagingDir, { recursive: true });
   const staged = join(stagingDir, "vad.ts");
   copyFileSync(path, staged);
-  const mod = (await import(pathToFileURL(staged).href)) as { createSileroVad: (opts: { modelPath: string }) => Vad };
-  return mod.createSileroVad;
+  const original: typeof Port = await import(pathToFileURL(staged).href);
+  return original.createSileroVad;
 }
 
 describe.skipIf(!modelPath || !originalPath)("Silero v4 port against its original", () => {
