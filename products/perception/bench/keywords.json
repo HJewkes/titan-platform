@@ -34,7 +34,7 @@
     },
     {
       "id": "hey-coach",
-      "label": "hey coach (the voltras default)",
+      "label": "hey coach (the baseline listener default)",
       "phrases": [
         "hey coach"
       ]

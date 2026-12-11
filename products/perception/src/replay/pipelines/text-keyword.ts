@@ -17,7 +17,7 @@ const normalize = (text: string): string =>
   text.toLowerCase().replace(/\s+/g, " ").trim().replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}]+$/u, "");
 
 /**
- * The voltras wake match as it stands: lower-cased, whitespace collapsed, outer punctuation trimmed, then the
+ * The baseline listener's wake match as it stands: lower-cased, whitespace collapsed, outer punctuation trimmed, then the
  * first phrase in list order found as whole words. Inner punctuation is kept, so "hey, coach" does not match
  * "hey coach"; that is the method under test, not a bug to fix here.
  */
@@ -44,7 +44,7 @@ export interface WhisperCliOptions {
 }
 
 /**
- * One `whisper-cli` process per utterance, the cold path voltras pays. Kept minimal on purpose: fold it into
+ * One `whisper-cli` process per utterance, the cold path the baseline listener pays. Kept minimal on purpose: fold it into
  * the STT slice's whisper helper once both are on main.
  */
 export function whisperCli(options: WhisperCliOptions): { transcribe: Transcribe; childPids: () => readonly number[] } {

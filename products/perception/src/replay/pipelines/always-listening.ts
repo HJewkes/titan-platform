@@ -6,7 +6,7 @@ import { z } from "zod";
 
 const SAMPLE_RATE = 16_000;
 
-/** The ported voltras segmenter's knobs, as a params row sets them; unset ones keep its defaults. */
+/** The ported baseline segmenter's knobs, as a params row sets them; unset ones keep its defaults. */
 export const SegmenterParams = z
   .object({
     enterThreshold: z.number().optional(),

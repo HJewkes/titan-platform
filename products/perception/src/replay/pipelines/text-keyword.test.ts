@@ -6,7 +6,7 @@ import { matchWakePhrase, textKeyword } from "./text-keyword.js";
 
 const PHRASES = ["hey coach", "hey claude", "coach", "claude"];
 
-describe("voltras text match", () => {
+describe("baseline text match", () => {
   it("matches a phrase as whole words, in list order", () => {
     expect(matchWakePhrase(" Hey coach, run the tests.", PHRASES)).toBe("hey coach");
     expect(matchWakePhrase("Claude, what did the log say?", PHRASES)).toBe("claude");
@@ -16,7 +16,7 @@ describe("voltras text match", () => {
     expect(matchWakePhrase("Soccer coaching starts at four.", PHRASES)).toBeUndefined();
   });
 
-  it("keeps the voltras behaviour of missing a phrase split by inner punctuation", () => {
+  it("keeps the baseline behaviour of missing a phrase split by inner punctuation", () => {
     expect(matchWakePhrase("Hey, coach.", ["hey coach"])).toBeUndefined();
   });
 
