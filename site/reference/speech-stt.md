@@ -85,6 +85,31 @@ alignWords(["all", "llamas"], ["ɔːl", "lɑːməz"], logits, { vocab: phones.vo
 // [{ text: "all", start: 0.084, end: 0.2 }, { text: "llamas", start: 0.164, end: 0.34 }]
 ```
 
+## Scoring
+
+`wordErrorRate(ref, hyp)` is the word-level Levenshtein distance between the two texts after
+`normalize`, with every edit costing 1, divided by the reference word count. It returns
+`{ wer, substitutions, deletions, insertions, refWords, alignment }`; `alignment` lists one
+`match`, `substitution`, `deletion` or `insertion` per step. `termRecall` checks that
+technical terms survived recognition. A term is heard when any of its aliases, normalised,
+appears as a contiguous run of whole words in the normalised hypothesis.
+
+```ts
+import { termRecall, wordErrorRate } from "@titan-design/speech-stt";
+
+wordErrorRate("the cat sat", "the cat sat down"); // wer 0.333..., insertions 1
+
+termRecall([{ term: "pnpm", aliases: ["pnpm", "p n p m"] }], "run P N P M install");
+// { recall: 1, terms: [{ term: "pnpm", heard: true }] }
+```
+
+- An empty reference has nothing to divide by. `wer` is 0 when the hypothesis is also empty;
+  otherwise it is `Infinity` and `insertions` is the hypothesis word count. `JSON.stringify`
+  writes `Infinity` as `null`.
+- `wer` can exceed 1 when the hypothesis has more words than the reference.
+- Only the aliases are matched, not `term`, so list the term itself if that spelling counts.
+- `termRecall` with no terms reports a recall of 1.
+
 ## What it deliberately does not do
 
 - One word recogniser backend, Whisper. A spike compared it with Parakeet over sherpa-onnx.
