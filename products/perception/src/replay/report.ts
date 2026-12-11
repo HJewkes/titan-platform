@@ -62,7 +62,7 @@ const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "CPU % p50/p95", has: (r) => r.resources !== undefined, cell: (r) => p50p95(r.resources?.cpuPct) },
   { header: "RSS peak MiB", has: (r) => r.resources !== undefined, cell: (r) => fixed(r.resources?.rssPeakMb, 0) },
   { header: "child CPU % p50/p95", has: (r) => r.resources?.childCpuPct !== undefined, cell: (r) => p50p95(r.resources?.childCpuPct) },
-  { header: "cold load ms", has: (r) => r.resources?.loadMs !== undefined, cell: (r) => fixed(r.resources?.loadMs, 0) },
+  { header: "cold load ms", has: (r) => r.resources?.loadMs !== undefined, cell: (r) => fixed(r.resources?.loadMs, 1) },
 ];
 
 function keywordCell(row: SetRow): string {
