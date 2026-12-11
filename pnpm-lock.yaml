@@ -1286,6 +1286,18 @@ importers:
         specifier: workspace:*
         version: link:../test-kit
 
+  packages/turn-detect:
+    devDependencies:
+      '@huggingface/transformers':
+        specifier: ^3.8.1
+        version: 3.8.1
+      '@titan-design/media-replay':
+        specifier: workspace:*
+        version: link:../media-replay
+      onnxruntime-node:
+        specifier: 1.21.0
+        version: 1.21.0
+
   packages/workflow:
     dependencies:
       '@titan-design/agent':

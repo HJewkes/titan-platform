@@ -200,3 +200,5 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 - `media-replay` (private): the corpus side of a replay bench. Clip and manifest schemas with a
   required licence, a sha256 content-addressed blob store with verification, and test-audio DSP
   that mixes noise at a measured SNR and joins phrases with sample-exact turn labels.
+- `turn-detect` (private): end-of-turn detection from audio. Runs the Smart Turn v3 classifier on
+  `onnxruntime-node` over the last 8 s, with its Whisper log-mel front end on transformers.js.

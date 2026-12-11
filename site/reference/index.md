@@ -61,6 +61,7 @@ Reusable machinery over the primitives.
 | [`speech-tts`](/reference/speech-tts) | Swappable text-to-speech provider contract, registry and command/HTTP adapters | `app-paths`, `rpc-protocol` |
 | [`test-timing`](/reference/test-timing) | titan.test-timing/v1 per-file vitest timing record and its SQLite corpus store | `store-sqlite` |
 | [`text-ingest`](/reference/text-ingest) |  | none |
+| [`turn-detect`](/reference/turn-detect) | End-of-turn detection: Smart Turn v3.2 over onnxruntime-node with a transformers.js Whisper feature front end | none |
 | [`worktree`](/reference/worktree) | Git worktree mechanics for headless agents: budgeted allocation, release safety, park, re-create and sweep | none |
 
 ## Tier 2 — domain
