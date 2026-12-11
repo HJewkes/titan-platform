@@ -1836,12 +1836,18 @@ importers:
       '@titan-design/speech-g2p':
         specifier: workspace:^
         version: link:../../packages/speech-g2p
+      '@titan-design/speech-keyword':
+        specifier: workspace:^
+        version: link:../../packages/speech-keyword
       '@titan-design/speech-stt':
         specifier: workspace:^
         version: link:../../packages/speech-stt
       '@titan-design/speech-tts':
         specifier: workspace:^
         version: link:../../packages/speech-tts
+      '@titan-design/speech-vad':
+        specifier: workspace:^
+        version: link:../../packages/speech-vad
       '@titan-design/speech-vet':
         specifier: workspace:^
         version: link:../../packages/speech-vet

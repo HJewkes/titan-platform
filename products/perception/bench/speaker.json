@@ -1,0 +1,123 @@
+{
+  "$comment": "bench speaker rows: the first `utterances` clips (by id) of each enrolled speaker enrol them, the rest are held-out targets, and the threshold is set where held-out acceptance is `acceptance` (default 0.95). Generated and human rows are never pooled. AMI rows: not measured, set not built.",
+  "rows": [
+    {
+      "id": "cross-campplus",
+      "label": "cross: generated enrolment (af_heart), human impostors (LibriSpeech)",
+      "model": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "enrol": {
+        "sets": [
+          "gen-tech"
+        ],
+        "speakers": [
+          "af_heart"
+        ],
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "ls-dev-full",
+          "ls-read"
+        ]
+      },
+      "maxClipsPerSpeaker": 20
+    },
+    {
+      "id": "cross-wespeaker",
+      "label": "cross: generated enrolment (af_heart), human impostors (LibriSpeech)",
+      "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+      "enrol": {
+        "sets": [
+          "gen-tech"
+        ],
+        "speakers": [
+          "af_heart"
+        ],
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "ls-dev-full",
+          "ls-read"
+        ]
+      },
+      "maxClipsPerSpeaker": 20
+    },
+    {
+      "id": "generated-campplus",
+      "label": "generated only, an upper bound: enrol af_heart, impostor am_michael (Kokoro voices only; no say voice on this host)",
+      "model": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "enrol": {
+        "sets": [
+          "gen-tech"
+        ],
+        "speakers": [
+          "af_heart"
+        ],
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "gen-tech"
+        ]
+      }
+    },
+    {
+      "id": "generated-wespeaker",
+      "label": "generated only, an upper bound: enrol af_heart, impostor am_michael (Kokoro voices only; no say voice on this host)",
+      "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+      "enrol": {
+        "sets": [
+          "gen-tech"
+        ],
+        "speakers": [
+          "af_heart"
+        ],
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "gen-tech"
+        ]
+      }
+    },
+    {
+      "id": "human-campplus",
+      "label": "human only: 10 LibriSpeech dev-clean speakers, impostors from dev-clean and test-clean",
+      "model": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "enrol": {
+        "sets": [
+          "ls-dev-full"
+        ],
+        "count": 10,
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "ls-dev-full",
+          "ls-read"
+        ]
+      },
+      "maxClipsPerSpeaker": 20
+    },
+    {
+      "id": "human-wespeaker",
+      "label": "human only: 10 LibriSpeech dev-clean speakers, impostors from dev-clean and test-clean",
+      "model": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+      "enrol": {
+        "sets": [
+          "ls-dev-full"
+        ],
+        "count": 10,
+        "utterances": 5
+      },
+      "impostors": {
+        "sets": [
+          "ls-dev-full",
+          "ls-read"
+        ]
+      },
+      "maxClipsPerSpeaker": 20
+    }
+  ]
+}
