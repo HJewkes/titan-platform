@@ -3,6 +3,7 @@ import { addCorpusCommands, type CorpusCliDeps, type Write } from "./corpus/cli.
 import { execRunner } from "./corpus/command.js";
 import { kokoroSpeechStep } from "./corpus/kokoro.js";
 import { saySpeechStep } from "./corpus/say.js";
+import { addReplayCommands, realReplayDeps, type ReplayCliDeps } from "./replay/cli.js";
 import type { SpeechStep } from "./corpus/speech.js";
 
 async function realSpeechSteps(): Promise<ReadonlyMap<string, SpeechStep>> {
@@ -18,9 +19,11 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
  * Command groups: `corpus` (build, verify, push, fetch; import commands attach to the group it returns) and,
  * beside it, the `replay` group.
  */
-export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write)): Promise<number> {
+export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
+  replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env)): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
   addCorpusCommands(program, deps);
+  addReplayCommands(program, replayDeps);
   try {
     await program.parseAsync(argv, { from: "user" });
     return 0;
