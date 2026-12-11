@@ -13,8 +13,11 @@ const corpusDir = process.env.PERCEPTION_CORPUS_DIR;
 
 const MODEL_FILE = "smart-turn-v3.2-cpu.onnx";
 const MANIFEST = new URL("../../../products/perception/corpus/manifest.json", import.meta.url);
-// English accuracy in the model repo's benchmarks/smart-turn-v3.2-cpu.md at revision f766f81d (line 34).
-const PUBLISHED_ENGLISH_ACCURACY = 94.26;
+// The human_5 row of the model repo's benchmarks/smart-turn-v3.2-cpu.md at revision f766f81d (line 56): st-eot is
+// human speech only, and the English row (line 34) pools synthetic sets.
+const PUBLISHED_HUMAN_ACCURACY = 96.02;
+// At n = 200 this gate cannot detect a wrong front end (right-padding scored 93.0 and no normalisation 96.5 here), so
+// the left-padding and normalisation unit tests in features.test.ts are the real guard.
 const TOLERANCE_POINTS = 2;
 
 interface Tally {
@@ -52,7 +55,7 @@ function percentile(values: readonly number[], p: number): number {
 }
 
 describe.skipIf(modelDir === undefined || corpusDir === undefined)("Smart Turn v3.2 CPU on st-eot", () => {
-  it("lands within 2 points of the published English accuracy", { timeout: 300_000 }, async () => {
+  it("lands within 2 points of the published human-recording accuracy", { timeout: 300_000 }, async () => {
     const root = corpusDir ?? "";
     const clips = parseManifest(JSON.parse(readFileSync(MANIFEST, "utf8"))).clips.filter((c) => c.set === "st-eot");
     const detector = await smartTurn({ modelPath: join(modelDir ?? "", MODEL_FILE) });
@@ -63,6 +66,6 @@ describe.skipIf(modelDir === undefined || corpusDir === undefined)("Smart Turn v
     const report = { n: clips.length, tp, fp, tn, fn, accuracy, precision: tp / (tp + fp), recall: tp / (tp + fn) };
     console.log(JSON.stringify({ ...report, p50Ms: percentile(ms, 50), p95Ms: percentile(ms, 95) }));
     expect(clips).toHaveLength(200);
-    expect(Math.abs(accuracy - PUBLISHED_ENGLISH_ACCURACY)).toBeLessThanOrEqual(TOLERANCE_POINTS);
+    expect(Math.abs(accuracy - PUBLISHED_HUMAN_ACCURACY)).toBeLessThanOrEqual(TOLERANCE_POINTS);
   });
 });

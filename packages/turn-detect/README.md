@@ -21,7 +21,7 @@ Both runtimes are optional peers: install `@huggingface/transformers` and `onnxr
 ## Smoke check
 
 `src/smart-turn.smoke.test.ts` scores the perception corpus's `st-eot` set with the real model and compares
-accuracy with the published English figure. It is skipped unless both directories are set:
+accuracy with the published figure for human recordings (the `human_5` row). It is skipped unless both directories are set:
 
 ```sh
 TITAN_TEST_HOST_STATE=1 PERCEPTION_MODEL_DIR=<model dir> PERCEPTION_CORPUS_DIR=<corpus root> \

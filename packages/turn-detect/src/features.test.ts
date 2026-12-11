@@ -59,6 +59,19 @@ describe("smartTurnFeatures", () => {
     expect(Math.abs(mean)).toBeLessThan(1e-4);
   });
 
+  it("normalises the window to zero mean and unit variance before the extractor sees it", async () => {
+    const { extract, seen } = capturingExtractor();
+    const loud = ramp(8).map((x) => 5 * x + 2);
+
+    await smartTurnFeatures(loud, extract);
+
+    const window = Array.from(seen[0] ?? []);
+    const mean = window.reduce((sum, x) => sum + x, 0) / window.length;
+    const variance = window.reduce((sum, x) => sum + (x - mean) ** 2, 0) / window.length;
+    expect(mean).toBeCloseTo(0, 4);
+    expect(variance).toBeCloseTo(1, 3);
+  });
+
   it("rejects an extractor whose output is not 80 bins by 800 frames", async () => {
     const short: FeatureExtractor = () => Promise.resolve(new Float32Array(80 * 3000));
 

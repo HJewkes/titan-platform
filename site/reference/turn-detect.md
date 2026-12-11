@@ -43,6 +43,10 @@ Tests inject `loadFeatures` and `loadSession` to run without either runtime.
 - Only the last 8 s are read. A shorter input is left-padded with zeros, and the zero-mean,
   unit-variance normalisation runs over the padded window, padding included, as the Python
   extractor does when given an already padded array.
+- The smoke test compares accuracy on the perception corpus's 200 human `st-eot` clips with the
+  published human-recording row (96.02), but at n = 200 that gate cannot detect a wrong front end
+  (right-padding scored 93.0, no normalisation 96.5), so the left-padding and normalisation unit
+  tests are the real guard.
 - `complete` is `probability > threshold`, strictly. A probability equal to the threshold is not
   complete.
 - `@huggingface/transformers` and `onnxruntime-node` are optional peers. A missing one fails at
