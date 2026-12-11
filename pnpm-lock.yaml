@@ -1842,12 +1842,18 @@ importers:
       '@titan-design/speech-tts':
         specifier: workspace:^
         version: link:../../packages/speech-tts
+      '@titan-design/speech-vad':
+        specifier: workspace:^
+        version: link:../../packages/speech-vad
       '@titan-design/speech-vet':
         specifier: workspace:^
         version: link:../../packages/speech-vet
       commander:
         specifier: ^14.0.3
         version: 14.0.3
+      sherpa-onnx-node:
+        specifier: 2.0.4
+        version: 2.0.4
       zod:
         specifier: ^4.4.3
         version: 4.5.4

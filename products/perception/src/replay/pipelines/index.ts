@@ -2,6 +2,9 @@ import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
+import { loadSherpaStt } from "./sherpa-stt.js";
+import { sttContext } from "./stt-common.js";
+import { loadWhisper } from "./whisper-server.js";
 
 export interface PipelineOptions {
   /** Where the Whisper weights are cached; the runtime's default when unset. */
@@ -36,6 +39,8 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
     });
     return { create: batchWhisper(stt), dispose: () => stt.dispose() };
   },
+  "sherpa-stt": (options) => loadSherpaStt(options.params ?? {}, sttContext(process.env)),
+  "whisper-server": (options) => loadWhisper(options.params ?? {}, sttContext(process.env)),
 };
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);
