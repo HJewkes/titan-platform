@@ -103,3 +103,32 @@ describe("scoreClip", () => {
     expect(endpointClassifierScore(["tp", "fp", "fn"])).toEqual({ precision: 0.5, recall: 0.5 });
   });
 });
+
+describe("scoreClip bench scorers", () => {
+  const speech = { turns: [{ t0_us: 0, t1_us: 1_000_000, end: "complete" as const }] };
+
+  it("adds transcript, vad and keyword scores when their events and labels are present", () => {
+    const events = [
+      ...audioFrames(2_000_000),
+      at("partial", 300_000),
+      at("final", 1_400_000),
+      at("vad", 500_000, { p: 0.6 }),
+      at("wake", 600_000, { phrase: "hey coach" }),
+    ];
+    const labels = { ...speech, events: [{ t_us: 500_000, kind: "keyword", attrs: { phrase: "hey coach" } }] };
+
+    const score = scoreClip(clip(labels), events, { vadThreshold: 0.7, keywordWindowUs: 200_000 });
+
+    expect(score.transcript).toEqual({ firstPartialMs: 300, finalMs: 400 });
+    expect(score.vad?.speechRecall).toBe(0);
+    expect(score.keyword).toMatchObject({ spoken: 1, hits: 1, falseAccepts: 0 });
+  });
+
+  it("omits them on a clip with no turns, keyword labels or phrased wakes", () => {
+    const score = scoreClip(clip({}), [at("wake", 0), at("vad", 0, { p: 0.9 }), at("final", 0)]);
+
+    expect(score).not.toHaveProperty("transcript");
+    expect(score).not.toHaveProperty("vad");
+    expect(score).not.toHaveProperty("keyword");
+  });
+});
