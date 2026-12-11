@@ -62,6 +62,7 @@ Before adding code:
 | [`speech-vad`](#cap-speech-vad) | 1 | You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath })`, recurrent state carried between frames, `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). |
 | [`test-timing`](#cap-test-timing) | 1 | You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). |
 | [`text-ingest`](#cap-text-ingest) | 1 | You need to clean a transcript before indexing it (drop um, uh, you know, immediate repeats, caller-supplied sponsor segments and near-duplicate paragraphs) and still point every surviving byte at its original position in the source. |
+| [`turn-detect`](#cap-turn-detect) | 1 | You need to decide from audio alone whether a speaker has finished their turn: `smartTurn({ modelPath })` loads the Smart Turn v3 ONNX classifier once, and `predict(samples16k)` scores the last 8 s of 16 kHz audio to `{ probability, complete }`, with the Whisper log-mel front end built in TypeScript over transformers.js and onnxruntime-node as optional peers. |
 | [`worktree`](#cap-worktree) | 1 | You give each headless agent its own git worktree and branch under a per-repository budget, and must never lose its commits: allocation adopts a crashed agent's branch, release and park refuse a tree with uncommitted or unpushed work, and a sweep finds trees nobody released. |
 | [`autoresearch`](#cap-autoresearch) | 2 | An agent loop should propose changes to a system, measure each against a frozen evaluator, and keep only those that beat the best by more than run-to-run noise, with the metric, guards and gates read from the target's own config. |
 | [`code-graph`](#cap-code-graph) | 2 | A tool reasons about code structure (layering checks, dead code, impact analysis, metrics, findings) over TypeScript, TSX or Python. |
@@ -1007,6 +1008,23 @@ You need to clean a transcript before indexing it (drop um, uh, you know, immedi
 Key exports:
 
 - `clean`: `cleanTranscript`, `ByteRange`, `CleanOptions`, `CleanResult`, `RemovalKind`, `RemovedSpan`
+
+<a id="cap-turn-detect"></a>
+
+### `turn-detect`
+
+Tier 1, private, `packages/turn-detect`. End-of-turn detection: Smart Turn v3.2 over onnxruntime-node with a transformers.js Whisper feature front end
+
+**Use this when:**
+
+You need to decide from audio alone whether a speaker has finished their turn: `smartTurn({ modelPath })` loads the Smart Turn v3 ONNX classifier once, and `predict(samples16k)` scores the last 8 s of 16 kHz audio to `{ probability, complete }`, with the Whisper log-mel front end built in TypeScript over transformers.js and onnxruntime-node as optional peers. It decides nothing about silence: pair it with a voice-activity detector that says when to ask, and use `speech-stt` for transcripts.
+
+Key exports:
+
+- `features`: `loadWhisperFeatures`, `SAMPLE_RATE`, `WINDOW_SAMPLES`, `FeatureExtractor`
+- `ort-session`: `loadOrtSession`, `ScoreSession`
+- `peer-loader`: `ModuleImporter`
+- `smart-turn`: `DEFAULT_THRESHOLD`, `smartTurn`, `SmartTurnOptions`, `TurnDetector`, `TurnPrediction`
 
 <a id="cap-worktree"></a>
 
