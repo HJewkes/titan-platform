@@ -75,11 +75,10 @@ describe("loadWhisperFeatures", () => {
 
   it("configures the Whisper extractor for an 8 s chunk of 80 bins", async () => {
     const configs: Record<string, unknown>[] = [];
-    class FakeExtractor {
-      constructor(config: Record<string, unknown>) {
-        configs.push(config);
-        return (() => Promise.resolve({ input_features: { data: new Float32Array(MEL_BINS * FRAMES) } })) as never;
-      }
+    // Called with new, as the real class is; a constructor that returns a function yields that function.
+    function FakeExtractor(config: Record<string, unknown>) {
+      configs.push(config);
+      return () => Promise.resolve({ input_features: { data: new Float32Array(MEL_BINS * FRAMES) } });
     }
 
     await loadWhisperFeatures(() => Promise.resolve({ WhisperFeatureExtractor: FakeExtractor }));

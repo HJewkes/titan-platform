@@ -174,10 +174,6 @@
         "link": "/reference/text-ingest"
       },
       {
-        "text": "turn-detect",
-        "link": "/reference/turn-detect"
-      },
-      {
         "text": "worktree",
         "link": "/reference/worktree"
       }
