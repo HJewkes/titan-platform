@@ -56,7 +56,8 @@
           "packages/service-supervisor",
           "packages/media-replay",
           "packages/speech-vad",
-          "packages/speech-keyword"
+          "packages/speech-keyword",
+          "packages/turn-detect"
         ],
         "2": [
           "packages/session-read",
@@ -152,7 +153,8 @@
           "packages/service-supervisor",
           "packages/media-replay",
           "packages/speech-vad",
-          "packages/speech-keyword"
+          "packages/speech-keyword",
+          "packages/turn-detect"
         ],
         [
           "packages/session-read",
