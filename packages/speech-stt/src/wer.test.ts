@@ -23,6 +23,12 @@ describe("wordErrorRate", () => {
     ]);
   });
 
+  it("prefers two substitutions over a deletion and an insertion of equal cost", () => {
+    const result = wordErrorRate("cat sat", "sat down");
+
+    expect(result).toMatchObject({ substitutions: 2, deletions: 0, insertions: 0, wer: 1 });
+  });
+
   it("counts an unheard word as one deletion", () => {
     const result = wordErrorRate("the cat sat", "the sat");
 
