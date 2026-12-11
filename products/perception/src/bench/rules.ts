@@ -39,7 +39,7 @@ const ParamsRow = z.object({
   score: z.object({ vadThreshold: z.number().optional(), keywordWindowUs: z.number().int().positive().optional() }).default({}),
 });
 
-export const PipelinesRule = z.object({ rows: z.array(ParamsRow) });
+const PipelinesRule = z.object({ rows: z.array(ParamsRow) });
 
 const TableRow = z.object({
   id: z.string().min(1),
@@ -56,7 +56,7 @@ export type ModelRow = z.infer<typeof ModelRow>;
 export type ModelsRule = z.infer<typeof ModelsRule>;
 export type ParamsRow = z.infer<typeof ParamsRow>;
 export type TableRule = z.infer<typeof TableRule>;
-export type HostRole = z.infer<typeof HostRole>;
+type HostRole = z.infer<typeof HostRole>;
 
 export function readRule<T>(path: string, schema: z.ZodType<T>): T {
   return schema.parse(JSON.parse(readFileSync(path, "utf8")));
@@ -69,7 +69,7 @@ export function paramsRow(path: string, id: string, pipeline: string): ParamsRow
   return row;
 }
 
-export const HOST_ROLE_ENV = "PERCEPTION_HOST_ROLE";
+const HOST_ROLE_ENV = "PERCEPTION_HOST_ROLE";
 
 /** The host's role from the environment, never its hostname; `undefined` when unset. */
 export function hostRole(env: Readonly<Record<string, string | undefined>>): HostRole | undefined {

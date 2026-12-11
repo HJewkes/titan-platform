@@ -17,7 +17,7 @@ const GIB = 2 ** 30;
 /** Written inside an extracted archive, since the archive itself is never kept to hash again. */
 const ARCHIVE_MARKER = ".archive-sha256";
 
-export type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
+type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<Response>;
 
 /** A running extractor: write the archive bytes to `input`; `done` settles when it has finished. */
 export interface Extraction {
@@ -32,7 +32,7 @@ export interface FetchModelDeps {
   extract: (format: NonNullable<ModelRow["archive"]>["format"], into: string) => Extraction;
 }
 
-export type FetchOutcome = { status: "verified" | "fetched"; path: string };
+type FetchOutcome = { status: "verified" | "fetched"; path: string };
 
 export function modelDir(env: Readonly<Record<string, string | undefined>>): string {
   return env[MODEL_DIR_ENV] || join(appDirs("perception", { env }).cache, "models");

@@ -13,7 +13,7 @@ export interface ResourceProbe {
   children?: () => Promise<{ cpu: number; rssBytes: number } | undefined>;
 }
 
-export const SAMPLE_INTERVAL_MS = 500;
+const SAMPLE_INTERVAL_MS = 500;
 
 interface Reading {
   ns: bigint;
@@ -21,14 +21,14 @@ interface Reading {
 }
 
 /** CPU over the interval as a percentage of one core: CPU µs over wall µs. */
-export function cpuPercent(previous: Reading, next: Reading): number {
+function cpuPercent(previous: Reading, next: Reading): number {
   const wallUs = Number(next.ns - previous.ns) / 1000;
   return wallUs <= 0 ? 0 : ((next.cpuUs - previous.cpuUs) / wallUs) * 100;
 }
 
 const note = (ns: bigint, attrs: Record<string, number>): ReplayEvent => ({ kind: "note", clip_t_us: 0, host_ns: ns.toString(), attrs });
 
-export interface ResourceSampler {
+interface ResourceSampler {
   /** Takes one reading, CPU measured since the previous one (or since the sampler was made). */
   sample: () => Promise<ReplayEvent>;
   notes: () => readonly ReplayEvent[];
@@ -89,7 +89,7 @@ const execFileAsync = promisify(execFile);
  * Sidecar CPU and RSS through `ps`. Its %cpu is a lifetime average on Linux and a decaying one on
  * macOS, so it describes a run-long child, not a burst inside one interval.
  */
-export function psChildren(pids: () => readonly number[]): ResourceProbe["children"] {
+function psChildren(pids: () => readonly number[]): ResourceProbe["children"] {
   return async () => {
     const list = pids();
     if (list.length === 0) return undefined;

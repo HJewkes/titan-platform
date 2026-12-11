@@ -41,7 +41,7 @@ const RunReportFile = z.object({
 
 type RunReportFile = z.infer<typeof RunReportFile>;
 
-export interface BenchRun {
+interface BenchRun {
   dir: string;
   report: RunReportFile;
 }

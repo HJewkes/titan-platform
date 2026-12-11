@@ -24,7 +24,7 @@ export interface SetRow {
   resources?: PooledResources;
 }
 
-export interface PooledVad {
+interface PooledVad {
   speechRecall: number | undefined;
   falseSpeechRate: number | undefined;
   falseOnsets: number;
@@ -33,7 +33,7 @@ export interface PooledVad {
   endDelayMs: LatencyStats;
 }
 
-export interface PooledKeyword {
+interface PooledKeyword {
   spoken: number;
   hits: number;
   falseAccepts: number;
@@ -43,7 +43,7 @@ export interface PooledKeyword {
   falseAcceptsPerHourUpper95: number;
 }
 
-export interface PooledResources {
+interface PooledResources {
   cpuPct: LatencyStats;
   rssPeakMb: number | undefined;
   childCpuPct?: LatencyStats;
@@ -51,7 +51,7 @@ export interface PooledResources {
   loadMs?: number;
 }
 
-export interface ScoreSetsOptions {
+interface ScoreSetsOptions {
   vadThreshold?: number;
   /** Set to score keywords on every clip, so clips with no wake still count their hours. */
   keywordWindowUs?: number;
