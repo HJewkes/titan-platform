@@ -1,0 +1,117 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import type { Clip, ReplayEvent } from "@titan-design/media-replay";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { runCli } from "../cli.js";
+import { fakeFfmpeg, fakeSpeech } from "../corpus/fixtures.test-helpers.js";
+import type { ReplayCliDeps } from "./cli.js";
+import { memoryLoader, RATE, syntheticClip, toneTurns } from "./fixtures.test-helpers.js";
+import { eventsByClip } from "./log.js";
+import { loadPipeline } from "./pipelines/index.js";
+import { buildReport, reportMarkdown } from "./report.js";
+import { replayClips } from "./run.js";
+import { scoreSets } from "./score.js";
+
+const DURATION_US = 3_000_000;
+const ReportFile = z.object({ mode: z.string(), rows: z.array(z.unknown()) });
+
+function twoTurnClip(gapUs: number): { clip: Clip; samples: Float32Array } {
+  const turns = [
+    { t0_us: 300_000, t1_us: 1_000_000, end: "pause" as const },
+    { t0_us: 1_000_000 + gapUs, t1_us: 1_800_000 + gapUs, end: "complete" as const },
+  ];
+  const clip = syntheticClip({ id: "gen-turns/two", set: "gen-turns", durationUs: DURATION_US, labels: { turns } });
+  return { clip, samples: toneTurns(turns, DURATION_US) };
+}
+
+async function replayEnergy(clips: readonly { clip: Clip; samples: Float32Array }[]): Promise<ReplayEvent[]> {
+  return replayClips({
+    clips: clips.map((c) => c.clip),
+    load: memoryLoader(new Map(clips.map((c) => [c.clip.id, { audio: { samples: c.samples, sampleRate: RATE } }]))),
+    pipeline: loadPipeline("energy-endpointer"),
+    realtime: false,
+  });
+}
+
+describe("replay run with the energy endpointer", () => {
+  it("closes the complete turn of a two-turn clip and not the 400 ms pause", async () => {
+    const two = twoTurnClip(400_000);
+
+    const events = await replayEnergy([two]);
+    const [row] = scoreSets([two.clip], eventsByClip(events), []);
+
+    expect(row).toMatchObject({ set: "gen-turns", origin: "generated", clips: 1, endOfTurnRecall: 1, earlyCloses: 0, pauses: 1 });
+    expect(row!.latencyMs.n).toBe(1);
+  });
+
+  it("counts an early close when the pause is longer than its 700 ms silence", async () => {
+    const two = twoTurnClip(900_000);
+
+    const [row] = scoreSets([two.clip], eventsByClip(await replayEnergy([two])), []);
+
+    expect(row).toMatchObject({ endOfTurnRecall: 1, earlyCloses: 1, pauses: 1 });
+  });
+
+  it("reports generated and human clips in separate rows, never pooled", async () => {
+    const generated = twoTurnClip(400_000);
+    const human = { clip: { ...twoTurnClip(400_000).clip, id: "human/two", set: "human-turns", source: syntheticClip({ id: "h", set: "h", durationUs: 1, labels: {}, human: true }).source }, samples: generated.samples };
+
+    const rows = scoreSets([generated.clip, human.clip], eventsByClip(await replayEnergy([generated, human])), []);
+
+    expect(rows.map((r) => [r.set, r.origin, r.clips])).toEqual([
+      ["gen-turns", "generated", 1],
+      ["human-turns", "human", 1],
+    ]);
+  });
+});
+
+describe("replay report", () => {
+  const meta = { pipeline: "p", mode: "realtime" as const, machine: "m", gitSha: "s", manifestSha256: "h" };
+  const frame = (latenessMs: number): ReplayEvent => ({ kind: "frame", clip_t_us: 0, host_ns: "1", attrs: { track: "audio", lateness_ns: String(latenessMs * 1_000_000) } });
+
+  it("flags a run whose frame lateness p99 is over 5 ms as not real-time", () => {
+    const late = buildReport(meta, [], Array.from({ length: 100 }, () => frame(6)));
+    const onTime = buildReport(meta, [], Array.from({ length: 100 }, () => frame(1)));
+
+    expect(late.realtimeOk).toBe(false);
+    expect(reportMarkdown(late)).toContain("**not real-time**");
+    expect(onTime.realtimeOk).toBe(true);
+  });
+});
+
+function cliDeps(tracks: Map<string, Float32Array>, lines: string[]): ReplayCliDeps {
+  return {
+    write: (line) => lines.push(line),
+    env: {},
+    stdout: new PassThrough(),
+    gitSha: () => Promise.resolve("0".repeat(40)),
+    loader: () => memoryLoader(new Map([...tracks].map(([id, samples]) => [id, { audio: { samples, sampleRate: RATE } }]))),
+    pipeline: loadPipeline,
+  };
+}
+
+describe("titan-perception replay", () => {
+  it("runs a set, writes the log and report, and re-scores the log to the same row", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-cli-"));
+    const two = twoTurnClip(400_000);
+    const manifest = join(dir, "manifest.json");
+    writeFileSync(manifest, JSON.stringify({ version: 1, clips: [two.clip] }));
+    const lines: string[] = [];
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+    const deps = cliDeps(new Map([[two.clip.id, two.samples]]), lines);
+    const out = join(dir, "run");
+
+    const ran = await runCli(["replay", "run", "--set", "gen-turns", "--pipeline", "energy-endpointer", "--manifest", manifest, "--out", out], deps.write, deps.write, corpus, deps);
+    const scored = await runCli(["replay", "score", "--log", join(out, "events.jsonl"), "--manifest", manifest, "--out", join(dir, "score")], deps.write, deps.write, corpus, deps);
+
+    expect([ran, scored]).toEqual([0, 0]);
+    const report = ReportFile.parse(JSON.parse(readFileSync(join(out, "report.json"), "utf8")));
+    const rescored = ReportFile.parse(JSON.parse(readFileSync(join(dir, "score", "report.json"), "utf8")));
+    expect(report.mode).toBe("fast");
+    expect(report.rows).toMatchObject([{ set: "gen-turns", endOfTurnRecall: 1, earlyCloses: 0 }]);
+    expect(rescored.rows).toEqual(report.rows);
+  });
+});

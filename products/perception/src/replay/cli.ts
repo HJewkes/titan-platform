@@ -1,0 +1,183 @@
+import { execFile } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Writable } from "node:stream";
+import { promisify } from "node:util";
+import { appDirs } from "@titan-design/app-paths";
+import { formatEventLog, readEventLog, sha256File, type Clip, type Clock, type ReplayEvent, type Sleep } from "@titan-design/media-replay";
+import type { Term } from "@titan-design/speech-stt";
+import type { Command } from "commander";
+import { readManifest } from "../corpus/manifest.js";
+import { loadSpec } from "../corpus/spec.js";
+import { corpusRoot, defaultManifestPath, defaultSpecDir, PACKAGE_DIR } from "../paths.js";
+import { storeLoader, type LoadTracks } from "./load.js";
+import { eventsByClip } from "./log.js";
+import { loadPipeline, pipelineNames, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
+import { buildReport, machineClass, reportMarkdown, type RunMeta, type RunReport } from "./report.js";
+import { replayClips } from "./run.js";
+import { scoreSets } from "./score.js";
+import { selectClips } from "./select.js";
+import { streamClip } from "./stream.js";
+
+export interface ReplayCliDeps {
+  write: (line: string) => void;
+  env: Readonly<Record<string, string | undefined>>;
+  /** Where `replay stream` writes PCM. */
+  stdout: Writable;
+  gitSha: () => Promise<string>;
+  loader: (root: string) => LoadTracks;
+  pipeline: (name: string, options: PipelineOptions) => LoadedPipeline;
+  clock?: Clock;
+  sleep?: Sleep;
+}
+
+const execFileAsync = promisify(execFile);
+
+async function packageGitSha(): Promise<string> {
+  try {
+    return (await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: PACKAGE_DIR })).stdout.trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+export const realReplayDeps = (write: ReplayCliDeps["write"], env: ReplayCliDeps["env"]): ReplayCliDeps => ({
+  write,
+  env,
+  stdout: process.stdout,
+  gitSha: packageGitSha,
+  loader: (root) => storeLoader(root),
+  pipeline: loadPipeline,
+});
+
+interface CorpusOptions {
+  manifest?: string;
+  root?: string;
+  spec?: string;
+}
+
+const withCorpusOptions = (command: Command): Command =>
+  command
+    .option("--manifest <file>", "manifest (default: the product's corpus/manifest.json)")
+    .option("--root <dir>", "corpus root (default: $PERCEPTION_CORPUS_DIR, else the per-user cache)")
+    .option("--spec <dir>", "rule files, for term aliases (default: the product's corpus/spec)");
+
+function scoringTerms(opts: CorpusOptions): Term[] {
+  return loadSpec(opts.spec ?? defaultSpecDir()).terms.terms.map(({ term, aliases }) => ({ term, aliases }));
+}
+
+type RunIdentity = Pick<RunMeta, "pipeline" | "mode">;
+
+async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {
+  const manifestPath = ctx.opts.manifest ?? defaultManifestPath();
+  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts));
+  const full = { ...identity, machine: machineClass(), gitSha: await ctx.deps.gitSha(), manifestSha256: await sha256File(manifestPath) };
+  return buildReport(full, rows, events);
+}
+
+async function writeOutputs(out: string, report: RunReport, events?: readonly ReplayEvent[]): Promise<void> {
+  await mkdir(out, { recursive: true });
+  if (events) await writeFile(join(out, "events.jsonl"), formatEventLog(events));
+  await writeFile(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(join(out, "report.md"), reportMarkdown(report));
+}
+
+interface RunOptions extends CorpusOptions {
+  set: string[];
+  pipeline: string;
+  realtime?: boolean;
+  out?: string;
+  limit?: string;
+  modelCache?: string;
+}
+
+function parseLimit(limit: string | undefined): number | undefined {
+  if (limit === undefined) return undefined;
+  const n = Number(limit);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--limit takes a positive whole number, not ${limit}`);
+  return n;
+}
+
+const defaultOut = (env: ReplayCliDeps["env"], name: string): string =>
+  join(appDirs("perception", { env }).cache, "runs", `${new Date().toISOString().replace(/[:.]/g, "-")}-${name}`);
+
+async function runAction(opts: RunOptions, deps: ReplayCliDeps): Promise<void> {
+  const manifest = readManifest(opts.manifest ?? defaultManifestPath());
+  const clips = selectClips(manifest.clips, opts.set, parseLimit(opts.limit));
+  const pipeline = deps.pipeline(opts.pipeline, { ...(opts.modelCache ? { modelCache: opts.modelCache } : {}) });
+  const realtime = opts.realtime ?? false;
+  const load = deps.loader(opts.root ?? corpusRoot({ env: deps.env }));
+  const events = await replayClips({ clips, load, pipeline, realtime, ...pacing(deps), onClip: (clip) => deps.write(`replayed ${clip.id}`) }).finally(() => pipeline.dispose());
+  const report = await finishReport({ pipeline: opts.pipeline, mode: realtime ? "realtime" : "fast" }, manifest.clips, events, { opts, deps });
+  const out = opts.out ?? defaultOut(deps.env, `${opts.set.join("+")}-${opts.pipeline}`);
+  await writeOutputs(out, report, events);
+  deps.write(reportMarkdown(report));
+  deps.write(`wrote ${out}`);
+}
+
+const pacing = (deps: ReplayCliDeps) => ({ ...(deps.clock ? { clock: deps.clock } : {}), ...(deps.sleep ? { sleep: deps.sleep } : {}) });
+
+function addRun(replay: Command, deps: ReplayCliDeps): void {
+  withCorpusOptions(replay.command("run"))
+    .description("Replay every clip of the sets through a pipeline; write the event log and a report")
+    .requiredOption("--set <name...>", "sets to replay: core, or a set name from the manifest")
+    .requiredOption("--pipeline <name>", `pipeline under test: ${pipelineNames().join(", ")}`)
+    .option("--realtime", "pace frames at real time (default: as fast as the pipeline takes them)")
+    .option("--out <dir>", "where events.jsonl, report.json and report.md go (default: the per-user cache)")
+    .option("--limit <n>", "replay only the first n clips")
+    .option("--model-cache <dir>", "model weight cache for batch-whisper")
+    .action((opts: RunOptions) => runAction(opts, deps));
+}
+
+interface StreamOptions extends CorpusOptions {
+  clip: string;
+  log?: string;
+  fast?: boolean;
+}
+
+async function streamAction(opts: StreamOptions, deps: ReplayCliDeps): Promise<void> {
+  const clip = readManifest(opts.manifest ?? defaultManifestPath()).clips.find((c) => c.id === opts.clip);
+  if (!clip) throw new Error(`no clip ${opts.clip} in the manifest`);
+  const load = deps.loader(opts.root ?? corpusRoot({ env: deps.env }));
+  const events = await streamClip({ clip, load, out: deps.stdout, realtime: !opts.fast, ...pacing(deps) });
+  if (opts.log) await writeFile(opts.log, formatEventLog(events));
+}
+
+function addStream(replay: Command, deps: ReplayCliDeps): void {
+  withCorpusOptions(replay.command("stream"))
+    .description("Write one clip as paced int16 LE mono PCM to stdout, then its tail silence")
+    .requiredOption("--clip <id>", "clip id from the manifest")
+    .option("--log <file>", "also write each frame's hand-over time as a JSONL event log")
+    .option("--fast", "do not pace; write as fast as stdout takes it")
+    .action((opts: StreamOptions) => streamAction(opts, deps));
+}
+
+interface ScoreOptions extends CorpusOptions {
+  log: string[];
+  out?: string;
+}
+
+async function scoreAction(opts: ScoreOptions, deps: ReplayCliDeps): Promise<void> {
+  const events = (await Promise.all(opts.log.map((path) => readEventLog(path)))).flat();
+  const clips = readManifest(opts.manifest ?? defaultManifestPath()).clips;
+  const report = await finishReport({ pipeline: "external", mode: "external" }, clips, events, { opts, deps });
+  if (opts.out) await writeOutputs(opts.out, report);
+  deps.write(reportMarkdown(report));
+}
+
+function addScore(replay: Command, deps: ReplayCliDeps): void {
+  withCorpusOptions(replay.command("score"))
+    .description("Score JSONL event logs written by any process against the manifest labels")
+    .requiredOption("--log <file...>", "event logs; each clip's events follow a note event with attrs.clip")
+    .option("--out <dir>", "also write report.json and report.md here")
+    .action((opts: ScoreOptions) => scoreAction(opts, deps));
+}
+
+/** The `replay` command group: run, stream, score. */
+export function addReplayCommands(program: Command, deps: ReplayCliDeps): Command {
+  const replay = program.command("replay").description("Replay corpus clips through a pipeline and score what it did");
+  addRun(replay, deps);
+  addStream(replay, deps);
+  addScore(replay, deps);
+  return replay;
+}

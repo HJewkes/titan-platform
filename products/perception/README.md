@@ -47,3 +47,41 @@ titan-perception corpus fetch --remote <host:path>
 - **push** and **fetch** run rsync over ssh with a list of blob paths. The remote comes from
   `--remote` or `$PERCEPTION_CORPUS_REMOTE`. `fetch` refuses when free space would drop under
   10 GiB.
+
+## Replay
+
+`replay` feeds corpus clips to a pipeline in 20 ms frames, logs `process.hrtime.bigint()` for every
+frame handed over and every pipeline event, and scores the log against the manifest labels.
+
+```sh
+titan-perception replay run --set gen-turns --pipeline energy-endpointer [--realtime] [--out <dir>]
+titan-perception replay stream --clip gen-turns/u01/af_heart [--log frames.jsonl] > clip.pcm
+titan-perception replay score --log frames.jsonl --log pipeline.jsonl [--out <dir>]
+```
+
+- **run** replays every clip of the sets (`--limit n` takes the first n) through a fresh pipeline
+  instance each and writes `events.jsonl`, `report.json` and `report.md` to `--out` (default: the
+  per-user cache, `runs/`). Without `--realtime` frames go out as fast as the pipeline takes them.
+- **stream** writes one clip as int16 little-endian mono 16 kHz PCM to stdout, paced at real time,
+  then the 1.5 s tail silence. `--log` records when each frame went out, for an out-of-process
+  pipeline to be scored against.
+- **score** reads logs from any process. Each clip's events follow a `note` event whose
+  `attrs.clip` is the clip id; several logs for one clip are merged by host time.
+  `process.hrtime.bigint()` shares its base across processes on Linux and macOS (the
+  `hrtime.test.ts` check), so a pipeline stamps events with its own clock.
+
+Reference pipelines, which exist to prove the harness: `energy-endpointer` (a frame at or above
+-40 dBFS RMS is speech; 700 ms of quiet after speech emits `endpoint`; deterministic) and
+`batch-whisper` (the same endpointer, then `speech-stt` `whisperStt` on each closed segment, emitted
+as a `final` with its text; `--model-cache <dir>` points at the weights).
+
+The report has one row per set, and generated and human sets are never pooled into one figure:
+WER and term recall (pooled over the set, only when the pipeline emitted text), end-of-turn recall,
+early closes on labelled pauses, signed endpoint latency p10/p50/p90 in ms (endpoint host time minus
+that of the frame carrying the turn end), wakes per hour and frame lateness p99. It also records the
+machine class (no hostname), the git sha and the manifest's sha256. A run whose frame lateness p99
+is over 5 ms is flagged **not real-time**: its latencies measured the machine, not the pipeline.
+
+Video clips are decoded by an ffmpeg child to 320x180 grey frames with `t_us` from each frame's PTS
+(`src/replay/frame-source.ts`). It is product-side and small on purpose until a low-tier raw-frame
+iterator exists.
