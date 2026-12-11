@@ -1,6 +1,6 @@
 import type { ReplayEvent } from "@titan-design/media-replay";
-import { describe, expect, it } from "vitest";
-import { attachToClips, resourceSampler, type ResourceProbe } from "./resources.js";
+import { describe, expect, it, vi } from "vitest";
+import { attachToClips, resourceSampler, startSampling, type ResourceProbe } from "./resources.js";
 
 /** A probe whose clock and CPU counter move only when the test says so. */
 function fakeProbe() {
@@ -52,6 +52,25 @@ describe("resource sampler", () => {
     const note = await sampler.sample();
 
     expect(note.attrs).toMatchObject({ cpu: 20, child_cpu: 120, child_rss: 2048 });
+  });
+});
+
+describe("startSampling", () => {
+  it("drops a mid-run reading whose sidecar read fails and still stops cleanly", async () => {
+    vi.useFakeTimers();
+    const { probe } = fakeProbe();
+    let sidecarGone = true;
+    const sampler = resourceSampler({ ...probe, children: () => (sidecarGone ? Promise.reject(new Error("no such process")) : Promise.resolve(undefined)) });
+    const stop = startSampling(sampler, 500);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    sidecarGone = false;
+    const notes = await stop();
+    const timersLeft = vi.getTimerCount();
+    vi.useRealTimers();
+
+    expect(notes).toHaveLength(1);
+    expect(timersLeft).toBe(0);
   });
 });
 

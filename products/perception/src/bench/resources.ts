@@ -53,10 +53,13 @@ export function resourceSampler(probe: ResourceProbe): ResourceSampler {
   return { sample, notes: () => taken };
 }
 
-/** Samples on a timer until stopped; stopping takes one last reading so a short run still has one. */
+/**
+ * Samples on a timer until stopped; stopping takes one last reading so a short run still has one.
+ * A reading that fails mid-run (a sidecar already gone) is dropped rather than left unhandled.
+ */
 export function startSampling(sampler: ResourceSampler, intervalMs = SAMPLE_INTERVAL_MS): () => Promise<readonly ReplayEvent[]> {
   const pending: Promise<unknown>[] = [];
-  const timer = setInterval(() => pending.push(sampler.sample()), intervalMs);
+  const timer = setInterval(() => pending.push(sampler.sample().catch(() => undefined)), intervalMs);
   return async () => {
     clearInterval(timer);
     await Promise.all(pending);

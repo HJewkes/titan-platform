@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runCli } from "../cli.js";
 import { fakeFfmpeg, fakeSpeech } from "../corpus/fixtures.test-helpers.js";
@@ -19,7 +19,7 @@ const Report = z.looseObject({ params: z.object({ id: z.string(), label: z.strin
 let ticks = 0n;
 const probe = (): ResourceProbe => ({ now: () => (ticks += 1_000_000n), cpuUsage: () => ({ user: Number(ticks / 2000n), system: 0 }), rssBytes: () => 2 ** 20 });
 
-function setup() {
+function setup(loader?: ReplayCliDeps["loader"]) {
   const dir = mkdtempSync(join(tmpdir(), "bench-cli-"));
   const clip = syntheticClip({ id: "gen-turns/one", set: "gen-turns", durationUs: DURATION_US, labels: { turns: TURNS } });
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, clips: [clip] }));
@@ -29,7 +29,7 @@ function setup() {
     env: { PERCEPTION_HOST_ROLE: "server" },
     stdout: new PassThrough(),
     gitSha: () => Promise.resolve("0".repeat(40)),
-    loader: () => memoryLoader(new Map([[clip.id, { audio: { samples: toneTurns(TURNS, DURATION_US), sampleRate: RATE } }]])),
+    loader: loader ?? (() => memoryLoader(new Map([[clip.id, { audio: { samples: toneTurns(TURNS, DURATION_US), sampleRate: RATE } }]]))),
     pipeline: loadPipeline,
     probe,
   };
@@ -54,6 +54,22 @@ describe("titan-perception bench over a replay run", () => {
     expect(report.hostRole).toBe("server");
     expect(report.rows[0]!.resources).toMatchObject({ cpuPct: { p50: 50 } });
     expect(readFileSync(join(dir, "results.md"), "utf8")).toMatch(/\| E1 End-of-turn recall .* \| energy-500 \(-40 dBFS, 500 ms silence\) \| gen-turns \| generated \| 1 \|.*\| run\/clips\.txt \| server \|/);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stops sampling when a sampled replay fails, so the process can exit", async () => {
+    vi.useFakeTimers();
+    const { dir, cli } = setup(() => {
+      throw new Error("no corpus here");
+    });
+
+    const code = await cli(["replay", "run", "--set", "gen-turns", "--pipeline", "energy-endpointer", "--sample-resources", "--manifest", join(dir, "manifest.json"), "--out", join(dir, "run")]);
+
+    expect(code).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("refuses a params row written for another pipeline", async () => {

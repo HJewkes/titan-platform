@@ -127,6 +127,27 @@ interface Replayed {
 const loadParams = (opts: RunOptions): ParamsRow | undefined =>
   opts.params === undefined ? undefined : paramsRow(join(defaultBenchDir(), "pipelines.json"), opts.params, opts.pipeline);
 
+async function replayAll(opts: RunOptions, clips: readonly Clip[], pipeline: LoadedPipeline, deps: ReplayCliDeps): Promise<ReplayEvent[]> {
+  try {
+    const load = deps.loader(opts.root ?? corpusRoot({ env: deps.env }));
+    return await replayClips({ clips, load, pipeline, realtime: opts.realtime ?? false, ...pacing(deps), onClip: (clip) => deps.write(`replayed ${clip.id}`) });
+  } finally {
+    await pipeline.dispose();
+  }
+}
+
+/** Stops the sampler however the replay ends, so a failed run leaves no timer holding the process open. */
+async function sampledReplay(replay: () => Promise<ReplayEvent[]>, stop: (() => Promise<readonly ReplayEvent[]>) | undefined): Promise<{ log: ReplayEvent[]; notes: readonly ReplayEvent[] }> {
+  let log: ReplayEvent[];
+  try {
+    log = await replay();
+  } catch (error) {
+    await stop?.().catch(() => undefined);
+    throw error;
+  }
+  return { log, notes: stop ? await stop() : [] };
+}
+
 /** With `--sample-resources`, the cold load and a CPU and RSS reading every 500 ms go into the log as notes. */
 async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: ReplayCliDeps): Promise<Replayed> {
   const row = loadParams(opts);
@@ -135,10 +156,8 @@ async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: Replay
   const pipeline = deps.pipeline(opts.pipeline, options);
   const loaded = loadNote(loadStart, process.hrtime.bigint());
   const stop = opts.sampleResources ? startSampling(resourceSampler((deps.probe ?? processProbe)(pipeline.childPids))) : undefined;
-  const load = deps.loader(opts.root ?? corpusRoot({ env: deps.env }));
-  const replay = replayClips({ clips, load, pipeline, realtime: opts.realtime ?? false, ...pacing(deps), onClip: (clip) => deps.write(`replayed ${clip.id}`) });
-  const log = await replay.finally(() => pipeline.dispose());
-  const events = stop ? attachToClips(log, [loaded, ...(await stop())]) : log;
+  const { log, notes } = await sampledReplay(() => replayAll(opts, clips, pipeline, deps), stop);
+  const events = stop ? attachToClips(log, [loaded, ...notes]) : log;
   return { events, ...(row ? { row } : {}) };
 }
 
