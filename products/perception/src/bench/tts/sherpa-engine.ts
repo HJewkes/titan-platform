@@ -7,6 +7,8 @@ import type { BenchTtsEngine } from "./engine.js";
 /** The archive directories of the `bench/models.json` rows these engines read. */
 export const SHERPA_KOKORO_DIR = "kokoro-multi-lang-v1_1";
 export const POCKET_DIR = "sherpa-onnx-pocket-tts-int8-2026-01-26";
+/** Typed as a plain string: the addon ships no declarations, and the shape it is checked against is below. */
+const SHERPA_PACKAGE: string = "sherpa-onnx-node";
 
 interface SherpaAudio {
   samples: Float32Array;
@@ -104,7 +106,7 @@ function isSherpaTts(mod: unknown): mod is SherpaTtsModule {
 
 /** The addon is CommonJS and optional for the rest of the product, so it loads only when a sherpa engine is asked for. */
 export async function importSherpaTts(): Promise<SherpaTtsModule> {
-  const mod: unknown = await import("sherpa-onnx-node");
+  const mod: unknown = await import(SHERPA_PACKAGE);
   const exports = isSherpaTts(mod) ? mod : typeof mod === "object" && mod !== null ? Reflect.get(mod, "default") : undefined;
   if (!isSherpaTts(exports)) throw new Error("sherpa-onnx-node has no OfflineTts");
   return exports;

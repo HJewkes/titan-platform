@@ -17,7 +17,7 @@ export async function kokoroEngine(voice: string): Promise<BenchTtsEngine> {
   return {
     name: "kokoro",
     device: runtime.device === "cpu" ? "cpu" : "gpu",
-    threads: "onnxruntime default",
+    threads: "default",
     unreadable: (text) => g2p.tokens(text).flatMap((t) => (IS_WORD.test(t.text) && !t.phonemes ? [t.text] : [])),
     async speak(text) {
       const { audio } = await provider.synthesize({ text }, voice);
