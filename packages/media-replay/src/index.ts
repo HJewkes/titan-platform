@@ -57,3 +57,16 @@ export {
 export { keywordScore, type KeywordScore } from "./score-keyword.js";
 export { transcriptLatency, type TranscriptLatency } from "./score-transcript.js";
 export { vadScore, type VadScore } from "./score-vad.js";
+export { alignLag, clockMap, type AlignOptions, type Alignment, type ClockMap, type ClockPair } from "./align.js";
+export { echoScore, type EchoPart, type EchoScore, type EchoScoreInput, type EchoVad, type ReplySpan } from "./score-echo.js";
+export {
+  bargeInScore,
+  type BackchannelScore,
+  type BargeInScore,
+  type BargeOptions,
+  type BargeTake,
+  type BargeTakeKind,
+  type InterruptionScore,
+  type PerMinute,
+  type Proportion,
+} from "./score-barge.js";
