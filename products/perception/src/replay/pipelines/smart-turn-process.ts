@@ -6,7 +6,7 @@ interface TimedDetector {
   predict(samples16k: Float32Array): Promise<TimedPrediction>;
 }
 
-export interface SmartTurnInit {
+interface SmartTurnInit {
   modelPath: string;
   threshold: number;
 }
@@ -16,7 +16,7 @@ export interface ToDetector {
   samples: Float32Array;
 }
 /** An answer with the model's own time in the child, so the hand-over can be told apart from inference. */
-export type TimedPrediction = TurnPrediction & { inferenceMs: number };
+type TimedPrediction = TurnPrediction & { inferenceMs: number };
 export type FromDetector = { loaded: true } | ({ seq: number } & TimedPrediction) | { seq: number; error: string };
 
 export const isSmartTurnInit = (value: unknown): value is SmartTurnInit =>
@@ -92,7 +92,7 @@ export const childProcessDeps = (file: URL): DetectorStartDeps => ({
   loadTimeoutMs: 300_000,
 });
 
-export interface SmartTurnProcess {
+interface SmartTurnProcess {
   /** Resolves once the model has loaded; on any failure before that the process is killed and this rejects. */
   detector: Promise<TimedDetector>;
   terminate: () => Promise<void>;
