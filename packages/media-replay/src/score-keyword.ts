@@ -23,8 +23,10 @@ interface KeywordScoreOptions {
 
 const US_PER_HOUR = 3_600_000_000;
 
-/** A wake naming no phrase (an always-listening wake) can answer any labelled phrase. */
-const answers = (wake: ReplayEvent, label: LabelEvent): boolean => wake.attrs?.phrase === undefined || label.attrs?.phrase === wake.attrs.phrase;
+const phraseOf = (label: LabelEvent): string | undefined => (typeof label.attrs?.phrase === "string" ? label.attrs.phrase : undefined);
+
+/** A wake naming no phrase (an always-listening wake) answers any label, and any wake answers a label naming none. */
+const answers = (wake: ReplayEvent, label: LabelEvent): boolean => wake.attrs?.phrase === undefined || phraseOf(label) === undefined || phraseOf(label) === wake.attrs.phrase;
 
 /**
  * A `wake` within `windowUs` of a labelled `keyword` event it answers is a hit; each label is hit at most once.
@@ -33,7 +35,10 @@ const answers = (wake: ReplayEvent, label: LabelEvent): boolean => wake.attrs?.p
 export function keywordScore(labelEvents: readonly LabelEvent[], events: readonly ReplayEvent[], options: KeywordScoreOptions): KeywordScore {
   if (options.durationUs <= 0) throw new Error("durationUs must be positive to rate false accepts per hour");
   const keywords = labelEvents.filter((label) => label.kind === "keyword");
-  const listened = (label: LabelEvent): boolean => options.listensFor?.includes(String(label.attrs?.phrase)) ?? true;
+  const listened = (label: LabelEvent): boolean => {
+    const phrase = phraseOf(label);
+    return phrase === undefined || (options.listensFor?.includes(phrase) ?? true);
+  };
   const unheard = keywords.filter(listened);
   const others = keywords.filter((label) => !listened(label));
   const spoken = unheard.length;

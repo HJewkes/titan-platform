@@ -58,6 +58,14 @@ describe("keywordScore", () => {
     expect(score).toMatchObject({ spoken: 1, hits: 1, otherPhraseWakes: 1, falseAccepts: 1 });
   });
 
+  it("counts a keyword label naming no phrase as spoken when the pipeline listens for named phrases, and lets a wake hit it", () => {
+    const unnamed = { t_us: 1_000_000, kind: "keyword" };
+
+    const score = keywordScore([unnamed], [wake(1_100_000, "claude")], { ...options, listensFor: ["claude"] });
+
+    expect(score).toMatchObject({ spoken: 1, hits: 1, falseAccepts: 0, otherPhraseWakes: 0 });
+  });
+
   it("reports the hours behind a rate of zero", () => {
     const score = keywordScore([], [], { windowUs: 500_000, durationUs: HOUR_US / 2 });
 
