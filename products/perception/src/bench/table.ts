@@ -9,6 +9,30 @@ import type { TableRule } from "./rules.js";
 const Maybe = z.number().optional().transform((value) => value);
 const Stats = z.object({ n: z.number(), p10: Maybe, p50: Maybe, p90: Maybe, p95: Maybe });
 
+const NoPhrase = z.object({ clips: z.number(), falseAccepts: z.number(), hours: z.number(), perHour: z.number(), perHourUpper95: z.number() });
+
+/** `phrases` defaults to none, so a report written before per-phrase recall still reads. */
+const Keyword = z.object({
+  spoken: z.number(),
+  hits: z.number(),
+  falseAccepts: z.number(),
+  hours: z.number(),
+  falseAcceptsPerHour: z.number(),
+  falseAcceptsPerHourUpper95: z.number(),
+  phrases: z.array(z.object({ phrase: z.string(), spoken: z.number(), hits: z.number() })).default([]),
+  noPhrase: NoPhrase.optional(),
+});
+
+const Speaker = z.object({
+  speakers: z.number(),
+  unmeasured: z.array(z.string()),
+  targetTrials: z.number(),
+  impostorTrials: z.number(),
+  acceptance: z.number(),
+  rejection: Maybe,
+  meanEer: Maybe,
+});
+
 const ReportRow: z.ZodType<SetRow> = z.object({
   set: z.string(),
   origin: z.enum(["generated", "human"]),
@@ -16,6 +40,7 @@ const ReportRow: z.ZodType<SetRow> = z.object({
   wer: z.number().optional(),
   termRecall: z.number().optional(),
   endOfTurnRecall: z.number().optional(),
+  endpointClassifier: z.object({ n: z.number(), correct: z.number(), accuracy: z.number(), accuracyLow95: z.number(), accuracyHigh95: z.number(), precision: Maybe, recall: Maybe }).optional(),
   earlyCloses: z.number(),
   pauses: z.number(),
   latencyMs: Stats,
@@ -23,8 +48,10 @@ const ReportRow: z.ZodType<SetRow> = z.object({
   latenessP99Ms: Maybe,
   transcript: z.object({ firstPartialMs: Stats, finalMs: Stats }).optional(),
   vad: z.object({ speechRecall: Maybe, falseSpeechRate: Maybe, falseOnsets: z.number(), nonSpeechHours: z.number(), falseOnsetsPerHour: Maybe, endDelayMs: Stats }).optional(),
-  keyword: z.object({ spoken: z.number(), hits: z.number(), falseAccepts: z.number(), hours: z.number(), falseAcceptsPerHour: z.number(), falseAcceptsPerHourUpper95: z.number() }).optional(),
+  keyword: Keyword.optional(),
   resources: z.object({ cpuPct: Stats, rssPeakMb: Maybe, childCpuPct: Stats.optional(), childRssPeakMb: z.number().optional(), loadMs: z.number().optional() }).optional(),
+  speaker: Speaker.optional(),
+  tts: z.object({ replies: z.number(), failed: z.number(), firstAudioMs: Stats, rtf: Stats, underruns: z.number(), underrunMs: z.number() }).optional(),
 });
 
 const RunReportFile = z.object({
@@ -54,11 +81,15 @@ export function readRun(dir: string): BenchRun {
 
 const COLUMNS = ["measurement", "pipeline", "params", "set", "origin", "clips", "results", "clips file", "host", "machine", "git", "manifest sha256", "mode", "lateness p99 ms"];
 
-/** The table row naming this run's pipeline and set; one that names the params row wins over one that does not. */
+/**
+ * Every table row naming this run's pipeline and set, joined: one run over gen-tech answers S1, S4, S6 and S7 at
+ * once. Rows that name the run's params row win over rows that do not.
+ */
 function measurement(rule: TableRule, report: RunReportFile, set: string): string {
   const matches = rule.rows.filter((t) => t.pipeline === report.pipeline && t.sets.includes(set) && (t.params === undefined || t.params === report.params?.id));
-  const best = matches.find((t) => t.params !== undefined) ?? matches[0];
-  return best ? `${best.id} ${best.measurement}` : "-";
+  const specific = matches.filter((t) => t.params !== undefined);
+  const chosen = specific.length > 0 ? specific : matches;
+  return chosen.length > 0 ? chosen.map((t) => `${t.id} ${t.measurement}`).join("; ") : "-";
 }
 
 interface Line {

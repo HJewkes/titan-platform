@@ -1,6 +1,11 @@
 import type { Clip } from "@titan-design/media-replay";
 import { describe, expect, it } from "vitest";
 import { syntheticClip } from "../replay/fixtures.test-helpers.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { speakerReport } from "./speaker-report.js";
+import { readRun } from "./table.js";
 import { equalErrorRate, planTrials, speakerBench, speakerMarkdown, SpeakerRule, thresholdAt, type Embed } from "./speaker.js";
 
 const clip = (set: string, speaker: string, n: number): Clip =>
@@ -73,6 +78,20 @@ describe("bench speaker", () => {
     expect(summary.rejection).toBe(1);
     expect(summary.meanEer).toBe(0);
     expect(speakerMarkdown([summary])).toContain("- r, speaker b: not measured (0 impostor clips)");
+  });
+
+  it("writes a report bench table reads, one row per speaker rule row named after it", async () => {
+    const clips = Array.from({ length: 7 }, (_, i) => clip("owner", "a", i));
+    // A human impostor makes the row human, as for the cross rows: generated only when every clip is generated.
+    const human = syntheticClip({ id: "other/b/01", set: "other", durationUs: 2_000_000, labels: { speaker: "b" }, human: true });
+    const summary = await speakerBench([...clips, human], row({}), (c) => Promise.resolve(at(c.labels.speaker === "a" ? 0 : 90)));
+    const dir = mkdtempSync(join(tmpdir(), "speaker-"));
+    writeFileSync(join(dir, "report.json"), JSON.stringify(speakerReport([summary], { machine: "m", gitSha: "c".repeat(40), manifestSha256: "d".repeat(64) })));
+    writeFileSync(join(dir, "clips.txt"), summary.clipIds.join("\n"));
+
+    const [only] = readRun(dir).report.rows;
+
+    expect(only).toMatchObject({ set: "r", origin: "human", clips: 8, speaker: { speakers: 1, unmeasured: [], impostorTrials: 1, rejection: 1 } });
   });
 
   it("leaves the pooled figures unmeasured when no enrolled speaker has an impostor clip", async () => {

@@ -1,5 +1,6 @@
-import { latencyStats, scoreClip, vadScore, type Clip, type ClipScore, type LatencyStats, type ReplayEvent, type VadScore } from "@titan-design/media-replay";
+import { endpointClassifierScore, latencyStats, scoreClip, vadScore, type Clip, type ClipScore, type LatencyStats, type ReplayEvent, type ScoreClipOptions, type VadScore } from "@titan-design/media-replay";
 import type { Term } from "@titan-design/speech-stt";
+import { poolKeyword, type PooledKeyword } from "./score-keyword.js";
 
 /** Generated speech flatters STT and turn-end scores, so generated and human clips are never pooled. */
 type Origin = "generated" | "human";
@@ -12,6 +13,8 @@ export interface SetRow {
   wer?: number;
   termRecall?: number;
   endOfTurnRecall?: number;
+  /** Clip-level complete/incomplete labels (st-eot) against "any endpoint in the clip". */
+  endpointClassifier?: PooledEndpoint;
   earlyCloses: number;
   pauses: number;
   latencyMs: LatencyStats;
@@ -22,6 +25,31 @@ export interface SetRow {
   vad?: PooledVad;
   keyword?: PooledKeyword;
   resources?: PooledResources;
+  /** Set by `bench tts` only: its rows are replies, not clips, and carry none of the replay scores. */
+  tts?: TtsMetrics;
+  /** Set by `bench speaker` only: one row per speaker rule row, its set named after that row. */
+  speaker?: SpeakerMetrics;
+}
+
+interface SpeakerMetrics {
+  speakers: number;
+  /** Enrolled speakers with no impostor clip, left out of the pooled figures. */
+  unmeasured: string[];
+  targetTrials: number;
+  impostorTrials: number;
+  /** Held-out owner acceptance the thresholds were set at. */
+  acceptance: number;
+  rejection: number | undefined;
+  meanEer: number | undefined;
+}
+
+interface TtsMetrics {
+  replies: number;
+  failed: number;
+  firstAudioMs: LatencyStats;
+  rtf: LatencyStats;
+  underruns: number;
+  underrunMs: number;
 }
 
 interface PooledVad {
@@ -33,14 +61,15 @@ interface PooledVad {
   endDelayMs: LatencyStats;
 }
 
-interface PooledKeyword {
-  spoken: number;
-  hits: number;
-  falseAccepts: number;
-  hours: number;
-  falseAcceptsPerHour: number;
-  /** One-sided 95% Poisson bound, so zero false accepts in a few hours never reads as a bare 0. */
-  falseAcceptsPerHourUpper95: number;
+interface PooledEndpoint {
+  n: number;
+  correct: number;
+  accuracy: number;
+  /** Wilson 95% interval on the accuracy. */
+  accuracyLow95: number;
+  accuracyHigh95: number;
+  precision: number | undefined;
+  recall: number | undefined;
 }
 
 interface PooledResources {
@@ -55,11 +84,14 @@ interface ScoreSetsOptions {
   vadThreshold?: number;
   /** Set to score keywords on every clip, so clips with no wake still count their hours. */
   keywordWindowUs?: number;
+  /** The wake phrases the run listens for, from its keywords row; recall is reported per phrase. */
+  phrases?: readonly string[];
 }
 
 /** media-replay's own default keyword window, used when a run has wakes but no params row set one. */
 const KEYWORD_WINDOW_US = 1_500_000;
 const DEFAULT_VAD_THRESHOLD = 0.5;
+const Z_95 = 1.959964;
 
 const originOf = (clip: Clip): Origin => (clip.source.type === "generated" ? "generated" : "human");
 
@@ -120,9 +152,13 @@ function poolTranscript(scored: readonly Scored[]): SetRow["transcript"] {
   return { firstPartialMs: stats((t) => t.firstPartialMs), finalMs: stats((t) => t.finalMs) };
 }
 
-/** A clip with no `turns` label (a noise bed) still counts its false onsets, scored as all non-speech. */
+/**
+ * A noise bed has no `turns` label but still counts its false onsets, scored as all non-speech. A speech clip
+ * with no `turns` label (ls-read, st-eot) is left out: scoring its speech as non-speech would invent false onsets.
+ */
 function clipVad(s: Scored, threshold: number): VadScore | undefined {
-  return s.score.vad ?? (s.clip.labels.turns ? undefined : vadScore([], s.events, { threshold }));
+  const { turns, noise } = s.clip.labels;
+  return s.score.vad ?? (turns === undefined && noise !== undefined ? vadScore([], s.events, { threshold }) : undefined);
 }
 
 function poolVad(scored: readonly Scored[], threshold: number): PooledVad | undefined {
@@ -140,41 +176,22 @@ function poolVad(scored: readonly Scored[], threshold: number): PooledVad | unde
   };
 }
 
-function poissonCdf(k: number, lambda: number): number {
-  let logFactorial = 0;
-  let total = 0;
-  for (let i = 0; i <= k; i++) {
-    if (i > 0) logFactorial += Math.log(i);
-    total += Math.exp(-lambda + (i === 0 ? 0 : i * Math.log(lambda)) - logFactorial);
-  }
-  return total;
+/** Wilson score interval: unlike the normal one it stays inside [0, 1] at 0 or n correct. */
+function wilson95(correct: number, n: number): [number, number] {
+  const p = correct / n;
+  const z2 = Z_95 * Z_95;
+  const centre = (p + z2 / (2 * n)) / (1 + z2 / n);
+  const half = (Z_95 * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+  return [Math.max(0, centre - half), Math.min(1, centre + half)];
 }
 
-/** The rate whose chance of `k` or fewer events is 5%: 3.0 for none, the rule of three. */
-export function poissonUpper95(k: number): number {
-  let lo = k;
-  let hi = k + 10 * Math.sqrt(k + 1) + 10;
-  for (let step = 0; step < 60; step++) {
-    const mid = (lo + hi) / 2;
-    if (poissonCdf(k, mid) > 0.05) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
-}
-
-function poolKeyword(scored: readonly Scored[]): PooledKeyword | undefined {
-  const all = scored.flatMap((s) => (s.score.keyword ? [s.score.keyword] : []));
-  if (all.length === 0) return undefined;
-  const falseAccepts = sum(all.map((k) => k.falseAccepts));
-  const hours = sum(all.map((k) => k.hours));
-  return {
-    spoken: sum(all.map((k) => k.spoken)),
-    hits: sum(all.map((k) => k.hits)),
-    falseAccepts,
-    hours,
-    falseAcceptsPerHour: falseAccepts / hours,
-    falseAcceptsPerHourUpper95: poissonUpper95(falseAccepts) / hours,
-  };
+function poolEndpoint(scored: readonly Scored[]): PooledEndpoint | undefined {
+  const outcomes = scored.flatMap((s) => (s.score.endpoint ? [s.score.endpoint] : []));
+  if (outcomes.length === 0) return undefined;
+  const correct = outcomes.filter((o) => o === "tp" || o === "tn").length;
+  const [accuracyLow95, accuracyHigh95] = wilson95(correct, outcomes.length);
+  const { precision, recall } = endpointClassifierScore(outcomes);
+  return { n: outcomes.length, correct, accuracy: correct / outcomes.length, accuracyLow95, accuracyHigh95, precision, recall };
 }
 
 function noteValues(scored: readonly Scored[], key: string): number[] {
@@ -198,7 +215,13 @@ function poolResources(scored: readonly Scored[]): PooledResources | undefined {
   };
 }
 
-function setRow(set: string, origin: Origin, scored: readonly Scored[], options: ScoreSetsOptions): SetRow {
+interface PoolOptions {
+  vadThreshold: number;
+  keywordWindowUs: number;
+  phrases?: readonly string[];
+}
+
+function setRow(set: string, origin: Origin, scored: readonly Scored[], options: PoolOptions): SetRow {
   const hours = sum(scored.map((s) => s.clip.format.durationUs)) / 3_600_000_000;
   const wakes = sum(scored.map((s) => s.events.filter((e) => e.kind === "wake").length));
   return {
@@ -213,12 +236,13 @@ function setRow(set: string, origin: Origin, scored: readonly Scored[], options:
   };
 }
 
-function poolBench(scored: readonly Scored[], options: ScoreSetsOptions): Pick<SetRow, "transcript" | "vad" | "keyword" | "resources"> {
+function poolBench(scored: readonly Scored[], options: PoolOptions): Pick<SetRow, "endpointClassifier" | "transcript" | "vad" | "keyword" | "resources"> {
+  const endpointClassifier = poolEndpoint(scored);
   const transcript = poolTranscript(scored);
-  const vad = poolVad(scored, options.vadThreshold ?? DEFAULT_VAD_THRESHOLD);
-  const keyword = poolKeyword(scored);
+  const vad = poolVad(scored, options.vadThreshold);
+  const keyword = poolKeyword(scored, { windowUs: options.keywordWindowUs, ...(options.phrases && { phrases: options.phrases }) });
   const resources = poolResources(scored);
-  return { ...(transcript && { transcript }), ...(vad && { vad }), ...(keyword && { keyword }), ...(resources && { resources }) };
+  return { ...(endpointClassifier && { endpointClassifier }), ...(transcript && { transcript }), ...(vad && { vad }), ...(keyword && { keyword }), ...(resources && { resources }) };
 }
 
 /** Keywords are scored on every clip once the run is a keyword run, so a silent clip still counts its hours. */
@@ -230,11 +254,15 @@ function clipOptions(clips: readonly Clip[], byClip: ReadonlyMap<string, readonl
   return { terms, ...(vadThreshold === undefined ? {} : { vadThreshold }), ...(keywordWindowUs === undefined ? {} : { keywordWindowUs }) };
 }
 
-/** One row per set and origin, from every clip the log names; a clip the manifest lacks is an error. */
-export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, readonly ReplayEvent[]>, terms: readonly Term[], options: ScoreSetsOptions = {}): SetRow[] {
-  const scoring = clipOptions(clips, byClip, terms, options);
+interface Group {
+  set: string;
+  origin: Origin;
+  scored: Scored[];
+}
+
+function groupBySetAndOrigin(clips: readonly Clip[], byClip: ReadonlyMap<string, readonly ReplayEvent[]>, scoring: ScoreClipOptions): Group[] {
   const known = new Map(clips.map((clip) => [clip.id, clip]));
-  const groups = new Map<string, { set: string; origin: Origin; scored: Scored[] }>();
+  const groups = new Map<string, Group>();
   for (const [id, events] of byClip) {
     const clip = known.get(id);
     if (!clip) throw new Error(`the log names clip ${id}, which the manifest does not list`);
@@ -244,5 +272,16 @@ export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, re
     group.scored.push({ clip, events, score: scoreClip(clip, events, scoring) });
     groups.set(key, group);
   }
-  return [...groups.values()].map(({ set, origin, scored }) => setRow(set, origin, scored, options));
+  return [...groups.values()];
+}
+
+/** One row per set and origin, from every clip the log names; a clip the manifest lacks is an error. */
+export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, readonly ReplayEvent[]>, terms: readonly Term[], options: ScoreSetsOptions = {}): SetRow[] {
+  const scoring = clipOptions(clips, byClip, terms, options);
+  const pool: PoolOptions = {
+    vadThreshold: options.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
+    keywordWindowUs: scoring.keywordWindowUs ?? KEYWORD_WINDOW_US,
+    ...(options.phrases && { phrases: options.phrases }),
+  };
+  return groupBySetAndOrigin(clips, byClip, scoring).map(({ set, origin, scored }) => setRow(set, origin, scored, pool));
 }

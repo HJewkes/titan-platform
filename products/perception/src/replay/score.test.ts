@@ -1,7 +1,8 @@
 import type { ReplayEvent } from "@titan-design/media-replay";
 import { describe, expect, it } from "vitest";
 import { syntheticClip } from "./fixtures.test-helpers.js";
-import { poissonUpper95, scoreSets } from "./score.js";
+import { poissonUpper95 } from "./score-keyword.js";
+import { scoreSets } from "./score.js";
 
 const HOUR_US = 3_600_000_000;
 const event = (kind: ReplayEvent["kind"], t_us: number, attrs?: Record<string, unknown>): ReplayEvent => ({ kind, clip_t_us: t_us, host_ns: String(t_us * 1000), ...(attrs ? { attrs } : {}) });
@@ -13,12 +14,20 @@ function vadTrack(durationUs: number, fromUs: number, toUs: number): ReplayEvent
 
 describe("scoreSets pooling of the bench scores", () => {
   it("counts false onsets on a noise bed that has no turns label", () => {
-    const bed = syntheticClip({ id: "noise/a", set: "noise", durationUs: 10_000_000, labels: { addressed: false } });
+    const bed = syntheticClip({ id: "noise/a", set: "noise", durationUs: 10_000_000, labels: { addressed: false, noise: { class: "fan", clipId: "noise/a" } } });
 
     const [row] = scoreSets([bed], new Map([[bed.id, vadTrack(10_000_000, 2_000_000, 4_000_000)]]), []);
 
     expect(row!.vad).toMatchObject({ falseOnsets: 1, speechRecall: undefined });
     expect(row!.vad!.falseOnsetsPerHour).toBeCloseTo(360, 0);
+  });
+
+  it("leaves a speech clip with no turns label out of the VAD score, so its speech is no false onset", () => {
+    const read = syntheticClip({ id: "read/a", set: "read", durationUs: 10_000_000, labels: { transcript: "a sentence read aloud" } });
+
+    const [row] = scoreSets([read], new Map([[read.id, vadTrack(10_000_000, 2_000_000, 8_000_000)]]), []);
+
+    expect(row!.vad).toBeUndefined();
   });
 
   it("counts the hours of a clip with no wake once the run sets a keyword window", () => {
@@ -46,6 +55,67 @@ describe("scoreSets pooling of the bench scores", () => {
     const [row] = scoreSets([clip], new Map([[clip.id, [event("endpoint", 600_000)]]]), []);
 
     expect(["transcript", "vad", "keyword", "resources"].filter((k) => k in row!)).toEqual([]);
+  });
+});
+
+const eot = (n: number, endpoint: boolean) => syntheticClip({ id: `eot/${n}`, set: "eot", durationUs: 2_000_000, labels: { endpoint } });
+
+describe("scoreSets end-of-turn classifier", () => {
+  it("pools clip-level endpoint labels into accuracy with n and a 95% interval", () => {
+    // 3 complete clips of which 2 closed, 2 incomplete of which 1 closed: 3 of 5 right.
+    const clips = [eot(1, true), eot(2, true), eot(3, true), eot(4, false), eot(5, false)];
+    const closed = new Set(["eot/1", "eot/2", "eot/4"]);
+    const byClip = new Map(clips.map((c) => [c.id, closed.has(c.id) ? [event("endpoint", 1_000_000)] : []]));
+
+    const [row] = scoreSets(clips, byClip, []);
+
+    expect(row!.endpointClassifier).toMatchObject({ n: 5, correct: 3, accuracy: 0.6, precision: 2 / 3, recall: 2 / 3 });
+    expect(row!.endpointClassifier!.accuracyLow95).toBeCloseTo(0.2307, 3);
+    expect(row!.endpointClassifier!.accuracyHigh95).toBeCloseTo(0.8824, 3);
+    expect(row!.endOfTurnRecall).toBeUndefined();
+  });
+});
+
+const keywordClip = (id: string, phrase?: string) =>
+  syntheticClip({ id, set: "kw", durationUs: HOUR_US / 2, labels: { events: phrase ? [{ t_us: 1_000_000, kind: "keyword", attrs: { phrase } }] : [] } });
+
+describe("scoreSets keyword recall per phrase", () => {
+  const clips = [keywordClip("kw/1", "hey coach"), keywordClip("kw/2", "hey coach"), keywordClip("kw/3", "claude"), keywordClip("kw/4"), keywordClip("kw/5")];
+  const byClip = new Map<string, ReplayEvent[]>([
+    ["kw/1", [event("wake", 1_200_000, { phrase: "hey coach" })]],
+    ["kw/2", []],
+    ["kw/3", [event("wake", 1_100_000, { phrase: "claude" })]],
+    ["kw/4", [event("wake", 9_000_000, { phrase: "coach" })]],
+    ["kw/5", []],
+  ]);
+
+  it("reports recall for each of the row's phrases, a phrase never spoken as 0 of 0", () => {
+    const [row] = scoreSets(clips, byClip, [], { keywordWindowUs: 2_000_000, phrases: ["hey coach", "coach", "hey claude", "claude"] });
+
+    expect(row!.keyword!.phrases).toEqual([
+      { phrase: "hey coach", spoken: 2, hits: 1 },
+      { phrase: "coach", spoken: 0, hits: 0 },
+      { phrase: "hey claude", spoken: 0, hits: 0 },
+      { phrase: "claude", spoken: 1, hits: 1 },
+    ]);
+  });
+
+  it("counts false accepts on the clips with no phrase, with their hours and the rule-of-three bound", () => {
+    const [row] = scoreSets(clips, byClip, [], { keywordWindowUs: 2_000_000, phrases: ["claude"] });
+
+    expect(row!.keyword!.phrases).toEqual([{ phrase: "claude", spoken: 1, hits: 1 }]);
+    expect(row!.keyword!.noPhrase).toMatchObject({ clips: 2, falseAccepts: 1, hours: 1, perHour: 1 });
+    expect(row!.keyword!.noPhrase!.perHourUpper95).toBeCloseTo(4.744, 2);
+  });
+
+  it("bounds zero no-phrase false accepts above zero", () => {
+    const quiet = new Map<string, ReplayEvent[]>([...byClip, ["kw/4", []]]);
+
+    const [row] = scoreSets(clips, quiet, [], { keywordWindowUs: 2_000_000 });
+
+    expect(row!.keyword!.noPhrase).toMatchObject({ falseAccepts: 0, perHour: 0 });
+    expect(row!.keyword!.noPhrase!.perHourUpper95).toBeCloseTo(2.996, 2);
+    expect(row!.keyword!.phrases.map((p) => p.phrase)).toEqual(["claude", "hey coach"]);
   });
 });
 

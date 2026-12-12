@@ -1,14 +1,17 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Clip } from "@titan-design/media-replay";
+import { sha256File, type Clip } from "@titan-design/media-replay";
 import { cosine, enrol, speakerEmbedder } from "@titan-design/speech-keyword";
 import type { Command } from "commander";
 import { z } from "zod";
 import { readManifest } from "../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath } from "../paths.js";
 import { storeLoader } from "../replay/load.js";
+import { machineClass } from "../replay/report.js";
 import { modelDir, MODEL_DIR_ENV } from "./models.js";
-import { defaultBenchDir, readRule } from "./rules.js";
+import { defaultBenchDir, hostRole, readRule } from "./rules.js";
+import { speakerReport } from "./speaker-report.js";
+import { packageGitSha } from "./tts.js";
 
 const SpeakerRow = z.object({
   id: z.string().min(1),
@@ -139,6 +142,11 @@ function cachedEmbed(embed: Embed): Embed {
 interface SpeakerSummary {
   row: string;
   label: string;
+  /** Generated only when every clip the row embeds is generated, so a cross row never reads as generated. */
+  origin: "generated" | "human";
+  acceptance: number;
+  /** Every clip embedded, sorted: the run's clips file. */
+  clipIds: string[];
   speakers: SpeakerResult[];
   /** Impostor trials rejected over all trials, each at its own speaker's threshold; undefined when no speaker had any. */
   rejection: number | undefined;
@@ -149,14 +157,19 @@ interface SpeakerSummary {
 }
 
 export async function speakerBench(clips: readonly Clip[], row: SpeakerRow, embed: Embed): Promise<SpeakerSummary> {
+  const trials = planTrials(clips, row);
   const speakers: SpeakerResult[] = [];
-  for (const trial of planTrials(clips, row)) speakers.push(await scoreTrial(trial, row, embed));
+  for (const trial of trials) speakers.push(await scoreTrial(trial, row, embed));
+  const used = new Map(trials.flatMap((t) => [...t.enrol, ...t.targets, ...t.impostors]).map((c) => [c.id, c]));
   const measured = speakers.filter((s) => s.impostors > 0);
   const impostorTrials = measured.reduce((n, s) => n + s.impostors, 0);
   const rejected = measured.reduce((n, s) => n + (s.rejection ?? 0) * s.impostors, 0);
   return {
     row: row.id,
     label: row.label,
+    origin: [...used.values()].every((c) => c.source.type === "generated") ? "generated" : "human",
+    acceptance: row.acceptance,
+    clipIds: [...used.keys()].sort(),
     speakers,
     rejection: measured.length === 0 ? undefined : rejected / impostorTrials,
     meanEer: measured.length === 0 ? undefined : measured.reduce((n, s) => n + (s.eer ?? 0), 0) / measured.length,
@@ -202,6 +215,7 @@ interface SpeakerOptions {
 interface SpeakerDeps {
   write: (line: string) => void;
   env: Readonly<Record<string, string | undefined>>;
+  gitSha?: () => Promise<string>;
 }
 
 async function realEmbed(modelPath: string, read: (clip: Clip) => Promise<Float32Array>): Promise<Embed> {
@@ -212,18 +226,27 @@ async function realEmbed(modelPath: string, read: (clip: Clip) => Promise<Float3
 async function speakerAction(opts: SpeakerOptions, deps: SpeakerDeps): Promise<void> {
   const rows = readRule(opts.rules ?? join(defaultBenchDir(), "speaker.json"), SpeakerRule).rows.filter((r) => !opts.row || opts.row.includes(r.id));
   if (rows.length === 0) throw new Error(`no speaker row ${opts.row?.join(", ")}`);
-  const clips = readManifest(opts.manifest ?? defaultManifestPath()).clips;
+  const manifest = opts.manifest ?? defaultManifestPath();
+  const clips = readManifest(manifest).clips;
   const read = clipSamples(opts.root ?? corpusRoot({ env: deps.env }));
   const summaries: SpeakerSummary[] = [];
   for (const row of rows) {
     summaries.push(await speakerBench(clips, row, await realEmbed(join(opts.dir ?? modelDir(deps.env), row.model), read)));
     deps.write(`scored ${row.id}`);
   }
-  if (opts.out) {
-    await mkdir(opts.out, { recursive: true });
-    await writeFile(join(opts.out, "speaker.json"), `${JSON.stringify(summaries, null, 2)}\n`);
-  }
+  if (opts.out) await writeSpeakerRun(opts.out, summaries, { manifest, deps });
   deps.write(speakerMarkdown(summaries));
+}
+
+/** speaker.json keeps the per-speaker detail; report.json and clips.txt let `bench table` show the rows. */
+async function writeSpeakerRun(out: string, summaries: readonly SpeakerSummary[], ctx: { manifest: string; deps: SpeakerDeps }): Promise<void> {
+  const role = hostRole(ctx.deps.env);
+  const meta = { machine: machineClass(), gitSha: await (ctx.deps.gitSha ?? packageGitSha)(), manifestSha256: await sha256File(ctx.manifest), ...(role ? { hostRole: role } : {}) };
+  const clipIds = [...new Set(summaries.flatMap((s) => s.clipIds))].sort();
+  await mkdir(out, { recursive: true });
+  await writeFile(join(out, "speaker.json"), `${JSON.stringify(summaries, null, 2)}\n`);
+  await writeFile(join(out, "report.json"), `${JSON.stringify(speakerReport(summaries, meta), null, 2)}\n`);
+  await writeFile(join(out, "clips.txt"), clipIds.map((id) => `${id}\n`).join(""));
 }
 
 /** `bench speaker`: enrol, set the threshold on held-out clips, and report how many other voices it rejects. */
