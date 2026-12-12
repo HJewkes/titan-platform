@@ -122,8 +122,9 @@ interface Scored {
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 const ratio = (n: number, d: number): number | undefined => (d === 0 ? undefined : n / d);
 
-function poolTurns(scored: readonly Scored[]) {
-  const turns = scored.flatMap((s) => (s.score.turnEnds ? [s.score.turnEnds] : []));
+/** A run that emitted no `endpoint` at all is no endpointer (kws on gen-keyword), so its turns are not scored. */
+function poolTurns(scored: readonly Scored[], endpointer: boolean) {
+  const turns = endpointer ? scored.flatMap((s) => (s.score.turnEnds ? [s.score.turnEnds] : [])) : [];
   return {
     endOfTurnRecall: ratio(sum(turns.map((t) => t.hits)), sum(turns.map((t) => t.completeTurns))),
     earlyCloses: sum(turns.map((t) => t.earlyCloses)),
@@ -218,6 +219,7 @@ function poolResources(scored: readonly Scored[]): PooledResources | undefined {
 interface PoolOptions {
   vadThreshold: number;
   keywordWindowUs: number;
+  endpointer: boolean;
   phrases?: readonly string[];
 }
 
@@ -229,7 +231,7 @@ function setRow(set: string, origin: Origin, scored: readonly Scored[], options:
     origin,
     clips: scored.length,
     ...poolText(scored),
-    ...poolTurns(scored),
+    ...poolTurns(scored, options.endpointer),
     wakesPerHour: hours > 0 ? wakes / hours : 0,
     latenessP99Ms: percentile(scored.flatMap((s) => latenessMs(s.events)), 0.99),
     ...poolBench(scored, options),
@@ -279,6 +281,7 @@ function groupBySetAndOrigin(clips: readonly Clip[], byClip: ReadonlyMap<string,
 export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, readonly ReplayEvent[]>, terms: readonly Term[], options: ScoreSetsOptions = {}): SetRow[] {
   const scoring = clipOptions(clips, byClip, terms, options);
   const pool: PoolOptions = {
+    endpointer: [...byClip.values()].some((events) => events.some((e) => e.kind === "endpoint")),
     vadThreshold: options.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     keywordWindowUs: scoring.keywordWindowUs ?? KEYWORD_WINDOW_US,
     ...(options.phrases && { phrases: options.phrases }),

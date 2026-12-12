@@ -119,6 +119,27 @@ describe("scoreSets keyword recall per phrase", () => {
   });
 });
 
+describe("scoreSets end-of-turn recall", () => {
+  const turns = { turns: [{ t0_us: 0, t1_us: 500_000, end: "complete" as const }] };
+
+  it("leaves turns unscored for a run that never emitted an endpoint, so a keyword run shows no 0% recall", () => {
+    const clip = syntheticClip({ id: "kw/a", set: "kw", durationUs: 1_000_000, labels: turns });
+
+    const [row] = scoreSets([clip], new Map([[clip.id, [event("wake", 300_000, { phrase: "coach" })]]]), []);
+
+    expect(row!.endOfTurnRecall).toBeUndefined();
+  });
+
+  it("scores a miss as 0% once the run emitted an endpoint anywhere", () => {
+    const hit = syntheticClip({ id: "t/a", set: "t", durationUs: 1_000_000, labels: turns });
+    const miss = syntheticClip({ id: "u/a", set: "u", durationUs: 1_000_000, labels: turns });
+
+    const rows = scoreSets([hit, miss], new Map([[hit.id, [event("endpoint", 600_000)]], [miss.id, []]]), []);
+
+    expect(rows.map((r) => [r.set, r.endOfTurnRecall])).toEqual([["t", 1], ["u", 0]]);
+  });
+});
+
 describe("poissonUpper95", () => {
   it("bounds zero events at the rule of three and grows with the count", () => {
     expect(poissonUpper95(0)).toBeCloseTo(2.996, 2);
