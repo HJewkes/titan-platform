@@ -61,7 +61,7 @@ function responseText(body: unknown): string {
 }
 
 /** Per-request decoding settings; each goes to the engine only when set. */
-export interface DecodeOptions {
+interface DecodeOptions {
   prompt?: string;
   temperatureInc?: number;
 }
