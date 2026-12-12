@@ -145,12 +145,15 @@ async function openGate(modelDir: string, speaker: Speaker, clips: GateClips, pr
   return { embed, enrolment, threshold };
 }
 
-/** Enrolment and calibration clips: the gate learned from them, so a run must not score them. */
+/**
+ * Enrolment and calibration clips: the gate learned from them, so a run must not score them. A mixed
+ * variant of an enrolment clip (its id plus a noise suffix) holds the same speech, so it is reserved too.
+ */
 export function gateReserves(speaker: Speaker | undefined): ((clip: Clip) => boolean) | undefined {
   if (!speaker) return undefined;
-  const enrolled = new Set(speaker.enrol);
+  const enrolled = (id: string) => speaker.enrol.some((e) => id === e || id.startsWith(`${e}/`));
   const calibration = speaker.calibrate ? calibrates(speaker.calibrate) : () => false;
-  return (clip) => enrolled.has(clip.id) || calibration(clip);
+  return (clip) => enrolled(clip.id) || calibration(clip);
 }
 
 const DEFAULT_PRE_ROLL_MS = 200;

@@ -81,6 +81,8 @@ describe("calibrated speaker gate", () => {
     const reserves = gateReserves({ model: "m.onnx", enrol: ["gen-keyword/k01/none/af_heart"], calibrate });
 
     expect(reserves?.(clip("gen-keyword/k01/none/af_heart", "af_heart"))).toBe(true);
+    expect(reserves?.(clip("gen-keyword/k01/none/af_heart/pink/snr5", "af_heart"))).toBe(true);
+    expect(reserves?.(clip("gen-keyword/k01/none/af_heart_2", "af_heart"))).toBe(false);
     expect(reserves?.(clip("gen-keyword/k02/coach/af_heart", "af_heart"))).toBe(true);
     expect(reserves?.(clip("gen-keyword/k05/coach/af_heart", "af_heart"))).toBe(false);
     expect(gateReserves(undefined)).toBeUndefined();
