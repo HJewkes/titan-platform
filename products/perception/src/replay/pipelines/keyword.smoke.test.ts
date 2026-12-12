@@ -8,8 +8,8 @@ import { storeLoader } from "../load.js";
 import { replayClips } from "../run.js";
 import { loadPipeline } from "./index.js";
 
-// Every real-model smoke of this slice lives in this one file: two vitest workers loading onnxruntime-node or
-// sherpa at once abort the process. Runs only on request, against models fetched with `bench models fetch`:
+// Runs only on request, against models fetched with `bench models fetch`; the root vitest config gives each smoke file its
+// own process, so the smokes can run together:
 // PERCEPTION_MODEL_DIR=<model dir> PERCEPTION_CORPUS_DIR=<corpus root> TITAN_TEST_HOST_STATE=1 \
 //   pnpm vitest run products/perception/src/replay/pipelines/keyword.smoke
 const ready = Boolean(process.env.PERCEPTION_MODEL_DIR && process.env.PERCEPTION_CORPUS_DIR);

@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRecognizer, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt } from "./sherpa-stt.js";
 import { pinnedModelPath, SAMPLE_RATE, sileroFactory, sttContext } from "./stt-common.js";
+import { WHISPER_CPP_BIN, WHISPER_CPP_DIR } from "./whisper-cli.js";
 import { serverTranscriber, startWhisperServer } from "./whisper-server.js";
 
 // Runs only on request, against models put in place by `bench models fetch` and a whisper.cpp
 // build in the same directory (see the README's bench section):
 // PERCEPTION_MODEL_DIR=<model dir> TITAN_TEST_HOST_STATE=1 pnpm vitest run products/perception/src/replay/pipelines/stt.smoke
-// Every real-model check lives in this one file: two vitest workers loading native runtimes at once abort.
+// The root vitest config gives each smoke file its own process: native runtimes abort in a second worker thread.
 const modelDir = process.env.PERCEPTION_MODEL_DIR ?? "";
-const WHISPER_BIN = "whisper.cpp-v1.9.6/build-cpu/bin";
 
 /** The 44-byte-header 16-bit mono WAVs both archives ship, as float samples. */
 function readWav16(path: string): Float32Array {
@@ -44,9 +44,9 @@ describe.skipIf(!modelDir)("STT pipelines on real models", () => {
   }, 120_000);
 
   it("whisper-server transcribes whisper.cpp's jfk sample, with and without a prompt", async () => {
-    const server = startWhisperServer({ exe: join(modelDir, WHISPER_BIN, "whisper-server"), model: pinnedModelPath("whisper-ggml-small.en", ctx.modelDir, ctx.models), threads: 8 });
+    const server = startWhisperServer({ exe: join(modelDir, WHISPER_CPP_BIN, "whisper-server"), model: pinnedModelPath("whisper-ggml-small.en", ctx.modelDir, ctx.models), threads: 8 });
     try {
-      const wav = new Uint8Array(readFileSync(join(modelDir, "whisper.cpp-v1.9.6", "samples", "jfk.wav")));
+      const wav = new Uint8Array(readFileSync(join(modelDir, WHISPER_CPP_DIR, "samples", "jfk.wav")));
       const plain = await serverTranscriber(await server.baseUrl, undefined)(wav);
       const prompted = await serverTranscriber(await server.baseUrl, "pnpm, SQLite")(wav);
 

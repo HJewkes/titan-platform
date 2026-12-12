@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ModelsRule } from "../../bench/rules.js";
-import { cliTranscriber, loadWhisper, startWhisperServer, wavBytes, type RunProgram, type ServerDeps } from "./whisper-server.js";
+import { cliTranscriber, wavBytes, type RunProgram } from "./whisper-cli.js";
+import { loadWhisper, startWhisperServer, type ServerDeps } from "./whisper-server.js";
 
 const SHA = "0".repeat(64);
 const modelRow = (id: string, file: string) => ({ id, url: "https://example.test/m", urlChecked: "-", sha256: SHA, bytes: 1, licence: "MIT", licenceSource: "-", hosts: ["server" as const], file });

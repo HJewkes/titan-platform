@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { PacedFrame, ReplayEventKind } from "@titan-design/media-replay";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SileroSegments } from "./stt-common.js";
-import { cliTranscriber, serverTranscriber, wavBytes, whisperSegments, type RunProgram } from "./whisper-server.js";
+import { cliTranscriber, wavBytes, type RunProgram } from "./whisper-cli.js";
+import { serverTranscriber, whisperSegments } from "./whisper-server.js";
 
 const TERMS_PROMPT = "pnpm, launchd, SQLite";
 

@@ -8,6 +8,8 @@ interface ReplayClipsOptions {
   load: LoadTracks;
   pipeline: LoadedPipeline;
   realtime: boolean;
+  /** Silence appended after each clip; media-replay's 1.5 s when unset. */
+  tailSilenceUs?: number;
   clock?: Clock;
   sleep?: Sleep;
   /** Called after each clip, for progress lines. */
@@ -24,6 +26,7 @@ export async function replayClips(options: ReplayClipsOptions): Promise<ReplayEv
       tracks: await options.load(clip),
       pipeline: options.pipeline.create,
       realtime: options.realtime,
+      ...(options.tailSilenceUs === undefined ? {} : { tailSilenceUs: options.tailSilenceUs }),
       clock,
       ...(options.sleep ? { sleep: options.sleep } : {}),
     });

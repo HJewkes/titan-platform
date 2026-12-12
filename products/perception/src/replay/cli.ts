@@ -15,6 +15,7 @@ import { corpusRoot, defaultManifestPath, defaultSpecDir, PACKAGE_DIR } from "..
 import { storeLoader, type LoadTracks } from "./load.js";
 import { eventsByClip } from "./log.js";
 import { loadPipeline, pipelineNames, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
+import { keywordPhrases } from "./pipelines/kws.js";
 import { buildReport, machineClass, reportMarkdown, type RunMeta, type RunReport } from "./report.js";
 import { replayClips } from "./run.js";
 import { scoreSets } from "./score.js";
@@ -74,9 +75,15 @@ interface RunIdentity extends Pick<RunMeta, "pipeline" | "mode"> {
   row?: ParamsRow;
 }
 
+/** The row's scoring settings and, for a keywords row, its own phrases, so per-phrase recall lists only those. */
+function scoreOptions(row: ParamsRow | undefined) {
+  const keywords = row?.params.keywords;
+  return { ...row?.score, ...(typeof keywords === "string" ? { phrases: keywordPhrases(keywords) } : {}) };
+}
+
 async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {
   const manifestPath = ctx.opts.manifest ?? defaultManifestPath();
-  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), identity.row?.score);
+  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), scoreOptions(identity.row));
   const role = hostRole(ctx.deps.env);
   const full: RunMeta = {
     pipeline: identity.pipeline,
@@ -106,6 +113,7 @@ interface RunOptions extends CorpusOptions {
   limit?: string;
   modelCache?: string;
   params?: string;
+  tailMs?: string;
   sampleResources?: boolean;
 }
 
@@ -114,6 +122,14 @@ function parseLimit(limit: string | undefined): number | undefined {
   const n = Number(limit);
   if (!Number.isInteger(n) || n < 1) throw new Error(`--limit takes a positive whole number, not ${limit}`);
   return n;
+}
+
+/** `--tail-ms` wins over the params row's `run.tailSilenceUs`; neither leaves media-replay's default. */
+function tailSilenceUs(tailMs: string | undefined, row: ParamsRow | undefined): number | undefined {
+  if (tailMs === undefined) return row?.run.tailSilenceUs;
+  const ms = Number(tailMs);
+  if (!Number.isInteger(ms) || ms < 0) throw new Error(`--tail-ms takes a whole number of milliseconds, not ${tailMs}`);
+  return ms * 1000;
 }
 
 const defaultOut = (env: ReplayCliDeps["env"], name: string): string =>
@@ -127,10 +143,13 @@ interface Replayed {
 const loadParams = (opts: RunOptions): ParamsRow | undefined =>
   opts.params === undefined ? undefined : paramsRow(join(defaultBenchDir(), "pipelines.json"), opts.params, opts.pipeline);
 
-async function replayAll(opts: RunOptions, clips: readonly Clip[], pipeline: LoadedPipeline, deps: ReplayCliDeps): Promise<ReplayEvent[]> {
+async function replayAll(opts: RunOptions, clips: readonly Clip[], pipeline: LoadedPipeline, ctx: { row: ParamsRow | undefined; deps: ReplayCliDeps }): Promise<ReplayEvent[]> {
+  const { deps } = ctx;
   try {
     const load = deps.loader(opts.root ?? corpusRoot({ env: deps.env }));
-    return await replayClips({ clips, load, pipeline, realtime: opts.realtime ?? false, ...pacing(deps), onClip: (clip) => deps.write(`replayed ${clip.id}`) });
+    const tail = tailSilenceUs(opts.tailMs, ctx.row);
+    const paced = { realtime: opts.realtime ?? false, ...(tail === undefined ? {} : { tailSilenceUs: tail }), ...pacing(deps) };
+    return await replayClips({ clips, load, pipeline, ...paced, onClip: (clip) => deps.write(`replayed ${clip.id}`) });
   } finally {
     await pipeline.dispose();
   }
@@ -156,7 +175,7 @@ async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: Replay
   const pipeline = deps.pipeline(opts.pipeline, options);
   const loaded = loadNote(loadStart, process.hrtime.bigint());
   const stop = opts.sampleResources ? startSampling(resourceSampler((deps.probe ?? processProbe)(pipeline.childPids))) : undefined;
-  const { log, notes } = await sampledReplay(() => replayAll(opts, clips, pipeline, deps), stop);
+  const { log, notes } = await sampledReplay(() => replayAll(opts, clips, pipeline, { row, deps }), stop);
   const events = stop ? attachToClips(log, [loaded, ...notes]) : log;
   return { events, ...(row ? { row } : {}) };
 }
@@ -185,6 +204,7 @@ function addRun(replay: Command, deps: ReplayCliDeps): void {
     .option("--limit <n>", "replay only the first n clips")
     .option("--model-cache <dir>", "model weight cache for batch-whisper")
     .option("--params <row>", "a row id in the product's bench/pipelines.json, for the same pipeline")
+    .option("--tail-ms <ms>", "silence appended after each clip (default: the params row's run.tailSilenceUs, else 1500)")
     .option("--sample-resources", "log cold load, CPU and RSS (and sidecars through ps) every 500 ms as note events")
     .action((opts: RunOptions) => runAction(opts, deps));
 }

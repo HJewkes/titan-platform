@@ -1,11 +1,10 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { z } from "zod";
 import { pinnedModelPath, SAMPLE_RATE, sileroFactory, termsPrompt, type SegmentPcm, type SileroSegments, type SttContext } from "./stt-common.js";
+import { cliTranscriber, runProgram, wavBytes, WHISPER_CPP_BIN, type Transcribe } from "./whisper-cli.js";
 
 const WhisperParams = z.object({
   /** A `bench/models.json` id holding a ggml Whisper model. */
@@ -14,35 +13,13 @@ const WhisperParams = z.object({
   runner: z.enum(["server", "cli"]).default("server"),
   /** Send the terms list as Whisper's initial prompt. */
   prompt: z.boolean().default(false),
-  /** The whisper.cpp build's `bin` directory, relative to the model directory. */
-  bin: z.string().min(1),
+  /** A whisper.cpp build's `bin` directory, relative to the model directory; the pinned build unless a row names another. */
+  bin: z.string().min(1).default(WHISPER_CPP_BIN),
   threads: z.number().int().positive().default(8),
   segmenter: z.record(z.string(), z.number()).optional(),
 });
 
 type WhisperParams = z.infer<typeof WhisperParams>;
-
-/** One segment's WAV bytes in, its text out. */
-type Transcribe = (wav: Uint8Array<ArrayBuffer>) => Promise<string>;
-
-/** 16-bit mono PCM in a 44-byte RIFF header, the format whisper.cpp reads without ffmpeg. */
-export function wavBytes(pcm: Int16Array, sampleRate = SAMPLE_RATE): Uint8Array<ArrayBuffer> {
-  const out = Buffer.alloc(44 + pcm.byteLength);
-  out.write("RIFF", 0, "ascii");
-  out.writeUInt32LE(36 + pcm.byteLength, 4);
-  out.write("WAVEfmt ", 8, "ascii");
-  out.writeUInt32LE(16, 16);
-  out.writeUInt16LE(1, 20);
-  out.writeUInt16LE(1, 22);
-  out.writeUInt32LE(sampleRate, 24);
-  out.writeUInt32LE(sampleRate * 2, 28);
-  out.writeUInt16LE(2, 32);
-  out.writeUInt16LE(16, 34);
-  out.write("data", 36, "ascii");
-  out.writeUInt32LE(pcm.byteLength, 40);
-  Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).copy(out, 44);
-  return out;
-}
 
 /**
  * The shared Silero segmenter closes each segment (`endpoint`), and its WAV is transcribed into a
@@ -89,37 +66,6 @@ export function serverTranscriber(baseUrl: string, prompt: string | undefined, f
     const response = await fetchImpl(`${baseUrl}/inference`, { method: "POST", body: form });
     if (!response.ok) throw new Error(`whisper-server: HTTP ${response.status} ${await response.text()}`);
     return responseText(await response.json());
-  };
-}
-
-/** Runs a program and resolves with its stdout; its pid sits in `live` while it runs, for the resource sampler. */
-export type RunProgram = (file: string, args: readonly string[], live: Set<number>) => Promise<string>;
-
-const runProgram: RunProgram = (file, args, live) =>
-  new Promise((resolve, reject) => {
-    const child = execFile(file, [...args], { maxBuffer: 16 * 2 ** 20 }, (error, stdout) => {
-      if (child.pid !== undefined) live.delete(child.pid);
-      if (error) reject(error);
-      else resolve(stdout);
-    });
-    if (child.pid !== undefined) live.add(child.pid);
-  });
-
-/**
- * One `whisper-cli` process per segment: the model loads every time, as the current listener pays.
- * Each segment gets its own scratch directory, removed whether the run succeeds or fails.
- */
-export function cliTranscriber(cli: { exe: string; model: string; threads: number; prompt?: string }, run: RunProgram, live: Set<number>): Transcribe {
-  return async (wav) => {
-    const scratch = await mkdtemp(join(tmpdir(), "whisper-cli-"));
-    try {
-      const file = join(scratch, "segment.wav");
-      await writeFile(file, wav);
-      const args = ["-m", cli.model, "-f", file, "-t", String(cli.threads), "-l", "en", "-nt", "-np", ...(cli.prompt === undefined ? [] : ["--prompt", cli.prompt])];
-      return (await run(cli.exe, args, live)).replace(/\s+/g, " ").trim();
-    } finally {
-      await rm(scratch, { recursive: true, force: true });
-    }
   };
 }
 

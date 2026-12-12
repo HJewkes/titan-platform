@@ -1,6 +1,6 @@
 import type { ReplayEvent } from "@titan-design/media-replay";
 import { describe, expect, it, vi } from "vitest";
-import { attachToClips, resourceSampler, startSampling, type ResourceProbe } from "./resources.js";
+import { attachToClips, processProbe, resourceSampler, startSampling, type ResourceProbe, type RunPs } from "./resources.js";
 
 /** A probe whose clock and CPU counter move only when the test says so. */
 function fakeProbe() {
@@ -81,5 +81,34 @@ describe("attachToClips", () => {
     const out = attachToClips(log, [reading(50), reading(150), reading(250)]);
 
     expect(out.map((e) => e.attrs?.clip ?? e.host_ns)).toEqual(["a", "50", "b", "150", "250"]);
+  });
+});
+
+describe("sidecar readings through ps", () => {
+  /** What execFile rejects with when `ps -p` finds none of its pids: exit 1, nothing printed. */
+  const psExit = (code: number, stdout = "") => Object.assign(new Error(`Command failed: ps (exit ${code})`), { code, stdout });
+
+  it("ends sampling normally when the last reading finds the sidecar already exited", async () => {
+    const run: RunPs = () => Promise.reject(psExit(1));
+    const stop = startSampling(resourceSampler(processProbe(() => [4242], run)), 60_000);
+
+    const notes = await stop();
+
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.attrs).not.toHaveProperty("child_cpu");
+  });
+
+  it("sums the rows ps prints for live sidecars", async () => {
+    const run: RunPs = () => Promise.resolve(" 12.5  2048\n  7.5  1024\n");
+
+    const children = await processProbe(() => [4242, 4243], run).children?.();
+
+    expect(children).toEqual({ cpu: 20, rssBytes: 3072 * 1024 });
+  });
+
+  it("still fails a reading on any other ps error", async () => {
+    const run: RunPs = () => Promise.reject(psExit(2, "ps: bad option"));
+
+    await expect(processProbe(() => [4242], run).children?.()).rejects.toThrow(/exit 2/);
   });
 });

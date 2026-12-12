@@ -100,7 +100,7 @@ of the results-table measurements.
 | Rule file | Holds |
 | --- | --- |
 | `models.json` | one row per model: URL (with how it was confirmed), sha256, bytes, licence as read, hosts, and either a file name or an archive's top directory; `diskFloorGiB` (default 20) |
-| `pipelines.json` | named parameter rows: the pipeline, a free-form label (phrase gate, threshold, "always listening") and the parameters it reads; optional scoring settings (`vadThreshold`, `keywordWindowUs`) |
+| `pipelines.json` | named parameter rows: the pipeline, a free-form label (phrase gate, threshold, "always listening") and the parameters it reads; optional scoring settings (`vadThreshold`, `keywordWindowUs`) and run settings (`run.tailSilenceUs`) |
 | `table.json` | measurement names from the plan's section 7, matched to a run by pipeline, set and (when given) params row; a run row takes every row that matches |
 | `keywords.json` | wake phrase lists: one row per phrase and one for all four; list order is the text match's order |
 | `speaker.json` | speaker check rows: model, enrolment sets and speakers, enrolment size, impostor sets, acceptance, clip cap per speaker |
@@ -119,7 +119,8 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   through `tar` and are never kept; a marker inside the unpacked directory records the archive's
   hash. A download whose sha256 is not the pin is deleted.
 - **replay run --params** reads a `pipelines.json` row written for the same pipeline, and the report
-  names it. `--sample-resources` adds `note` events: the pipeline's cold load (`load_ms`), and every
+  names it. Each clip is followed by 1.5 s of silence unless the row's `run.tailSilenceUs` asks for
+  more, as `smart-turn-200` does (4 s, past its 3.0 s fallback); `--tail-ms` overrides both. `--sample-resources` adds `note` events: the pipeline's cold load (`load_ms`), and every
   500 ms this process's CPU % and RSS, plus sidecars' through `ps` (whose %cpu is a lifetime average
   on Linux). Every run, and `replay score --out`, writes `clips.txt` (one clip id per line) beside
   `report.json`.
@@ -135,8 +136,8 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
 - **Keyword pipelines.** `kws` runs the sherpa keyword spotter over every frame and emits a `wake`
   naming the phrase (params: a `keywords.json` row, `threshold`, `score`). `text-keyword` is the
   baseline listener's method as a comparison: Silero v4 segmenter, one `whisper-cli` tiny.en process per
-  utterance, then its whole-word text match (`whisperCli` and `whisperModel` are paths inside the
-  model directory). `always-listening` wakes on every Silero utterance with no phrase gate; with a
+  utterance from the pinned whisper.cpp build (see STT pipelines), then its whole-word text match
+  (`whisperModel` is a file in the model directory). `always-listening` wakes on every Silero utterance with no phrase gate; with a
   `speaker` param it embeds each utterance and wakes only above the enrolment threshold, logging a
   rejected one as a `note`. Its enrolment clips are read from this product's manifest and
   `$PERCEPTION_CORPUS_DIR`. A keyword label's `t_us` is the phrase start, so each row sets
@@ -180,7 +181,8 @@ titan-perception bench speaker --row human-wespeaker --out runs/p1
 Each takes its thresholds from a params row; none has code defaults. Silero sees 512-sample
 chunks, rebuffered from the 20 ms harness frames by `src/replay/pipelines/rebuffer.ts`, and logs
 each chunk's probability as a `vad` event with `attrs.p`. None of them closes a turn at the end of
-the clip, so a turn still open when the 1.5 s tail runs out is a miss.
+the clip, so a turn still open when the tail silence runs out is a miss; `smart-turn-200` sets a 4 s
+tail so its 3.0 s fallback can fire.
 
 | Pipeline | Rows | Closes a turn when |
 | --- | --- | --- |
@@ -205,13 +207,20 @@ holds the rows to that.
 | `sherpa-stt` | `sherpa-560`, `sherpa-160`, `sherpa-560-hotwords`, `sherpa-560-segmenter` | Nemotron streaming transducer over `sherpa-onnx-node`, fed every 20 ms frame in a worker thread so decoding never delays frame pacing. A `partial` on each text change; a `final` on sherpa's endpoint rule, or (row `-segmenter`) on each Silero segment close, and at clip end. Hotwords are the terms' aliases, under modified beam search, with a BPE vocabulary derived from the archive's tokens. |
 | `whisper-server` | `whisper-server-small`, `whisper-server-small-prompt`, `whisper-cli-small` | Silero segments, each sent as WAV to one warm `whisper-server` child per run (`/inference`), or to a `whisper-cli` process per segment (the cold path). A `final` per segment; the prompt row sends the terms list as Whisper's initial prompt. The server's CPU comes from `ps`, a lifetime average on Linux. |
 
-whisper.cpp is built from source, not fetched: clone tag `v1.9.6` into the model directory as
-`whisper.cpp-v1.9.6`, then build it with CMake (`cmake -B build-cpu -DCMAKE_BUILD_TYPE=Release`,
-then `cmake --build build-cpu --target whisper-server whisper-cli`). The rows name that `bin`
-directory. The real-model smoke lives in one file:
+Every whisper row (`whisper-server`, `whisper-cli-small` and both `text-keyword` rows) runs one
+pinned whisper.cpp build, `WHISPER_CPP_BIN` in `src/replay/pipelines/whisper-cli.ts`; a row may
+name another `bin` directory, none does. `bench models` neither fetches nor verifies it, because
+it is built from source: clone tag `v1.9.6` into the model directory as `whisper.cpp-v1.9.6`, then
+build it with CMake (`cmake -B build-cpu -DCMAKE_BUILD_TYPE=Release`, then
+`cmake --build build-cpu --target whisper-server whisper-cli`), which leaves both programs in
+`whisper.cpp-v1.9.6/build-cpu/bin`. Moving the pin means a new directory and a new constant.
+
+The real-model smokes (`stt`, `keyword`, `vad-turn`, `tts`) run only on request. The root vitest
+config gives each smoke file its own forked process, because onnxruntime-node aborts when a second
+worker thread of one process runs a session, so they can run in one invocation:
 
 ```sh
-PERCEPTION_MODEL_DIR=<model dir> TITAN_TEST_HOST_STATE=1 pnpm vitest run products/perception/src/replay/pipelines/stt.smoke
+PERCEPTION_MODEL_DIR=<model dir> PERCEPTION_CORPUS_DIR=<corpus root> TITAN_TEST_HOST_STATE=1 pnpm vitest run --project native-smoke
 ```
 
 ## Imports

@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import type { Clip, ReplayEvent } from "@titan-design/media-replay";
+import type { Clip, Emit, ReplayEvent } from "@titan-design/media-replay";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { runCli } from "../cli.js";
@@ -17,6 +17,8 @@ import { scoreSets } from "./score.js";
 
 const DURATION_US = 3_000_000;
 const ReportFile = z.object({ mode: z.string(), rows: z.array(z.unknown()) });
+const PhraseReport = z.object({ rows: z.array(z.object({ keyword: z.object({ phrases: z.array(z.object({ phrase: z.string() })) }) })) });
+const TailEvent = z.object({ attrs: z.record(z.string(), z.unknown()).optional() });
 
 function twoTurnClip(gapUs: number): { clip: Clip; samples: Float32Array } {
   const turns = [
@@ -113,5 +115,56 @@ describe("titan-perception replay", () => {
     expect(report.mode).toBe("fast");
     expect(report.rows).toMatchObject([{ set: "gen-turns", endOfTurnRecall: 1, earlyCloses: 0 }]);
     expect(rescored.rows).toEqual(report.rows);
+  });
+
+  async function tailFrames(extra: readonly string[]): Promise<number> {
+    const dir = mkdtempSync(join(tmpdir(), "replay-tail-"));
+    const two = twoTurnClip(400_000);
+    const manifest = join(dir, "manifest.json");
+    writeFileSync(manifest, JSON.stringify({ version: 1, clips: [two.clip] }));
+    const deps = { ...cliDeps(new Map([[two.clip.id, two.samples]]), []), pipeline: () => loadPipeline("energy-endpointer") };
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+    const out = join(dir, "run");
+
+    try {
+      expect(await runCli(["replay", "run", "--set", "gen-turns", "--manifest", manifest, "--out", out, ...extra], deps.write, deps.write, corpus, deps)).toBe(0);
+      const events = readFileSync(join(out, "events.jsonl"), "utf8").trim().split("\n").map((line) => TailEvent.parse(JSON.parse(line)));
+      return events.filter((e) => e.attrs?.tail === true).length;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("appends the params row's tail silence, so smart-turn's 3.0 s fallback can fire inside it", async () => {
+    const frames = await tailFrames(["--pipeline", "smart-turn", "--params", "smart-turn-200"]);
+
+    expect(frames * 20_000).toBe(4_000_000);
+  });
+
+  it("lets --tail-ms override the row, and keeps 1.5 s for a run that asks for neither", async () => {
+    const flagged = await tailFrames(["--pipeline", "smart-turn", "--params", "smart-turn-200", "--tail-ms", "2000"]);
+    const plain = await tailFrames(["--pipeline", "energy-endpointer", "--params", "energy-700"]);
+
+    expect([flagged * 20_000, plain * 20_000]).toEqual([2_000_000, 1_500_000]);
+  });
+
+  it("lists per-phrase recall for only the params row's own phrases", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-phrases-"));
+    const keywordClip = (id: string, phrase: string) =>
+      syntheticClip({ id, set: "gen-keyword", durationUs: 1_000_000, labels: { events: [{ t_us: 200_000, kind: "keyword", attrs: { phrase } }] } });
+    const clips = [keywordClip("gen-keyword/a/coach", "coach"), keywordClip("gen-keyword/a/hey-coach", "hey coach")];
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, clips }));
+    const wakeOnCoach = { create: (emit: Emit) => ({ push: () => undefined, flush: () => emit("wake", { phrase: "coach" }) }), dispose: () => Promise.resolve() };
+    const deps = { ...cliDeps(new Map(clips.map((c) => [c.id, new Float32Array(RATE)])), []), pipeline: () => wakeOnCoach };
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+    const args = ["replay", "run", "--set", "gen-keyword", "--pipeline", "kws", "--params", "kws-coach-t25", "--manifest", join(dir, "manifest.json"), "--out", join(dir, "run")];
+
+    try {
+      expect(await runCli(args, deps.write, deps.write, corpus, deps)).toBe(0);
+      const report = PhraseReport.parse(JSON.parse(readFileSync(join(dir, "run", "report.json"), "utf8")));
+      expect(report.rows.map((r) => r.keyword.phrases.map((p) => p.phrase))).toEqual([["coach"]]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
