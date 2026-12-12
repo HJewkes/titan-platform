@@ -45,7 +45,7 @@ interface WhisperCliOptions {
 
 /**
  * One `whisper-cli` process per utterance, the cold path the baseline listener pays. Kept minimal on purpose: fold it into
- * the STT slice's whisper helper once both are on main.
+ * the STT slice's whisper helper once both are on main (PX-25).
  */
 function whisperCli(options: WhisperCliOptions): { transcribe: Transcribe; childPids: () => readonly number[] } {
   const running = new Set<number>();

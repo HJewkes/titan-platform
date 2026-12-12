@@ -1,5 +1,6 @@
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
+import { smartTurn, type TurnDetector } from "@titan-design/turn-detect";
 import { clipSamples } from "../../bench/speaker.js";
 import { modelDir } from "../../bench/models.js";
 import { readManifest } from "../../corpus/manifest.js";
@@ -8,6 +9,9 @@ import { loadAlwaysListening, type EnrolClips } from "./always-listening.js";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
 import { loadKws } from "./kws.js";
+import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
+import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
+import { parseSmartTurnParams, smartTurnPipeline } from "./smart-turn.js";
 import { loadTextKeyword } from "./text-keyword.js";
 
 export interface PipelineOptions {
@@ -57,6 +61,21 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
   "always-listening": (options) => loadAlwaysListening(options.params, modelDir(process.env), enrolFromCorpus),
   kws: (options) => loadKws(options.params, modelDir(process.env)),
   "text-keyword": (options) => loadTextKeyword(options.params, modelDir(process.env)),
+  "silence-timer": (options) => {
+    const params = parseSilenceTimerParams(options.params);
+    return { create: silenceTimer(benchSileroVad("v6.3"), params), dispose: noDispose };
+  },
+  silero: (options) => {
+    const params = parseSileroParams(options.params);
+    return { create: sileroPipeline(benchSileroVad(params.version), params), dispose: noDispose };
+  },
+  "smart-turn": (options) => {
+    const params = parseSmartTurnParams(options.params);
+    const modelPath = benchModelPath("smart-turn-v3.2-cpu");
+    let detector: Promise<TurnDetector> | undefined;
+    const deps = { vad: benchSileroVad("v6.3"), detector: () => (detector ??= smartTurn({ modelPath, threshold: params.threshold })) };
+    return { create: smartTurnPipeline(deps, params), dispose: noDispose };
+  },
 };
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);

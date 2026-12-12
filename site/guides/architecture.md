@@ -329,6 +329,7 @@ graph TD
   perception --> speechTts
   perception --> speechVad
   perception --> speechVet
+  perception --> turnDetect
   retrievalEval --> appPaths
   retrievalEval --> embed
   retrievalEval --> evidence
