@@ -112,6 +112,19 @@ describe("bench table result cells", () => {
     expect(realtime).toContain("latency p10/p50/p90 ms 0.1 / 0.1 / 0.2");
   });
 
+  it("shows segment false onsets and segment recall beside the per-frame VAD figures, and reads a report without segments", () => {
+    const perFrame = { speechRecall: 0.9, falseSpeechRate: 0.05, falseOnsets: 168, nonSpeechHours: 0.127, falseOnsetsPerHour: 1322.8, endDelayMs: NONE };
+    const segments = { kept: 131, falseOnsets: 41, turns: 120, turnsHit: 120, speechFrames: 1000, coveredSpeechFrames: 962, falseOnsetsPerHour: 322.8, recall: 1, frameCoverage: 0.962 };
+
+    const line = renderOne("silero", "V1", { ...bare("gen-noise", "generated", 120), vad: { ...perFrame, segments } });
+    const old = renderOne("silero", "V1", { ...bare("gen-noise", "generated", 120), vad: perFrame });
+
+    expect(line).toContain("segment false onsets (per h) 41 of 131 kept (322.8); segment recall (turns hit/turns), speech frames covered 100.0% (120/120), 96.2%");
+    expect(line).toContain("per-frame false onsets (per h) 168 (1322.8)");
+    expect(old).toContain("per-frame false onsets (per h) 168 (1322.8)");
+    expect(old).not.toContain("segment false onsets");
+  });
+
   it("shows a single-phrase row's wakes inside other spoken phrases in their own column", () => {
     const keyword = {
       spoken: 1, hits: 1, falseAccepts: 0, otherPhraseWakes: 4, hours: 1, falseAcceptsPerHour: 0, falseAcceptsPerHourUpper95: 3,

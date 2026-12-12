@@ -57,8 +57,10 @@ const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "EOT classifier precision / recall", has: (r) => r.endpointClassifier !== undefined, cell: precisionRecallCell },
   { header: "first partial p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.firstPartialMs) },
   { header: "final p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.finalMs) },
-  { header: "VAD recall / false speech", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${pct(r.vad.speechRecall)} / ${pct(r.vad.falseSpeechRate)}` : "-") },
-  { header: "false onsets (per h)", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${r.vad.falseOnsets} (${fixed(r.vad.falseOnsetsPerHour, 1)})` : "-") },
+  { header: "segment false onsets (per h)", has: (r) => r.vad?.segments !== undefined, cell: segmentOnsetsCell },
+  { header: "segment recall (turns hit/turns), speech frames covered", has: (r) => r.vad?.segments !== undefined, cell: segmentRecallCell },
+  { header: "per-frame VAD recall / false speech", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${pct(r.vad.speechRecall)} / ${pct(r.vad.falseSpeechRate)}` : "-") },
+  { header: "per-frame false onsets (per h)", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${r.vad.falseOnsets} (${fixed(r.vad.falseOnsetsPerHour, 1)})` : "-") },
   { header: "end-of-speech delay p50/p95 ms", has: (r) => r.vad !== undefined, cell: (r) => p50p95(r.vad?.endDelayMs) },
   { header: "keyword hits", has: (r) => r.keyword !== undefined, cell: (r) => (r.keyword ? `${r.keyword.hits}/${r.keyword.spoken}` : "-") },
   { header: "false accepts in h (per h, 95% upper)", has: (r) => r.keyword !== undefined, cell: keywordCell },
@@ -77,6 +79,16 @@ const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "child CPU % p50/p95", has: (r) => r.resources?.childCpuPct !== undefined, cell: (r) => p50p95(r.resources?.childCpuPct) },
   { header: "cold load ms", has: (r) => r.resources?.loadMs !== undefined, cell: (r) => fixed(r.resources?.loadMs, 1) },
 ];
+
+function segmentOnsetsCell(row: SetRow): string {
+  const s = row.vad?.segments;
+  return s ? `${s.falseOnsets} of ${s.kept} kept (${fixed(s.falseOnsetsPerHour, 1)})` : "-";
+}
+
+function segmentRecallCell(row: SetRow): string {
+  const s = row.vad?.segments;
+  return s ? `${pct(s.recall)} (${s.turnsHit}/${s.turns}), ${pct(s.frameCoverage)}` : "-";
+}
 
 const falseAcceptCell = (count: number, hours: number, perHour: number, upper95: number): string =>
   `${count} in ${hours.toFixed(2)} (${perHour.toFixed(2)}, ${upper95.toFixed(2)})`;

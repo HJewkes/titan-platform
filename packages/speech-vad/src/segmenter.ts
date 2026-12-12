@@ -70,6 +70,12 @@ export class SpeechSegmenter {
     return this.appendSpeechFrame(prob >= this.exitThreshold, framePcm, frameMs);
   }
 
+  // True between an onset and the close (kept or discarded) of its segment, so a
+  // caller replaying probabilities can tell where each segment started.
+  get speaking(): boolean {
+    return this.inSpeech;
+  }
+
   // Force-close any open segment (e.g. listener stop()); safe when idle.
   flush(): Buffer | null {
     return this.inSpeech ? this.closeSegment() : null;
