@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import type { Vad } from "@titan-design/speech-vad";
-import { WINDOW_SAMPLES, type TurnDetector } from "@titan-design/turn-detect";
+import { WINDOW_SAMPLES, type TurnPrediction } from "@titan-design/turn-detect";
 import { z } from "zod";
 import { frameEndUs, scoredChunks, type AudioFrame } from "./silero.js";
 import { VAD_CHUNK_SAMPLES } from "./rebuffer.js";
@@ -20,10 +20,20 @@ export type SmartTurnParams = z.infer<typeof SmartTurnParams>;
 
 export const parseSmartTurnParams = (params: unknown): SmartTurnParams => SmartTurnParams.parse(params ?? {});
 
+/** A Smart Turn detector; one in another process reports its own model time, so the hand-over is timed apart. */
+interface TimedDetector {
+  predict(samples16k: Float32Array): Promise<TurnPrediction & { inferenceMs?: number }>;
+}
+
 interface SmartTurnDeps {
   vad: Vad;
   /** Called on the first prediction, so the model loads once per run and outside the timed call. */
-  detector: () => Promise<TurnDetector>;
+  detector: () => Promise<TimedDetector>;
+  /**
+   * Fast mode: unpaced frames carry no wall time, so each answer is applied at the frame that asked, as if inference
+   * were instant, and the log stays reproducible. Real time leaves it off, so frames keep pace while the model runs.
+   */
+  waitForPredictions: boolean;
   now?: () => number;
 }
 
@@ -58,22 +68,69 @@ export class TurnAudio {
   }
 }
 
+interface Answer {
+  probability: number;
+  complete: boolean;
+  /** The note's attributes for timing: `inference_ms`, plus `handover_ms` when the model ran in another process. */
+  timing: Record<string, number>;
+}
+type Outcome = Answer | { error: unknown };
+
+/** The one prediction in flight for a turn; a new one is asked only once this one is applied. */
+interface Pending {
+  /** The voiced end it was asked after: any later voiced chunk, or a closed gate, makes its answer stale. */
+  afterUs: number;
+  /** Never rejects, so a prediction no frame waits on leaves no unhandled rejection. */
+  settled: Promise<void>;
+  outcome?: Outcome;
+}
+
 interface Turn {
   gate: SpeechGate;
   audio: TurnAudio;
   startSample: number;
   /** The voiced end the last prediction was made after; one prediction per pause. */
   askedAfterUs: number | undefined;
+  pending: Pending | undefined;
 }
 
-async function predict(turn: Turn, deps: SmartTurnDeps, emit: Emit): Promise<boolean> {
+const timing = (wallMs: number, modelMs: number | undefined): Record<string, number> =>
+  modelMs === undefined ? { inference_ms: wallMs } : { inference_ms: modelMs, handover_ms: Math.max(0, wallMs - modelMs) };
+
+function request(turn: Turn, deps: SmartTurnDeps): Pending {
   turn.askedAfterUs = turn.gate.lastVoicedEndUs;
-  const detector = await deps.detector();
   const now = deps.now ?? (() => performance.now());
-  const started = now();
-  const { probability, complete } = await detector.predict(turn.audio.since(turn.startSample));
-  emit("note", { model: "smart-turn", probability, complete, inference_ms: now() - started });
-  return complete;
+  const samples = turn.audio.since(turn.startSample);
+  const pending: Pending = { afterUs: turn.gate.lastVoicedEndUs, settled: Promise.resolve() };
+  pending.settled = deps.detector().then(async (detector) => {
+    const started = now();
+    const { probability, complete, inferenceMs } = await detector.predict(samples);
+    pending.outcome = { probability, complete, timing: timing(now() - started, inferenceMs) };
+  }).catch((error: unknown) => {
+    pending.outcome = { error };
+  });
+  return pending;
+}
+
+/**
+ * Applies an answered prediction: a fresh complete closes the turn. A stale one is still noted, as `discarded`, with
+ * its verdict under `discarded_complete`: the scorer takes a note's boolean `complete` as a classifier decision.
+ */
+function applySettled(turn: Turn, emit: Emit): void {
+  const { pending } = turn;
+  if (!pending?.outcome) return;
+  turn.pending = undefined;
+  const outcome = pending.outcome;
+  if ("error" in outcome) throw outcome.error;
+  const { probability, complete } = outcome;
+  if (!turn.gate.open || turn.gate.lastVoicedEndUs !== pending.afterUs) {
+    emit("note", { model: "smart-turn", probability, discarded: true, discarded_complete: complete, ...outcome.timing });
+    return;
+  }
+  emit("note", { model: "smart-turn", probability, complete, ...outcome.timing });
+  if (!complete) return;
+  emit("endpoint", { reason: "model", segment_t1_us: turn.gate.lastVoicedEndUs });
+  turn.gate.close();
 }
 
 function onChunks(turn: Turn, chunks: readonly { p: number; endUs: number }[], frame: AudioFrame, preRollUs: number): void {
@@ -85,32 +142,42 @@ function onChunks(turn: Turn, chunks: readonly { p: number; endUs: number }[], f
   }
 }
 
-/** Closes the turn when the model says complete at the stop, or at the fallback silence. */
-async function decide(turn: Turn, silenceUs: number, params: SmartTurnParams, ctx: { deps: SmartTurnDeps; emit: Emit }): Promise<void> {
-  let reason: "model" | "fallback" | undefined;
-  if (silenceUs >= params.fallbackMs * 1000) reason = "fallback";
-  else if (silenceUs >= params.stopMs * 1000 && turn.askedAfterUs !== turn.gate.lastVoicedEndUs) {
-    if (await predict(turn, ctx.deps, ctx.emit)) reason = "model";
+/** Closes the turn at the fallback silence whatever is pending; asks the model at the stop if nothing is. */
+async function decide(turn: Turn, nowUs: number, params: SmartTurnParams, ctx: { deps: SmartTurnDeps; emit: Emit }): Promise<void> {
+  const silenceUs = turn.gate.silenceUs(nowUs);
+  if (silenceUs >= params.fallbackMs * 1000) {
+    ctx.emit("endpoint", { reason: "fallback", segment_t1_us: turn.gate.lastVoicedEndUs });
+    turn.gate.close();
+    return;
   }
-  if (!reason) return;
-  ctx.emit("endpoint", { reason, segment_t1_us: turn.gate.lastVoicedEndUs });
-  turn.gate.close();
+  if (silenceUs < params.stopMs * 1000 || turn.pending || turn.askedAfterUs === turn.gate.lastVoicedEndUs) return;
+  turn.pending = request(turn, ctx.deps);
+  if (!ctx.deps.waitForPredictions) return;
+  await turn.pending.settled;
+  applySettled(turn, ctx.emit);
 }
 
 /**
  * The Silero v6.3 gate stops at `stopMs` of silence and asks Smart Turn about the turn so far.
  * Incomplete waits for the next pause; `fallbackMs` of silence closes the turn regardless.
+ * In real time a push never waits on the model: the answer is applied at the first frame after it arrives, and is
+ * discarded if speech resumed meanwhile. Flush waits for it, so nothing is emitted after the clip ends.
  */
 export function smartTurnPipeline(deps: SmartTurnDeps, params: SmartTurnParams) {
   return (emit: Emit): ReplayPipeline => {
     deps.vad.reset();
-    const turn: Turn = { gate: speechGate(params), audio: new TurnAudio(), startSample: 0, askedAfterUs: undefined };
+    const turn: Turn = { gate: speechGate(params), audio: new TurnAudio(), startSample: 0, askedAfterUs: undefined, pending: undefined };
     const score = scoredChunks(deps.vad, emit);
     const push = async (frame: AudioFrame) => {
       turn.audio.append(frame.samples);
       onChunks(turn, await score(frame), frame, params.preRollMs * 1000);
-      if (turn.gate.open) await decide(turn, turn.gate.silenceUs(frameEndUs(frame)), params, { deps, emit });
+      applySettled(turn, emit);
+      if (turn.gate.open) await decide(turn, frameEndUs(frame), params, { deps, emit });
     };
-    return { push: (frame) => (frame.kind === "audio" ? push(frame) : undefined), flush: () => undefined };
+    const flush = async () => {
+      await turn.pending?.settled;
+      applySettled(turn, emit);
+    };
+    return { push: (frame) => (frame.kind === "audio" ? push(frame) : undefined), flush };
   };
 }
