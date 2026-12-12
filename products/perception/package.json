@@ -37,6 +37,7 @@
     "titan-perception": "./dist/bin.js"
   },
   "dependencies": {
+    "@ennuicastr/webrtcaec3.js": "0.3.0",
     "@moonshine-ai/moonshine-wasm": "0.1.6",
     "@titan-design/app-paths": "workspace:^",
     "@titan-design/media-replay": "workspace:^",
