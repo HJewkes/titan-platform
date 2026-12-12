@@ -182,7 +182,7 @@ function writeHotwords(dir: string, aliases: readonly string[]): { files: Hotwor
 export type ToWorker = { type: "open" } | { type: "audio"; samples: Float32Array; sampleRate: number } | { type: "finish"; seq: number };
 export type FromWorker = { type: "emit"; kind: ReplayEventKind; attrs?: Record<string, unknown> } | { type: "finished"; seq: number };
 
-export interface WorkerInit {
+interface WorkerInit {
   config: Record<string, unknown>;
   decoder: Parameters<typeof sherpaDecoder>[2];
   /** One Int32 the worker sets to LOADED once the recogniser is built, or to any other non-zero value when it fails. */
@@ -208,7 +208,7 @@ export function waitLoaded(loaded: SharedArrayBuffer): void {
   throw new Error(`sherpa-stt: the recogniser did not load within ${LOAD_TIMEOUT_MS} ms`);
 }
 
-export interface WorkerPort {
+interface WorkerPort {
   postMessage(message: ToWorker): void;
   onMessage(listener: (message: FromWorker) => void): void;
   onError(listener: (error: Error) => void): void;
@@ -264,7 +264,7 @@ export function workerClient(worker: WorkerPort): SherpaClient {
   };
 }
 
-export interface SherpaSttContext {
+interface SherpaSttContext {
   /** The extracted model archive. */
   dir: string;
   aliases: readonly string[];
@@ -272,7 +272,7 @@ export interface SherpaSttContext {
 }
 
 /** A started decoder worker as the loader drives it: its port and its teardown. */
-export interface SherpaWorkerHandle {
+interface SherpaWorkerHandle {
   port: WorkerPort;
   terminate: () => Promise<unknown>;
 }
