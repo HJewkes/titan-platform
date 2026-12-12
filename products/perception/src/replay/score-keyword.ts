@@ -28,7 +28,7 @@ export interface PooledKeyword {
   noPhrase?: NoPhraseFalseAccepts;
 }
 
-export interface KeywordScored {
+interface KeywordScored {
   clip: Clip;
   score: ClipScore;
   events: readonly ReplayEvent[];
