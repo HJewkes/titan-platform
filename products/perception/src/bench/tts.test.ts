@@ -66,9 +66,12 @@ describe("bench tts", () => {
 
     await bench.parseAsync(["tts", "--engine", "pocket", "--out", join(out, "run"), "--replies", repliesFile], { from: "user" });
 
-    const table = { rows: [{ id: "T1", measurement: "First audio", pipeline: "tts-fake", sets: ["replies-first-audio"] }] };
+    const table = { rows: [{ id: "T1", measurement: "First audio", pipeline: "tts-fake", sets: ["replies"] }] };
     const markdown = benchTable([readRun(join(out, "run"))], table, join(out, "results.md"));
-    expect(markdown).toMatch(/\| T1 First audio \| tts-fake \| fake-cpu-1 \(cpu, 1 threads\) \| replies-first-audio \| generated \| 1 \|.*latency p10\/p50\/p90 ms 200\.0 \/ 200\.0 \/ 200\.0/);
+    const line = markdown.split("\n").find((l) => l.startsWith("| T1"))!;
+    expect(line).toMatch(/\| T1 First audio \| tts-fake \| fake-cpu-1 \(cpu, 1 threads\) \| replies \| generated \| 1 \|/);
+    expect(line).toContain("TTS replies failed / n 0 / 1; first audio p50/p90 ms 200 / 200;");
+    expect(line).not.toMatch(/wakes\/h|latency p10/);
     expect(readFileSync(join(out, "run", "clips.txt"), "utf8")).toBe("r1\n");
   });
 });

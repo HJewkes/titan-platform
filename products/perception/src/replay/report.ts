@@ -42,6 +42,7 @@ const pct = (value: number | undefined): string => (value === undefined ? "-" : 
 
 const COLUMNS = ["set", "origin", "clips", "WER", "term recall", "EOT recall", "early closes", "latency p10/p50/p90 ms", "wakes/h", "lateness p99 ms"];
 
+const p50p90 = (stats: LatencyStats | undefined, digits: number): string => (stats ? `${fixed(stats.p50, digits)} / ${fixed(stats.p90, digits)}` : "-");
 const p50p95 = (stats: LatencyStats | undefined): string => (stats ? `${fixed(stats.p50, 1)} / ${fixed(stats.p95, 1)}` : "-");
 
 interface OptionalColumn {
@@ -52,6 +53,8 @@ interface OptionalColumn {
 
 /** Shown only when some row has the score, so a report from a run without it reads as before. */
 const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
+  { header: "EOT classifier accuracy (95% CI), n", has: (r) => r.endpointClassifier !== undefined, cell: classifierCell },
+  { header: "EOT classifier precision / recall", has: (r) => r.endpointClassifier !== undefined, cell: (r) => `${pct(r.endpointClassifier?.precision)} / ${pct(r.endpointClassifier?.recall)}` },
   { header: "first partial p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.firstPartialMs) },
   { header: "final p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.finalMs) },
   { header: "VAD recall / false speech", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${pct(r.vad.speechRecall)} / ${pct(r.vad.falseSpeechRate)}` : "-") },
@@ -59,15 +62,55 @@ const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "end-of-speech delay p50/p95 ms", has: (r) => r.vad !== undefined, cell: (r) => p50p95(r.vad?.endDelayMs) },
   { header: "keyword hits", has: (r) => r.keyword !== undefined, cell: (r) => (r.keyword ? `${r.keyword.hits}/${r.keyword.spoken}` : "-") },
   { header: "false accepts in h (per h, 95% upper)", has: (r) => r.keyword !== undefined, cell: keywordCell },
+  { header: "keyword recall per phrase", has: (r) => (r.keyword?.phrases.length ?? 0) > 0, cell: phraseCell },
+  { header: "no-phrase false accepts in h (per h, 95% upper)", has: (r) => r.keyword?.noPhrase !== undefined, cell: noPhraseCell },
+  { header: "TTS replies failed / n", has: (r) => r.tts !== undefined, cell: (r) => (r.tts ? `${r.tts.failed} / ${r.tts.replies}` : "-") },
+  { header: "first audio p50/p90 ms", has: (r) => r.tts !== undefined, cell: (r) => p50p90(r.tts?.firstAudioMs, 0) },
+  { header: "RTF p50/p90", has: (r) => r.tts !== undefined, cell: (r) => p50p90(r.tts?.rtf, 3) },
+  { header: "underruns (count, total ms)", has: (r) => r.tts !== undefined, cell: (r) => (r.tts ? `${r.tts.underruns}, ${r.tts.underrunMs.toFixed(0)}` : "-") },
+  { header: "speakers enrolled", has: (r) => r.speaker !== undefined, cell: speakersCell },
+  { header: "others rejected at owner acceptance (impostor trials)", has: (r) => r.speaker !== undefined, cell: rejectionCell },
+  { header: "mean EER", has: (r) => r.speaker !== undefined, cell: (r) => (r.speaker?.meanEer === undefined ? NOT_MEASURED : pct(r.speaker.meanEer)) },
   { header: "CPU % p50/p95", has: (r) => r.resources !== undefined, cell: (r) => p50p95(r.resources?.cpuPct) },
   { header: "RSS peak MiB", has: (r) => r.resources !== undefined, cell: (r) => fixed(r.resources?.rssPeakMb, 0) },
   { header: "child CPU % p50/p95", has: (r) => r.resources?.childCpuPct !== undefined, cell: (r) => p50p95(r.resources?.childCpuPct) },
   { header: "cold load ms", has: (r) => r.resources?.loadMs !== undefined, cell: (r) => fixed(r.resources?.loadMs, 1) },
 ];
 
+const falseAcceptCell = (count: number, hours: number, perHour: number, upper95: number): string =>
+  `${count} in ${hours.toFixed(2)} (${perHour.toFixed(2)}, ${upper95.toFixed(2)})`;
+
 function keywordCell(row: SetRow): string {
   const k = row.keyword;
-  return k ? `${k.falseAccepts} in ${k.hours.toFixed(2)} (${k.falseAcceptsPerHour.toFixed(2)}, ${k.falseAcceptsPerHourUpper95.toFixed(2)})` : "-";
+  return k ? falseAcceptCell(k.falseAccepts, k.hours, k.falseAcceptsPerHour, k.falseAcceptsPerHourUpper95) : "-";
+}
+
+function noPhraseCell(row: SetRow): string {
+  const q = row.keyword?.noPhrase;
+  return q ? falseAcceptCell(q.falseAccepts, q.hours, q.perHour, q.perHourUpper95) : "-";
+}
+
+function phraseCell(row: SetRow): string {
+  return (row.keyword?.phrases ?? []).map((p) => `${p.phrase} ${p.hits}/${p.spoken}`).join(", ") || "-";
+}
+
+const NOT_MEASURED = "not measured (0 impostor clips)";
+
+function speakersCell(row: SetRow): string {
+  const s = row.speaker;
+  if (!s) return "-";
+  return s.unmeasured.length === 0 ? String(s.speakers) : `${s.speakers}; ${s.unmeasured.join(", ")} ${NOT_MEASURED}`;
+}
+
+function rejectionCell(row: SetRow): string {
+  const s = row.speaker;
+  if (!s) return "-";
+  return s.rejection === undefined ? NOT_MEASURED : `${pct(s.rejection)} at ${pct(s.acceptance)} (${s.impostorTrials})`;
+}
+
+function classifierCell(row: SetRow): string {
+  const c = row.endpointClassifier;
+  return c ? `${pct(c.accuracy)} (${pct(c.accuracyLow95)}-${pct(c.accuracyHigh95)}), n ${c.n}` : "-";
 }
 
 const optionalColumnsFor = (rows: readonly SetRow[]): OptionalColumn[] => OPTIONAL_COLUMNS.filter((c) => rows.some(c.has));
@@ -93,7 +136,9 @@ export function rowMetrics(row: SetRow): [string, string][] {
   const core = COLUMNS.map((header, i): [string, string] => [header, rowCells(row)[i]!]).slice(3);
   const extra = OPTIONAL_COLUMNS.filter((c) => c.has(row)).map((c): [string, string] => [c.header, c.cell(row)]);
   const empty = new Set(["-", "- / - / -", "- / -", "0/0"]);
-  return [...core, ...extra].filter(([, value]) => !empty.has(value));
+  // Only a wake pipeline has a wake rate; elsewhere a 0.0 would read as a measured zero.
+  const stray = (header: string): boolean => header === "wakes/h" && row.wakesPerHour === 0;
+  return [...core, ...extra].filter(([header, value]) => !empty.has(value) && !stray(header));
 }
 
 /** Generated and human rows are listed apart and never summed into one line. */
