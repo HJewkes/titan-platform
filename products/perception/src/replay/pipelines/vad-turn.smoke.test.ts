@@ -1,5 +1,6 @@
 // Real-model checks for the silero, silence-timer and smart-turn pipelines, run only on request because no model is
-// committed. They all live in this one file: two vitest workers loading onnxruntime-node at once abort the process.
+// committed. The root vitest config runs each smoke file in its own process: onnxruntime-node aborts in a second worker
+// thread of one process.
 // Vitest's setup unsets the perception paths, so pass TITAN_TEST_HOST_STATE=1 as well:
 //
 // TITAN_TEST_HOST_STATE=1 PERCEPTION_MODEL_DIR=<dir> PERCEPTION_CORPUS_DIR=<root> pnpm vitest run vad-turn.smoke
