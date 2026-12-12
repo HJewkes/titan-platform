@@ -132,7 +132,7 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   `report.json`.
 - The report gains columns only for the scores a run produced: first-partial and final latency,
   end-of-turn classifier accuracy over clip-level `endpoint` labels (st-eot: n, a Wilson 95%
-  interval, precision and recall), VAD recall and false-speech rate, false onsets per hour (a noise
+  interval, precision and recall), segment false onsets per hour (kept segments that start outside every turn) and segment recall (turns a kept segment overlaps), per-frame VAD recall, false-speech rate and false onsets per hour (a noise
   bed, which has a `noise` label and no `turns`, counts as all non-speech; a speech clip with no
   `turns`, such as ls-read, is left out), keyword hits, recall per wake phrase, and false accepts
   with hours and the 95% upper bound, overall and on clips with no phrase spoken (never a bare 0),
@@ -201,7 +201,7 @@ tail so its 3.0 s fallback can fire.
 
 | Pipeline | Rows | Closes a turn when |
 | --- | --- | --- |
-| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default`, `silero-v6.3-tuned` (threshold chosen on gen-noise; the scorer reads each chunk's probability at the row's `vadThreshold`, so the exit threshold and hangover do not move V1 or V2) | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
+| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default`, `silero-v6.3-min400` (0.9/0.6 with a 400 ms minimum speech, chosen on gen-noise). V1 and V2 replay the row's own segmenter (enter and exit thresholds, hangover, minimum speech) over the logged chunk probabilities, so a kept R1 log can be re-scored; the per-frame figures at the row's `vadThreshold` stay as separate columns | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
 | `silence-timer` | `silence-500`, `silence-700`, `silence-1000` | the Silero v6.3 gate has been silent for the hangover, checked at every 20 ms frame |
 | `smart-turn` | `smart-turn-200` | Smart Turn v3.2 says complete at a 200 ms stop, or 3.0 s of silence passes; each prediction is a `note` with `probability` and `inference_ms` |
 
