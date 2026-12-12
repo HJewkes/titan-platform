@@ -177,12 +177,23 @@ function unreserved(clips: readonly Clip[], pipeline: LoadedPipeline, deps: Repl
   return kept;
 }
 
+/** A pipeline whose model never became ready is torn down before the error goes up, so no sidecar outlives the run. */
+async function readyOrDisposed(pipeline: LoadedPipeline): Promise<void> {
+  try {
+    await pipeline.ready;
+  } catch (error) {
+    await pipeline.dispose();
+    throw error;
+  }
+}
+
 /** With `--sample-resources`, the cold load and a CPU and RSS reading every 500 ms go into the log as notes. */
 async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: ReplayCliDeps): Promise<Replayed> {
   const row = loadParams(opts);
-  const options: PipelineOptions = { ...(opts.modelCache ? { modelCache: opts.modelCache } : {}), ...(row ? { params: row.params } : {}) };
+  const options: PipelineOptions = { ...(opts.modelCache ? { modelCache: opts.modelCache } : {}), ...(row ? { params: row.params } : {}), realtime: opts.realtime ?? false };
   const loadStart = process.hrtime.bigint();
   const pipeline = deps.pipeline(opts.pipeline, options);
+  await readyOrDisposed(pipeline);
   const loaded = loadNote(loadStart, process.hrtime.bigint());
   const scored = unreserved(clips, pipeline, deps);
   const stop = opts.sampleResources ? startSampling(resourceSampler((deps.probe ?? processProbe)(pipeline.childPids))) : undefined;

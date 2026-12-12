@@ -1,6 +1,5 @@
 import type { Clip, Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
-import { smartTurn, type TurnDetector } from "@titan-design/turn-detect";
 import { clipSamples } from "../../bench/speaker.js";
 import { modelDir } from "../../bench/models.js";
 import { readManifest } from "../../corpus/manifest.js";
@@ -15,6 +14,7 @@ import { loadSherpaStt } from "./sherpa-stt.js";
 import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
 import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
 import { parseSmartTurnParams, smartTurnPipeline } from "./smart-turn.js";
+import { startSmartTurnProcess } from "./smart-turn-process.js";
 import { sttContext } from "./stt-common.js";
 import { loadTextKeyword } from "./text-keyword.js";
 import { loadWhisper } from "./whisper-server.js";
@@ -25,12 +25,16 @@ export interface PipelineOptions {
   whisperModel?: string;
   /** One row of the product's `bench/pipelines.json`, as each pipeline reads it. */
   params?: Record<string, unknown>;
+  /** Frames paced at real time; a pipeline whose model runs off the frame thread waits on it only when unset. */
+  realtime?: boolean;
 }
 
 /** A pipeline under test: a fresh instance per clip, and one teardown for the run. */
 export interface LoadedPipeline {
   create: (emit: Emit) => ReplayPipeline;
   dispose: () => Promise<void>;
+  /** Settles once a model loading off the frame thread is ready, so its load counts as cold load; rejects if it fails. */
+  ready?: Promise<void>;
   /** Sidecar processes whose CPU and RSS the resource sampler reads. */
   childPids?: () => readonly number[];
   /** Clips the pipeline learns from (enrolment, calibration); `replay run` leaves them out, so none is scored. */
@@ -86,10 +90,11 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
   },
   "smart-turn": (options) => {
     const params = parseSmartTurnParams(options.params);
-    const modelPath = benchModelPath("smart-turn-v3.2-cpu");
-    let detector: Promise<TurnDetector> | undefined;
-    const deps = { vad: benchSileroVad("v6.3"), detector: () => (detector ??= smartTurn({ modelPath, threshold: params.threshold })) };
-    return { create: smartTurnPipeline(deps, params), dispose: noDispose };
+    const vad = benchSileroVad("v6.3");
+    const model = startSmartTurnProcess({ modelPath: benchModelPath("smart-turn-v3.2-cpu"), threshold: params.threshold });
+    const deps = { vad, detector: () => model.detector, waitForPredictions: options.realtime !== true };
+    const childPids = () => (model.pid === undefined ? [] : [model.pid]);
+    return { create: smartTurnPipeline(deps, params), dispose: model.terminate, ready: model.detector.then(() => undefined), childPids };
   },
   "sherpa-stt": (options) => loadSherpaStt(options.params ?? {}, sttContext(process.env)),
   "whisper-server": (options) => loadWhisper(options.params ?? {}, sttContext(process.env)),

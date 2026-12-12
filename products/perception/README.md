@@ -210,6 +210,18 @@ titan-perception bench models fetch --id silero-vad-v6.3
 titan-perception replay run --set gen-turns --pipeline smart-turn --params smart-turn-200 --realtime --out runs/st
 ```
 
+Smart Turn runs in its own process (`src/replay/pipelines/smart-turn-process.ts`): feature
+extraction and onnxruntime's `session.run` each hold their thread for about 30 ms, and
+onnxruntime-node 1.21 aborts once a second thread of a process uses it, which Silero on the frame
+thread already does. Its load counts as the run's cold load, and `--sample-resources` reads it as a
+sidecar. With `--realtime`, a push never waits for a prediction: at most one is in flight, its
+answer is applied at the first frame after it arrives, and an answer that arrives after speech
+resumed, or after the fallback closed the turn, is noted with `discarded: true` and its verdict
+under `discarded_complete`, so the scorer never reads it as the clip's decision. Fast mode applies
+each answer at the frame that asked, as if inference were instant, so its log is reproducible.
+Each `note` carries `inference_ms`, the model's own time in the child, and `handover_ms`, the rest
+of the round trip.
+
 ### STT pipelines
 
 They read their model paths from `bench/models.json` under `$PERCEPTION_MODEL_DIR`, and their

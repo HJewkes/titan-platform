@@ -169,6 +169,24 @@ describe("titan-perception replay", () => {
     expect([flagged * 20_000, plain * 20_000]).toEqual([2_000_000, 1_500_000]);
   });
 
+  it("disposes a pipeline whose model fails to get ready, so no sidecar outlives the failed run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-ready-"));
+    const two = twoTurnClip(400_000);
+    const manifest = join(dir, "manifest.json");
+    writeFileSync(manifest, JSON.stringify({ version: 1, clips: [two.clip] }));
+    let disposed = 0;
+    const failing = () => ({ ...loadPipeline("energy-endpointer"), ready: Promise.reject(new Error("model process exited")), dispose: () => Promise.resolve(void (disposed += 1)) });
+    const deps = { ...cliDeps(new Map([[two.clip.id, two.samples]]), []), pipeline: failing };
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+
+    try {
+      const code = await runCli(["replay", "run", "--set", "gen-turns", "--pipeline", "energy-endpointer", "--manifest", manifest, "--out", join(dir, "run")], deps.write, deps.write, corpus, deps);
+      expect([code, disposed]).toEqual([1, 1]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("lists per-phrase recall for only the params row's own phrases", async () => {
     const dir = mkdtempSync(join(tmpdir(), "replay-phrases-"));
     const keywordClip = (id: string, phrase: string) =>
