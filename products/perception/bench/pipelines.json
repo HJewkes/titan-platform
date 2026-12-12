@@ -2,6 +2,12 @@
   "rows": [
     { "id": "energy-1000", "pipeline": "energy-endpointer", "label": "-40 dBFS, 1000 ms silence", "params": { "thresholdDbfs": -40, "silenceUs": 1000000 } },
     { "id": "energy-500", "pipeline": "energy-endpointer", "label": "-40 dBFS, 500 ms silence", "params": { "thresholdDbfs": -40, "silenceUs": 500000 } },
-    { "id": "energy-700", "pipeline": "energy-endpointer", "label": "-40 dBFS, 700 ms silence (harness fixture)", "params": { "thresholdDbfs": -40, "silenceUs": 700000 } }
+    { "id": "energy-700", "pipeline": "energy-endpointer", "label": "-40 dBFS, 700 ms silence (harness fixture)", "params": { "thresholdDbfs": -40, "silenceUs": 700000 } },
+    { "id": "silence-1000", "pipeline": "silence-timer", "label": "Silero v6.3 0.5/0.35, 1000 ms silence", "params": { "enterThreshold": 0.5, "exitThreshold": 0.35, "hangoverMs": 1000 } },
+    { "id": "silence-500", "pipeline": "silence-timer", "label": "Silero v6.3 0.5/0.35, 500 ms silence", "params": { "enterThreshold": 0.5, "exitThreshold": 0.35, "hangoverMs": 500 } },
+    { "id": "silence-700", "pipeline": "silence-timer", "label": "Silero v6.3 0.5/0.35, 700 ms silence", "params": { "enterThreshold": 0.5, "exitThreshold": 0.35, "hangoverMs": 700 } },
+    { "id": "silero-v4-default", "pipeline": "silero", "label": "Silero v4 0.5/0.35, 400 ms hangover (the current listener)", "params": { "version": "v4", "enterThreshold": 0.5, "exitThreshold": 0.35, "hangoverMs": 400 }, "score": { "vadThreshold": 0.5 } },
+    { "id": "silero-v6.3-default", "pipeline": "silero", "label": "Silero v6.3 at the v4 thresholds 0.5/0.35, 400 ms hangover", "params": { "version": "v6.3", "enterThreshold": 0.5, "exitThreshold": 0.35, "hangoverMs": 400 }, "score": { "vadThreshold": 0.5 } },
+    { "id": "smart-turn-200", "pipeline": "smart-turn", "label": "Silero v6.3 0.5/0.35, Smart Turn v3.2 at 200 ms silence, 3.0 s fallback", "params": { "enterThreshold": 0.5, "exitThreshold": 0.35, "stopMs": 200, "fallbackMs": 3000, "preRollMs": 500, "threshold": 0.5 } }
   ]
 }

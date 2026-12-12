@@ -1,7 +1,11 @@
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
+import { smartTurn, type TurnDetector } from "@titan-design/turn-detect";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
+import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
+import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
+import { parseSmartTurnParams, smartTurnPipeline } from "./smart-turn.js";
 
 export interface PipelineOptions {
   /** Where the Whisper weights are cached; the runtime's default when unset. */
@@ -35,6 +39,21 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
       ...(options.modelCache === undefined ? {} : { cacheDir: options.modelCache }),
     });
     return { create: batchWhisper(stt), dispose: () => stt.dispose() };
+  },
+  "silence-timer": (options) => {
+    const params = parseSilenceTimerParams(options.params);
+    return { create: silenceTimer(benchSileroVad("v6.3"), params), dispose: noDispose };
+  },
+  silero: (options) => {
+    const params = parseSileroParams(options.params);
+    return { create: sileroPipeline(benchSileroVad(params.version), params), dispose: noDispose };
+  },
+  "smart-turn": (options) => {
+    const params = parseSmartTurnParams(options.params);
+    const modelPath = benchModelPath("smart-turn-v3.2-cpu");
+    let detector: Promise<TurnDetector> | undefined;
+    const deps = { vad: benchSileroVad("v6.3"), detector: () => (detector ??= smartTurn({ modelPath, threshold: params.threshold })) };
+    return { create: smartTurnPipeline(deps, params), dispose: noDispose };
   },
 };
 

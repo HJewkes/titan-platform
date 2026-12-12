@@ -35,6 +35,28 @@
       "file": "wespeaker_en_voxceleb_resnet34_LM.onnx"
     },
     {
+      "id": "silero-vad-v4",
+      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v4.0/files/silero_vad.onnx",
+      "urlChecked": "HEAD 200, 1807522 bytes; downloaded bytes match the sha256, 2026-12-11",
+      "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
+      "bytes": 1807522,
+      "licence": "MIT",
+      "licenceSource": "the silero-vad repository LICENSE at tag v4.0",
+      "hosts": ["mac", "server"],
+      "file": "silero-vad-v4.onnx"
+    },
+    {
+      "id": "silero-vad-v6.3",
+      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx",
+      "urlChecked": "HEAD 200, 2204103 bytes; downloaded bytes match the sha256, 2026-12-11",
+      "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+      "bytes": 2204103,
+      "licence": "MIT",
+      "licenceSource": "the silero-vad repository LICENSE at tag v6.3",
+      "hosts": ["mac", "server"],
+      "file": "silero-vad-v6.3.onnx"
+    },
+    {
       "id": "smart-turn-v3.2-cpu",
       "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
       "urlChecked": "HEAD 200, 8679182 bytes, etag matches the sha256, 2026-12-11",
