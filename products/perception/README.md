@@ -104,10 +104,12 @@ of the results-table measurements.
 | `table.json` | measurement names, matched to a run by pipeline, set and (when given) params row |
 | `keywords.json` | wake phrase lists: one row per phrase and one for all four; list order is the text match's order |
 | `speaker.json` | speaker check rows: model, enrolment sets and speakers, enrolment size, impostor sets, acceptance, clip cap per speaker |
+| `replies.json` | `bench tts` input: 20 synthetic replies, the token rate (50 per second), the warm-up count (3), and the spoken reading of each code identifier, written as `corpus/spec/terms.json` writes them |
 
 ```sh
 titan-perception bench models fetch --id smart-turn-v3.2-cpu
 titan-perception replay run --set gen-turns --pipeline energy-endpointer --params energy-700 --sample-resources --out runs/e1
+titan-perception bench tts --engine sherpa-kokoro --threads 4 --out runs/t-sherpa
 titan-perception bench table --runs runs/e1 runs/k1 --out results.md
 ```
 
@@ -150,6 +152,19 @@ titan-perception bench speaker --row human-wespeaker --out runs/p1
 - **bench table** writes one row per run, set and origin, so generated and human clips are never
   pooled. Each row names its clips file, the git sha, the manifest sha256, the machine class and
   the host role from `$PERCEPTION_HOST_ROLE` (`mac` or `server`; never the hostname).
+- **bench tts --engine <kokoro|sherpa-kokoro|pocket>** feeds each reply one word at a time at the
+  rule file's rate, hands each sentence to the engine as its last word arrives, and speaks the
+  sentences one after another. Per reply: first token to first audio available (the sherpa engines'
+  first streamed chunk; `synthesize` resolving for speech-tts Kokoro), underruns at real-time
+  playback from the first sentence being ready, and RTF; once per run, the cold load (engine load
+  through a one-word sentence). Warm-up replies are spoken and dropped. A reply with a word the
+  engine has no reading for fails and is named: misaki's G2P decides for speech-tts Kokoro,
+  `lexicon-us-en.txt` for sherpa Kokoro (which otherwise skips the word silently); Pocket reads any
+  text. `kokoro` runs on the speech runtime's device; the sherpa engines run on the CPU with
+  `--threads`. The run directory gets `report.json` and `clips.txt` for `bench table` (sets
+  `replies-first-audio`, `replies-underrun` and `replies-rtf`, carrying first-audio ms, underrun ms
+  per reply and synthesis ms per audio second in the latency column), and `tts.md` with T1 to T3
+  on one line.
 
 ### VAD and end-of-turn pipelines
 

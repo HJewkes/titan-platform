@@ -5,6 +5,7 @@ import { fetchModel, modelDir, MODEL_DIR_ENV, statfsFree, tarExtract, type Fetch
 import { defaultBenchDir, ModelsRule, readRule, TableRule } from "./rules.js";
 import { addSpeakerCommand } from "./speaker.js";
 import { benchTable, readRun } from "./table.js";
+import { addTtsCommand } from "./tts.js";
 
 export interface BenchCliDeps {
   write: (line: string) => void;
@@ -80,5 +81,6 @@ export function addBenchCommands(program: Command, deps: BenchCliDeps): Command 
   addModels(bench, deps);
   addSpeakerCommand(bench, deps);
   addTable(bench, deps);
+  addTtsCommand(bench, deps);
   return bench;
 }
