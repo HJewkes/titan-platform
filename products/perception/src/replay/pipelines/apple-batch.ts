@@ -28,7 +28,7 @@ export function appleText(stdout: string): string {
  * One `dc-apple-transcribe transcribe LOCALE WAV` process per segment. Each segment gets its own
  * scratch directory, removed whether the process succeeds or fails.
  */
-export function appleTranscriber(apple: { exe: string; locale: string }, run: RunProgram, live: Set<number>): Transcribe {
+function appleTranscriber(apple: { exe: string; locale: string }, run: RunProgram, live: Set<number>): Transcribe {
   return async (wav) => {
     const scratch = await mkdtemp(join(tmpdir(), "apple-batch-"));
     try {
