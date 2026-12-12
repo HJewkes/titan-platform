@@ -37,6 +37,8 @@ const ParamsRow = z.object({
   label: z.string(),
   params: z.record(z.string(), z.unknown()).default({}),
   score: z.object({ vadThreshold: z.number().optional(), keywordWindowUs: z.number().int().positive().optional() }).default({}),
+  /** How `replay run` paces the clips; `tailSilenceUs` replaces the 1.5 s of silence appended after each clip. */
+  run: z.object({ tailSilenceUs: z.number().int().nonnegative().optional() }).default({}),
 });
 
 const PipelinesRule = z.object({ rows: z.array(ParamsRow) });
