@@ -184,6 +184,27 @@ titan-perception bench models fetch --id silero-vad-v6.3
 titan-perception replay run --set gen-turns --pipeline smart-turn --params smart-turn-200 --realtime --out runs/st
 ```
 
+### STT pipelines
+
+Both read their model paths from `bench/models.json` under `$PERCEPTION_MODEL_DIR`, and their
+terms from `corpus/spec/terms.json`. Every row that segments uses the same Silero v6.3 segmenter
+row (the ported segmenter's defaults), so finalisation latencies compare across engines; a test
+holds the rows to that.
+
+| Pipeline | Rows | What it does |
+| --- | --- | --- |
+| `sherpa-stt` | `sherpa-560`, `sherpa-160`, `sherpa-560-hotwords`, `sherpa-560-segmenter` | Nemotron streaming transducer over `sherpa-onnx-node`, fed every 20 ms frame in a worker thread so decoding never delays frame pacing. A `partial` on each text change; a `final` on sherpa's endpoint rule, or (row `-segmenter`) on each Silero segment close, and at clip end. Hotwords are the terms' aliases, under modified beam search, with a BPE vocabulary derived from the archive's tokens. |
+| `whisper-server` | `whisper-server-small`, `whisper-server-small-prompt`, `whisper-cli-small` | Silero segments, each sent as WAV to one warm `whisper-server` child per run (`/inference`), or to a `whisper-cli` process per segment (the cold path). A `final` per segment; the prompt row sends the terms list as Whisper's initial prompt. The server's CPU comes from `ps`, a lifetime average on Linux. |
+
+whisper.cpp is built from source, not fetched: clone tag `v1.9.6` into the model directory as
+`whisper.cpp-v1.9.6`, then build it with CMake (`cmake -B build-cpu -DCMAKE_BUILD_TYPE=Release`,
+then `cmake --build build-cpu --target whisper-server whisper-cli`). The rows name that `bin`
+directory. The real-model smoke lives in one file:
+
+```sh
+PERCEPTION_MODEL_DIR=<model dir> TITAN_TEST_HOST_STATE=1 pnpm vitest run products/perception/src/replay/pipelines/stt.smoke
+```
+
 ## Imports
 
 Public datasets and pulled clips come in through `corpus import`. `corpus/spec/public.json` names

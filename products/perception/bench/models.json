@@ -13,6 +13,28 @@
       "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", "unpackedBytes": 20126636 }
     },
     {
+      "id": "nemotron-streaming-en-0.6b-160ms-int8",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2",
+      "urlChecked": "GitHub release asset listing (size and sha256 digest) and a streamed download hashed to the same sha256, 2026-12-11",
+      "sha256": "0ae73a41cd51599dc7cac9ac083d9d35de53d762ca45923505fde47a3751814b",
+      "bytes": 463945198,
+      "licence": "NVIDIA Open Model License Agreement (last modified 2025-10-24): models commercially usable, derivative models may be distributed; weights only, the sherpa-onnx addon is Apache-2.0",
+      "licenceSource": "the licence text at the Hugging Face card's license_link for the upstream English streaming model",
+      "hosts": ["mac", "server"],
+      "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25", "unpackedBytes": 662744235 }
+    },
+    {
+      "id": "nemotron-streaming-en-0.6b-560ms-int8",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2",
+      "urlChecked": "GitHub release asset listing (size and sha256 digest) and a streamed download hashed to the same sha256, 2026-12-11",
+      "sha256": "78e2b79fcf7271553a74402a76b771b09ea40117a39566a79f52235b23db6358",
+      "bytes": 463945051,
+      "licence": "NVIDIA Open Model License Agreement (last modified 2025-10-24): models commercially usable, derivative models may be distributed; weights only, the sherpa-onnx addon is Apache-2.0",
+      "licenceSource": "the licence text at the Hugging Face card's license_link for the upstream English streaming model",
+      "hosts": ["mac", "server"],
+      "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25", "unpackedBytes": 662744235 }
+    },
+    {
       "id": "speaker-3dspeaker-campplus-en",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
       "urlChecked": "HEAD 200, 29596979 bytes, 2026-12-11",
@@ -88,6 +110,17 @@
       "licenceSource": "the archive LICENSE (CC BY 4.0 text) and README: weights CC-BY-4.0 inherited from kyutai/pocket-tts, export code Apache-2.0, 2026-12-11",
       "hosts": ["mac", "server"],
       "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-pocket-tts-int8-2026-01-26", "unpackedBytes": 203216278 }
+    },
+    {
+      "id": "whisper-ggml-small.en",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en.bin",
+      "urlChecked": "Hugging Face tree API at this revision: 487614201 bytes, LFS oid equals the sha256, 2026-12-11",
+      "sha256": "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+      "bytes": 487614201,
+      "licence": "MIT",
+      "licenceSource": "whisper.cpp and OpenAI Whisper repository licences",
+      "hosts": ["mac", "server"],
+      "file": "ggml-small.en.bin"
     },
     {
       "id": "whisper-ggml-tiny.en",

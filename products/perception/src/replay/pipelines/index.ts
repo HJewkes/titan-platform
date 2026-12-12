@@ -9,10 +9,13 @@ import { loadAlwaysListening, type EnrolClips } from "./always-listening.js";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
 import { loadKws } from "./kws.js";
+import { loadSherpaStt } from "./sherpa-stt.js";
 import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
 import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
 import { parseSmartTurnParams, smartTurnPipeline } from "./smart-turn.js";
+import { sttContext } from "./stt-common.js";
 import { loadTextKeyword } from "./text-keyword.js";
+import { loadWhisper } from "./whisper-server.js";
 
 export interface PipelineOptions {
   /** Where the Whisper weights are cached; the runtime's default when unset. */
@@ -76,6 +79,8 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
     const deps = { vad: benchSileroVad("v6.3"), detector: () => (detector ??= smartTurn({ modelPath, threshold: params.threshold })) };
     return { create: smartTurnPipeline(deps, params), dispose: noDispose };
   },
+  "sherpa-stt": (options) => loadSherpaStt(options.params ?? {}, sttContext(process.env)),
+  "whisper-server": (options) => loadWhisper(options.params ?? {}, sttContext(process.env)),
 };
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);
