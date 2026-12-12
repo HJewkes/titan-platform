@@ -13,6 +13,8 @@ const WhisperParams = z.object({
   runner: z.enum(["server", "cli"]).default("server"),
   /** Send the terms list as Whisper's initial prompt. */
   prompt: z.boolean().default(false),
+  /** whisper.cpp's temperature fallback step; 0 turns fallback off. Unset leaves the build's default (0.2). */
+  temperatureInc: z.number().min(0).max(1).optional(),
   /** A whisper.cpp build's `bin` directory, relative to the model directory; the pinned build unless a row names another. */
   bin: z.string().min(1).default(WHISPER_CPP_BIN),
   threads: z.number().int().positive().default(8),
@@ -58,14 +60,22 @@ function responseText(body: unknown): string {
   return text.trim();
 }
 
-/** POSTs each segment to a running `whisper-server` (`/inference`, multipart, JSON reply). The prompt field goes only when given. */
-export function serverTranscriber(baseUrl: string, prompt: string | undefined, fetchImpl: Fetch = fetch): Transcribe {
+/** Per-request decoding settings; each goes to the engine only when set. */
+interface DecodeOptions {
+  prompt?: string;
+  temperatureInc?: number;
+}
+
+/** POSTs each segment to a running `whisper-server` (`/inference`, multipart, JSON reply). */
+export function serverTranscriber(baseUrl: string, decode: DecodeOptions, fetchImpl: Fetch = fetch): Transcribe {
+  const { prompt, temperatureInc } = decode;
   return async (wav) => {
     const form = new FormData();
     form.set("file", new Blob([wav], { type: "audio/wav" }), "segment.wav");
     form.set("response_format", "json");
     form.set("temperature", "0.0");
     if (prompt !== undefined) form.set("prompt", prompt);
+    if (temperatureInc !== undefined) form.set("temperature_inc", String(temperatureInc));
     const response = await fetchImpl(`${baseUrl}/inference`, { method: "POST", body: form });
     if (!response.ok) throw new Error(`whisper-server: HTTP ${response.status} ${await response.text()}`);
     return responseText(await response.json());
@@ -155,14 +165,14 @@ export function startWhisperServer(server: { exe: string; model: string; threads
   return { baseUrl, pid: () => (stopping || exit !== undefined ? undefined : child?.pid), stop };
 }
 
-function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => string; model: string }, prompt: string | undefined, start: typeof startWhisperServer) {
+function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => string; model: string }, decode: DecodeOptions, start: typeof startWhisperServer) {
   if (params.runner === "cli") {
     const live = new Set<number>();
-    const transcribe = cliTranscriber({ exe: paths.exe("whisper-cli"), model: paths.model, threads: params.threads, ...(prompt === undefined ? {} : { prompt }) }, runProgram, live);
+    const transcribe = cliTranscriber({ exe: paths.exe("whisper-cli"), model: paths.model, threads: params.threads, ...decode }, runProgram, live);
     return { transcribe, childPids: () => [...live], stop: () => Promise.resolve() };
   }
   const server = start({ exe: paths.exe("whisper-server"), model: paths.model, threads: params.threads });
-  const transcribe: Transcribe = async (wav) => serverTranscriber(await server.baseUrl, prompt)(wav);
+  const transcribe: Transcribe = async (wav) => serverTranscriber(await server.baseUrl, decode)(wav);
   const childPids = () => [server.pid()].filter((pid): pid is number => pid !== undefined);
   return { transcribe, childPids, stop: server.stop };
 }
@@ -175,6 +185,10 @@ export function loadWhisper(row: unknown, ctx: SttContext, start: typeof startWh
   const params = WhisperParams.parse(row);
   const paths = { exe: (name: string) => join(ctx.modelDir, params.bin, name), model: pinnedModelPath(params.model, ctx.modelDir, ctx.models) };
   const segments = sileroFactory(ctx, params.segmenter);
-  const runner = transcriberFor(params, paths, params.prompt ? termsPrompt(ctx.terms) : undefined, start);
+  const decode: DecodeOptions = {
+    ...(params.prompt ? { prompt: termsPrompt(ctx.terms) } : {}),
+    ...(params.temperatureInc === undefined ? {} : { temperatureInc: params.temperatureInc }),
+  };
+  const runner = transcriberFor(params, paths, decode, start);
   return { create: whisperSegments(runner.transcribe, segments), dispose: runner.stop, childPids: runner.childPids };
 }

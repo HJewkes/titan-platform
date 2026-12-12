@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import type { Emit, PacedFrame, ReplayPipeline } from "@titan-design/media-replay";
+import type { Clip, Emit, PacedFrame, ReplayPipeline } from "@titan-design/media-replay";
 import { cosine, enrol, speakerEmbedder } from "@titan-design/speech-keyword";
 import { createSileroVad, SpeechSegmenter, VAD_FRAME_SAMPLES, type SegmenterOpts, type Vad } from "@titan-design/speech-vad";
 import { z } from "zod";
+import { thresholdAt } from "../../bench/speaker.js";
 
 const SAMPLE_RATE = 16_000;
 
@@ -65,7 +66,7 @@ export interface SpeakerGate {
 function speakerDecision(gate: SpeakerGate, samples: Float32Array): { wake: boolean; attrs: Record<string, unknown> } {
   try {
     const score = cosine(gate.embed(samples), gate.enrolment);
-    return { wake: score >= gate.threshold, attrs: { speaker_cos: score } };
+    return { wake: score >= gate.threshold, attrs: { speaker_cos: score, speaker_threshold: gate.threshold } };
   } catch (error) {
     return { wake: false, attrs: { speaker_error: error instanceof Error ? error.message : String(error) } };
   }
@@ -98,23 +99,68 @@ export function lazyVad(modelDir: string, params: z.infer<typeof VadParams>): ()
   return () => Promise.resolve(vad);
 }
 
-const AlwaysParams = VadParams.extend({
-  speaker: z.object({ model: z.string().min(1), enrol: z.array(z.string()).min(1), threshold: z.number() }).optional(),
+/**
+ * Sets the gate's threshold from held-out clips of the enrolled voice: every clip whose id starts
+ * with one of `prefixes` and whose speaker label is `speaker`, cut to its labelled speech.
+ */
+const Calibrate = z.object({
+  prefixes: z.array(z.string().min(1)).min(1),
+  speaker: z.string().min(1),
+  acceptance: z.number().gt(0).lte(1).default(0.95),
 });
+type Calibrate = z.infer<typeof Calibrate>;
 
-/** The samples of the named corpus clips, in order. */
-export type EnrolClips = (ids: readonly string[]) => Promise<Float32Array[]>;
+const Speaker = z
+  .object({ model: z.string().min(1), enrol: z.array(z.string()).min(1), threshold: z.number().optional(), calibrate: Calibrate.optional() })
+  .refine((s) => (s.threshold === undefined) !== (s.calibrate === undefined), "a speaker gate takes a fixed threshold or a calibrate block, not both or neither");
+type Speaker = z.infer<typeof Speaker>;
 
-async function openGate(modelDir: string, speaker: NonNullable<z.infer<typeof AlwaysParams>["speaker"]>, enrolClips: EnrolClips): Promise<SpeakerGate> {
-  const embedder = await speakerEmbedder({ modelPath: join(modelDir, speaker.model) });
-  const enrolment = enrol((await enrolClips(speaker.enrol)).map((samples) => embedder.embed(samples)));
-  return { embed: (samples) => embedder.embed(samples), enrolment, threshold: speaker.threshold };
+const AlwaysParams = VadParams.extend({ speaker: Speaker.optional() });
+
+/** The corpus as the gate reads it: whole clips by id, and the labelled speech of every clip a calibration selects. */
+export interface GateClips {
+  byId: (ids: readonly string[]) => Promise<Float32Array[]>;
+  speech: (select: (clip: Clip) => boolean, preRollUs: number) => Promise<Float32Array[]>;
 }
 
-export function loadAlwaysListening(params: Record<string, unknown> | undefined, modelDir: string, enrolClips: EnrolClips) {
+/** The clips a calibration block learns from. */
+export const calibrates = (calibrate: Calibrate) => (clip: Clip): boolean =>
+  clip.labels.speaker === calibrate.speaker && calibrate.prefixes.some((prefix) => clip.id.startsWith(prefix));
+
+/** The span from `preRollUs` before the first labelled turn to the end of the last, as the segmenter would cut it. */
+export function speechSpan(samples: Float32Array, turns: readonly { t0_us: number; t1_us: number }[], preRollUs: number): Float32Array {
+  if (turns.length === 0) return samples;
+  const at = (us: number) => Math.max(0, Math.min(samples.length, Math.round((us * SAMPLE_RATE) / 1_000_000)));
+  return samples.subarray(at(turns[0]!.t0_us - preRollUs), at(turns.at(-1)!.t1_us));
+}
+
+async function openGate(modelDir: string, speaker: Speaker, clips: GateClips, preRollUs: number): Promise<SpeakerGate> {
+  const embedder = await speakerEmbedder({ modelPath: join(modelDir, speaker.model) });
+  const embed = (samples: Float32Array) => embedder.embed(samples);
+  const enrolment = enrol((await clips.byId(speaker.enrol)).map(embed));
+  const { calibrate } = speaker;
+  const threshold = calibrate
+    ? thresholdAt((await clips.speech(calibrates(calibrate), preRollUs)).map((samples) => cosine(embed(samples), enrolment)), calibrate.acceptance)
+    : speaker.threshold!;
+  return { embed, enrolment, threshold };
+}
+
+/** Enrolment and calibration clips: the gate learned from them, so a run must not score them. */
+export function gateReserves(speaker: Speaker | undefined): ((clip: Clip) => boolean) | undefined {
+  if (!speaker) return undefined;
+  const enrolled = new Set(speaker.enrol);
+  const calibration = speaker.calibrate ? calibrates(speaker.calibrate) : () => false;
+  return (clip) => enrolled.has(clip.id) || calibration(clip);
+}
+
+const DEFAULT_PRE_ROLL_MS = 200;
+
+export function loadAlwaysListening(params: Record<string, unknown> | undefined, modelDir: string, clips: GateClips) {
   const parsed = AlwaysParams.parse(params ?? {});
   const { speaker } = parsed;
+  const preRollUs = (parsed.segmenter.preRollMs ?? DEFAULT_PRE_ROLL_MS) * 1000;
   let gate: Promise<SpeakerGate> | undefined;
-  const opened = speaker ? () => (gate ??= openGate(modelDir, speaker, enrolClips)) : undefined;
-  return { create: alwaysListening(lazyVad(modelDir, parsed), parsed.segmenter, opened), dispose: () => Promise.resolve() };
+  const opened = speaker ? () => (gate ??= openGate(modelDir, speaker, clips, preRollUs)) : undefined;
+  const reserves = gateReserves(speaker);
+  return { create: alwaysListening(lazyVad(modelDir, parsed), parsed.segmenter, opened), dispose: () => Promise.resolve(), ...(reserves ? { reserves } : {}) };
 }
