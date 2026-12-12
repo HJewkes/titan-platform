@@ -6,6 +6,7 @@ import { addImportCommands } from "./corpus/import-cli.js";
 import { kokoroSpeechStep } from "./corpus/kokoro.js";
 import { saySpeechStep } from "./corpus/say.js";
 import { addReplayCommands, realReplayDeps, type ReplayCliDeps } from "./replay/cli.js";
+import { addRigCommands, realRigDeps, type RigCliDeps } from "./rig/cli.js";
 import type { SpeechStep } from "./corpus/speech.js";
 
 async function realSpeechSteps(): Promise<ReadonlyMap<string, SpeechStep>> {
@@ -19,15 +20,17 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
 
 /**
  * Command groups: `corpus` (build, verify, push, fetch; import commands attach to the group it returns) and,
- * beside it, the `replay` and `bench` groups.
+ * beside it, the `replay`, `bench` and `rig` groups.
  */
 export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
-  replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env), benchDeps: BenchCliDeps = realBenchDeps(write, deps.env)): Promise<number> {
+  replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env), benchDeps: BenchCliDeps = realBenchDeps(write, deps.env),
+  rigDeps: RigCliDeps = realRigDeps(write)): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
   const corpus = addCorpusCommands(program, deps);
   addImportCommands(corpus, deps);
   addReplayCommands(program, replayDeps);
   addBenchCommands(program, benchDeps);
+  addRigCommands(program, rigDeps);
   try {
     await program.parseAsync(argv, { from: "user" });
     return 0;
