@@ -51,7 +51,7 @@ const TextKeywordParams = VadParams.extend({
 });
 
 /** The process boundary `loadTextKeyword` crosses: the Silero session and each `whisper-cli` run; tests pass fakes. */
-export interface TextKeywordDeps {
+interface TextKeywordDeps {
   vad: typeof lazyVad;
   run: RunProgram;
 }
