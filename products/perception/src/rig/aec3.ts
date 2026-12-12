@@ -127,7 +127,6 @@ class Aec3Adapter implements Aec3 {
   }
 
   private processOne(frame: Float32Array): Float32Array {
-    this.drainWaiting();
     if (this.analysed <= this.processed) this.underflows++;
     const out = [new Float32Array(Math.max(this.engine.processSize([frame]), this.period))];
     const spent = this.timed(() => this.engine.process(out, [frame]));
