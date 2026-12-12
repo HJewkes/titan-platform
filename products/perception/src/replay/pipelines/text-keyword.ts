@@ -1,13 +1,11 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import type { SegmenterOpts, Vad } from "@titan-design/speech-vad";
-import { encodeWav } from "@titan-design/speech-tts";
 import { z } from "zod";
 import { lazyVad, vadSegments, VadParams } from "./always-listening.js";
 import { keywordPhrases } from "./kws.js";
+import { floatToInt16 } from "./stt-common.js";
+import { cliTranscriber, runProgram, wavBytes, WHISPER_CPP_BIN, type RunProgram, type WhisperCliOptions } from "./whisper-cli.js";
 
 /** Text for one closed utterance; batch, so the whole segment is in hand. */
 type Transcribe = (samples: Float32Array) => Promise<string>;
@@ -37,46 +35,30 @@ export function textKeyword(vad: () => Promise<Vad>, segmenter: SegmenterOpts, t
     });
 }
 
-interface WhisperCliOptions {
-  binary: string;
-  model: string;
-  threads?: number;
-}
-
-/**
- * One `whisper-cli` process per utterance, the cold path the baseline listener pays. Kept minimal on purpose: fold it into
- * the STT slice's whisper helper once both are on main (PX-25).
- */
-function whisperCli(options: WhisperCliOptions): { transcribe: Transcribe; childPids: () => readonly number[] } {
-  const running = new Set<number>();
-  const transcribe: Transcribe = async (samples) => {
-    const dir = await mkdtemp(join(tmpdir(), "text-keyword-"));
-    try {
-      const wav = join(dir, "segment.wav");
-      await writeFile(wav, encodeWav({ samples, sampleRate: 16_000 }));
-      const args = ["-m", options.model, "-f", wav, "-nt", "-np", "-t", String(options.threads ?? 4)];
-      return await new Promise<string>((resolve, reject) => {
-        const child = execFile(options.binary, args, (error, stdout) => (error ? reject(error) : resolve(stdout)));
-        if (child.pid !== undefined) running.add(child.pid);
-        child.on("exit", () => child.pid !== undefined && running.delete(child.pid));
-      });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  };
-  return { transcribe, childPids: () => [...running] };
+/** The pinned `whisper-cli` once per utterance, the cold path the baseline listener pays. */
+function utteranceTranscriber(cli: WhisperCliOptions, run: RunProgram): { transcribe: Transcribe; childPids: () => readonly number[] } {
+  const live = new Set<number>();
+  const transcribe = cliTranscriber(cli, run, live);
+  return { transcribe: (samples) => transcribe(wavBytes(floatToInt16(samples))), childPids: () => [...live] };
 }
 
 const TextKeywordParams = VadParams.extend({
   keywords: z.string().min(1),
-  whisperCli: z.string().min(1),
+  /** A whisper.cpp build's `bin` directory, relative to the model directory; the pinned build unless a row names another. */
+  bin: z.string().min(1).default(WHISPER_CPP_BIN),
   whisperModel: z.string().min(1),
-  threads: z.number().int().positive().optional(),
+  threads: z.number().int().positive().default(4),
 });
 
-export function loadTextKeyword(params: Record<string, unknown> | undefined, modelDir: string) {
+/** The process boundary `loadTextKeyword` crosses: the Silero session and each `whisper-cli` run; tests pass fakes. */
+export interface TextKeywordDeps {
+  vad: typeof lazyVad;
+  run: RunProgram;
+}
+
+export function loadTextKeyword(params: Record<string, unknown> | undefined, modelDir: string, deps: TextKeywordDeps = { vad: lazyVad, run: runProgram }) {
   const parsed = TextKeywordParams.parse(params ?? {});
-  const cli = whisperCli({ binary: join(modelDir, parsed.whisperCli), model: join(modelDir, parsed.whisperModel), ...(parsed.threads ? { threads: parsed.threads } : {}) });
-  const create = textKeyword(lazyVad(modelDir, parsed), parsed.segmenter, cli.transcribe, keywordPhrases(parsed.keywords));
+  const cli = utteranceTranscriber({ exe: join(modelDir, parsed.bin, "whisper-cli"), model: join(modelDir, parsed.whisperModel), threads: parsed.threads }, deps.run);
+  const create = textKeyword(deps.vad(modelDir, parsed), parsed.segmenter, cli.transcribe, keywordPhrases(parsed.keywords));
   return { create, dispose: () => Promise.resolve(), childPids: cli.childPids };
 }
