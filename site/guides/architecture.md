@@ -324,6 +324,7 @@ graph TD
   perception --> appPaths
   perception --> mediaReplay
   perception --> speechG2p
+  perception --> speechKeyword
   perception --> speechStt
   perception --> speechTts
   perception --> speechVad

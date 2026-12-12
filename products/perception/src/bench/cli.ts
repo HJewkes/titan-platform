@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Command } from "commander";
 import { fetchModel, modelDir, MODEL_DIR_ENV, statfsFree, tarExtract, type FetchModelDeps } from "./models.js";
 import { defaultBenchDir, ModelsRule, readRule, TableRule } from "./rules.js";
+import { addSpeakerCommand } from "./speaker.js";
 import { benchTable, readRun } from "./table.js";
 import { addTtsCommand } from "./tts.js";
 
@@ -78,6 +79,7 @@ function addTable(bench: Command, deps: BenchCliDeps): void {
 export function addBenchCommands(program: Command, deps: BenchCliDeps): Command {
   const bench = program.command("bench").description("Bench scaffolding: pinned models and the results table");
   addModels(bench, deps);
+  addSpeakerCommand(bench, deps);
   addTable(bench, deps);
   addTtsCommand(bench, deps);
   return bench;

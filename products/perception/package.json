@@ -40,6 +40,7 @@
     "@titan-design/app-paths": "workspace:^",
     "@titan-design/media-replay": "workspace:^",
     "@titan-design/speech-g2p": "workspace:^",
+    "@titan-design/speech-keyword": "workspace:^",
     "@titan-design/speech-stt": "workspace:^",
     "@titan-design/speech-tts": "workspace:^",
     "@titan-design/speech-vad": "workspace:^",
