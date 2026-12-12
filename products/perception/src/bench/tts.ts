@@ -47,7 +47,7 @@ async function realEngine(opts: TtsOptions, modelsDir: string): Promise<BenchTts
   return pocketEngine(sherpa, modelsDir, { threads, ...(opts.reference ? { reference: opts.reference } : {}) });
 }
 
-async function packageGitSha(): Promise<string> {
+export async function packageGitSha(): Promise<string> {
   try {
     return (await promisify(execFile)("git", ["rev-parse", "HEAD"], { cwd: PACKAGE_DIR })).stdout.trim();
   } catch {

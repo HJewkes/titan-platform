@@ -101,7 +101,7 @@ of the results-table measurements.
 | --- | --- |
 | `models.json` | one row per model: URL (with how it was confirmed), sha256, bytes, licence as read, hosts, and either a file name or an archive's top directory; `diskFloorGiB` (default 20) |
 | `pipelines.json` | named parameter rows: the pipeline, a free-form label (phrase gate, threshold, "always listening") and the parameters it reads; optional scoring settings (`vadThreshold`, `keywordWindowUs`) and run settings (`run.tailSilenceUs`) |
-| `table.json` | measurement names, matched to a run by pipeline, set and (when given) params row |
+| `table.json` | measurement names from the plan's section 7, matched to a run by pipeline, set and (when given) params row; a run row takes every row that matches |
 | `keywords.json` | wake phrase lists: one row per phrase and one for all four; list order is the text match's order |
 | `speaker.json` | speaker check rows: model, enrolment sets and speakers, enrolment size, impostor sets, acceptance, clip cap per speaker |
 | `replies.json` | `bench tts` input: 20 synthetic replies, the token rate (50 per second), the warm-up count (3), and the spoken reading of each code identifier, written as `corpus/spec/terms.json` writes them |
@@ -125,9 +125,13 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   on Linux). Every run, and `replay score --out`, writes `clips.txt` (one clip id per line) beside
   `report.json`.
 - The report gains columns only for the scores a run produced: first-partial and final latency,
-  VAD recall and false-speech rate, false onsets per hour (a clip with no `turns` label, such as a
-  noise bed, counts as all non-speech), keyword hits and false accepts per hour with a 95% upper
-  bound, CPU, RSS and cold load. A run with wakes, keyword labels or a `keywordWindowUs` scores
+  end-of-turn classifier accuracy over clip-level `endpoint` labels (st-eot: n, a Wilson 95%
+  interval, precision and recall), VAD recall and false-speech rate, false onsets per hour (a noise
+  bed, which has a `noise` label and no `turns`, counts as all non-speech; a speech clip with no
+  `turns`, such as ls-read, is left out), keyword hits, recall per wake phrase, and false accepts
+  with hours and the 95% upper bound, overall and on clips with no phrase spoken (never a bare 0),
+  CPU, RSS and cold load. Per-phrase recall counts the phrases passed in `phrases` (the run's
+  `keywords.json` row), else every phrase the clips label. A run with wakes, keyword labels or a `keywordWindowUs` scores
   keywords on every clip, so clips with no wake still count their hours.
 - **Keyword pipelines.** `kws` runs the sherpa keyword spotter over every frame and emits a `wake`
   naming the phrase (params: a `keywords.json` row, `threshold`, `score`). `text-keyword` is the
@@ -142,7 +146,10 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
 - **bench speaker** enrols each speaker from the first N clips by id (default 5), holds the rest
   out, sets the threshold where held-out acceptance is 95% (never on enrolment clips) and reports
   the share of other speakers' clips rejected there, plus the equal error rate. Generated-only,
-  human-only and cross rows are separate. AMI rows: not measured, set not built.
+  human-only and cross rows are separate. AMI rows: not measured, set not built. A speaker with no
+  impostor clip is reported "not measured (0 impostor clips)" and left out of the pooled figures.
+  `--out` also writes `report.json` (pipeline `speaker`, one row per speaker rule row, set named
+  after it) and `clips.txt`, for `bench table`.
 
 ```sh
 titan-perception replay run --set gen-keyword --pipeline kws --params kws-hey-coach-t25
@@ -152,7 +159,9 @@ titan-perception bench speaker --row human-wespeaker --out runs/p1
 
 - **bench table** writes one row per run, set and origin, so generated and human clips are never
   pooled. Each row names its clips file, the git sha, the manifest sha256, the machine class and
-  the host role from `$PERCEPTION_HOST_ROLE` (`mac` or `server`; never the hostname).
+  the host role from `$PERCEPTION_HOST_ROLE` (`mac` or `server`; never the hostname). The results
+  cell lists only the metrics the row has: a wake rate only for a run that woke, TTS and speaker
+  rows only their own columns.
 - **bench tts --engine <kokoro|sherpa-kokoro|pocket>** feeds each reply one word at a time at the
   rule file's rate, hands each sentence to the engine as its last word arrives, and speaks the
   sentences one after another. Per reply: first token to first audio available (the sherpa engines'
@@ -162,10 +171,10 @@ titan-perception bench speaker --row human-wespeaker --out runs/p1
   engine has no reading for fails and is named: misaki's G2P decides for speech-tts Kokoro,
   `lexicon-us-en.txt` for sherpa Kokoro (which otherwise skips the word silently); Pocket reads any
   text. `kokoro` runs on the speech runtime's device; the sherpa engines run on the CPU with
-  `--threads`. The run directory gets `report.json` and `clips.txt` for `bench table` (sets
-  `replies-first-audio`, `replies-underrun` and `replies-rtf`, carrying first-audio ms, underrun ms
-  per reply and synthesis ms per audio second in the latency column), and `tts.md` with T1 to T3
-  on one line.
+  `--threads`. The run directory gets `report.json` and `clips.txt` for `bench table` (one row
+  per engine on set `replies`, with its own TTS columns: replies failed out of n, first audio
+  p50/p90 ms, RTF p50/p90, underruns as count and total ms, plus CPU, RSS and cold load), and
+  `tts.md` with T1 to T3 on one line.
 
 ### VAD and end-of-turn pipelines
 

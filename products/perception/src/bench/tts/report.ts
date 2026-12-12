@@ -16,26 +16,24 @@ export interface TtsResources {
   rssPeakMb: number | undefined;
 }
 
-/**
- * The set names `bench table` keys the section 7.2 rows on. Its columns are the replay ones, so each TTS metric
- * rides in the latency column of its own set: first audio in ms, underrun ms per reply, and synthesis ms per
- * second of audio (RTF x 1000).
- */
-const TTS_SETS = { firstAudio: "replies-first-audio", underrun: "replies-underrun", speed: "replies-rtf" } as const;
+/** The set `bench table` keys the section 7.2 rows on: one row per engine, with the TTS columns. */
+const TTS_SET = "replies";
 
 const measured = (run: TtsRun): ReplyMetrics[] => run.replies.flatMap((r) => (r.status === "ok" ? [r.metrics] : []));
 
-function setRow(set: string, clips: number, values: readonly number[]): SetRow {
-  return { set, origin: "generated", clips, earlyCloses: 0, pauses: 0, latencyMs: latencyStats(values), wakesPerHour: 0, latenessP99Ms: undefined };
-}
-
-function tableRows(run: TtsRun, resources: TtsResources): SetRow[] {
+function tableRow(run: TtsRun, resources: TtsResources): SetRow {
   const metrics = measured(run);
-  return [
-    { ...setRow(TTS_SETS.firstAudio, metrics.length, metrics.map((m) => m.firstAudioMs)), resources: { ...resources, loadMs: run.coldLoadMs } },
-    setRow(TTS_SETS.underrun, metrics.length, metrics.map((m) => m.underrunMs)),
-    setRow(TTS_SETS.speed, metrics.length, metrics.map((m) => m.rtf * 1000)),
-  ];
+  const tts = {
+    replies: run.replies.length,
+    failed: run.replies.length - metrics.length,
+    firstAudioMs: latencyStats(metrics.map((m) => m.firstAudioMs)),
+    rtf: latencyStats(metrics.map((m) => m.rtf)),
+    underruns: metrics.reduce((n, m) => n + m.underruns, 0),
+    underrunMs: metrics.reduce((n, m) => n + m.underrunMs, 0),
+  };
+  const none = latencyStats([]);
+  const resourceCells = { ...resources, loadMs: run.coldLoadMs };
+  return { set: TTS_SET, origin: "generated", clips: run.replies.length, earlyCloses: 0, pauses: 0, latencyMs: none, wakesPerHour: 0, latenessP99Ms: undefined, tts, resources: resourceCells };
 }
 
 /** A report `bench table` reads like a replay run's, plus the per-reply detail under `tts`. */
@@ -49,7 +47,7 @@ export function ttsReport(run: TtsRun, meta: TtsRunMeta, resources: TtsResources
     manifestSha256: meta.repliesSha256,
     params: { id: `${run.engine.name}-${run.engine.device}-${run.engine.threads}`, label },
     ...(meta.hostRole ? { hostRole: meta.hostRole } : {}),
-    rows: tableRows(run, resources),
+    rows: [tableRow(run, resources)],
     tts: run,
   };
 }

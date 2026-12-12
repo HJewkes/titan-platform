@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { TableRule } from "./rules.js";
+import { z } from "zod";
+import { defaultBenchDir, readRule, TableRule } from "./rules.js";
 import { benchTable, readRun } from "./table.js";
 
 const RULE: TableRule = { rows: [{ id: "E1", measurement: "End-of-turn recall", pipeline: "energy-endpointer", sets: ["turns"] }] };
@@ -11,10 +12,10 @@ function row(origin: "generated" | "human", clips: number) {
   return { set: "turns", origin, clips, endOfTurnRecall: 0.5, earlyCloses: 1, pauses: 2, latencyMs: { n: 1, p10: 10, p50: 20, p90: 30, p95: 31 }, wakesPerHour: 0 };
 }
 
-function writeRun(root: string, name: string, rows: unknown[], ids: string[]): string {
+function writeRun(root: string, name: string, rows: unknown[], ids: string[], pipeline = "energy-endpointer"): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
-  const report = { pipeline: "energy-endpointer", mode: "fast", machine: "linux-x64", gitSha: "a".repeat(40), manifestSha256: "b".repeat(64), hostRole: "server", rows };
+  const report = { pipeline, mode: "fast", machine: "linux-x64", gitSha: "a".repeat(40), manifestSha256: "b".repeat(64), hostRole: "server", rows };
   writeFileSync(join(dir, "report.json"), JSON.stringify(report));
   writeFileSync(join(dir, "clips.txt"), ids.map((id) => `${id}\n`).join(""));
   return dir;
@@ -49,5 +50,77 @@ describe("bench table", () => {
     mkdirSync(join(root, "old"));
 
     expect(() => readRun(join(root, "old"))).toThrow(/has no clips\.txt/);
+  });
+
+  it("names a run row after every table row for its pipeline and set", () => {
+    const root = mkdtempSync(join(tmpdir(), "table-"));
+    const run = writeRun(root, "run", [row("generated", 3)], ["turns/g1"]);
+    const rule: TableRule = { rows: [RULE.rows[0]!, { id: "E4", measurement: "Signed latency", pipeline: "energy-endpointer", sets: ["turns"] }] };
+
+    const [line] = bodyRows(benchTable([readRun(run)], rule, join(root, "results.md")));
+
+    expect(line).toMatch(/^\| E1 End-of-turn recall; E4 Signed latency \| energy-endpointer \|/);
+  });
+});
+
+const NONE = { n: 0, p10: undefined, p50: undefined, p90: undefined, p95: undefined };
+const bare = (set: string, origin: "generated" | "human", clips: number) => ({ set, origin, clips, earlyCloses: 0, pauses: 0, latencyMs: NONE, wakesPerHour: 0 });
+
+function renderOne(pipeline: string, id: string, rowFields: Record<string, unknown>): string {
+  const root = mkdtempSync(join(tmpdir(), "table-"));
+  const set = String(rowFields.set);
+  const run = writeRun(root, "run", [rowFields], [`${set}/1`], pipeline);
+  const rule: TableRule = { rows: [{ id, measurement: "m", pipeline, sets: [set] }] };
+  return benchTable([readRun(run)], rule, join(root, "results.md")).split("\n").find((l) => l.startsWith(`| ${id}`))!;
+}
+
+describe("bench table result cells", () => {
+  it("shows an end-of-turn classifier row as accuracy with its interval and n, and no empty wake rate", () => {
+    const classifier = { n: 200, correct: 180, accuracy: 0.9, accuracyLow95: 0.851, accuracyHigh95: 0.934, precision: 0.92, recall: 0.88 };
+
+    const line = renderOne("smart-turn", "E3", { ...bare("st-eot", "human", 200), endpointClassifier: classifier });
+
+    expect(line).toContain("EOT classifier accuracy (95% CI), n 90.0% (85.1%-93.4%), n 200; EOT classifier precision / recall 92.0% / 88.0%");
+    expect(line).not.toMatch(/wakes\/h|EOT recall|early closes/);
+  });
+
+  it("shows a keyword row's recall per phrase and its no-phrase false accepts with hours and upper bound", () => {
+    const keyword = {
+      spoken: 3, hits: 2, falseAccepts: 1, hours: 2, falseAcceptsPerHour: 0.5, falseAcceptsPerHourUpper95: 2.37,
+      phrases: [{ phrase: "hey coach", spoken: 2, hits: 2 }, { phrase: "coach", spoken: 1, hits: 0 }],
+      noPhrase: { clips: 4, falseAccepts: 0, hours: 1.5, perHour: 0, perHourUpper95: 2 },
+    };
+
+    const line = renderOne("kws", "K4", { ...bare("gen-keyword", "generated", 7), wakesPerHour: 1.5, keyword });
+
+    expect(line).toContain("keyword recall per phrase hey coach 2/2, coach 0/1");
+    expect(line).toContain("no-phrase false accepts in h (per h, 95% upper) 0 in 1.50 (0.00, 2.00)");
+  });
+
+  it("shows a speaker with no impostor clip as not measured, never a number", () => {
+    const speaker = { speakers: 2, unmeasured: ["b"], targetTrials: 4, impostorTrials: 3, acceptance: 0.95, rejection: 1, meanEer: 0 };
+
+    const line = renderOne("speaker", "P3", { ...bare("generated-x", "generated", 17), speaker });
+
+    expect(line).toContain("speakers enrolled 2; b not measured (0 impostor clips); others rejected at owner acceptance (impostor trials) 100.0% at 95.0% (3)");
+  });
+});
+
+describe("the product's table rules", () => {
+  const rule = readRule(join(defaultBenchDir(), "table.json"), TableRule);
+
+  it("puts ls-read, which has no turn labels, in no VAD or end-of-turn row", () => {
+    const turnRows = rule.rows.filter((r) => /^[VE]\d/.test(r.id));
+
+    expect(turnRows.length).toBeGreaterThan(0);
+    expect(turnRows.filter((r) => r.sets.includes("ls-read"))).toEqual([]);
+  });
+
+  it("names only pipelines that a replay, tts or speaker run reports", () => {
+    const PipelineNames = z.object({ rows: z.array(z.object({ pipeline: z.string() })) });
+    const pipelines = new Set(readRule(join(defaultBenchDir(), "pipelines.json"), PipelineNames).rows.map((r) => r.pipeline));
+    const known = new Set([...pipelines, "batch-whisper", "tts-kokoro", "tts-sherpa-kokoro", "tts-pocket", "speaker"]);
+
+    expect(rule.rows.map((r) => r.pipeline).filter((p) => !known.has(p))).toEqual([]);
   });
 });

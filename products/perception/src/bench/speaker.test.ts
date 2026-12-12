@@ -1,7 +1,12 @@
 import type { Clip } from "@titan-design/media-replay";
 import { describe, expect, it } from "vitest";
 import { syntheticClip } from "../replay/fixtures.test-helpers.js";
-import { equalErrorRate, planTrials, speakerBench, SpeakerRule, thresholdAt, type Embed } from "./speaker.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { speakerReport } from "./speaker-report.js";
+import { readRun } from "./table.js";
+import { equalErrorRate, planTrials, speakerBench, speakerMarkdown, SpeakerRule, thresholdAt, type Embed } from "./speaker.js";
 
 const clip = (set: string, speaker: string, n: number): Clip =>
   syntheticClip({ id: `${set}/${speaker}/${String(n).padStart(2, "0")}`, set, durationUs: 2_000_000, labels: { speaker } });
@@ -58,5 +63,43 @@ describe("bench speaker", () => {
 
   it("keeps every target accepted when 5% of them is under one clip", () => {
     expect(thresholdAt([0.4, 0.9, 0.6], 0.95)).toBe(0.4);
+  });
+
+  it("reports a speaker with no impostor clip as not measured and keeps the pooled rejection defined", async () => {
+    // Impostors come from speaker b only, so enrolled speaker b has nobody else to reject.
+    const clips = ["a", "b"].flatMap((s) => Array.from({ length: 7 }, (_, i) => clip("owner", s, i)));
+    const embed: Embed = (c) => Promise.resolve(at(c.labels.speaker === "a" ? 0 : 90));
+    const both = row({ enrol: { sets: ["owner"], speakers: ["a", "b"], utterances: 5 }, impostors: { sets: ["impostor-b"] } });
+    const impostorsOfA = Array.from({ length: 3 }, (_, i) => clip("impostor-b", "b", i));
+
+    const summary = await speakerBench([...clips, ...impostorsOfA], both, embed);
+
+    expect(summary.speakers.find((s) => s.speaker === "b")).toMatchObject({ impostors: 0, rejection: undefined, eer: undefined });
+    expect(summary.rejection).toBe(1);
+    expect(summary.meanEer).toBe(0);
+    expect(speakerMarkdown([summary])).toContain("- r, speaker b: not measured (0 impostor clips)");
+  });
+
+  it("writes a report bench table reads, one row per speaker rule row named after it", async () => {
+    const clips = Array.from({ length: 7 }, (_, i) => clip("owner", "a", i));
+    // A human impostor makes the row human, as for the cross rows: generated only when every clip is generated.
+    const human = syntheticClip({ id: "other/b/01", set: "other", durationUs: 2_000_000, labels: { speaker: "b" }, human: true });
+    const summary = await speakerBench([...clips, human], row({}), (c) => Promise.resolve(at(c.labels.speaker === "a" ? 0 : 90)));
+    const dir = mkdtempSync(join(tmpdir(), "speaker-"));
+    writeFileSync(join(dir, "report.json"), JSON.stringify(speakerReport([summary], { machine: "m", gitSha: "c".repeat(40), manifestSha256: "d".repeat(64) })));
+    writeFileSync(join(dir, "clips.txt"), summary.clipIds.join("\n"));
+
+    const [only] = readRun(dir).report.rows;
+
+    expect(only).toMatchObject({ set: "r", origin: "human", clips: 8, speaker: { speakers: 1, unmeasured: [], impostorTrials: 1, rejection: 1 } });
+  });
+
+  it("leaves the pooled figures unmeasured when no enrolled speaker has an impostor clip", async () => {
+    const clips = Array.from({ length: 7 }, (_, i) => clip("owner", "a", i));
+
+    const summary = await speakerBench(clips, row({ impostors: { sets: ["owner"] } }), () => Promise.resolve(at(0)));
+
+    expect(summary).toMatchObject({ rejection: undefined, meanEer: undefined, impostorTrials: 0 });
+    expect(speakerMarkdown([summary])).not.toContain("NaN");
   });
 });
