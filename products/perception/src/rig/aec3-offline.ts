@@ -24,7 +24,8 @@ async function readTakeTrack(dir: string, name: string): Promise<Float32Array> {
 
 /** Re-runs AEC3 over a take as fast as it computes, one 10 ms period of reference ahead of each mic period. */
 export async function aec3Offline(dir: string, deps: Aec3OfflineDeps): Promise<void> {
-  const [mic, reference] = await Promise.all([readTakeTrack(dir, TAKE_MIC), readTakeTrack(dir, TAKE_REFERENCE)]);
+  const mic = await readTakeTrack(dir, TAKE_MIC);
+  const reference = await readTakeTrack(dir, TAKE_REFERENCE);
   const canceller = await aec3({ factory: deps.factory });
   const out = new Float32Array(mic.length);
   for (let at = 0; at + PERIOD <= mic.length; at += PERIOD) {
