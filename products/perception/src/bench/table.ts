@@ -24,6 +24,29 @@ const Keyword = z.object({
   noPhrase: NoPhrase.optional(),
 });
 
+const Segments = z.object({
+  kept: z.number(),
+  falseOnsets: z.number(),
+  turns: z.number(),
+  turnsHit: z.number(),
+  speechFrames: z.number(),
+  coveredSpeechFrames: z.number(),
+  falseOnsetsPerHour: Maybe,
+  recall: Maybe,
+  frameCoverage: Maybe,
+});
+
+/** The top-level onset figures are per frame; `segments` is missing from reports written before it existed. */
+const Vad = z.object({
+  speechRecall: Maybe,
+  falseSpeechRate: Maybe,
+  falseOnsets: z.number(),
+  nonSpeechHours: z.number(),
+  falseOnsetsPerHour: Maybe,
+  endDelayMs: Stats,
+  segments: Segments.optional(),
+});
+
 const Classifier = z.object({ n: z.number(), correct: z.number(), accuracy: z.number(), accuracyLow95: z.number(), accuracyHigh95: z.number(), precision: Maybe, recall: Maybe });
 
 const Speaker = z.object({
@@ -50,7 +73,7 @@ const ReportRow: z.ZodType<SetRow> = z.object({
   wakesPerHour: z.number(),
   latenessP99Ms: Maybe,
   transcript: z.object({ firstPartialMs: Stats, finalMs: Stats }).optional(),
-  vad: z.object({ speechRecall: Maybe, falseSpeechRate: Maybe, falseOnsets: z.number(), nonSpeechHours: z.number(), falseOnsetsPerHour: Maybe, endDelayMs: Stats }).optional(),
+  vad: Vad.optional(),
   keyword: Keyword.optional(),
   resources: z.object({ cpuPct: Stats, rssPeakMb: Maybe, childCpuPct: Stats.optional(), childRssPeakMb: z.number().optional(), loadMs: z.number().optional() }).optional(),
   speaker: Speaker.optional(),

@@ -16,6 +16,7 @@ import { storeLoader, type LoadTracks } from "./load.js";
 import { eventsByClip } from "./log.js";
 import { loadPipeline, pipelineNames, turnRoles, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
 import { keywordPhrases } from "./pipelines/kws.js";
+import { segmenterOptions } from "./pipelines/stt-common.js";
 import { buildReport, machineClass, reportMarkdown, type RunMeta, type RunReport } from "./report.js";
 import { replayClips } from "./run.js";
 import { scoreSets } from "./score.js";
@@ -75,10 +76,14 @@ interface RunIdentity extends Pick<RunMeta, "pipeline" | "mode"> {
   row?: ParamsRow;
 }
 
-/** The row's scoring settings and, for a keywords row, its own phrases, so per-phrase recall lists only those. */
+/**
+ * The row's scoring settings and, for a keywords row, its own phrases, so per-phrase recall lists only those.
+ * Its segmenter settings sit at the top of a silero row and under `segmenter` in every other.
+ */
 function scoreOptions(row: ParamsRow | undefined) {
   const keywords = row?.params.keywords;
-  return { ...row?.score, ...(typeof keywords === "string" ? { phrases: keywordPhrases(keywords) } : {}) };
+  const segmenter = segmenterOptions(row?.params.segmenter ?? row?.params);
+  return { ...row?.score, segmenter, ...(typeof keywords === "string" ? { phrases: keywordPhrases(keywords) } : {}) };
 }
 
 async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {

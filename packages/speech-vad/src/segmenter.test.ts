@@ -127,4 +127,17 @@ describe('SpeechSegmenter', () => {
     expect(closed).not.toBeNull();
     expect(frameCount(closed!)).toBe(1 + 20); // onset + 20 sustained voiced frames
   });
+
+  it('reports speaking from the onset frame until the segment closes, kept or discarded', () => {
+    const seg = new SpeechSegmenter({ minSpeechMs: 100, hangoverMs: 64 });
+
+    seg.push(0.1, frame(0x00));
+    expect(seg.speaking).toBe(false);
+    seg.push(0.9, frame(0xbb));
+    expect(seg.speaking).toBe(true);
+    seg.push(0.0, frame(0x00));
+    expect(seg.speaking).toBe(true);
+    expect(seg.push(0.0, frame(0x00))).toBeNull(); // 32 ms of speech is under minSpeech: discarded
+    expect(seg.speaking).toBe(false);
+  });
 });

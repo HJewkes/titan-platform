@@ -1,6 +1,8 @@
 import { classifierDecisions, endpointClassifierScore, latencyStats, scoreClip, vadScore, type Clip, type ClipScore, type LatencyStats, type ReplayEvent, type ScoreClipOptions, type VadScore } from "@titan-design/media-replay";
 import type { Term } from "@titan-design/speech-stt";
+import type { SegmenterOpts } from "@titan-design/speech-vad";
 import { poolKeyword, type PooledKeyword } from "./score-keyword.js";
+import { poolSegments, segmentVadScore, type PooledSegments } from "./vad-segments.js";
 
 /** Generated speech flatters STT and turn-end scores, so generated and human clips are never pooled. */
 type Origin = "generated" | "human";
@@ -52,6 +54,7 @@ interface TtsMetrics {
   underrunMs: number;
 }
 
+/** The top-level figures are per frame: each chunk's raw probability against `vadThreshold`. */
 interface PooledVad {
   speechRecall: number | undefined;
   falseSpeechRate: number | undefined;
@@ -59,6 +62,8 @@ interface PooledVad {
   nonSpeechHours: number;
   falseOnsetsPerHour: number | undefined;
   endDelayMs: LatencyStats;
+  /** The same probabilities through the row's own segmenter; absent from reports written before it existed. */
+  segments?: PooledSegments;
 }
 
 /** Labelled clips scored by a pipeline with no end-of-turn classifier: an endpoint there is a timer, not a decision. */
@@ -88,6 +93,8 @@ interface PooledResources {
 
 interface ScoreSetsOptions {
   vadThreshold?: number;
+  /** The run's segmenter settings, replayed over its `vad` probabilities; the segmenter's defaults when unset. */
+  segmenter?: SegmenterOpts;
   /** Set to score keywords on every clip, so clips with no wake still count their hours. */
   keywordWindowUs?: number;
   /** The wake phrases the run listens for, from its keywords row; recall is reported per phrase. */
@@ -172,12 +179,21 @@ function clipVad(s: Scored, threshold: number): VadScore | undefined {
   return s.score.vad ?? (turns === undefined && noise !== undefined ? vadScore([], s.events, { threshold }) : undefined);
 }
 
-function poolVad(scored: readonly Scored[], threshold: number): PooledVad | undefined {
-  const all = scored.flatMap((s) => clipVad(s, threshold) ?? []);
+/** The clips `clipVad` scores, with the same turns: none on a noise bed. */
+function clipSegments(s: Scored, segmenter: SegmenterOpts) {
+  const { turns, noise } = s.clip.labels;
+  const scoredTurns = turns ?? (noise === undefined ? undefined : []);
+  return scoredTurns && segmentVadScore(scoredTurns, s.events, segmenter);
+}
+
+function poolVad(scored: readonly Scored[], options: PoolOptions): PooledVad | undefined {
+  const all = scored.flatMap((s) => clipVad(s, options.vadThreshold) ?? []);
   if (all.length === 0) return undefined;
   const total = (pick: (v: VadScore) => number) => sum(all.map(pick));
   const nonSpeechHours = total((v) => v.nonSpeechHours);
+  const segments = poolSegments(scored.flatMap((s) => clipSegments(s, options.segmenter) ?? []), nonSpeechHours);
   return {
+    ...(segments && { segments }),
     speechRecall: ratio(total((v) => v.speechHits), total((v) => v.speechFrames)),
     falseSpeechRate: ratio(total((v) => v.falseFrames), total((v) => v.nonSpeechFrames)),
     falseOnsets: total((v) => v.falseOnsets),
@@ -229,6 +245,7 @@ function poolResources(scored: readonly Scored[]): PooledResources | undefined {
 
 interface PoolOptions {
   vadThreshold: number;
+  segmenter: SegmenterOpts;
   keywordWindowUs: number;
   endpointer: boolean;
   classifier: boolean;
@@ -253,7 +270,7 @@ function setRow(set: string, origin: Origin, scored: readonly Scored[], options:
 function poolBench(scored: readonly Scored[], options: PoolOptions): Pick<SetRow, "endpointClassifier" | "transcript" | "vad" | "keyword" | "resources"> {
   const endpointClassifier = poolEndpoint(scored, options.classifier);
   const transcript = poolTranscript(scored);
-  const vad = poolVad(scored, options.vadThreshold);
+  const vad = poolVad(scored, options);
   const keyword = poolKeyword(scored, { windowUs: options.keywordWindowUs, ...(options.phrases && { phrases: options.phrases }) });
   const resources = poolResources(scored);
   return { ...(endpointClassifier && { endpointClassifier }), ...(transcript && { transcript }), ...(vad && { vad }), ...(keyword && { keyword }), ...(resources && { resources }) };
@@ -302,6 +319,7 @@ export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, re
     endpointer: options.endpointer ?? logs.some((events) => events.some((e) => e.kind === "endpoint")),
     classifier: options.classifier ?? logs.some((events) => classifierDecisions(events).length > 0),
     vadThreshold: options.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
+    segmenter: options.segmenter ?? {},
     keywordWindowUs: scoring.keywordWindowUs ?? KEYWORD_WINDOW_US,
     ...(options.phrases && { phrases: options.phrases }),
   };
