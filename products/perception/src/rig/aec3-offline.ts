@@ -9,7 +9,7 @@ export const TAKE_MIC = "mic.wav";
 export const TAKE_REFERENCE = "ref.wav";
 export const TAKE_AEC3 = "aec3.wav";
 
-export interface Aec3OfflineDeps {
+interface Aec3OfflineDeps {
   write: (line: string) => void;
   factory?: Aec3Factory;
 }
@@ -23,7 +23,7 @@ async function readTakeTrack(dir: string, name: string): Promise<Float32Array> {
 }
 
 /** Re-runs AEC3 over a take as fast as it computes, one 10 ms period of reference ahead of each mic period. */
-export async function aec3Offline(dir: string, deps: Aec3OfflineDeps): Promise<void> {
+async function aec3Offline(dir: string, deps: Aec3OfflineDeps): Promise<void> {
   const mic = await readTakeTrack(dir, TAKE_MIC);
   const reference = await readTakeTrack(dir, TAKE_REFERENCE);
   const canceller = await aec3({ factory: deps.factory });

@@ -11,7 +11,7 @@ export interface Aec3Engine {
 /** Builds one mono engine at `sampleRate`; the real one loads the WASM module once per adapter. */
 export type Aec3Factory = (sampleRate: number) => Promise<Aec3Engine>;
 
-export interface Aec3Options {
+interface Aec3Options {
   sampleRate?: number;
   /** How many 10 ms render periods may be analysed ahead of the capture side before the rest wait in a queue. */
   maxRenderAhead?: number;
@@ -19,14 +19,14 @@ export interface Aec3Options {
   now?: () => number;
 }
 
-export interface Aec3Stats {
+interface Aec3Stats {
   /** Render periods analysed but not yet matched by a capture period, plus those queued past the limit. */
   maxQueueDepth: number;
   /** Capture periods processed with no render period analysed for them: the reference arrived late. */
   underflows: number;
 }
 
-export interface Aec3 {
+interface Aec3 {
   /** Takes far-end samples of any length; complete 10 ms periods go to `analyze` as they fill. */
   render(frame: Float32Array): void;
   /** Takes mic samples of any length and returns the cleaned samples of every 10 ms period it completed. */
@@ -41,10 +41,10 @@ export interface Aec3 {
 export const AEC3_SAMPLE_RATE = 48_000;
 const PERIOD_MS = 10;
 // The engine's own render buffer absorbs a few blocks of excess render; past that it reports an overrun and resets.
-export const DEFAULT_MAX_RENDER_AHEAD = 3;
+const DEFAULT_MAX_RENDER_AHEAD = 3;
 
 /** Loads the WASM build; the module is CommonJS, so its constructor function is the default export. */
-export const wasmAec3Factory: Aec3Factory = async (sampleRate) => {
+const wasmAec3Factory: Aec3Factory = async (sampleRate) => {
   const { default: load } = await import("@ennuicastr/webrtcaec3.js");
   const module = await load();
   return new module.AEC3(sampleRate, 1, 1);
