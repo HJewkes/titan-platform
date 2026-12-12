@@ -13,6 +13,83 @@
       "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", "unpackedBytes": 20126636 }
     },
     {
+      "id": "moonshine-small-streaming-en/adapter.ort",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/adapter.ort",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "c665f742364febad597cc9ac1e0b341ffbee0e24a1466e2f3bde95e6e4771762",
+      "bytes": 2870368,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/adapter.ort"
+    },
+    {
+      "id": "moonshine-small-streaming-en/cross_kv.ort",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/cross_kv.ort",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "e2d3417144e9514055ebfefe8dcc4c0a55a55adcb8530435844c75c53e352bf6",
+      "bytes": 5356536,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/cross_kv.ort"
+    },
+    {
+      "id": "moonshine-small-streaming-en/decoder_kv.ort",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/decoder_kv.ort",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "1a05465b1dd955858dfcbee039c0020fb5dd982b0f5094c34e61735d518d771b",
+      "bytes": 81878600,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/decoder_kv.ort"
+    },
+    {
+      "id": "moonshine-small-streaming-en/encoder.ort",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/encoder.ort",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "2d4d973e91e8aca08c51e7e7efa28a46ab265b63d809d5294d18b86bcd85b993",
+      "bytes": 44148576,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/encoder.ort"
+    },
+    {
+      "id": "moonshine-small-streaming-en/frontend.ort",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/frontend.ort",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "d1be8145bc9ef3e8625bb7bcb7a5b2930eeb828c91d6c1897bc215d7de6f2b93",
+      "bytes": 30984520,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/frontend.ort"
+    },
+    {
+      "id": "moonshine-small-streaming-en/streaming_config.json",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/streaming_config.json",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "26f02b6afb22d60871a5efd85c3d38e569cc0ddb6c5eb6e93d3260152ae8a47a",
+      "bytes": 512,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/streaming_config.json"
+    },
+    {
+      "id": "moonshine-small-streaming-en/tokenizer.bin",
+      "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_07_30/tokenizer.bin",
+      "urlChecked": "listed with this size by the STT manifest in @moonshine-ai/moonshine-wasm 0.1.6 (en, small-streaming), and a download hashed to this sha256, 2026-12-12",
+      "sha256": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d",
+      "bytes": 249974,
+      "licence": "MIT (the moonshine-ai/moonshine-streaming-small Hugging Face card); these quantized files come from the Moonshine CDN, whose asset terms (moonshine-voice-assets, licence 'other') were not read",
+      "licenceSource": "the Hugging Face API licence tag for moonshine-ai/moonshine-streaming-small",
+      "hosts": ["mac", "server"],
+      "file": "moonshine-small-streaming-en/tokenizer.bin"
+    },
+    {
       "id": "nemotron-streaming-en-0.6b-160ms-int8",
       "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2",
       "urlChecked": "GitHub release asset listing (size and sha256 digest) and a streamed download hashed to the same sha256, 2026-12-11",

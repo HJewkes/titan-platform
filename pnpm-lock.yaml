@@ -1839,6 +1839,9 @@ importers:
 
   products/perception:
     dependencies:
+      '@moonshine-ai/moonshine-wasm':
+        specifier: 0.1.6
+        version: 0.1.6
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
@@ -3412,6 +3415,10 @@ packages:
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
+
+  '@moonshine-ai/moonshine-wasm@0.1.6':
+    resolution: {integrity: sha512-KICERzhdqIw5qxF7gzqYa1gR26hmeNELrkvHqCAMDKNZDJpdrXppK2K20rA/QP/w9zph3lhCr6ePvBPMaMTBHg==}
+    engines: {node: '>=18'}
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
@@ -9010,6 +9017,8 @@ snapshots:
       zod-to-json-schema: 3.25.2(zod@4.5.4)
     transitivePeerDependencies:
       - supports-color
+
+  '@moonshine-ai/moonshine-wasm@0.1.6': {}
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true

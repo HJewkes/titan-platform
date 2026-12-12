@@ -6,9 +6,11 @@ import { modelDir } from "../../bench/models.js";
 import { readManifest } from "../../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath } from "../../paths.js";
 import { loadAlwaysListening, type EnrolClips } from "./always-listening.js";
+import { loadAppleBatch } from "./apple-batch.js";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
 import { loadKws } from "./kws.js";
+import { loadMoonshine } from "./moonshine.js";
 import { loadSherpaStt } from "./sherpa-stt.js";
 import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
 import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
@@ -81,6 +83,8 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
   },
   "sherpa-stt": (options) => loadSherpaStt(options.params ?? {}, sttContext(process.env)),
   "whisper-server": (options) => loadWhisper(options.params ?? {}, sttContext(process.env)),
+  "apple-batch": (options) => loadAppleBatch(options.params ?? {}, sttContext(process.env)),
+  moonshine: (options) => loadMoonshine(options.params ?? {}, sttContext(process.env)),
 };
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);
@@ -109,6 +113,9 @@ const TURN_ROLES: Record<string, RolesOf> = {
   // Its own endpoint rule closes finals without an `endpoint` event; only the Silero segmenter emits them.
   "sherpa-stt": (params) => (params?.endpoint === "segmenter" ? ENDPOINTER : NEITHER),
   "whisper-server": () => ENDPOINTER,
+  "apple-batch": () => ENDPOINTER,
+  // Its own voice detector closes lines; it emits no `endpoint`.
+  moonshine: () => NEITHER,
 };
 
 /** What a named pipeline, run with a params row, does with turn ends; `undefined` for a name this product does not run. */
