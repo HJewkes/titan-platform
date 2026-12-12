@@ -1,6 +1,9 @@
 import type { Emit, PacedFrame, ReplayEventKind } from "@titan-design/media-replay";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bpeVocab, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt, workerClient, type FromWorker, type OnlineRecognizer, type ToWorker } from "./sherpa-stt.js";
+import { bpeVocab, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt, startSherpaStt, waitLoaded, workerClient, type FromWorker, type OnlineRecognizer, type SherpaStartDeps, type ToWorker } from "./sherpa-stt.js";
 import type { SileroSegments } from "./stt-common.js";
 
 const FRAME = 320;
@@ -119,5 +122,56 @@ describe("sherpa-stt config", () => {
 
   it("derives a BPE vocabulary with every token at one score", () => {
     expect(bpeVocab("<unk> 0\n▁the 1\ning 2\n")).toBe("<unk>\t-1.0\n▁the\t-1.0\ning\t-1.0\n");
+  });
+});
+
+describe("sherpa-stt worker start", () => {
+  function fakeWorker(order: string[]) {
+    const handle = {
+      terminated: 0,
+      port: { postMessage: () => undefined, onMessage: () => undefined, onError: () => void order.push("error listener") },
+      terminate: () => ((handle.terminated += 1), Promise.resolve()),
+    };
+    return handle;
+  }
+
+  it("terminates the worker and removes the hotwords scratch when the load fails, with the error listener on before the wait", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sherpa-start-"));
+    writeFileSync(join(dir, "tokens.txt"), "<unk> 0\n▁the 1\n");
+    const order: string[] = [];
+    const worker = fakeWorker(order);
+    let hotwordsFile = "";
+    const deps: SherpaStartDeps = {
+      spawn: (init) => ((hotwordsFile = String(init.config.hotwordsFile)), worker),
+      waitLoaded: () => {
+        order.push("wait");
+        throw new Error("the recogniser failed to load");
+      },
+    };
+    const params = SherpaSttParams.parse({ model: "x", hotwords: true, decodingMethod: "modified_beam_search" });
+
+    try {
+      expect(() => startSherpaStt(params, { dir, aliases: ["pnpm"] }, deps)).toThrow(/failed to load/);
+      expect(worker.terminated).toBe(1);
+      expect(order).toEqual(["error listener", "wait"]);
+      expect(existsSync(dirname(hotwordsFile))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a segmenter row without the segmenter before spawning any worker", () => {
+    let spawned = 0;
+    const deps: SherpaStartDeps = { spawn: () => ((spawned += 1), fakeWorker([])), waitLoaded: () => undefined };
+
+    expect(() => startSherpaStt(SherpaSttParams.parse({ model: "x", endpoint: "segmenter" }), { dir: "/m", aliases: [] }, deps)).toThrow(/segmenter/);
+    expect(spawned).toBe(0);
+  });
+
+  it("reads a load flag the worker set to failure as a failed load, without waiting out the timeout", () => {
+    const loaded = new SharedArrayBuffer(4);
+    new Int32Array(loaded)[0] = -1;
+
+    expect(() => waitLoaded(loaded)).toThrow(/failed to load/);
   });
 });

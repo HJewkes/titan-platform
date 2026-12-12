@@ -1,6 +1,5 @@
-import { execFile, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,19 +105,20 @@ const runProgram: RunProgram = (file, args, live) =>
     if (child.pid !== undefined) live.add(child.pid);
   });
 
-/** One `whisper-cli` process per segment: the model loads every time, as the current listener pays. */
+/**
+ * One `whisper-cli` process per segment: the model loads every time, as the current listener pays.
+ * Each segment gets its own scratch directory, removed whether the run succeeds or fails.
+ */
 export function cliTranscriber(cli: { exe: string; model: string; threads: number; prompt?: string }, run: RunProgram, live: Set<number>): Transcribe {
-  const scratch = mkdtempSync(join(tmpdir(), "whisper-cli-"));
-  let count = 0;
   return async (wav) => {
-    count += 1;
-    const file = join(scratch, `segment-${count}.wav`);
-    await writeFile(file, wav);
-    const args = ["-m", cli.model, "-f", file, "-t", String(cli.threads), "-l", "en", "-nt", "-np", ...(cli.prompt === undefined ? [] : ["--prompt", cli.prompt])];
+    const scratch = await mkdtemp(join(tmpdir(), "whisper-cli-"));
     try {
+      const file = join(scratch, "segment.wav");
+      await writeFile(file, wav);
+      const args = ["-m", cli.model, "-f", file, "-t", String(cli.threads), "-l", "en", "-nt", "-np", ...(cli.prompt === undefined ? [] : ["--prompt", cli.prompt])];
       return (await run(cli.exe, args, live)).replace(/\s+/g, " ").trim();
     } finally {
-      await rm(file, { force: true });
+      await rm(scratch, { recursive: true, force: true });
     }
   };
 }
@@ -150,53 +150,82 @@ interface WhisperServerChild {
   stop: () => Promise<void>;
 }
 
-/** One `whisper-server` on a free loopback port; `baseUrl` settles once `/health` answers 200. */
-export function startWhisperServer(server: { exe: string; model: string; threads: number }): WhisperServerChild {
-  let child: ReturnType<typeof spawn> | undefined;
-  let exit: string | undefined;
+/** The process boundary `startWhisperServer` crosses; tests pass fakes. */
+export interface ServerDeps {
+  spawn: (file: string, args: readonly string[]) => ChildProcess;
+  freePort: () => Promise<number>;
+  healthy: (baseUrl: string, exited: () => string | undefined) => Promise<void>;
+}
+
+const realServerDeps: ServerDeps = {
+  spawn: (file, args) => spawn(file, [...args], { stdio: ["ignore", "ignore", "pipe"] }),
+  freePort,
+  healthy: (baseUrl, exited) => waitHealthy(baseUrl, exited, 120_000),
+};
+
+function watch(child: ChildProcess, onExit: (reason: string) => void): void {
   let stderr = "";
-  const baseUrl = freePort().then(async (port) => {
-    child = spawn(server.exe, ["-m", server.model, "--host", "127.0.0.1", "--port", String(port), "-t", String(server.threads)], { stdio: ["ignore", "ignore", "pipe"] });
-    child.stderr?.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-2000)));
-    child.on("exit", (code, signal) => (exit = `code ${code} signal ${signal} ${stderr.trim()}`));
-    child.on("error", (error) => (exit = error.message));
+  child.stderr?.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-2000)));
+  child.on("exit", (code, signal) => onExit(`code ${code} signal ${signal} ${stderr.trim()}`));
+  child.on("error", (error) => onExit(error.message));
+}
+
+async function killAndWait(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill("SIGTERM");
+  await exited;
+}
+
+/**
+ * One `whisper-server` on a free loopback port; `baseUrl` settles once `/health` answers 200.
+ * A stop before the spawn prevents it, and a server that never turns healthy is killed.
+ */
+export function startWhisperServer(server: { exe: string; model: string; threads: number }, deps: ServerDeps = realServerDeps): WhisperServerChild {
+  let child: ChildProcess | undefined;
+  let exit: string | undefined;
+  let stopping = false;
+  const baseUrl = deps.freePort().then(async (port) => {
+    if (stopping) throw new Error("whisper-server stopped before it started");
+    const started = deps.spawn(server.exe, ["-m", server.model, "--host", "127.0.0.1", "--port", String(port), "-t", String(server.threads)]);
+    child = started;
+    watch(started, (reason) => (exit = reason));
     const url = `http://127.0.0.1:${port}`;
-    await waitHealthy(url, () => exit, 120_000);
+    await deps.healthy(url, () => exit).catch(async (error: unknown) => {
+      await killAndWait(started);
+      throw error;
+    });
     return url;
   });
   void baseUrl.catch(() => undefined);
-  let stopping = false;
   const stop = async () => {
     stopping = true;
-    if (!child || exit !== undefined) return;
-    const exited = new Promise((resolve) => child?.once("exit", resolve));
-    child.kill("SIGTERM");
-    await exited;
+    if (child) await killAndWait(child);
   };
   // A pid only while the server is up: the sampler's last `ps` runs after dispose.
   return { baseUrl, pid: () => (stopping || exit !== undefined ? undefined : child?.pid), stop };
 }
 
-function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => string; model: string }, prompt: string | undefined) {
+function transcriberFor(params: WhisperParams, paths: { exe: (name: string) => string; model: string }, prompt: string | undefined, start: typeof startWhisperServer) {
   if (params.runner === "cli") {
     const live = new Set<number>();
     const transcribe = cliTranscriber({ exe: paths.exe("whisper-cli"), model: paths.model, threads: params.threads, ...(prompt === undefined ? {} : { prompt }) }, runProgram, live);
     return { transcribe, childPids: () => [...live], stop: () => Promise.resolve() };
   }
-  const server = startWhisperServer({ exe: paths.exe("whisper-server"), model: paths.model, threads: params.threads });
+  const server = start({ exe: paths.exe("whisper-server"), model: paths.model, threads: params.threads });
   const transcribe: Transcribe = async (wav) => serverTranscriber(await server.baseUrl, prompt)(wav);
   const childPids = () => [server.pid()].filter((pid): pid is number => pid !== undefined);
   return { transcribe, childPids, stop: server.stop };
 }
 
-/** The `whisper-server` pipeline (a warm server, or `whisper-cli` per segment) from a `bench/pipelines.json` row. */
-export function loadWhisper(row: unknown, ctx: SttContext) {
+/**
+ * The `whisper-server` pipeline (a warm server, or `whisper-cli` per segment) from a
+ * `bench/pipelines.json` row. Every step that can fail runs before the server starts.
+ */
+export function loadWhisper(row: unknown, ctx: SttContext, start: typeof startWhisperServer = startWhisperServer) {
   const params = WhisperParams.parse(row);
   const paths = { exe: (name: string) => join(ctx.modelDir, params.bin, name), model: pinnedModelPath(params.model, ctx.modelDir, ctx.models) };
-  const runner = transcriberFor(params, paths, params.prompt ? termsPrompt(ctx.terms) : undefined);
-  return {
-    create: whisperSegments(runner.transcribe, sileroFactory(ctx, params.segmenter)),
-    dispose: runner.stop,
-    childPids: runner.childPids,
-  };
+  const segments = sileroFactory(ctx, params.segmenter);
+  const runner = transcriberFor(params, paths, params.prompt ? termsPrompt(ctx.terms) : undefined, start);
+  return { create: whisperSegments(runner.transcribe, segments), dispose: runner.stop, childPids: runner.childPids };
 }

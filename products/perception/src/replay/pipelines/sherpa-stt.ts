@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -185,7 +185,7 @@ export type FromWorker = { type: "emit"; kind: ReplayEventKind; attrs?: Record<s
 export interface WorkerInit {
   config: Record<string, unknown>;
   decoder: Parameters<typeof sherpaDecoder>[2];
-  /** One Int32 the worker sets to LOADED or LOAD_FAILED once the recogniser is built. */
+  /** One Int32 the worker sets to LOADED once the recogniser is built, or to any other non-zero value when it fails. */
   loaded: SharedArrayBuffer;
 }
 
@@ -193,22 +193,22 @@ export const isWorkerInit = (value: unknown): value is WorkerInit =>
   typeof value === "object" && value !== null && Reflect.get(value, "loaded") instanceof SharedArrayBuffer && typeof Reflect.get(value, "config") === "object";
 
 export const LOADED = 1;
-export const LOAD_FAILED = 2;
 const LOAD_TIMEOUT_MS = 300_000;
 
 /**
  * Blocks until the worker has built the recogniser, so the model loads inside the run's cold-load
  * timing rather than as late frames on the first clip.
  */
-function waitLoaded(loaded: SharedArrayBuffer): void {
+export function waitLoaded(loaded: SharedArrayBuffer): void {
   const flag = new Int32Array(loaded);
   Atomics.wait(flag, 0, 0, LOAD_TIMEOUT_MS);
   const state = Atomics.load(flag, 0);
-  if (state === LOAD_FAILED) throw new Error("sherpa-stt: the recogniser failed to load in its worker");
-  if (state !== LOADED) throw new Error(`sherpa-stt: the recogniser did not load within ${LOAD_TIMEOUT_MS} ms`);
+  if (state === LOADED) return;
+  if (state !== 0) throw new Error("sherpa-stt: the recogniser failed to load in its worker");
+  throw new Error(`sherpa-stt: the recogniser did not load within ${LOAD_TIMEOUT_MS} ms`);
 }
 
-interface WorkerPort {
+export interface WorkerPort {
   postMessage(message: ToWorker): void;
   onMessage(listener: (message: FromWorker) => void): void;
   onError(listener: (error: Error) => void): void;
@@ -264,29 +264,67 @@ export function workerClient(worker: WorkerPort): SherpaClient {
   };
 }
 
-interface SherpaSttContext {
+export interface SherpaSttContext {
   /** The extracted model archive. */
   dir: string;
   aliases: readonly string[];
   segments?: () => SileroSegments;
 }
 
-/** Starts one decoder worker for the run; the hotwords scratch directory goes with it at dispose. */
-function startSherpaStt(params: SherpaSttParams, ctx: SherpaSttContext): { create: (emit: Emit) => ReplayPipeline; dispose: () => Promise<void> } {
-  const hot = params.hotwords ? writeHotwords(ctx.dir, ctx.aliases) : undefined;
-  const init: WorkerInit = {
-    config: recognizerConfig(ctx.dir, params, hot?.files),
-    decoder: { useEndpoint: params.endpoint === "sherpa", tailPaddingSamples: (params.tailPaddingMs * SAMPLE_RATE) / 1000, sampleRate: SAMPLE_RATE },
-    loaded: new SharedArrayBuffer(4),
-  };
-  const worker = new Worker(new URL("./sherpa-worker.js", import.meta.url), { workerData: init });
-  waitLoaded(init.loaded);
+/** A started decoder worker as the loader drives it: its port and its teardown. */
+export interface SherpaWorkerHandle {
+  port: WorkerPort;
+  terminate: () => Promise<unknown>;
+}
+
+/** The thread boundary `startSherpaStt` crosses; tests pass fakes. */
+export interface SherpaStartDeps {
+  spawn: (init: WorkerInit) => SherpaWorkerHandle;
+  waitLoaded: (loaded: SharedArrayBuffer) => void;
+}
+
+const WORKER_FILE = new URL("./sherpa-worker.js", import.meta.url);
+
+const realStartDeps: SherpaStartDeps = {
+  spawn: (init) => {
+    // A missing entry file would only surface as an 'error' event, which a thread asleep in waitLoaded never sees.
+    if (!existsSync(WORKER_FILE)) throw new Error(`sherpa-stt: no worker entry at ${WORKER_FILE.pathname}; build the product first`);
+    const worker = new Worker(WORKER_FILE, { workerData: init });
+    return { port: portOf(worker), terminate: () => worker.terminate() };
+  },
+  waitLoaded,
+};
+
+/** Spawns the worker and waits for its load; the client's error listener is on before the wait, and any failure terminates the worker. */
+function spawnLoaded(init: WorkerInit, deps: SherpaStartDeps): { client: SherpaClient; worker: SherpaWorkerHandle } {
+  const worker = deps.spawn(init);
+  const client = workerClient(worker.port);
+  try {
+    deps.waitLoaded(init.loaded);
+  } catch (error) {
+    void worker.terminate();
+    throw error;
+  }
+  return { client, worker };
+}
+
+/** Starts one decoder worker for the run; the hotwords scratch directory goes with it, at dispose or on a failed start. */
+export function startSherpaStt(params: SherpaSttParams, ctx: SherpaSttContext, deps: SherpaStartDeps = realStartDeps): { create: (emit: Emit) => ReplayPipeline; dispose: () => Promise<void> } {
   const segments = params.endpoint === "segmenter" ? ctx.segments : undefined;
   if (params.endpoint === "segmenter" && !segments) throw new Error("sherpa-stt with endpoint segmenter needs the Silero segmenter");
+  const hot = params.hotwords ? writeHotwords(ctx.dir, ctx.aliases) : undefined;
+  const decoder = { useEndpoint: params.endpoint === "sherpa", tailPaddingSamples: (params.tailPaddingMs * SAMPLE_RATE) / 1000, sampleRate: SAMPLE_RATE };
+  let started: ReturnType<typeof spawnLoaded>;
+  try {
+    started = spawnLoaded({ config: recognizerConfig(ctx.dir, params, hot?.files), decoder, loaded: new SharedArrayBuffer(4) }, deps);
+  } catch (error) {
+    if (hot) rmSync(hot.scratch, { recursive: true, force: true });
+    throw error;
+  }
   return {
-    create: sherpaStt(workerClient(portOf(worker)), segments),
+    create: sherpaStt(started.client, segments),
     dispose: async () => {
-      await worker.terminate();
+      await started.worker.terminate();
       if (hot) await rm(hot.scratch, { recursive: true, force: true });
     },
   };
