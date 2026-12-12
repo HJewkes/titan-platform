@@ -1,5 +1,18 @@
 # codewatch
 
+## 0.0.22
+
+### Patch Changes
+
+- d66ba31: Raise `@titan-design/react-ui` to ^0.24.0. The console's round prose takes its `[text](url)` links from `MarkdownProse`'s own safe-URL policy instead of local linkers, and external links carry react-ui's "Opens in a new window" description.
+- e5bc26e: Stop exporting file-local symbols in apps and products (TP-5821).
+- Updated dependencies [6b652a8]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+  - @titan-design/react-app@0.3.0
+  - @titan-design/code-read@0.3.6
+  - @titan-design/rpc-client@0.4.3
+
 ## 0.0.21
 
 ### Patch Changes
