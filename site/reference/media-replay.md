@@ -117,6 +117,39 @@ const latency = latencyStats(score.turnEnds?.latencyMs ?? []);
   `keyword` on every clip, so a clip with no wake still counts its hours; `keywordPhrases` passes
   the pipeline's phrases to `keywordScore` as `listensFor`.
 
+## Acoustic loopback scoring
+
+A loopback rig plays a reply through a speaker while a second clip plays as the simulated user,
+and records both with an independent microphone, the witness. Every acoustic event is located
+on the witness's sample count W, so latencies never cross clocks.
+
+- `alignLag(reference, recording, { maxLagSamples, from?, to? })` finds a known signal (a chirp,
+  a reply, a user clip) in a recording by FFT cross-correlation. `lag` is fractional, refined by a
+  parabola through the peak: `recording[n + lag]` best matches `reference[n]`. `peak` is the
+  normalised correlation there. `secondPeakRatio` is the highest correlation outside the main lobe
+  over the peak; near 1 means a repeated or periodic signal made the alignment ambiguous.
+  Recording samples outside `[from, to)` count as silence.
+- `clockMap(pairs, { sampleRate })` fits W against host time by least squares, from pairs of a
+  host `bigint` nanosecond time and the W sample where the same event is heard. `toW` maps any
+  host time; `driftPpm` is how much faster W runs than `sampleRate`; `residualUs` is the RMS fit
+  error. Two pairs fix offset and drift; more pairs measure the scatter.
+- `echoScore({ raw?, processed, sampleRate, replyOnlySpans, warmupUs, windowUs?, vad? })` tiles
+  the reply-only spans with whole windows (500 ms by default) and gives, per window, ERLE in dB
+  (sample-paired `raw` power over `processed` power; no `raw`, no ERLE) and the processed level
+  in dBFS RMS, plus the share of VAD frames at or above `vad.threshold`. Windows and frames that
+  start before `warmupUs` land in `warmup`, the rest in `main`.
+- `bargeInScore(takes, { duckWindowUs, stopWindowUs, preOnsetUs })` scores takes of kind
+  `interruption`, `stop-word`, `backchannel` and `reply-only`, each with a reply span, a user
+  onset and the W instants of ducks and stops, all in microseconds. A duck or stop answers the
+  onset when it falls from `preOnsetUs` before it to the window after it; latency is signed
+  milliseconds from onset, through `latencyStats`. A stop earlier than that pre-empts the take:
+  it counts as a false stop and leaves the missed counts and latencies. A stop-word take is
+  answered by its stop alone. Backchannels are sorted into stopped, ducked and ignored. False
+  ducks and stops are counted over reply audio no onset window covers, per minute.
+
+Missed counts carry a Wilson 95% interval. False ducks and stops carry an exact one-sided 95%
+Poisson upper bound, so none in 20 minutes reads as at most about 9 per hour, never a bare zero.
+
 ## Schemas
 
 Every time is an integer count of microseconds from clip start, named `t_us`, `t0_us` and
