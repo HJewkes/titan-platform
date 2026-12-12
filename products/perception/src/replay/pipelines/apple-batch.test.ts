@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { PacedFrame, ReplayEventKind } from "@titan-design/media-replay";
 import { describe, expect, it } from "vitest";
+import { defaultBenchDir, paramsRow } from "../../bench/rules.js";
 import { appleText, loadAppleBatch, type AppleBatchDeps } from "./apple-batch.js";
-import type { SileroSegments, SttContext } from "./stt-common.js";
+import { segmenterOptions, type SileroSegments, type SttContext } from "./stt-common.js";
 import type { RunProgram } from "./whisper-cli.js";
 
 const ctx: SttContext = { modelDir: "/nonexistent", models: { diskFloorGiB: 20, models: [] }, terms: [] };
@@ -67,5 +68,16 @@ describe("appleText", () => {
   it("rejects output without a words list instead of reading it as an empty transcript", () => {
     expect(() => appleText(JSON.stringify({ recogniser: "apple-speechtranscriber" }))).toThrow(/no words list/);
     expect(appleText(toolJson())).toBe("");
+  });
+});
+
+describe("the apple-batch params row", () => {
+  it("segments with the same Silero row as the whisper rows, so finalisation latencies compare", () => {
+    const rules = join(defaultBenchDir(), "pipelines.json");
+    const apple = paramsRow(rules, "apple-batch", "apple-batch").params.segmenter;
+    const whisper = paramsRow(rules, "whisper-server-small", "whisper-server").params.segmenter;
+
+    expect(segmenterOptions(apple)).toEqual(segmenterOptions(whisper));
+    expect(segmenterOptions(apple)).toHaveProperty("hangoverMs");
   });
 });

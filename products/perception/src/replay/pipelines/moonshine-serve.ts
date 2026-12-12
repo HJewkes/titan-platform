@@ -2,14 +2,19 @@
 import { readFile } from "node:fs/promises";
 import type { MessagePort } from "node:worker_threads";
 import { Transcriber } from "@moonshine-ai/moonshine-wasm";
-import { isMoonshineInit, MOONSHINE_LOADED, moonshineDecoder } from "./moonshine.js";
+import { isMoonshineInit, MOONSHINE_LOADED, moonshineDecoder, type MoonshineInit } from "./moonshine.js";
 import type { FromWorker, ToWorker } from "./sherpa-stt.js";
 
-/** Loads the model from its files (no network: speaker ids stay off), flags the load, then decodes what the port sends. */
+/** The transcriber from the model's files, in memory; speaker ids stay off, so nothing is fetched. */
+export async function loadTranscriber(init: Pick<MoonshineInit, "files" | "arch">): Promise<Transcriber> {
+  const files = new Map(await Promise.all(init.files.map(async ([name, path]) => [name, new Uint8Array(await readFile(path))] as const)));
+  return Transcriber.load({ files, modelArch: init.arch });
+}
+
+/** Loads the model, flags the load, then decodes what the port sends. */
 export async function serveMoonshine(port: MessagePort, init: unknown): Promise<void> {
   if (!isMoonshineInit(init)) throw new Error("moonshine worker started without its init data");
-  const files = new Map(await Promise.all(init.files.map(async ([name, path]) => [name, new Uint8Array(await readFile(path))] as const)));
-  const transcriber = await Transcriber.load({ files, modelArch: init.arch });
+  const transcriber = await loadTranscriber(init);
   const flag = new Int32Array(init.loaded);
   Atomics.store(flag, 0, MOONSHINE_LOADED);
   Atomics.notify(flag, 0);

@@ -203,7 +203,7 @@ titan-perception replay run --set gen-turns --pipeline smart-turn --params smart
 
 ### STT pipelines
 
-Both read their model paths from `bench/models.json` under `$PERCEPTION_MODEL_DIR`, and their
+They read their model paths from `bench/models.json` under `$PERCEPTION_MODEL_DIR`, and their
 terms from `corpus/spec/terms.json`. Every row that segments uses the same Silero v6.3 segmenter
 row (the ported segmenter's defaults), so finalisation latencies compare across engines; a test
 holds the rows to that.
@@ -212,6 +212,8 @@ holds the rows to that.
 | --- | --- | --- |
 | `sherpa-stt` | `sherpa-560`, `sherpa-160`, `sherpa-560-hotwords`, `sherpa-560-segmenter` | Nemotron streaming transducer over `sherpa-onnx-node`, fed every 20 ms frame in a worker thread so decoding never delays frame pacing. A `partial` on each text change; a `final` on sherpa's endpoint rule, or (row `-segmenter`) on each Silero segment close, and at clip end. Hotwords are the terms' aliases, under modified beam search, with a BPE vocabulary derived from the archive's tokens. |
 | `whisper-server` | `whisper-server-small`, `whisper-server-small-prompt`, `whisper-cli-small` | Silero segments, each sent as WAV to one warm `whisper-server` child per run (`/inference`), or to a `whisper-cli` process per segment (the cold path). A `final` per segment; the prompt row sends the terms list as Whisper's initial prompt. The server's CPU comes from `ps`, a lifetime average on Linux. |
+| `apple-batch` | `apple-batch` | macOS only; refused on any other platform before anything loads. Silero segments, each written to a scratch WAV and run through `dc-apple-transcribe transcribe en-US <wav>` (Apple SpeechTranscriber, batch, no contextual strings), one process per segment; its JSON words become one `final`. A non-zero exit, such as exit 3 when the OS speech assets are missing, becomes a `note` and no `final`. Check the assets first with `dc-apple-transcribe status en-US`, which prints `installed`. |
+| `moonshine` | `moonshine-small` | Moonshine small streaming through `@moonshine-ai/moonshine-wasm` (WASM in Node), in a worker thread. It is in the table for latency only (S5 to S7). Moonshine closes lines with its own voice detector: each change to a line's text is a `partial`, and each completed line a `final`. It emits no `endpoint`. The model is seven files, each pinned in `bench/models.json` as `moonshine-small-streaming-en/<file>`; fetch each id. The WASM build runs several threads, so its CPU can go above 100%. |
 
 Every whisper row (`whisper-server`, `whisper-cli-small` and both `text-keyword` rows) runs one
 pinned whisper.cpp build, `WHISPER_CPP_BIN` in `src/replay/pipelines/whisper-cli.ts`; a row may
