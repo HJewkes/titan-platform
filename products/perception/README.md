@@ -143,6 +143,24 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   per reply and synthesis ms per audio second in the latency column), and `tts.md` with T1 to T3
   on one line.
 
+### VAD and end-of-turn pipelines
+
+Each takes its thresholds from a params row; none has code defaults. Silero sees 512-sample
+chunks, rebuffered from the 20 ms harness frames by `src/replay/pipelines/rebuffer.ts`, and logs
+each chunk's probability as a `vad` event with `attrs.p`. None of them closes a turn at the end of
+the clip, so a turn still open when the 1.5 s tail runs out is a miss.
+
+| Pipeline | Rows | Closes a turn when |
+| --- | --- | --- |
+| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default` | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
+| `silence-timer` | `silence-500`, `silence-700`, `silence-1000` | the Silero v6.3 gate has been silent for the hangover, checked at every 20 ms frame |
+| `smart-turn` | `smart-turn-200` | Smart Turn v3.2 says complete at a 200 ms stop, or 3.0 s of silence passes; each prediction is a `note` with `probability` and `inference_ms` |
+
+```sh
+titan-perception bench models fetch --id silero-vad-v6.3
+titan-perception replay run --set gen-turns --pipeline smart-turn --params smart-turn-200 --realtime --out runs/st
+```
+
 ## Imports
 
 Public datasets and pulled clips come in through `corpus import`. `corpus/spec/public.json` names
