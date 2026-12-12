@@ -59,7 +59,7 @@ Before adding code:
 | [`speech-keyword`](#cap-speech-keyword) | 1 | You need on-device keyword spotting on 16 kHz float audio (`keywordSpotter` takes plain phrases, tokenises them with the model's own SentencePiece model and returns hits that carry the phrase), or speaker embeddings for a same-speaker check (`speakerEmbedder`, `cosine`, `enrol`). |
 | [`speech-stt`](#cap-speech-stt) | 1 | You compare a script with what a recogniser heard, or port Python that calls `difflib`: a CPython-parity `SequenceMatcher` and `roundHalfEven` (Python's `round`), `align` to time script words from a transcript, `diff` and `normalize` to score a take, the `Word` and `Transcript` schemas, and a pure TS `resample` (24 kHz to 16 kHz without ffmpeg). |
 | [`speech-tts`](#cap-speech-tts) | 1 | You need speech audio and the engine must differ per deployment: an in-process model, a GPU box behind a command or ssh, or a hosted HTTP API. |
-| [`speech-vad`](#cap-speech-vad) | 1 | You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath })`, recurrent state carried between frames, `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). |
+| [`speech-vad`](#cap-speech-vad) | 1 | You need a per-frame speech probability from Silero VAD v4 or v6.3 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath, version })`, `version: "v6"` for the v6.3 graph; recurrent state, and for v6.3 the 64-sample audio context, carried between frames; `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). |
 | [`test-timing`](#cap-test-timing) | 1 | You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). |
 | [`text-ingest`](#cap-text-ingest) | 1 | You need to clean a transcript before indexing it (drop um, uh, you know, immediate repeats, caller-supplied sponsor segments and near-duplicate paragraphs) and still point every surviving byte at its original position in the source. |
 | [`turn-detect`](#cap-turn-detect) | 1 | You need to decide from audio alone whether a speaker has finished their turn: `smartTurn({ modelPath })` loads the Smart Turn v3 ONNX classifier once, and `predict(samples16k)` scores the last 8 s of 16 kHz audio to `{ probability, complete }`, with the Whisper log-mel front end built in TypeScript over transformers.js and onnxruntime-node as optional peers. |
@@ -965,11 +965,11 @@ Key exports:
 
 ### `speech-vad`
 
-Tier 1, private, `packages/speech-vad`. Silero v4 voice activity session and a hysteresis speech segmenter over its per-frame probabilities
+Tier 1, private, `packages/speech-vad`. Silero v4 and v6.3 voice activity sessions and a hysteresis speech segmenter over its per-frame probabilities
 
 **Use this when:**
 
-You need a per-frame speech probability from Silero VAD v4 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath })`, recurrent state carried between frames, `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). The caller fetches the model. For transcription use `speech-stt`; for scoring a VAD run against labelled turns use `media-replay`.
+You need a per-frame speech probability from Silero VAD v4 or v6.3 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath, version })`, `version: "v6"` for the v6.3 graph; recurrent state, and for v6.3 the 64-sample audio context, carried between frames; `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). The caller fetches the model. For transcription use `speech-stt`; for scoring a VAD run against labelled turns use `media-replay`.
 
 Key exports:
 

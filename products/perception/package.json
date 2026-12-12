@@ -40,10 +40,12 @@
     "@titan-design/app-paths": "workspace:^",
     "@titan-design/media-replay": "workspace:^",
     "@titan-design/speech-g2p": "workspace:^",
+    "@titan-design/speech-keyword": "workspace:^",
     "@titan-design/speech-stt": "workspace:^",
     "@titan-design/speech-tts": "workspace:^",
     "@titan-design/speech-vad": "workspace:^",
     "@titan-design/speech-vet": "workspace:^",
+    "@titan-design/turn-detect": "workspace:^",
     "commander": "^14.0.3",
     "sherpa-onnx-node": "2.0.4",
     "zod": "^4.4.3"

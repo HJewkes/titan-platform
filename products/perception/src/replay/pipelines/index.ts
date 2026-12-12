@@ -1,9 +1,20 @@
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
+import { smartTurn, type TurnDetector } from "@titan-design/turn-detect";
+import { clipSamples } from "../../bench/speaker.js";
+import { modelDir } from "../../bench/models.js";
+import { readManifest } from "../../corpus/manifest.js";
+import { corpusRoot, defaultManifestPath } from "../../paths.js";
+import { loadAlwaysListening, type EnrolClips } from "./always-listening.js";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
+import { loadKws } from "./kws.js";
 import { loadSherpaStt } from "./sherpa-stt.js";
+import { parseSilenceTimerParams, silenceTimer } from "./silence-timer.js";
+import { benchModelPath, benchSileroVad, parseSileroParams, sileroPipeline } from "./silero.js";
+import { parseSmartTurnParams, smartTurnPipeline } from "./smart-turn.js";
 import { sttContext } from "./stt-common.js";
+import { loadTextKeyword } from "./text-keyword.js";
 import { loadWhisper } from "./whisper-server.js";
 
 export interface PipelineOptions {
@@ -29,6 +40,17 @@ function energyParams(params: PipelineOptions["params"] = {}): EnergyEndpointerO
   return { ...(typeof thresholdDbfs === "number" ? { thresholdDbfs } : {}), ...(typeof silenceUs === "number" ? { silenceUs } : {}) };
 }
 
+/** Enrolment clips come from the product's own manifest and the corpus root in the environment. */
+const enrolFromCorpus: EnrolClips = async (ids) => {
+  const clips = readManifest(defaultManifestPath()).clips;
+  const read = clipSamples(corpusRoot({ env: process.env }));
+  return Promise.all(ids.map((id) => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) throw new Error(`no enrolment clip ${id} in the manifest`);
+    return read(clip);
+  }));
+};
+
 const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = {
   "energy-endpointer": (options) => ({ create: energyEndpointer(energyParams(options.params)), dispose: noDispose }),
   "batch-whisper": (options) => {
@@ -38,6 +60,24 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
       ...(options.modelCache === undefined ? {} : { cacheDir: options.modelCache }),
     });
     return { create: batchWhisper(stt), dispose: () => stt.dispose() };
+  },
+  "always-listening": (options) => loadAlwaysListening(options.params, modelDir(process.env), enrolFromCorpus),
+  kws: (options) => loadKws(options.params, modelDir(process.env)),
+  "text-keyword": (options) => loadTextKeyword(options.params, modelDir(process.env)),
+  "silence-timer": (options) => {
+    const params = parseSilenceTimerParams(options.params);
+    return { create: silenceTimer(benchSileroVad("v6.3"), params), dispose: noDispose };
+  },
+  silero: (options) => {
+    const params = parseSileroParams(options.params);
+    return { create: sileroPipeline(benchSileroVad(params.version), params), dispose: noDispose };
+  },
+  "smart-turn": (options) => {
+    const params = parseSmartTurnParams(options.params);
+    const modelPath = benchModelPath("smart-turn-v3.2-cpu");
+    let detector: Promise<TurnDetector> | undefined;
+    const deps = { vad: benchSileroVad("v6.3"), detector: () => (detector ??= smartTurn({ modelPath, threshold: params.threshold })) };
+    return { create: smartTurnPipeline(deps, params), dispose: noDispose };
   },
   "sherpa-stt": (options) => loadSherpaStt(options.params ?? {}, sttContext(process.env)),
   "whisper-server": (options) => loadWhisper(options.params ?? {}, sttContext(process.env)),

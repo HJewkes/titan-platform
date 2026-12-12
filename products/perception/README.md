@@ -102,10 +102,14 @@ of the results-table measurements.
 | `models.json` | one row per model: URL (with how it was confirmed), sha256, bytes, licence as read, hosts, and either a file name or an archive's top directory; `diskFloorGiB` (default 20) |
 | `pipelines.json` | named parameter rows: the pipeline, a free-form label (phrase gate, threshold, "always listening") and the parameters it reads; optional scoring settings (`vadThreshold`, `keywordWindowUs`) |
 | `table.json` | measurement names, matched to a run by pipeline, set and (when given) params row |
+| `keywords.json` | wake phrase lists: one row per phrase and one for all four; list order is the text match's order |
+| `speaker.json` | speaker check rows: model, enrolment sets and speakers, enrolment size, impostor sets, acceptance, clip cap per speaker |
+| `replies.json` | `bench tts` input: 20 synthetic replies, the token rate (50 per second), the warm-up count (3), and the spoken reading of each code identifier, written as `corpus/spec/terms.json` writes them |
 
 ```sh
 titan-perception bench models fetch --id smart-turn-v3.2-cpu
 titan-perception replay run --set gen-turns --pipeline energy-endpointer --params energy-700 --sample-resources --out runs/e1
+titan-perception bench tts --engine sherpa-kokoro --threads 4 --out runs/t-sherpa
 titan-perception bench table --runs runs/e1 runs/k1 --out results.md
 ```
 
@@ -124,9 +128,61 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   noise bed, counts as all non-speech), keyword hits and false accepts per hour with a 95% upper
   bound, CPU, RSS and cold load. A run with wakes, keyword labels or a `keywordWindowUs` scores
   keywords on every clip, so clips with no wake still count their hours.
+- **Keyword pipelines.** `kws` runs the sherpa keyword spotter over every frame and emits a `wake`
+  naming the phrase (params: a `keywords.json` row, `threshold`, `score`). `text-keyword` is the
+  baseline listener's method as a comparison: Silero v4 segmenter, one `whisper-cli` tiny.en process per
+  utterance, then its whole-word text match (`whisperCli` and `whisperModel` are paths inside the
+  model directory). `always-listening` wakes on every Silero utterance with no phrase gate; with a
+  `speaker` param it embeds each utterance and wakes only above the enrolment threshold, logging a
+  rejected one as a `note`. Its enrolment clips are read from this product's manifest and
+  `$PERCEPTION_CORPUS_DIR`. A keyword label's `t_us` is the phrase start, so each row sets
+  `keywordWindowUs` to cover the phrase plus the pipeline's delay (2 s for `kws`, 15 s for the
+  utterance-level pipelines).
+- **bench speaker** enrols each speaker from the first N clips by id (default 5), holds the rest
+  out, sets the threshold where held-out acceptance is 95% (never on enrolment clips) and reports
+  the share of other speakers' clips rejected there, plus the equal error rate. Generated-only,
+  human-only and cross rows are separate. AMI rows: not measured, set not built.
+
+```sh
+titan-perception replay run --set gen-keyword --pipeline kws --params kws-hey-coach-t25
+titan-perception replay run --set ls-dev-full --pipeline always-listening --params always-listening-v6
+titan-perception bench speaker --row human-wespeaker --out runs/p1
+```
+
 - **bench table** writes one row per run, set and origin, so generated and human clips are never
   pooled. Each row names its clips file, the git sha, the manifest sha256, the machine class and
   the host role from `$PERCEPTION_HOST_ROLE` (`mac` or `server`; never the hostname).
+- **bench tts --engine <kokoro|sherpa-kokoro|pocket>** feeds each reply one word at a time at the
+  rule file's rate, hands each sentence to the engine as its last word arrives, and speaks the
+  sentences one after another. Per reply: first token to first audio available (the sherpa engines'
+  first streamed chunk; `synthesize` resolving for speech-tts Kokoro), underruns at real-time
+  playback from the first sentence being ready, and RTF; once per run, the cold load (engine load
+  through a one-word sentence). Warm-up replies are spoken and dropped. A reply with a word the
+  engine has no reading for fails and is named: misaki's G2P decides for speech-tts Kokoro,
+  `lexicon-us-en.txt` for sherpa Kokoro (which otherwise skips the word silently); Pocket reads any
+  text. `kokoro` runs on the speech runtime's device; the sherpa engines run on the CPU with
+  `--threads`. The run directory gets `report.json` and `clips.txt` for `bench table` (sets
+  `replies-first-audio`, `replies-underrun` and `replies-rtf`, carrying first-audio ms, underrun ms
+  per reply and synthesis ms per audio second in the latency column), and `tts.md` with T1 to T3
+  on one line.
+
+### VAD and end-of-turn pipelines
+
+Each takes its thresholds from a params row; none has code defaults. Silero sees 512-sample
+chunks, rebuffered from the 20 ms harness frames by `src/replay/pipelines/rebuffer.ts`, and logs
+each chunk's probability as a `vad` event with `attrs.p`. None of them closes a turn at the end of
+the clip, so a turn still open when the 1.5 s tail runs out is a miss.
+
+| Pipeline | Rows | Closes a turn when |
+| --- | --- | --- |
+| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default` | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
+| `silence-timer` | `silence-500`, `silence-700`, `silence-1000` | the Silero v6.3 gate has been silent for the hangover, checked at every 20 ms frame |
+| `smart-turn` | `smart-turn-200` | Smart Turn v3.2 says complete at a 200 ms stop, or 3.0 s of silence passes; each prediction is a `note` with `probability` and `inference_ms` |
+
+```sh
+titan-perception bench models fetch --id silero-vad-v6.3
+titan-perception replay run --set gen-turns --pipeline smart-turn --params smart-turn-200 --realtime --out runs/st
+```
 
 ### STT pipelines
 
