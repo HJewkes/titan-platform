@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import type { MessagePort } from "node:worker_threads";
 import { Transcriber } from "@moonshine-ai/moonshine-wasm";
+import type { Emit } from "@titan-design/media-replay";
 import { isMoonshineInit, MOONSHINE_LOADED, moonshineDecoder, type MoonshineInit } from "./moonshine.js";
 import type { FromWorker, ToWorker } from "./sherpa-stt.js";
 
@@ -20,8 +21,9 @@ export async function serveMoonshine(port: MessagePort, init: unknown): Promise<
   Atomics.notify(flag, 0);
   const send = (message: FromWorker) => port.postMessage(message);
   let decoder: ReturnType<typeof moonshineDecoder> | undefined;
+  const emit: Emit = (kind, attrs) => send({ type: "emit", kind, ...(attrs ? { attrs } : {}) });
   port.on("message", (message: ToWorker) => {
-    if (message.type === "open") decoder = moonshineDecoder(transcriber.createStream({ updateInterval: init.updateInterval }), (kind, attrs) => send({ type: "emit", kind, ...(attrs ? { attrs } : {}) }));
+    if (message.type === "open") decoder = moonshineDecoder(transcriber.createStream({ updateInterval: init.updateInterval }), emit);
     else if (message.type === "audio") decoder?.audio(message.samples, message.sampleRate);
     else {
       decoder?.finish();

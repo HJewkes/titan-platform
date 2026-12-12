@@ -59,7 +59,7 @@ describe("apple-batch", () => {
     const { kinds, attrs } = await replayOneSegment(run);
 
     expect(kinds).toEqual(["endpoint", "note"]);
-    expect(String((attrs[1] as { error: unknown }).error)).toContain("exit 3");
+    expect(attrs[1]).toEqual({ error: expect.stringContaining("exit 3") });
     expect(files.map((f) => existsSync(dirname(f)))).toEqual([false]);
   });
 });
