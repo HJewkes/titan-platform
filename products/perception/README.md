@@ -145,8 +145,12 @@ titan-perception bench table --runs runs/e1 runs/k1 --out results.md
   utterance from the pinned whisper.cpp build (see STT pipelines), then its whole-word text match
   (`whisperModel` is a file in the model directory). `always-listening` wakes on every Silero utterance with no phrase gate; with a
   `speaker` param it embeds each utterance and wakes only above the enrolment threshold, logging a
-  rejected one as a `note`. Its enrolment clips are read from this product's manifest and
-  `$PERCEPTION_CORPUS_DIR`. A keyword label's `t_us` is the phrase start, so each row sets
+  rejected one as a `note`. The gate takes a fixed `threshold`, or a `calibrate` block that sets it at
+  `acceptance` (default 95%) of the enrolled voice's labelled speech in the clips under `prefixes`;
+  each decision logs `speaker_cos` and `speaker_threshold`. `replay run` leaves out every enrolment
+  and calibration clip, so a calibrated row is never scored on what it learned from, and the same
+  row run on `ls-dev-full` counts false accepts at the same threshold. Its enrolment and calibration
+  clips are read from this product's manifest and `$PERCEPTION_CORPUS_DIR`. A keyword label's `t_us` is the phrase start, so each row sets
   `keywordWindowUs` to cover the phrase plus the pipeline's delay (2 s for `kws`, 15 s for the
   utterance-level pipelines).
 - **bench speaker** enrols each speaker from the first N clips by id (default 5), holds the rest
@@ -181,6 +185,11 @@ titan-perception bench speaker --row human-wespeaker --out runs/p1
   per engine on set `replies`, with its own TTS columns: replies failed out of n, first audio
   p50/p90 ms, RTF p50/p90, underruns as count and total ms, plus CPU, RSS and cold load), and
   `tts.md` with T1 to T3 on one line.
+- **sherpa-kokoro is dropped from the TTS candidate list.** It failed 10 of 20 bench replies with
+  "cannot read" on plain inflected words (returns, deletes, handles, retries, explains, sentences,
+  results, errors, awaited, vec). The engine code stays and `bench tts --engine sherpa-kokoro`
+  still runs; `table.json` marks its T1 to T3 rows `dropped` with that reason, and `bench table`
+  prints it beside the measurement.
 
 ### VAD and end-of-turn pipelines
 
@@ -192,7 +201,7 @@ tail so its 3.0 s fallback can fire.
 
 | Pipeline | Rows | Closes a turn when |
 | --- | --- | --- |
-| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default` | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
+| `silero` | `silero-v4-default` (the current listener), `silero-v6.3-default`, `silero-v6.3-tuned` (threshold chosen on gen-noise; the scorer reads each chunk's probability at the row's `vadThreshold`, so the exit threshold and hangover do not move V1 or V2) | the ported segmenter's hangover, counted in 32 ms chunks, ends an utterance |
 | `silence-timer` | `silence-500`, `silence-700`, `silence-1000` | the Silero v6.3 gate has been silent for the hangover, checked at every 20 ms frame |
 | `smart-turn` | `smart-turn-200` | Smart Turn v3.2 says complete at a 200 ms stop, or 3.0 s of silence passes; each prediction is a `note` with `probability` and `inference_ms` |
 
@@ -211,7 +220,7 @@ holds the rows to that.
 | Pipeline | Rows | What it does |
 | --- | --- | --- |
 | `sherpa-stt` | `sherpa-560`, `sherpa-160`, `sherpa-560-hotwords`, `sherpa-560-segmenter` | Nemotron streaming transducer over `sherpa-onnx-node`, fed every 20 ms frame in a worker thread so decoding never delays frame pacing. A `partial` on each text change; a `final` on sherpa's endpoint rule, or (row `-segmenter`) on each Silero segment close, and at clip end. Hotwords are the terms' aliases, under modified beam search, with a BPE vocabulary derived from the archive's tokens. |
-| `whisper-server` | `whisper-server-small`, `whisper-server-small-prompt`, `whisper-cli-small` | Silero segments, each sent as WAV to one warm `whisper-server` child per run (`/inference`), or to a `whisper-cli` process per segment (the cold path). A `final` per segment; the prompt row sends the terms list as Whisper's initial prompt. The server's CPU comes from `ps`, a lifetime average on Linux. |
+| `whisper-server` | `whisper-server-small`, `whisper-server-small-prompt`, `whisper-server-small-prompt-nofallback`, `whisper-cli-small` | Silero segments, each sent as WAV to one warm `whisper-server` child per run (`/inference`), or to a `whisper-cli` process per segment (the cold path). A `final` per segment; the prompt row sends the terms list as Whisper's initial prompt. `temperatureInc` sets whisper.cpp's temperature fallback step (`temperature_inc`, or `--temperature-inc` for the CLI); 0 turns fallback off, which removes the prompt row's latency tail on short mid-phrase segments. The server's CPU comes from `ps`, a lifetime average on Linux. |
 | `apple-batch` | `apple-batch` | macOS only; refused on any other platform before anything loads. Silero segments, each written to a scratch WAV and run through `dc-apple-transcribe transcribe en-US <wav>` (Apple SpeechTranscriber, batch, no contextual strings), one process per segment; its JSON words become one `final`. A non-zero exit, such as exit 3 when the OS speech assets are missing, becomes a `note` and no `final`. Check the assets first with `dc-apple-transcribe status en-US`, which prints `installed`. |
 | `moonshine` | `moonshine-small` | Moonshine small streaming through `@moonshine-ai/moonshine-wasm` (WASM in Node), in a worker thread. It is in the table for latency only (S5 to S7). Moonshine closes lines with its own voice detector: each change to a line's text is a `partial`, and each completed line a `final`. It emits no `endpoint`. The model is seven files, each pinned in `bench/models.json` as `moonshine-small-streaming-en/<file>`; fetch each id. The WASM build runs several threads, so its CPU can go above 100%. |
 

@@ -1,11 +1,11 @@
-import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
+import type { Clip, Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { whisperStt } from "@titan-design/speech-stt";
 import { smartTurn, type TurnDetector } from "@titan-design/turn-detect";
 import { clipSamples } from "../../bench/speaker.js";
 import { modelDir } from "../../bench/models.js";
 import { readManifest } from "../../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath } from "../../paths.js";
-import { loadAlwaysListening, type EnrolClips } from "./always-listening.js";
+import { loadAlwaysListening, speechSpan, type GateClips } from "./always-listening.js";
 import { loadAppleBatch } from "./apple-batch.js";
 import { batchWhisper } from "./batch-whisper.js";
 import { energyEndpointer, type EnergyEndpointerOptions } from "./energy-endpointer.js";
@@ -33,6 +33,8 @@ export interface LoadedPipeline {
   dispose: () => Promise<void>;
   /** Sidecar processes whose CPU and RSS the resource sampler reads. */
   childPids?: () => readonly number[];
+  /** Clips the pipeline learns from (enrolment, calibration); `replay run` leaves them out, so none is scored. */
+  reserves?: (clip: Clip) => boolean;
 }
 
 const noDispose = (): Promise<void> => Promise.resolve();
@@ -42,15 +44,23 @@ function energyParams(params: PipelineOptions["params"] = {}): EnergyEndpointerO
   return { ...(typeof thresholdDbfs === "number" ? { thresholdDbfs } : {}), ...(typeof silenceUs === "number" ? { silenceUs } : {}) };
 }
 
-/** Enrolment clips come from the product's own manifest and the corpus root in the environment. */
-const enrolFromCorpus: EnrolClips = async (ids) => {
-  const clips = readManifest(defaultManifestPath()).clips;
-  const read = clipSamples(corpusRoot({ env: process.env }));
-  return Promise.all(ids.map((id) => {
-    const clip = clips.find((c) => c.id === id);
-    if (!clip) throw new Error(`no enrolment clip ${id} in the manifest`);
-    return read(clip);
-  }));
+/** Enrolment and calibration clips come from the product's own manifest and the corpus root in the environment. */
+const gateClipsFromCorpus: GateClips = {
+  byId: async (ids) => {
+    const clips = readManifest(defaultManifestPath()).clips;
+    const read = clipSamples(corpusRoot({ env: process.env }));
+    return Promise.all(ids.map((id) => {
+      const clip = clips.find((c) => c.id === id);
+      if (!clip) throw new Error(`no enrolment clip ${id} in the manifest`);
+      return read(clip);
+    }));
+  },
+  speech: async (select, preRollUs) => {
+    const chosen = readManifest(defaultManifestPath()).clips.filter(select);
+    if (chosen.length === 0) throw new Error("the speaker calibration selects no clip in the manifest");
+    const read = clipSamples(corpusRoot({ env: process.env }));
+    return Promise.all(chosen.map(async (clip) => speechSpan(await read(clip), clip.labels.turns ?? [], preRollUs)));
+  },
 };
 
 const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = {
@@ -63,7 +73,7 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
     });
     return { create: batchWhisper(stt), dispose: () => stt.dispose() };
   },
-  "always-listening": (options) => loadAlwaysListening(options.params, modelDir(process.env), enrolFromCorpus),
+  "always-listening": (options) => loadAlwaysListening(options.params, modelDir(process.env), gateClipsFromCorpus),
   kws: (options) => loadKws(options.params, modelDir(process.env)),
   "text-keyword": (options) => loadTextKeyword(options.params, modelDir(process.env)),
   "silence-timer": (options) => {

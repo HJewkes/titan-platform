@@ -168,6 +168,15 @@ async function sampledReplay(replay: () => Promise<ReplayEvent[]>, stop: (() => 
   return { log, notes: stop ? await stop() : [] };
 }
 
+/** Leaves out the clips the pipeline learns from, so a calibrated row is never scored on its own calibration. */
+function unreserved(clips: readonly Clip[], pipeline: LoadedPipeline, deps: ReplayCliDeps): readonly Clip[] {
+  const { reserves } = pipeline;
+  if (!reserves) return clips;
+  const kept = clips.filter((clip) => !reserves(clip));
+  if (kept.length < clips.length) deps.write(`left out ${clips.length - kept.length} clips the pipeline enrols or calibrates on`);
+  return kept;
+}
+
 /** With `--sample-resources`, the cold load and a CPU and RSS reading every 500 ms go into the log as notes. */
 async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: ReplayCliDeps): Promise<Replayed> {
   const row = loadParams(opts);
@@ -175,8 +184,9 @@ async function replayWith(opts: RunOptions, clips: readonly Clip[], deps: Replay
   const loadStart = process.hrtime.bigint();
   const pipeline = deps.pipeline(opts.pipeline, options);
   const loaded = loadNote(loadStart, process.hrtime.bigint());
+  const scored = unreserved(clips, pipeline, deps);
   const stop = opts.sampleResources ? startSampling(resourceSampler((deps.probe ?? processProbe)(pipeline.childPids))) : undefined;
-  const { log, notes } = await sampledReplay(() => replayAll(opts, clips, pipeline, { row, deps }), stop);
+  const { log, notes } = await sampledReplay(() => replayAll(opts, scored, pipeline, { row, deps }), stop);
   const events = stop ? attachToClips(log, [loaded, ...notes]) : log;
   return { events, ...(row ? { row } : {}) };
 }

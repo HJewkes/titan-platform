@@ -92,7 +92,7 @@ function measurement(rule: TableRule, report: RunReportFile, set: string): strin
   const matches = rule.rows.filter((t) => t.pipeline === report.pipeline && t.sets.includes(set) && (t.params === undefined || t.params === report.params?.id));
   const specific = matches.filter((t) => t.params !== undefined);
   const chosen = specific.length > 0 ? specific : matches;
-  return chosen.length > 0 ? chosen.map((t) => `${t.id} ${t.measurement}`).join("; ") : "-";
+  return chosen.length > 0 ? chosen.map((t) => `${t.id} ${t.measurement}${t.dropped ? ` (dropped: ${t.dropped})` : ""}`).join("; ") : "-";
 }
 
 interface Line {

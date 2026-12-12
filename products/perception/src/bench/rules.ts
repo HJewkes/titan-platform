@@ -50,6 +50,8 @@ const TableRow = z.object({
   /** A pipelines.json row id; unset matches a run with any or no params row. */
   params: z.string().optional(),
   sets: z.array(z.string()).min(1),
+  /** Why the engine left the candidate list; its runs still print, under this reason. */
+  dropped: z.string().min(1).optional(),
 });
 
 export const TableRule = z.object({ rows: z.array(TableRow) });

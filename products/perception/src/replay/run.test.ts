@@ -190,6 +190,31 @@ describe("titan-perception replay", () => {
   });
 });
 
+describe("replay run with a pipeline that reserves clips", () => {
+  it("never replays or scores a clip the pipeline calibrates on", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-reserved-"));
+    const clip = (id: string) => syntheticClip({ id, set: "gen-keyword", durationUs: 1_000_000, labels: { events: [] } });
+    const clips = [clip("gen-keyword/k01/calibration"), clip("gen-keyword/k05/scored")];
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, clips }));
+    const seen: string[] = [];
+    const reserving = {
+      create: (emit: Emit) => ({ push: () => undefined, flush: () => emit("wake", {}) }),
+      dispose: () => Promise.resolve(),
+      reserves: (c: Clip) => c.id.startsWith("gen-keyword/k01/"),
+    };
+    const deps = { ...cliDeps(new Map(clips.map((c) => [c.id, new Float32Array(RATE)])), seen), pipeline: () => reserving };
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+    const args = ["replay", "run", "--set", "gen-keyword", "--pipeline", "always-listening", "--manifest", join(dir, "manifest.json"), "--out", join(dir, "run")];
+
+    try {
+      expect(await runCli(args, deps.write, deps.write, corpus, deps)).toBe(0);
+      expect(readFileSync(join(dir, "run", "clips.txt"), "utf8")).toBe("gen-keyword/k05/scored\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("pipeline turn roles", () => {
   it("names the turn roles of every pipeline, with only smart-turn a classifier", () => {
     const roles = pipelineNames().map((name) => [name, turnRoles(name)] as const);

@@ -50,7 +50,10 @@ export interface WhisperCliOptions {
   model: string;
   threads: number;
   prompt?: string;
+  temperatureInc?: number;
 }
+
+const temperatureArgs = (inc: number | undefined): string[] => (inc === undefined ? [] : ["--temperature-inc", String(inc)]);
 
 /**
  * One `whisper-cli` process per segment: the model loads every time, as the current listener pays.
@@ -62,7 +65,8 @@ export function cliTranscriber(cli: WhisperCliOptions, run: RunProgram, live: Se
     try {
       const file = join(scratch, "segment.wav");
       await writeFile(file, wav);
-      const args = ["-m", cli.model, "-f", file, "-t", String(cli.threads), "-l", "en", "-nt", "-np", ...(cli.prompt === undefined ? [] : ["--prompt", cli.prompt])];
+      const decode = [...(cli.prompt === undefined ? [] : ["--prompt", cli.prompt]), ...temperatureArgs(cli.temperatureInc)];
+      const args = ["-m", cli.model, "-f", file, "-t", String(cli.threads), "-l", "en", "-nt", "-np", ...decode];
       return (await run(cli.exe, args, live)).replace(/\s+/g, " ").trim();
     } finally {
       await rm(scratch, { recursive: true, force: true });

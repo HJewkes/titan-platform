@@ -44,13 +44,25 @@ describe("whisper-server transcriber", () => {
     open = fake.server;
     const wav = wavBytes(new Int16Array(160));
 
-    const prompted = await serverTranscriber(fake.url, TERMS_PROMPT)(wav);
-    await serverTranscriber(fake.url, undefined)(wav);
+    const prompted = await serverTranscriber(fake.url, { prompt: TERMS_PROMPT })(wav);
+    await serverTranscriber(fake.url, {})(wav);
 
     expect(prompted).toBe("turn the lamp on");
     expect(fake.forms[0]?.get("prompt")).toBe(TERMS_PROMPT);
     expect(fake.forms[1]?.has("prompt")).toBe(false);
     expect(fake.forms[1]?.get("file")).toBeInstanceOf(Blob);
+  });
+
+  it("turns temperature fallback off on a row that sets temperatureInc 0, and leaves the server default otherwise", async () => {
+    const fake = await fakeServer();
+    open = fake.server;
+    const wav = wavBytes(new Int16Array(160));
+
+    await serverTranscriber(fake.url, { prompt: TERMS_PROMPT, temperatureInc: 0 })(wav);
+    await serverTranscriber(fake.url, { prompt: TERMS_PROMPT })(wav);
+
+    expect(fake.forms[0]?.get("temperature_inc")).toBe("0");
+    expect(fake.forms[1]?.has("temperature_inc")).toBe(false);
   });
 });
 
@@ -66,6 +78,18 @@ describe("whisper-cli transcriber", () => {
     expect(text).toBe("turn the lamp on");
     expect(calls[0]?.slice(-2)).toEqual(["--prompt", TERMS_PROMPT]);
     expect(calls[1]).not.toContain("--prompt");
+  });
+
+  it("passes --temperature-inc only when the row sets it", async () => {
+    const calls: (readonly string[])[] = [];
+    const run: RunProgram = (_file, args) => (calls.push(args), Promise.resolve("ok"));
+    const wav = wavBytes(new Int16Array(160));
+
+    await cliTranscriber({ exe: "whisper-cli", model: "m.bin", threads: 2, temperatureInc: 0 }, run, new Set())(wav);
+    await cliTranscriber({ exe: "whisper-cli", model: "m.bin", threads: 2 }, run, new Set())(wav);
+
+    expect(calls[0]?.slice(-2)).toEqual(["--temperature-inc", "0"]);
+    expect(calls[1]).not.toContain("--temperature-inc");
   });
 });
 

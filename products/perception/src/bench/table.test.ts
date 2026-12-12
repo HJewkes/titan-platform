@@ -61,6 +61,18 @@ describe("bench table", () => {
 
     expect(line).toMatch(/^\| E1 End-of-turn recall; E4 Signed latency \| energy-endpointer \|/);
   });
+
+  it("names a dropped engine's reason beside its measurement, and none for an engine still in the running", () => {
+    const root = mkdtempSync(join(tmpdir(), "table-"));
+    const run = writeRun(root, "run", [row("generated", 3)], ["turns/g1"]);
+    const dropped: TableRule = { rows: [{ ...RULE.rows[0]!, dropped: "fails half the replies" }] };
+
+    const [line] = bodyRows(benchTable([readRun(run)], dropped, join(root, "results.md")));
+    const [kept] = bodyRows(benchTable([readRun(run)], RULE, join(root, "results.md")));
+
+    expect(line).toMatch(/^\| E1 End-of-turn recall \(dropped: fails half the replies\) \|/);
+    expect(kept).not.toContain("dropped");
+  });
 });
 
 const NONE = { n: 0, p10: undefined, p50: undefined, p90: undefined, p95: undefined };

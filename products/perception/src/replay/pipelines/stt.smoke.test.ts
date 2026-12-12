@@ -47,8 +47,8 @@ describe.skipIf(!modelDir)("STT pipelines on real models", () => {
     const server = startWhisperServer({ exe: join(modelDir, WHISPER_CPP_BIN, "whisper-server"), model: pinnedModelPath("whisper-ggml-small.en", ctx.modelDir, ctx.models), threads: 8 });
     try {
       const wav = new Uint8Array(readFileSync(join(modelDir, WHISPER_CPP_DIR, "samples", "jfk.wav")));
-      const plain = await serverTranscriber(await server.baseUrl, undefined)(wav);
-      const prompted = await serverTranscriber(await server.baseUrl, "pnpm, SQLite")(wav);
+      const plain = await serverTranscriber(await server.baseUrl, {})(wav);
+      const prompted = await serverTranscriber(await server.baseUrl, { prompt: "pnpm, SQLite" })(wav);
 
       expect(plain.toLowerCase()).toContain("ask not what your country can do for you");
       expect(prompted.toLowerCase()).toContain("ask not what your country");
