@@ -96,8 +96,9 @@ interface SpeakerResult {
   impostors: number;
   threshold: number;
   acceptance: number;
-  rejection: number;
-  eer: number;
+  /** Undefined with no impostor clip: nothing was there to reject. */
+  rejection: number | undefined;
+  eer: number | undefined;
 }
 
 export type Embed = (clip: Clip) => Promise<Float32Array>;
@@ -120,8 +121,8 @@ async function scoreTrial(trial: Trial, row: SpeakerRow, embed: Embed): Promise<
     impostors: impostors.length,
     threshold,
     acceptance: targets.filter((s) => s >= threshold).length / targets.length,
-    rejection: impostors.filter((s) => s < threshold).length / impostors.length,
-    eer: equalErrorRate(targets, impostors),
+    rejection: impostors.length === 0 ? undefined : impostors.filter((s) => s < threshold).length / impostors.length,
+    eer: impostors.length === 0 ? undefined : equalErrorRate(targets, impostors),
   };
 }
 
@@ -139,9 +140,10 @@ interface SpeakerSummary {
   row: string;
   label: string;
   speakers: SpeakerResult[];
-  /** Impostor trials rejected over all trials, each at its own speaker's threshold. */
-  rejection: number;
-  meanEer: number;
+  /** Impostor trials rejected over all trials, each at its own speaker's threshold; undefined when no speaker had any. */
+  rejection: number | undefined;
+  /** Over the speakers that had impostor clips. */
+  meanEer: number | undefined;
   impostorTrials: number;
   targetTrials: number;
 }
@@ -149,25 +151,33 @@ interface SpeakerSummary {
 export async function speakerBench(clips: readonly Clip[], row: SpeakerRow, embed: Embed): Promise<SpeakerSummary> {
   const speakers: SpeakerResult[] = [];
   for (const trial of planTrials(clips, row)) speakers.push(await scoreTrial(trial, row, embed));
-  const impostorTrials = speakers.reduce((n, s) => n + s.impostors, 0);
-  const rejected = speakers.reduce((n, s) => n + s.rejection * s.impostors, 0);
+  const measured = speakers.filter((s) => s.impostors > 0);
+  const impostorTrials = measured.reduce((n, s) => n + s.impostors, 0);
+  const rejected = measured.reduce((n, s) => n + (s.rejection ?? 0) * s.impostors, 0);
   return {
     row: row.id,
     label: row.label,
     speakers,
-    rejection: rejected / impostorTrials,
-    meanEer: speakers.reduce((n, s) => n + s.eer, 0) / speakers.length,
+    rejection: measured.length === 0 ? undefined : rejected / impostorTrials,
+    meanEer: measured.length === 0 ? undefined : measured.reduce((n, s) => n + (s.eer ?? 0), 0) / measured.length,
     impostorTrials,
     targetTrials: speakers.reduce((n, s) => n + s.targets, 0),
   };
 }
 
-const pct = (x: number): string => `${(100 * x).toFixed(1)}%`;
+const NOT_MEASURED = "not measured (0 impostor clips)";
+const pct = (x: number | undefined): string => (x === undefined ? NOT_MEASURED : `${(100 * x).toFixed(1)}%`);
 
-function speakerMarkdown(summaries: readonly SpeakerSummary[]): string {
+/** Speakers left out of the pooled figures, named so a missing impostor set is never read as perfect rejection. */
+function unmeasuredLines(summaries: readonly SpeakerSummary[]): string[] {
+  return summaries.flatMap((s) => s.speakers.filter((r) => r.impostors === 0).map((r) => `- ${s.row}, speaker ${r.speaker}: ${NOT_MEASURED}`));
+}
+
+export function speakerMarkdown(summaries: readonly SpeakerSummary[]): string {
   const head = "| Row | Speakers | Held-out targets | Impostor trials | Rejected at 95% acceptance | Mean EER |\n| --- | --- | --- | --- | --- | --- |";
   const lines = summaries.map((s) => `| ${s.row}: ${s.label} | ${s.speakers.length} | ${s.targetTrials} | ${s.impostorTrials} | ${pct(s.rejection)} | ${pct(s.meanEer)} |`);
-  return [head, ...lines].join("\n");
+  const unmeasured = unmeasuredLines(summaries);
+  return [head, ...lines, ...(unmeasured.length > 0 ? ["", ...unmeasured] : [])].join("\n");
 }
 
 /** Reads a clip's audio from the corpus store; the speaker check and the always-listening gate share it. */
