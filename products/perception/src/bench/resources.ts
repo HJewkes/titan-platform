@@ -88,25 +88,41 @@ export function attachToClips(log: readonly ReplayEvent[], notes: readonly Repla
 
 const execFileAsync = promisify(execFile);
 
+/** Runs `ps` with these arguments and resolves with its stdout; tests pass a fake. */
+export type RunPs = (args: readonly string[]) => Promise<string>;
+
+const runPs: RunPs = async (args) => (await execFileAsync("ps", [...args])).stdout;
+
+/** `ps -p` exits 1 and prints nothing when none of the pids is alive. */
+const noneAlive = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && Reflect.get(error, "code") === 1 && String(Reflect.get(error, "stdout") ?? "").trim() === "";
+
 /**
  * Sidecar CPU and RSS through `ps`. Its %cpu is a lifetime average on Linux and a decaying one on
- * macOS, so it describes a run-long child, not a burst inside one interval.
+ * macOS, so it describes a run-long child, not a burst inside one interval. A sidecar that exits
+ * between listing its pid and `ps` reading it (the last reading runs after dispose) reads as none.
  */
-function psChildren(pids: () => readonly number[]): ResourceProbe["children"] {
+function psChildren(pids: () => readonly number[], run: RunPs): ResourceProbe["children"] {
   return async () => {
     const list = pids();
     if (list.length === 0) return undefined;
-    const { stdout } = await execFileAsync("ps", ["-o", "%cpu=,rss=", "-p", list.join(",")]);
+    let stdout: string;
+    try {
+      stdout = await run(["-o", "%cpu=,rss=", "-p", list.join(",")]);
+    } catch (error) {
+      if (noneAlive(error)) return undefined;
+      throw error;
+    }
     const rows = stdout.trim().split("\n").filter(Boolean).map((line) => line.trim().split(/\s+/).map(Number));
     return { cpu: rows.reduce((sum, [cpu]) => sum + (cpu ?? 0), 0), rssBytes: rows.reduce((sum, [, kib]) => sum + (kib ?? 0) * 1024, 0) };
   };
 }
 
-export function processProbe(childPids?: () => readonly number[]): ResourceProbe {
+export function processProbe(childPids?: () => readonly number[], run: RunPs = runPs): ResourceProbe {
   return {
     now: () => process.hrtime.bigint(),
     cpuUsage: () => process.cpuUsage(),
     rssBytes: () => process.memoryUsage.rss(),
-    ...(childPids ? { children: psChildren(childPids) } : {}),
+    ...(childPids ? { children: psChildren(childPids, run) } : {}),
   };
 }
