@@ -198,4 +198,9 @@ describe("pipeline turn roles", () => {
     expect(roles.filter(([, r]) => r?.classifier).map(([name]) => name)).toEqual(["smart-turn"]);
     expect(turnRoles("silence-timer")).toEqual({ endpointer: true, classifier: false });
   });
+
+  it("makes sherpa-stt an endpointer only on the Silero segmenter, the one way it emits endpoint events", () => {
+    expect(turnRoles("sherpa-stt", { endpoint: "segmenter" })?.endpointer).toBe(true);
+    expect(turnRoles("sherpa-stt", { endpoint: "sherpa" })?.endpointer).toBe(false);
+  });
 });

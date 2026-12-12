@@ -83,7 +83,7 @@ function scoreOptions(row: ParamsRow | undefined) {
 
 async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {
   const manifestPath = ctx.opts.manifest ?? defaultManifestPath();
-  const roles = turnRoles(identity.pipeline);
+  const roles = turnRoles(identity.pipeline, identity.row?.params);
   const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), { ...scoreOptions(identity.row), ...roles });
   const role = hostRole(ctx.deps.env);
   const full: RunMeta = {

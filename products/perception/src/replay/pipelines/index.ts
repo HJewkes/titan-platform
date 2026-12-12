@@ -95,21 +95,24 @@ interface TurnRoles {
 const ENDPOINTER = { endpointer: true, classifier: false };
 const NEITHER = { endpointer: false, classifier: false };
 
-const TURN_ROLES: Record<string, TurnRoles> = {
-  "energy-endpointer": ENDPOINTER,
-  "batch-whisper": ENDPOINTER,
-  "always-listening": NEITHER,
-  kws: NEITHER,
-  "text-keyword": NEITHER,
-  "silence-timer": ENDPOINTER,
-  silero: ENDPOINTER,
-  "smart-turn": { endpointer: true, classifier: true },
-  "sherpa-stt": ENDPOINTER,
-  "whisper-server": ENDPOINTER,
+type RolesOf = (params: Record<string, unknown> | undefined) => TurnRoles;
+
+const TURN_ROLES: Record<string, RolesOf> = {
+  "energy-endpointer": () => ENDPOINTER,
+  "batch-whisper": () => ENDPOINTER,
+  "always-listening": () => NEITHER,
+  kws: () => NEITHER,
+  "text-keyword": () => NEITHER,
+  "silence-timer": () => ENDPOINTER,
+  silero: () => ENDPOINTER,
+  "smart-turn": () => ({ endpointer: true, classifier: true }),
+  // Its own endpoint rule closes finals without an `endpoint` event; only the Silero segmenter emits them.
+  "sherpa-stt": (params) => (params?.endpoint === "segmenter" ? ENDPOINTER : NEITHER),
+  "whisper-server": () => ENDPOINTER,
 };
 
-/** What a named pipeline does with turn ends; `undefined` for a name this product does not run. */
-export const turnRoles = (name: string): TurnRoles | undefined => TURN_ROLES[name];
+/** What a named pipeline, run with a params row, does with turn ends; `undefined` for a name this product does not run. */
+export const turnRoles = (name: string, params?: Record<string, unknown>): TurnRoles | undefined => TURN_ROLES[name]?.(params);
 
 export function loadPipeline(name: string, options: PipelineOptions = {}): LoadedPipeline {
   const make = PIPELINES[name];
