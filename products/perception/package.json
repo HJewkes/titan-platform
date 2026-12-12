@@ -37,6 +37,7 @@
     "titan-perception": "./dist/bin.js"
   },
   "dependencies": {
+    "@moonshine-ai/moonshine-wasm": "0.1.6",
     "@titan-design/app-paths": "workspace:^",
     "@titan-design/media-replay": "workspace:^",
     "@titan-design/speech-g2p": "workspace:^",
