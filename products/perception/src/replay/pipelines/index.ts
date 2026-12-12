@@ -85,7 +85,7 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);
 
-export interface TurnRoles {
+interface TurnRoles {
   /** Closes turns, so a turn it never closed is a miss even in a run that emitted no `endpoint`. */
   endpointer: boolean;
   /** Decides complete or incomplete itself; only these have an end-of-turn classifier score. */

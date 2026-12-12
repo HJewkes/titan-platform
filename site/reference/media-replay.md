@@ -102,13 +102,20 @@ const latency = latencyStats(score.turnEnds?.latencyMs ?? []);
   `speechRecall`, `falseSpeechRate` and their frame counts, `falseOnsets` (rises outside every
   span, not frames) over `nonSpeechHours`, and `endDelayMs`: clip time from each `t1_us` to the
   first frame below threshold before the next turn.
-- `keywordScore(labelEvents, events, { windowUs, durationUs })`: a `wake` within `windowUs` of a
-  labelled `keyword` event with the same `attrs.phrase` is a hit, once per label; any other `wake`
-  is a false accept. It returns `spoken`, `hits`, `falseAccepts`, `hours` and
-  `falseAcceptsPerHour`, so a caller can bound a rate that came out as zero.
+- `keywordScore(labelEvents, events, { windowUs, durationUs, listensFor })`: a `wake` within
+  `windowUs` of a labelled `keyword` event with the same `attrs.phrase`, or naming no phrase, is a
+  hit, once per label. With `listensFor`, labels of other phrases leave `spoken`, and an unmatched
+  `wake` inside one counts in `otherPhraseWakes`; any other `wake` is a false accept. It returns
+  `spoken`, `hits`, `falseAccepts`, `otherPhraseWakes`, `hours` and `falseAcceptsPerHour`, so a
+  caller can bound a rate that came out as zero.
+- `scoreClip`'s clip-level `endpoint` outcome reads the pipeline's own classifier: the last `note`
+  with a boolean `attrs.complete` (`classifierDecisions` lists them). An `endpoint` event is no
+  decision, since a fallback timer or the appended tail silence closes every clip; a clip with no
+  decision is predicted incomplete.
 - `scoreClip` adds `transcript`, `vad` and `keyword` when their events and labels are there.
   `vadThreshold` defaults to 0.5 and `keywordWindowUs` to 1.5 s. Setting `keywordWindowUs` scores
-  `keyword` on every clip, so a clip with no wake still counts its hours.
+  `keyword` on every clip, so a clip with no wake still counts its hours; `keywordPhrases` passes
+  the pipeline's phrases to `keywordScore` as `listensFor`.
 
 ## Schemas
 
