@@ -60,19 +60,39 @@ describe("scoreSets pooling of the bench scores", () => {
 
 const eot = (n: number, endpoint: boolean) => syntheticClip({ id: `eot/${n}`, set: "eot", durationUs: 2_000_000, labels: { endpoint } });
 
-describe("scoreSets end-of-turn classifier", () => {
-  it("pools clip-level endpoint labels into accuracy with n and a 95% interval", () => {
-    // 3 complete clips of which 2 closed, 2 incomplete of which 1 closed: 3 of 5 right.
-    const clips = [eot(1, true), eot(2, true), eot(3, true), eot(4, false), eot(5, false)];
-    const closed = new Set(["eot/1", "eot/2", "eot/4"]);
-    const byClip = new Map(clips.map((c) => [c.id, closed.has(c.id) ? [event("endpoint", 1_000_000)] : []]));
+const decision = (complete: boolean, t_us: number) => event("note", t_us, { model: "smart-turn", probability: complete ? 0.9 : 0.1, complete });
+/** Tail silence closes every clip in the end, whatever the classifier said. */
+const fallback = event("endpoint", 1_900_000, { reason: "fallback" });
 
-    const [row] = scoreSets(clips, byClip, []);
+describe("scoreSets end-of-turn classifier", () => {
+  it("pools each clip's last classifier decision into accuracy with n and a 95% interval, ignoring fallback endpoints", () => {
+    // 3 complete clips of which 2 called complete, 2 incomplete of which 1 called complete: 3 of 5 right.
+    const clips = [eot(1, true), eot(2, true), eot(3, true), eot(4, false), eot(5, false)];
+    const complete = new Set(["eot/1", "eot/2", "eot/4"]);
+    const byClip = new Map(clips.map((c) => [c.id, [decision(!complete.has(c.id), 500_000), decision(complete.has(c.id), 1_000_000), fallback]]));
+
+    const [row] = scoreSets(clips, byClip, [], { classifier: true });
 
     expect(row!.endpointClassifier).toMatchObject({ n: 5, correct: 3, accuracy: 0.6, precision: 2 / 3, recall: 2 / 3 });
-    expect(row!.endpointClassifier!.accuracyLow95).toBeCloseTo(0.2307, 3);
-    expect(row!.endpointClassifier!.accuracyHigh95).toBeCloseTo(0.8824, 3);
+    expect(row!.endpointClassifier).toMatchObject({ accuracyLow95: expect.closeTo(0.2307, 3), accuracyHigh95: expect.closeTo(0.8824, 3) });
     expect(row!.endOfTurnRecall).toBeUndefined();
+  });
+
+  it("gives a pipeline with no classifier no classifier figure, however many endpoints its timer emitted", () => {
+    const clips = [eot(1, true), eot(2, false)];
+
+    const [row] = scoreSets(clips, new Map(clips.map((c) => [c.id, [fallback]])), [], { endpointer: true, classifier: false });
+
+    expect(row!.endpointClassifier).toEqual({ n: 2, notApplicable: true });
+  });
+
+  it("finds the classifier from its decisions when the log's pipeline is unknown", () => {
+    const clips = [eot(1, true), eot(2, false)];
+    const timerOnly = new Map(clips.map((c) => [c.id, [fallback]]));
+    const decided = new Map(clips.map((c) => [c.id, [decision(c.labels.endpoint === true, 1_000_000), fallback]]));
+
+    expect(scoreSets(clips, timerOnly, [])[0]!.endpointClassifier).toEqual({ n: 2, notApplicable: true });
+    expect(scoreSets(clips, decided, [])[0]!.endpointClassifier).toMatchObject({ n: 2, correct: 2 });
   });
 });
 
@@ -108,6 +128,32 @@ describe("scoreSets keyword recall per phrase", () => {
     expect(row!.keyword!.noPhrase!.perHourUpper95).toBeCloseTo(4.744, 2);
   });
 
+  it("counts a wake inside a phrase the row does not listen for apart, and divides hits by the row's own phrases", () => {
+    const own = [keywordClip("c/1", "claude"), keywordClip("c/2", "hey claude"), keywordClip("c/3", "hey coach"), keywordClip("c/4")];
+    const claude = (t_us: number) => [event("wake", t_us, { phrase: "claude" })];
+    const wakes = new Map<string, ReplayEvent[]>([["c/1", claude(1_100_000)], ["c/2", claude(1_300_000)], ["c/3", []], ["c/4", claude(1_000_000)]]);
+
+    const [row] = scoreSets(own, wakes, [], { keywordWindowUs: 2_000_000, phrases: ["claude"] });
+
+    expect(row!.keyword).toMatchObject({ spoken: 1, hits: 1, otherPhraseWakes: 1, falseAccepts: 1 });
+    expect(row!.keyword!.noPhrase).toMatchObject({ clips: 1, falseAccepts: 1 });
+  });
+
+  it("scores wakes that name no phrase, as always-listening's do, against every labelled phrase", () => {
+    const always = new Map<string, ReplayEvent[]>([
+      ["kw/1", [event("wake", 1_200_000, { mode: "always" })]],
+      ["kw/2", []],
+      ["kw/3", [event("wake", 1_100_000, { mode: "always" })]],
+      ["kw/4", [event("wake", 9_000_000, { mode: "always" })]],
+      ["kw/5", []],
+    ]);
+
+    const [row] = scoreSets(clips, always, [], { keywordWindowUs: 2_000_000 });
+
+    expect(row!.keyword).toMatchObject({ spoken: 3, hits: 2, falseAccepts: 1 });
+    expect(row!.keyword!.phrases).toEqual([{ phrase: "claude", spoken: 1, hits: 1 }, { phrase: "hey coach", spoken: 2, hits: 1 }]);
+  });
+
   it("bounds zero no-phrase false accepts above zero", () => {
     const quiet = new Map<string, ReplayEvent[]>([...byClip, ["kw/4", []]]);
 
@@ -126,6 +172,22 @@ describe("scoreSets end-of-turn recall", () => {
     const clip = syntheticClip({ id: "kw/a", set: "kw", durationUs: 1_000_000, labels: turns });
 
     const [row] = scoreSets([clip], new Map([[clip.id, [event("wake", 300_000, { phrase: "coach" })]]]), []);
+
+    expect(row!.endOfTurnRecall).toBeUndefined();
+  });
+
+  it("scores 0% recall for an endpointer pipeline that emitted no endpoint at all", () => {
+    const clip = syntheticClip({ id: "t/a", set: "t", durationUs: 1_000_000, labels: turns });
+
+    const [row] = scoreSets([clip], new Map([[clip.id, []]]), [], { endpointer: true });
+
+    expect(row!.endOfTurnRecall).toBe(0);
+  });
+
+  it("leaves turns unscored for a pipeline that is no endpointer, even if its log holds an endpoint", () => {
+    const clip = syntheticClip({ id: "t/a", set: "t", durationUs: 1_000_000, labels: turns });
+
+    const [row] = scoreSets([clip], new Map([[clip.id, [event("endpoint", 600_000)]]]), [], { endpointer: false });
 
     expect(row!.endOfTurnRecall).toBeUndefined();
   });

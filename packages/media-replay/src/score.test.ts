@@ -92,14 +92,17 @@ describe("scoreClip", () => {
     expect(score.terms?.recall).toBe(1);
   });
 
-  it("scores clip-level endpoint labels as a binary classifier", () => {
+  it("predicts complete from the clip's last classifier decision, never from a fallback or tail endpoint", () => {
+    const decision = (complete: boolean, t_us: number) => at("note", t_us, { model: "smart-turn", probability: complete ? 0.9 : 0.1, complete });
+    const fallback = at("endpoint", 4_000_000, { reason: "fallback" });
     const outcomes = [
-      scoreClip(clip({ endpoint: true }), [at("endpoint", 100)]).endpoint,
-      scoreClip(clip({ endpoint: false }), [at("endpoint", 100)]).endpoint,
-      scoreClip(clip({ endpoint: true }), []).endpoint,
+      scoreClip(clip({ endpoint: true }), [decision(false, 1_000_000), decision(true, 3_000_000)]).endpoint,
+      scoreClip(clip({ endpoint: false }), [decision(true, 1_000_000), decision(false, 3_000_000), fallback]).endpoint,
+      scoreClip(clip({ endpoint: true }), [fallback]).endpoint,
+      scoreClip(clip({ endpoint: false }), [decision(true, 3_000_000)]).endpoint,
     ];
 
-    expect(outcomes).toEqual(["tp", "fp", "fn"]);
+    expect(outcomes).toEqual(["tp", "tn", "fn", "fp"]);
     expect(endpointClassifierScore(["tp", "fp", "fn"])).toEqual({ precision: 0.5, recall: 0.5 });
   });
 });

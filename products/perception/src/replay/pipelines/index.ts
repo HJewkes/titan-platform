@@ -85,6 +85,32 @@ const PIPELINES: Record<string, (options: PipelineOptions) => LoadedPipeline> = 
 
 export const pipelineNames = (): string[] => Object.keys(PIPELINES);
 
+export interface TurnRoles {
+  /** Closes turns, so a turn it never closed is a miss even in a run that emitted no `endpoint`. */
+  endpointer: boolean;
+  /** Decides complete or incomplete itself; only these have an end-of-turn classifier score. */
+  classifier: boolean;
+}
+
+const ENDPOINTER = { endpointer: true, classifier: false };
+const NEITHER = { endpointer: false, classifier: false };
+
+const TURN_ROLES: Record<string, TurnRoles> = {
+  "energy-endpointer": ENDPOINTER,
+  "batch-whisper": ENDPOINTER,
+  "always-listening": NEITHER,
+  kws: NEITHER,
+  "text-keyword": NEITHER,
+  "silence-timer": ENDPOINTER,
+  silero: ENDPOINTER,
+  "smart-turn": { endpointer: true, classifier: true },
+  "sherpa-stt": ENDPOINTER,
+  "whisper-server": ENDPOINTER,
+};
+
+/** What a named pipeline does with turn ends; `undefined` for a name this product does not run. */
+export const turnRoles = (name: string): TurnRoles | undefined => TURN_ROLES[name];
+
 export function loadPipeline(name: string, options: PipelineOptions = {}): LoadedPipeline {
   const make = PIPELINES[name];
   if (!make) throw new Error(`unknown pipeline ${name}; known: ${pipelineNames().join(", ")}`);

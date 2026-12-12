@@ -41,6 +41,7 @@ export {
 } from "./pace.js";
 export { runReplay, type Emit, type ReplayEventKind, type ReplayPipeline, type ReplayRun, type RunReplayOptions } from "./run.js";
 export {
+  classifierDecisions,
   endpointClassifierScore,
   latencyStats,
   scoreClip,

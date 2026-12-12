@@ -19,9 +19,12 @@ const Keyword = z.object({
   hours: z.number(),
   falseAcceptsPerHour: z.number(),
   falseAcceptsPerHourUpper95: z.number(),
+  otherPhraseWakes: z.number().optional(),
   phrases: z.array(z.object({ phrase: z.string(), spoken: z.number(), hits: z.number() })).default([]),
   noPhrase: NoPhrase.optional(),
 });
+
+const Classifier = z.object({ n: z.number(), correct: z.number(), accuracy: z.number(), accuracyLow95: z.number(), accuracyHigh95: z.number(), precision: Maybe, recall: Maybe });
 
 const Speaker = z.object({
   speakers: z.number(),
@@ -40,7 +43,7 @@ const ReportRow: z.ZodType<SetRow> = z.object({
   wer: z.number().optional(),
   termRecall: z.number().optional(),
   endOfTurnRecall: z.number().optional(),
-  endpointClassifier: z.object({ n: z.number(), correct: z.number(), accuracy: z.number(), accuracyLow95: z.number(), accuracyHigh95: z.number(), precision: Maybe, recall: Maybe }).optional(),
+  endpointClassifier: z.union([Classifier, z.object({ n: z.number(), notApplicable: z.literal(true) })]).optional(),
   earlyCloses: z.number(),
   pauses: z.number(),
   latencyMs: Stats,
@@ -56,7 +59,7 @@ const ReportRow: z.ZodType<SetRow> = z.object({
 
 const RunReportFile = z.object({
   pipeline: z.string(),
-  mode: z.string(),
+  mode: z.enum(["realtime", "fast", "external"]),
   machine: z.string(),
   gitSha: z.string(),
   manifestSha256: z.string(),
@@ -103,7 +106,7 @@ function runLines(run: BenchRun, rule: TableRule, outDir: string): Line[] {
   const clipsFile = relative(outDir, join(run.dir, "clips.txt"));
   return report.rows.map((row) => {
     const name = measurement(rule, report, row.set);
-    const results = rowMetrics(row).map(([header, value]) => `${header} ${value}`).join("; ");
+    const results = rowMetrics(row, report.mode).map(([header, value]) => `${header} ${value}`).join("; ");
     const cells = [name, report.pipeline, params, row.set, row.origin, String(row.clips), results || "-", clipsFile, report.hostRole ?? "-", report.machine,
       report.gitSha.slice(0, 12), report.manifestSha256.slice(0, 12), report.mode, report.latenessP99Ms === undefined ? "-" : report.latenessP99Ms.toFixed(2)];
     return { sortKey: [name, row.origin, row.set, run.dir].join("\0"), cells };
