@@ -91,7 +91,7 @@ const latency = latencyStats(score.turnEnds?.latencyMs ?? []);
 - `latencyStats(values)` returns linear-interpolated `p10`, `p50`, `p90`, `p95` and `n`.
 - `scoreClip(clip, events, { matchWindowUs, terms })` joins the `final` events' `attrs.text`
   and scores it for WER and term recall, then turn ends, wakes and, for a clip-level `endpoint`
-  label, a `tp`/`fp`/`fn`/`tn` outcome (predicted is "any endpoint event"). `matchWindowUs`
+  label, a `tp`/`fp`/`fn`/`tn` outcome (predicted is the last classifier decision, below). `matchWindowUs`
   defaults to 200 ms.
 - `transcriptLatency(clip, events)`: `firstPartialMs` is the first `partial` minus the frame that
   carried `turns[0].t0_us`; `finalMs` is the last `final` minus the frame that carried the last
