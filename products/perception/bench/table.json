@@ -3,6 +3,15 @@
     { "id": "E1", "measurement": "End-of-turn recall at early-close rate, generated", "pipeline": "energy-endpointer", "sets": ["gen-turns"] },
     { "id": "E4", "measurement": "Signed end-of-turn latency", "pipeline": "energy-endpointer", "sets": ["ami-turns"] },
     { "id": "S1", "measurement": "WER, generated", "pipeline": "batch-whisper", "sets": ["gen-tech"] },
-    { "id": "S3", "measurement": "WER, human", "pipeline": "batch-whisper", "sets": ["ls-read"] }
+    { "id": "S3", "measurement": "WER, human", "pipeline": "batch-whisper", "sets": ["ls-read"] },
+    { "id": "T1", "measurement": "First audio: first text token to first audio buffer ready, ms", "pipeline": "tts-kokoro", "sets": ["replies-first-audio"] },
+    { "id": "T1", "measurement": "First audio: first text token to first audio buffer ready, ms", "pipeline": "tts-pocket", "sets": ["replies-first-audio"] },
+    { "id": "T1", "measurement": "First audio: first text token to first audio buffer ready, ms", "pipeline": "tts-sherpa-kokoro", "sets": ["replies-first-audio"] },
+    { "id": "T2", "measurement": "Underruns at real-time playback: ms per reply", "pipeline": "tts-kokoro", "sets": ["replies-underrun"] },
+    { "id": "T2", "measurement": "Underruns at real-time playback: ms per reply", "pipeline": "tts-pocket", "sets": ["replies-underrun"] },
+    { "id": "T2", "measurement": "Underruns at real-time playback: ms per reply", "pipeline": "tts-sherpa-kokoro", "sets": ["replies-underrun"] },
+    { "id": "T3", "measurement": "Speed: synthesis ms per second of audio (RTF x 1000)", "pipeline": "tts-kokoro", "sets": ["replies-rtf"] },
+    { "id": "T3", "measurement": "Speed: synthesis ms per second of audio (RTF x 1000)", "pipeline": "tts-pocket", "sets": ["replies-rtf"] },
+    { "id": "T3", "measurement": "Speed: synthesis ms per second of audio (RTF x 1000)", "pipeline": "tts-sherpa-kokoro", "sets": ["replies-rtf"] }
   ]
 }

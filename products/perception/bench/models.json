@@ -68,6 +68,28 @@
       "file": "smart-turn-v3.2-cpu.onnx"
     },
     {
+      "id": "tts-kokoro-multi-lang-v1.1",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
+      "urlChecked": "GitHub release API asset tts-models, 364855331 bytes, sha256 digest as pinned, 2026-12-11",
+      "sha256": "b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed",
+      "bytes": 364855331,
+      "licence": "Apache-2.0",
+      "licenceSource": "the archive LICENSE (Apache License 2.0 text); the archive README names it Kokoro v1.1-zh, whose model card also says apache-2.0, 2026-12-11",
+      "hosts": ["mac", "server"],
+      "archive": { "format": "tar.bz2", "dir": "kokoro-multi-lang-v1_1", "unpackedBytes": 426584799 }
+    },
+    {
+      "id": "tts-pocket-int8-2026-01-26",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2",
+      "urlChecked": "GitHub release API asset tts-models, 98337865 bytes, sha256 digest as pinned, 2026-12-11",
+      "sha256": "f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293",
+      "bytes": 98337865,
+      "licence": "CC-BY-4.0",
+      "licenceSource": "the archive LICENSE (CC BY 4.0 text) and README: weights CC-BY-4.0 inherited from kyutai/pocket-tts, export code Apache-2.0, 2026-12-11",
+      "hosts": ["mac", "server"],
+      "archive": { "format": "tar.bz2", "dir": "sherpa-onnx-pocket-tts-int8-2026-01-26", "unpackedBytes": 203216278 }
+    },
+    {
       "id": "whisper-ggml-tiny.en",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin",
       "urlChecked": "HEAD 200 on main at this revision, 77704715 bytes, etag matches the sha256, 2026-12-11",
