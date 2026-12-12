@@ -23,6 +23,8 @@ export interface PooledKeyword {
   hours: number;
   falseAcceptsPerHour: number;
   falseAcceptsPerHourUpper95: number;
+  /** With the row's own phrases: unmatched wakes inside a labelled phrase the row does not listen for. */
+  otherPhraseWakes?: number;
   /** One entry per phrase the row listens for, in its order; a phrase never spoken shows 0 of 0. */
   phrases: PhraseRecall[];
   noPhrase?: NoPhraseFalseAccepts;
@@ -65,11 +67,11 @@ const spokenPhrases = (clip: Clip): string[] =>
 const phraseList = (scored: readonly KeywordScored[], phrases: readonly string[] | undefined): string[] =>
   phrases ? [...phrases] : [...new Set(scored.flatMap((s) => spokenPhrases(s.clip)))].sort();
 
-/** Recall of one phrase: its labels against the wakes naming it, matched as media-replay matches them. */
+/** Recall of one phrase: its labels against the wakes naming it or no phrase, matched as media-replay matches them. */
 function phraseRecall(phrase: string, scored: readonly KeywordScored[], windowUs: number): PhraseRecall {
   const per = scored.map((s) => {
     const labels = (s.clip.labels.events ?? []).filter((e) => e.kind === "keyword" && e.attrs?.phrase === phrase);
-    const wakes = s.events.filter((e) => e.kind === "wake" && e.attrs?.phrase === phrase);
+    const wakes = s.events.filter((e) => e.kind === "wake" && (e.attrs?.phrase === undefined || e.attrs.phrase === phrase));
     return keywordScore(labels, wakes, { windowUs, durationUs: s.clip.format.durationUs });
   });
   return { phrase, spoken: sum(per.map((k) => k.spoken)), hits: sum(per.map((k) => k.hits)) };
@@ -83,7 +85,7 @@ function noPhrase(scored: readonly KeywordScored[]): NoPhraseFalseAccepts | unde
   return { clips: quiet.length, falseAccepts, hours, perHour: falseAccepts / hours, perHourUpper95: poissonUpper95(falseAccepts) / hours };
 }
 
-/** Scores pooled over the clips that were keyword-scored; per-phrase recall counts only the row's phrases. */
+/** Scores pooled over the clips that were keyword-scored; hits and per-phrase recall count only the row's phrases. */
 export function poolKeyword(scored: readonly KeywordScored[], options: { phrases?: readonly string[]; windowUs: number }): PooledKeyword | undefined {
   const keyed = scored.filter((s) => s.score.keyword !== undefined);
   if (keyed.length === 0) return undefined;
@@ -98,6 +100,7 @@ export function poolKeyword(scored: readonly KeywordScored[], options: { phrases
     hours,
     falseAcceptsPerHour: falseAccepts / hours,
     falseAcceptsPerHourUpper95: poissonUpper95(falseAccepts) / hours,
+    ...(options.phrases && { otherPhraseWakes: sum(all.map((k) => k.otherPhraseWakes)) }),
     phrases: phraseList(keyed, options.phrases).map((phrase) => phraseRecall(phrase, keyed, options.windowUs)),
     ...(quiet && { noPhrase: quiet }),
   };

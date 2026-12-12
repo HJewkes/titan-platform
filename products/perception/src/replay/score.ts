@@ -1,4 +1,4 @@
-import { endpointClassifierScore, latencyStats, scoreClip, vadScore, type Clip, type ClipScore, type LatencyStats, type ReplayEvent, type ScoreClipOptions, type VadScore } from "@titan-design/media-replay";
+import { classifierDecisions, endpointClassifierScore, latencyStats, scoreClip, vadScore, type Clip, type ClipScore, type LatencyStats, type ReplayEvent, type ScoreClipOptions, type VadScore } from "@titan-design/media-replay";
 import type { Term } from "@titan-design/speech-stt";
 import { poolKeyword, type PooledKeyword } from "./score-keyword.js";
 
@@ -13,8 +13,8 @@ export interface SetRow {
   wer?: number;
   termRecall?: number;
   endOfTurnRecall?: number;
-  /** Clip-level complete/incomplete labels (st-eot) against "any endpoint in the clip". */
-  endpointClassifier?: PooledEndpoint;
+  /** Clip-level complete/incomplete labels (st-eot) against the pipeline's own last classifier decision per clip. */
+  endpointClassifier?: PooledEndpoint | NoClassifier;
   earlyCloses: number;
   pauses: number;
   latencyMs: LatencyStats;
@@ -61,6 +61,12 @@ interface PooledVad {
   endDelayMs: LatencyStats;
 }
 
+/** Labelled clips scored by a pipeline with no end-of-turn classifier: an endpoint there is a timer, not a decision. */
+interface NoClassifier {
+  n: number;
+  notApplicable: true;
+}
+
 interface PooledEndpoint {
   n: number;
   correct: number;
@@ -86,6 +92,10 @@ interface ScoreSetsOptions {
   keywordWindowUs?: number;
   /** The wake phrases the run listens for, from its keywords row; recall is reported per phrase. */
   phrases?: readonly string[];
+  /** From the pipeline's kind; when unset (a log from elsewhere), whether the log holds any `endpoint`. */
+  endpointer?: boolean;
+  /** From the pipeline's kind; when unset, whether the log holds any classifier decision. */
+  classifier?: boolean;
 }
 
 /** media-replay's own default keyword window, used when a run has wakes but no params row set one. */
@@ -122,7 +132,7 @@ interface Scored {
 const sum = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 const ratio = (n: number, d: number): number | undefined => (d === 0 ? undefined : n / d);
 
-/** A run that emitted no `endpoint` at all is no endpointer (kws on gen-keyword), so its turns are not scored. */
+/** A pipeline that is no endpointer (kws on gen-keyword) has its turns left unscored rather than read as 0% recall. */
 function poolTurns(scored: readonly Scored[], endpointer: boolean) {
   const turns = endpointer ? scored.flatMap((s) => (s.score.turnEnds ? [s.score.turnEnds] : [])) : [];
   return {
@@ -186,9 +196,10 @@ function wilson95(correct: number, n: number): [number, number] {
   return [Math.max(0, centre - half), Math.min(1, centre + half)];
 }
 
-function poolEndpoint(scored: readonly Scored[]): PooledEndpoint | undefined {
+function poolEndpoint(scored: readonly Scored[], classifier: boolean): PooledEndpoint | NoClassifier | undefined {
   const outcomes = scored.flatMap((s) => (s.score.endpoint ? [s.score.endpoint] : []));
   if (outcomes.length === 0) return undefined;
+  if (!classifier) return { n: outcomes.length, notApplicable: true };
   const correct = outcomes.filter((o) => o === "tp" || o === "tn").length;
   const [accuracyLow95, accuracyHigh95] = wilson95(correct, outcomes.length);
   const { precision, recall } = endpointClassifierScore(outcomes);
@@ -220,6 +231,7 @@ interface PoolOptions {
   vadThreshold: number;
   keywordWindowUs: number;
   endpointer: boolean;
+  classifier: boolean;
   phrases?: readonly string[];
 }
 
@@ -239,7 +251,7 @@ function setRow(set: string, origin: Origin, scored: readonly Scored[], options:
 }
 
 function poolBench(scored: readonly Scored[], options: PoolOptions): Pick<SetRow, "endpointClassifier" | "transcript" | "vad" | "keyword" | "resources"> {
-  const endpointClassifier = poolEndpoint(scored);
+  const endpointClassifier = poolEndpoint(scored, options.classifier);
   const transcript = poolTranscript(scored);
   const vad = poolVad(scored, options.vadThreshold);
   const keyword = poolKeyword(scored, { windowUs: options.keywordWindowUs, ...(options.phrases && { phrases: options.phrases }) });
@@ -252,8 +264,13 @@ function clipOptions(clips: readonly Clip[], byClip: ReadonlyMap<string, readonl
   const wakes = [...byClip.values()].some((events) => events.some((e) => e.kind === "wake"));
   const labelled = clips.some((c) => byClip.has(c.id) && c.labels.events?.some((e) => e.kind === "keyword"));
   const keywordWindowUs = options.keywordWindowUs ?? (wakes || labelled ? KEYWORD_WINDOW_US : undefined);
-  const { vadThreshold } = options;
-  return { terms, ...(vadThreshold === undefined ? {} : { vadThreshold }), ...(keywordWindowUs === undefined ? {} : { keywordWindowUs }) };
+  const { vadThreshold, phrases } = options;
+  return {
+    terms,
+    ...(vadThreshold === undefined ? {} : { vadThreshold }),
+    ...(keywordWindowUs === undefined ? {} : { keywordWindowUs }),
+    ...(phrases && { keywordPhrases: phrases }),
+  };
 }
 
 interface Group {
@@ -280,8 +297,10 @@ function groupBySetAndOrigin(clips: readonly Clip[], byClip: ReadonlyMap<string,
 /** One row per set and origin, from every clip the log names; a clip the manifest lacks is an error. */
 export function scoreSets(clips: readonly Clip[], byClip: ReadonlyMap<string, readonly ReplayEvent[]>, terms: readonly Term[], options: ScoreSetsOptions = {}): SetRow[] {
   const scoring = clipOptions(clips, byClip, terms, options);
+  const logs = [...byClip.values()];
   const pool: PoolOptions = {
-    endpointer: [...byClip.values()].some((events) => events.some((e) => e.kind === "endpoint")),
+    endpointer: options.endpointer ?? logs.some((events) => events.some((e) => e.kind === "endpoint")),
+    classifier: options.classifier ?? logs.some((events) => classifierDecisions(events).length > 0),
     vadThreshold: options.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     keywordWindowUs: scoring.keywordWindowUs ?? KEYWORD_WINDOW_US,
     ...(options.phrases && { phrases: options.phrases }),

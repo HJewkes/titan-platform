@@ -1,5 +1,5 @@
 import { cpus, platform, arch, totalmem } from "node:os";
-import type { LatencyStats, ReplayEvent } from "@titan-design/media-replay";
+import { latencyStats, type LatencyStats, type ReplayEvent } from "@titan-design/media-replay";
 import { latenessMs, percentile, type SetRow } from "./score.js";
 
 /** Pacing above this p99 lateness means the latencies measured the machine, not the pipeline. */
@@ -54,7 +54,7 @@ interface OptionalColumn {
 /** Shown only when some row has the score, so a report from a run without it reads as before. */
 const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "EOT classifier accuracy (95% CI), n", has: (r) => r.endpointClassifier !== undefined, cell: classifierCell },
-  { header: "EOT classifier precision / recall", has: (r) => r.endpointClassifier !== undefined, cell: (r) => `${pct(r.endpointClassifier?.precision)} / ${pct(r.endpointClassifier?.recall)}` },
+  { header: "EOT classifier precision / recall", has: (r) => r.endpointClassifier !== undefined, cell: precisionRecallCell },
   { header: "first partial p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.firstPartialMs) },
   { header: "final p50/p95 ms", has: (r) => r.transcript !== undefined, cell: (r) => p50p95(r.transcript?.finalMs) },
   { header: "VAD recall / false speech", has: (r) => r.vad !== undefined, cell: (r) => (r.vad ? `${pct(r.vad.speechRecall)} / ${pct(r.vad.falseSpeechRate)}` : "-") },
@@ -62,6 +62,7 @@ const OPTIONAL_COLUMNS: readonly OptionalColumn[] = [
   { header: "end-of-speech delay p50/p95 ms", has: (r) => r.vad !== undefined, cell: (r) => p50p95(r.vad?.endDelayMs) },
   { header: "keyword hits", has: (r) => r.keyword !== undefined, cell: (r) => (r.keyword ? `${r.keyword.hits}/${r.keyword.spoken}` : "-") },
   { header: "false accepts in h (per h, 95% upper)", has: (r) => r.keyword !== undefined, cell: keywordCell },
+  { header: "wakes on other phrases", has: (r) => r.keyword?.otherPhraseWakes !== undefined, cell: (r) => String(r.keyword?.otherPhraseWakes ?? "-") },
   { header: "keyword recall per phrase", has: (r) => (r.keyword?.phrases.length ?? 0) > 0, cell: phraseCell },
   { header: "no-phrase false accepts in h (per h, 95% upper)", has: (r) => r.keyword?.noPhrase !== undefined, cell: noPhraseCell },
   { header: "TTS replies failed / n", has: (r) => r.tts !== undefined, cell: (r) => (r.tts ? `${r.tts.failed} / ${r.tts.replies}` : "-") },
@@ -108,15 +109,26 @@ function rejectionCell(row: SetRow): string {
   return s.rejection === undefined ? NOT_MEASURED : `${pct(s.rejection)} at ${pct(s.acceptance)} (${s.impostorTrials})`;
 }
 
+/** A pipeline with no classifier of its own has no classifier figure: its endpoints come from a timer. */
+const NOT_APPLICABLE = "not applicable";
+
 function classifierCell(row: SetRow): string {
   const c = row.endpointClassifier;
-  return c ? `${pct(c.accuracy)} (${pct(c.accuracyLow95)}-${pct(c.accuracyHigh95)}), n ${c.n}` : "-";
+  if (!c) return "-";
+  return "notApplicable" in c ? NOT_APPLICABLE : `${pct(c.accuracy)} (${pct(c.accuracyLow95)}-${pct(c.accuracyHigh95)}), n ${c.n}`;
+}
+
+function precisionRecallCell(row: SetRow): string {
+  const c = row.endpointClassifier;
+  if (!c) return "-";
+  return "notApplicable" in c ? NOT_APPLICABLE : `${pct(c.precision)} / ${pct(c.recall)}`;
 }
 
 const optionalColumnsFor = (rows: readonly SetRow[]): OptionalColumn[] => OPTIONAL_COLUMNS.filter((c) => rows.some(c.has));
 
-function rowCells(row: SetRow): string[] {
-  const { p10, p50, p90 } = row.latencyMs;
+/** A fast run pushes frames as fast as the pipeline takes them, so its endpoint timings are compute time, not latency. */
+function rowCells(row: SetRow, mode: RunMeta["mode"]): string[] {
+  const { p10, p50, p90 } = mode === "fast" ? latencyStats([]) : row.latencyMs;
   return [
     row.set,
     row.origin,
@@ -132,8 +144,9 @@ function rowCells(row: SetRow): string[] {
 }
 
 /** Every metric the row has a value for, as (column, value) pairs, for one-cell summaries. */
-export function rowMetrics(row: SetRow): [string, string][] {
-  const core = COLUMNS.map((header, i): [string, string] => [header, rowCells(row)[i]!]).slice(3);
+export function rowMetrics(row: SetRow, mode: RunMeta["mode"]): [string, string][] {
+  const cells = rowCells(row, mode);
+  const core = COLUMNS.map((header, i): [string, string] => [header, cells[i]!]).slice(3);
   const extra = OPTIONAL_COLUMNS.filter((c) => c.has(row)).map((c): [string, string] => [c.header, c.cell(row)]);
   const empty = new Set(["-", "- / - / -", "- / -", "0/0"]);
   // Only a wake pipeline has a wake rate; elsewhere a 0.0 would read as a measured zero.
@@ -146,7 +159,7 @@ export function reportMarkdown(report: RunReport): string {
   const line = (cells: readonly string[]): string => `| ${cells.join(" | ")} |`;
   const extra = optionalColumnsFor(report.rows);
   const columns = [...COLUMNS, ...extra.map((c) => c.header)];
-  const byOrigin = (origin: SetRow["origin"]) => report.rows.filter((r) => r.origin === origin).map((r) => line([...rowCells(r), ...extra.map((c) => c.cell(r))]));
+  const byOrigin = (origin: SetRow["origin"]) => report.rows.filter((r) => r.origin === origin).map((r) => line([...rowCells(r, report.mode), ...extra.map((c) => c.cell(r))]));
   const flag = report.realtimeOk ? "" : `\n**not real-time**: frame lateness p99 ${fixed(report.latenessP99Ms, 2)} ms is over ${REALTIME_LATENESS_P99_MS} ms, so latencies are inflated.\n`;
   return [
     `# Replay: ${report.pipeline} (${report.mode})`,

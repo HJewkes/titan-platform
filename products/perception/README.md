@@ -62,7 +62,7 @@ frame handed over and every pipeline event, and scores the log against the manif
 ```sh
 titan-perception replay run --set gen-turns --pipeline energy-endpointer [--realtime] [--out <dir>]
 titan-perception replay stream --clip gen-turns/u01/af_heart [--log frames.jsonl] > clip.pcm
-titan-perception replay score --log frames.jsonl --log pipeline.jsonl [--out <dir>]
+titan-perception replay score --log frames.jsonl --log pipeline.jsonl [--out <dir>] [--pipeline <name> --params <row> --mode fast]
 ```
 
 - **run** replays every clip of the sets (`--limit n` takes the first n) through a fresh pipeline
@@ -74,7 +74,11 @@ titan-perception replay score --log frames.jsonl --log pipeline.jsonl [--out <di
 - **score** reads logs from any process. Each clip's events follow a `note` event whose
   `attrs.clip` is the clip id; several logs for one clip are merged by host time.
   `process.hrtime.bigint()` shares its base across processes on Linux and macOS (the
-  `hrtime.test.ts` check), so a pipeline stamps events with its own clock.
+  `hrtime.test.ts` check), so a pipeline stamps events with its own clock. To re-score a log that
+  `replay run` wrote, pass its `--pipeline`, `--params` row and `--mode`: the pipeline decides
+  whether a missed turn end is a 0% recall or no endpointer at all, and whether the clip-level
+  end-of-turn classifier figure applies (only a pipeline that logs its own complete/incomplete
+  decisions has one); the row gives the keyword phrases and window.
 
 Reference pipelines, which exist to prove the harness: `energy-endpointer` (a frame at or above
 -40 dBFS RMS is speech; 700 ms of quiet after speech emits `endpoint`; deterministic) and
@@ -86,7 +90,9 @@ WER and term recall (pooled over the set, only when the pipeline emitted text), 
 early closes on labelled pauses, signed endpoint latency p10/p50/p90 in ms (endpoint host time minus
 that of the frame carrying the turn end), wakes per hour and frame lateness p99. It also records the
 machine class (no hostname), the git sha and the manifest's sha256. A run whose frame lateness p99
-is over 5 ms is flagged **not real-time**: its latencies measured the machine, not the pipeline.
+is over 5 ms is flagged **not real-time**: its latencies measured the machine, not the pipeline. A
+fast run prints no endpoint latency: without pacing, an endpoint's host time minus its frame's is
+compute time per decision.
 
 Video clips are decoded by an ffmpeg child to 320x180 grey frames with `t_us` from each frame's PTS
 (`src/replay/frame-source.ts`). It is product-side and small on purpose until a low-tier raw-frame

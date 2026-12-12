@@ -14,7 +14,7 @@ import { loadSpec } from "../corpus/spec.js";
 import { corpusRoot, defaultManifestPath, defaultSpecDir, PACKAGE_DIR } from "../paths.js";
 import { storeLoader, type LoadTracks } from "./load.js";
 import { eventsByClip } from "./log.js";
-import { loadPipeline, pipelineNames, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
+import { loadPipeline, pipelineNames, turnRoles, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
 import { keywordPhrases } from "./pipelines/kws.js";
 import { buildReport, machineClass, reportMarkdown, type RunMeta, type RunReport } from "./report.js";
 import { replayClips } from "./run.js";
@@ -83,7 +83,8 @@ function scoreOptions(row: ParamsRow | undefined) {
 
 async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {
   const manifestPath = ctx.opts.manifest ?? defaultManifestPath();
-  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), scoreOptions(identity.row));
+  const roles = turnRoles(identity.pipeline, identity.row?.params);
+  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), { ...scoreOptions(identity.row), ...roles });
   const role = hostRole(ctx.deps.env);
   const full: RunMeta = {
     pipeline: identity.pipeline,
@@ -235,12 +236,26 @@ function addStream(replay: Command, deps: ReplayCliDeps): void {
 interface ScoreOptions extends CorpusOptions {
   log: string[];
   out?: string;
+  pipeline?: string;
+  params?: string;
+  mode?: string;
+}
+
+/** A log this product's `replay run` wrote can be re-scored under its own pipeline, params row and mode. */
+function scoredIdentity(opts: ScoreOptions): RunIdentity {
+  const mode = opts.mode ?? "external";
+  if (mode !== "fast" && mode !== "realtime" && mode !== "external") throw new Error(`--mode takes fast, realtime or external, not ${mode}`);
+  if (opts.params !== undefined && opts.pipeline === undefined) throw new Error("--params needs --pipeline");
+  const pipeline = opts.pipeline ?? "external";
+  const row = opts.params === undefined ? undefined : paramsRow(join(defaultBenchDir(), "pipelines.json"), opts.params, pipeline);
+  return { pipeline, mode, ...(row ? { row } : {}) };
 }
 
 async function scoreAction(opts: ScoreOptions, deps: ReplayCliDeps): Promise<void> {
+  const identity = scoredIdentity(opts);
   const events = (await Promise.all(opts.log.map((path) => readEventLog(path)))).flat();
   const clips = readManifest(opts.manifest ?? defaultManifestPath()).clips;
-  const report = await finishReport({ pipeline: "external", mode: "external" }, clips, events, { opts, deps });
+  const report = await finishReport(identity, clips, events, { opts, deps });
   if (opts.out) await writeOutputs(opts.out, report, events, false);
   deps.write(reportMarkdown(report));
 }
@@ -250,6 +265,9 @@ function addScore(replay: Command, deps: ReplayCliDeps): void {
     .description("Score JSONL event logs written by any process against the manifest labels")
     .requiredOption("--log <file...>", "event logs; each clip's events follow a note event with attrs.clip")
     .option("--out <dir>", "also write clips.txt, report.json and report.md here")
+    .option("--pipeline <name>", "the pipeline that wrote the log, so its turn roles and report name are its own")
+    .option("--params <row>", "the bench/pipelines.json row the log was run with, for its scoring settings and phrases")
+    .option("--mode <mode>", "how the log was run: fast, realtime or external (default)")
     .action((opts: ScoreOptions) => scoreAction(opts, deps));
 }
 

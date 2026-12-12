@@ -12,10 +12,10 @@ function row(origin: "generated" | "human", clips: number) {
   return { set: "turns", origin, clips, endOfTurnRecall: 0.5, earlyCloses: 1, pauses: 2, latencyMs: { n: 1, p10: 10, p50: 20, p90: 30, p95: 31 }, wakesPerHour: 0 };
 }
 
-function writeRun(root: string, name: string, rows: unknown[], ids: string[], pipeline = "energy-endpointer"): string {
+function writeRun(root: string, name: string, rows: unknown[], ids: string[], pipeline = "energy-endpointer", mode = "fast"): string {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
-  const report = { pipeline, mode: "fast", machine: "linux-x64", gitSha: "a".repeat(40), manifestSha256: "b".repeat(64), hostRole: "server", rows };
+  const report = { pipeline, mode, machine: "linux-x64", gitSha: "a".repeat(40), manifestSha256: "b".repeat(64), hostRole: "server", rows };
   writeFileSync(join(dir, "report.json"), JSON.stringify(report));
   writeFileSync(join(dir, "clips.txt"), ids.map((id) => `${id}\n`).join(""));
   return dir;
@@ -66,10 +66,10 @@ describe("bench table", () => {
 const NONE = { n: 0, p10: undefined, p50: undefined, p90: undefined, p95: undefined };
 const bare = (set: string, origin: "generated" | "human", clips: number) => ({ set, origin, clips, earlyCloses: 0, pauses: 0, latencyMs: NONE, wakesPerHour: 0 });
 
-function renderOne(pipeline: string, id: string, rowFields: Record<string, unknown>): string {
+function renderOne(pipeline: string, id: string, rowFields: Record<string, unknown>, mode = "fast"): string {
   const root = mkdtempSync(join(tmpdir(), "table-"));
   const set = String(rowFields.set);
-  const run = writeRun(root, "run", [rowFields], [`${set}/1`], pipeline);
+  const run = writeRun(root, "run", [rowFields], [`${set}/1`], pipeline, mode);
   const rule: TableRule = { rows: [{ id, measurement: "m", pipeline, sets: [set] }] };
   return benchTable([readRun(run)], rule, join(root, "results.md")).split("\n").find((l) => l.startsWith(`| ${id}`))!;
 }
@@ -82,6 +82,33 @@ describe("bench table result cells", () => {
 
     expect(line).toContain("EOT classifier accuracy (95% CI), n 90.0% (85.1%-93.4%), n 200; EOT classifier precision / recall 92.0% / 88.0%");
     expect(line).not.toMatch(/wakes\/h|EOT recall|early closes/);
+  });
+
+  it("shows the classifier figures of a pipeline with no classifier as not applicable", () => {
+    const line = renderOne("silence-timer", "E3", { ...bare("st-eot", "human", 200), endpointClassifier: { n: 200, notApplicable: true } });
+
+    expect(line).toContain("EOT classifier accuracy (95% CI), n not applicable; EOT classifier precision / recall not applicable");
+  });
+
+  it("prints end-of-turn latency for a realtime run and none for a fast one, whose timings are compute time", () => {
+    const turns = { ...bare("turns", "generated", 3), endOfTurnRecall: 1, latencyMs: { n: 3, p10: 0.1, p50: 0.1, p90: 0.2, p95: 0.2 } };
+
+    const fast = renderOne("energy-endpointer", "E4", turns, "fast");
+    const realtime = renderOne("energy-endpointer", "E4", turns, "realtime");
+
+    expect(fast).not.toContain("latency p10/p50/p90");
+    expect(realtime).toContain("latency p10/p50/p90 ms 0.1 / 0.1 / 0.2");
+  });
+
+  it("shows a single-phrase row's wakes inside other spoken phrases in their own column", () => {
+    const keyword = {
+      spoken: 1, hits: 1, falseAccepts: 0, otherPhraseWakes: 4, hours: 1, falseAcceptsPerHour: 0, falseAcceptsPerHourUpper95: 3,
+      phrases: [{ phrase: "claude", spoken: 1, hits: 1 }],
+    };
+
+    const line = renderOne("kws", "K4", { ...bare("gen-keyword", "generated", 2), wakesPerHour: 5, keyword });
+
+    expect(line).toContain("keyword hits 1/1; false accepts in h (per h, 95% upper) 0 in 1.00 (0.00, 3.00); wakes on other phrases 4");
   });
 
   it("shows a keyword row's recall per phrase and its no-phrase false accepts with hours and upper bound", () => {

@@ -41,7 +41,7 @@ export interface ClipScore {
   terms?: TermRecall;
   turnEnds?: TurnEndScore;
   wakes: WakeRates;
-  /** Present when the clip carries a clip-level `endpoint` label; predicted is "any endpoint event". */
+  /** Present when the clip carries a clip-level `endpoint` label; predicted is the clip's last classifier decision. */
   endpoint?: EndpointOutcome;
   /** Present with labelled turns and a `partial` or `final` event. */
   transcript?: TranscriptLatency;
@@ -59,6 +59,8 @@ export interface ScoreClipOptions {
   vadThreshold?: number;
   /** How far a `wake` may be from its labelled keyword; default 1.5 s. */
   keywordWindowUs?: number;
+  /** The phrases the pipeline listens for; a wake inside any other labelled phrase is no false accept. */
+  keywordPhrases?: readonly string[];
 }
 
 const US_PER_HOUR = 3_600_000_000;
@@ -150,8 +152,17 @@ function finalText(events: readonly ReplayEvent[]): string {
     .join(" ");
 }
 
+/**
+ * An end-of-turn classifier logs each decision as a `note` with a boolean `attrs.complete`. An `endpoint`
+ * is no decision: a fallback timer or the run's appended tail silence closes every clip in the end.
+ */
+export function classifierDecisions(events: readonly ReplayEvent[]): boolean[] {
+  return ofKind(events, "note").flatMap((e) => (typeof e.attrs?.complete === "boolean" ? [e.attrs.complete] : []));
+}
+
+/** The last decision is the one about how the clip ends; a clip with none was never called complete. */
 function endpointOutcome(label: boolean, events: readonly ReplayEvent[]): EndpointOutcome {
-  const predicted = ofKind(events, "endpoint").length > 0;
+  const predicted = classifierDecisions(events).at(-1) === true;
   if (label) return predicted ? "tp" : "fn";
   return predicted ? "fp" : "tn";
 }
@@ -176,7 +187,8 @@ export function scoreClip(clip: Clip, events: readonly ReplayEvent[], options: S
   const phrased = ofKind(events, "wake").some((e) => e.attrs?.phrase !== undefined);
   if (options.keywordWindowUs !== undefined || phrased || labels.events?.some((e) => e.kind === "keyword")) {
     const windowUs = options.keywordWindowUs ?? DEFAULT_KEYWORD_WINDOW_US;
-    score.keyword = keywordScore(labels.events ?? [], events, { windowUs, durationUs: clip.format.durationUs });
+    const listensFor = options.keywordPhrases && { listensFor: options.keywordPhrases };
+    score.keyword = keywordScore(labels.events ?? [], events, { windowUs, durationUs: clip.format.durationUs, ...listensFor });
   }
   return score;
 }

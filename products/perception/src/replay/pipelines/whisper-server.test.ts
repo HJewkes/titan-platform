@@ -89,6 +89,28 @@ describe("whisper segments pipeline", () => {
   });
 });
 
+describe("whisper segments pipeline order", () => {
+  const frame: PacedFrame = { kind: "audio", t_us: 0, samples: new Float32Array(320), sampleRate: 16_000, tail: false, index: 0, scheduled_ns: 0n, host_ns: 0n, lateness_ns: 0n };
+
+  it("emits finals in segment-close order when a slow first segment finishes after a fast second one", async () => {
+    const twoSegments = (): SileroSegments => ({ push: () => Promise.resolve([new Int16Array(3200), new Int16Array(160)]), flush: () => [] });
+    let releaseFirst = (): void => undefined;
+    const transcribe = (wav: Uint8Array) =>
+      wav.byteLength > 1000 ? new Promise<string>((resolve) => (releaseFirst = () => resolve("first long segment"))) : Promise.resolve("second");
+    const finals: unknown[] = [];
+    const pipeline = whisperSegments(transcribe, twoSegments)((kind, attrs) => {
+      if (kind === "final") finals.push(attrs?.text);
+    });
+
+    await pipeline.push(frame);
+    await new Promise((resolve) => setImmediate(resolve));
+    releaseFirst();
+    await pipeline.flush();
+
+    expect(finals).toEqual(["first long segment", "second"]);
+  });
+});
+
 describe("wavBytes", () => {
   it("writes a 16 kHz mono 16-bit RIFF header ahead of the samples", () => {
     const wav = Buffer.from(wavBytes(new Int16Array([1, -1])));

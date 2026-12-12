@@ -10,13 +10,13 @@ import { fakeFfmpeg, fakeSpeech } from "../corpus/fixtures.test-helpers.js";
 import type { ReplayCliDeps } from "./cli.js";
 import { memoryLoader, RATE, syntheticClip, toneTurns } from "./fixtures.test-helpers.js";
 import { eventsByClip } from "./log.js";
-import { loadPipeline } from "./pipelines/index.js";
+import { loadPipeline, pipelineNames, turnRoles } from "./pipelines/index.js";
 import { buildReport, reportMarkdown } from "./report.js";
 import { replayClips } from "./run.js";
 import { scoreSets } from "./score.js";
 
 const DURATION_US = 3_000_000;
-const ReportFile = z.object({ mode: z.string(), rows: z.array(z.unknown()) });
+const ReportFile = z.object({ mode: z.string(), pipeline: z.string(), params: z.object({ id: z.string() }).optional(), rows: z.array(z.unknown()) });
 const PhraseReport = z.object({ rows: z.array(z.object({ keyword: z.object({ phrases: z.array(z.object({ phrase: z.string() })) }) })) });
 const TailEvent = z.object({ attrs: z.record(z.string(), z.unknown()).optional() });
 
@@ -117,6 +117,27 @@ describe("titan-perception replay", () => {
     expect(rescored.rows).toEqual(report.rows);
   });
 
+  it("re-scores a kept log under the pipeline, params row and mode it was run with", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-rescore-"));
+    const two = twoTurnClip(400_000);
+    const manifest = join(dir, "manifest.json");
+    writeFileSync(manifest, JSON.stringify({ version: 1, clips: [two.clip] }));
+    const deps = cliDeps(new Map([[two.clip.id, two.samples]]), []);
+    const corpus = { write: () => undefined, run: fakeFfmpeg, speechSteps: () => Promise.resolve(fakeSpeech()), env: {} };
+    const run = ["replay", "run", "--set", "gen-turns", "--pipeline", "energy-endpointer", "--manifest", manifest, "--out", join(dir, "run")];
+    const score = ["replay", "score", "--log", join(dir, "run", "events.jsonl"), "--manifest", manifest, "--out", join(dir, "score")];
+    const identity = ["--pipeline", "energy-endpointer", "--params", "energy-700", "--mode", "fast"];
+
+    try {
+      expect(await runCli(run, deps.write, deps.write, corpus, deps)).toBe(0);
+      expect(await runCli([...score, ...identity], deps.write, deps.write, corpus, deps)).toBe(0);
+      const rescored = ReportFile.parse(JSON.parse(readFileSync(join(dir, "score", "report.json"), "utf8")));
+      expect(rescored).toMatchObject({ pipeline: "energy-endpointer", mode: "fast", params: { id: "energy-700" } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   async function tailFrames(extra: readonly string[]): Promise<number> {
     const dir = mkdtempSync(join(tmpdir(), "replay-tail-"));
     const two = twoTurnClip(400_000);
@@ -166,5 +187,20 @@ describe("titan-perception replay", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("pipeline turn roles", () => {
+  it("names the turn roles of every pipeline, with only smart-turn a classifier", () => {
+    const roles = pipelineNames().map((name) => [name, turnRoles(name)] as const);
+
+    expect(roles.filter(([, r]) => r === undefined)).toEqual([]);
+    expect(roles.filter(([, r]) => r?.classifier).map(([name]) => name)).toEqual(["smart-turn"]);
+    expect(turnRoles("silence-timer")).toEqual({ endpointer: true, classifier: false });
+  });
+
+  it("makes sherpa-stt an endpointer only on the Silero segmenter, the one way it emits endpoint events", () => {
+    expect(turnRoles("sherpa-stt", { endpoint: "segmenter" })?.endpointer).toBe(true);
+    expect(turnRoles("sherpa-stt", { endpoint: "sherpa" })?.endpointer).toBe(false);
   });
 });

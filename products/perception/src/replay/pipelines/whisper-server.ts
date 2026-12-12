@@ -24,15 +24,18 @@ type WhisperParams = z.infer<typeof WhisperParams>;
 /**
  * The shared Silero segmenter closes each segment (`endpoint`), and its WAV is transcribed into a
  * `final`. Transcription is not awaited on the push path, so a slow engine shows as latency, not
- * as late frames; a failed one becomes a `note` with the error and no `final`.
+ * as late frames; a failed one becomes a `note` with the error and no `final`. Transcriptions run
+ * at once but their results are emitted in segment-close order: the scorer joins finals as logged,
+ * and in a fast run a short later segment would otherwise land ahead of a long earlier one.
  */
 export function whisperSegments(transcribe: Transcribe, segments: () => SileroSegments) {
   return (emit: Emit): ReplayPipeline => {
     const gate = segments();
-    const pending: Promise<void>[] = [];
+    let emitted = Promise.resolve();
     const send = (pcm: SegmentPcm) => {
       emit("endpoint", { segment_ms: (pcm.length * 1000) / SAMPLE_RATE });
-      pending.push(transcribe(wavBytes(pcm)).then((text) => emit("final", { text }), (error: unknown) => emit("note", { error: String(error) })));
+      const result = transcribe(wavBytes(pcm)).then((text) => () => emit("final", { text }), (error: unknown) => () => emit("note", { error: String(error) }));
+      emitted = emitted.then(() => result).then((report) => report());
     };
     return {
       push: async (frame) => {
@@ -41,7 +44,7 @@ export function whisperSegments(transcribe: Transcribe, segments: () => SileroSe
       },
       flush: async () => {
         gate.flush().forEach(send);
-        await Promise.all(pending);
+        await emitted;
       },
     };
   };
