@@ -15,6 +15,7 @@ import { corpusRoot, defaultManifestPath, defaultSpecDir, PACKAGE_DIR } from "..
 import { storeLoader, type LoadTracks } from "./load.js";
 import { eventsByClip } from "./log.js";
 import { loadPipeline, pipelineNames, type LoadedPipeline, type PipelineOptions } from "./pipelines/index.js";
+import { keywordPhrases } from "./pipelines/kws.js";
 import { buildReport, machineClass, reportMarkdown, type RunMeta, type RunReport } from "./report.js";
 import { replayClips } from "./run.js";
 import { scoreSets } from "./score.js";
@@ -74,9 +75,15 @@ interface RunIdentity extends Pick<RunMeta, "pipeline" | "mode"> {
   row?: ParamsRow;
 }
 
+/** The row's scoring settings and, for a keywords row, its own phrases, so per-phrase recall lists only those. */
+function scoreOptions(row: ParamsRow | undefined) {
+  const keywords = row?.params.keywords;
+  return { ...row?.score, ...(typeof keywords === "string" ? { phrases: keywordPhrases(keywords) } : {}) };
+}
+
 async function finishReport(identity: RunIdentity, clips: readonly Clip[], events: readonly ReplayEvent[], ctx: { opts: CorpusOptions; deps: ReplayCliDeps }): Promise<RunReport> {
   const manifestPath = ctx.opts.manifest ?? defaultManifestPath();
-  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), identity.row?.score);
+  const rows = scoreSets(clips, eventsByClip(events), scoringTerms(ctx.opts), scoreOptions(identity.row));
   const role = hostRole(ctx.deps.env);
   const full: RunMeta = {
     pipeline: identity.pipeline,
