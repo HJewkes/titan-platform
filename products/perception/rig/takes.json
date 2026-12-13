@@ -1,5 +1,5 @@
 {
-  "$comment": "rig take list rules (PX-12 plan sections 1.2 and R1). Pools pick corpus clips by id prefix and suffix. Replies come from the rig-replies set; interruptions, stop words and backchannels from the owner-sim set, voiced in other voices than the replies. Owner onsets are drawn between onset.minAfterStartMs and onset.maxAfterStartMs into the reply, and never later than onset.minBeforeEndMs before its end. Actuation is what the rig sends the probe when the detector ducks, resumes or stops.",
+  "$comment": "rig take list rules (PX-12 plan sections 1.2 and R1). Pools pick corpus clips by id prefix and suffix. Replies come from the rig-replies set; interruptions, stop words and backchannels from the owner-sim set, voiced in other voices than the replies. Owner onsets are drawn between onset.minAfterStartMs and onset.maxAfterStartMs into the reply, and never later than onset.minBeforeEndMs before its end. Actuation is what the rig sends the probe when the detector ducks, resumes or stops. An ownerOnly take plays an owner clip from ownerOnly.pool with no reply (leadMs of silence before it, tailMs after), so rig score can read the owner's level with no echo under it and give each condition's near-end attenuation against the none run at the same volume. The condition never changes the draw: runs that share a row and seed play the same replies, so a none run is the bypass twin for vp's witness-based ERLE.",
   "seed": 1212,
   "pools": {
     "reply": { "prefix": "rig-replies/" },
@@ -11,9 +11,10 @@
   "chirp": { "amp": 0.5, "gapMs": 500 },
   "actuation": { "duck": { "db": -20, "rampMs": 50 }, "resume": { "db": 0, "rampMs": 50 }, "stop": { "rampMs": 10 } },
   "probe": { "buffer": 512, "ducking": "min" },
+  "ownerOnly": { "pool": "interruption", "leadMs": 1000, "tailMs": 1000 },
   "rows": [
-    { "id": "headline", "interruption": 30, "stopWord": 10, "backchannel": 10, "replyOnlyMinutes": 20 },
-    { "id": "edge", "interruption": 15, "stopWord": 5, "backchannel": 5, "replyOnlyMinutes": 5 },
-    { "id": "smoke", "interruption": 2, "stopWord": 0, "backchannel": 0, "replyOnlyMinutes": 0.5 }
+    { "id": "headline", "interruption": 30, "stopWord": 10, "backchannel": 10, "replyOnlyMinutes": 20, "ownerOnly": 10 },
+    { "id": "edge", "interruption": 15, "stopWord": 5, "backchannel": 5, "replyOnlyMinutes": 5, "ownerOnly": 5 },
+    { "id": "smoke", "interruption": 2, "stopWord": 0, "backchannel": 0, "replyOnlyMinutes": 0.5, "ownerOnly": 1 }
   ]
 }

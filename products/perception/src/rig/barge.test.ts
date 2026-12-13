@@ -163,6 +163,13 @@ describe("rig/bargein.json", () => {
     expect(factory).toBeTypeOf("function");
     expect(lines).toEqual([]);
     const take: Take = { id: "t1-replyOnly", type: "replyOnly", replyId: "r", replyMs: 9000, volume: "mid", condition: "none" };
-    expect(() => factory(take)).toThrow(/bench models fetch/);
+    expect(() => factory(take)).toThrow(/bench models fetch --id silero-vad-v4`/);
+  });
+
+  it("opens the VAD row the take records, not the rule's default", () => {
+    const factory = bargeDetectors({ env: {}, write: () => undefined });
+    const take: Take = { id: "t1-replyOnly", type: "replyOnly", replyId: "r", replyMs: 9000, volume: "mid", condition: "none", vad: "v6.3" };
+
+    expect(() => factory(take)).toThrow(/bench models fetch --id silero-vad-v6\.3`/);
   });
 });

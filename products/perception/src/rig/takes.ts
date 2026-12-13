@@ -9,7 +9,7 @@ export type Condition = (typeof CONDITIONS)[number];
 
 const OWNER_TYPES = ["interruption", "stopWord", "backchannel"] as const;
 type OwnerType = (typeof OWNER_TYPES)[number];
-type TakeType = OwnerType | "replyOnly";
+type TakeType = OwnerType | "replyOnly" | "ownerOnly";
 
 const Pool = z.object({ prefix: z.string(), suffix: z.string().default(""), minMs: z.number().nonnegative().default(0) });
 const Gain = z.object({ db: z.number().min(-120).max(12), rampMs: z.number().min(0).max(10_000) });
@@ -21,6 +21,7 @@ const TakesRule = z.object({
   chirp: z.object({ amp: z.number().gt(0).max(1), gapMs: z.number().nonnegative() }),
   actuation: z.object({ duck: Gain, resume: Gain, stop: z.object({ rampMs: z.number().min(0).max(10_000) }) }),
   probe: z.object({ buffer: z.number().int().min(16).max(4096), ducking: z.enum(["default", "min", "mid", "max"]) }),
+  ownerOnly: z.object({ pool: z.enum(OWNER_TYPES), leadMs: z.number().nonnegative(), tailMs: z.number().nonnegative() }),
   rows: z.array(
     z.object({
       id: z.string().min(1),
@@ -28,6 +29,7 @@ const TakesRule = z.object({
       stopWord: z.number().int().nonnegative(),
       backchannel: z.number().int().nonnegative(),
       replyOnlyMinutes: z.number().nonnegative(),
+      ownerOnly: z.number().int().nonnegative(),
     }),
   ),
 });
@@ -45,13 +47,16 @@ export interface CatalogueClip {
 export interface Take {
   id: string;
   type: TakeType;
-  replyId: string;
+  /** Unset on an owner-only take, which plays `replyMs` of silence in the reply's place. */
+  replyId?: string;
   replyMs: number;
   ownerId?: string;
   /** When the owner player starts, in ms after the reply's first rendered sample. */
   onsetMs?: number;
   volume: string;
   condition: Condition;
+  /** The detector's VAD row (rig/bargein.json) that `rig run` listened with. */
+  vad?: string;
 }
 
 interface ScheduleOptions {
@@ -92,6 +97,15 @@ function replyOnlyDrafts(minutes: number, replies: readonly CatalogueClip[], ran
   return drafts;
 }
 
+/** The owner clip alone: `leadMs` of silence, the clip, `tailMs` of silence, so near-end level has no echo under it. */
+function ownerOnlyDrafts(count: number, rule: TakesRule, clips: readonly CatalogueClip[], random: () => number): Draft[] {
+  const owners = poolOf(rule.pools[rule.ownerOnly.pool], clips);
+  return Array.from({ length: count }, () => {
+    const owner = pick(owners, random, rule.ownerOnly.pool);
+    return { type: "ownerOnly", replyMs: rule.ownerOnly.leadMs + owner.durationMs + rule.ownerOnly.tailMs, ownerId: owner.id, onsetMs: rule.ownerOnly.leadMs };
+  });
+}
+
 function shuffle<T>(items: T[], random: () => number): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -100,7 +114,10 @@ function shuffle<T>(items: T[], random: () => number): T[] {
   return items;
 }
 
-/** The ordered take list for one condition and volume: the same rule, row and seed always give the same list. */
+/**
+ * The ordered take list for one condition and volume: the same rule, row and seed always give the same list, and the
+ * condition only tags it, so a `none` run is the bypass twin of an `aec3` or `vp` run at the same volume.
+ */
 export function scheduleTakes(rule: TakesRule, clips: readonly CatalogueClip[], opts: ScheduleOptions): Take[] {
   const row = rule.rows.find((r) => r.id === opts.row);
   if (!row) throw new Error(`no takes row ${opts.row}; rows: ${rule.rows.map((r) => r.id).join(", ")}`);
@@ -110,7 +127,7 @@ export function scheduleTakes(rule: TakesRule, clips: readonly CatalogueClip[], 
     const owners = poolOf(rule.pools[type], clips);
     return Array.from({ length: row[type] }, () => ownerDraft(type, replies, owners, rule, random));
   });
-  drafts.push(...replyOnlyDrafts(row.replyOnlyMinutes, replies, random));
+  drafts.push(...replyOnlyDrafts(row.replyOnlyMinutes, replies, random), ...ownerOnlyDrafts(row.ownerOnly, rule, clips, random));
   const width = String(drafts.length).length;
   return shuffle(drafts, random).map((d, i) => ({ id: `t${String(i + 1).padStart(width, "0")}-${d.type}`, ...d, volume: opts.volume, condition: opts.condition }));
 }

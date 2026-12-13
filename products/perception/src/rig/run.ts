@@ -9,6 +9,7 @@ import { readRule } from "../bench/rules.js";
 import { readManifest } from "../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath, PACKAGE_DIR, privateRoot } from "../paths.js";
 import { aec3, type Aec3Factory } from "./aec3.js";
+import { readBargeRule, vadRow } from "./barge.js";
 import { macDevices, spawnPiped, type Devices } from "./devices.js";
 import { CHIRP_SAMPLES, PROBE_RATE, startProbe, type PipedSpawner } from "./probe.js";
 import { ProbeSession, type DetectorFactory } from "./session.js";
@@ -48,12 +49,14 @@ interface RunOptions {
   volume: string;
   takes: string;
   probe: string;
+  vad?: string;
   mic?: string;
   speakers?: string;
   seed?: number;
   takesRule?: string;
   volumesRule?: string;
   storageRule?: string;
+  bargeRule?: string;
 }
 
 const neverActs: DetectorFactory = () => ({ push: () => undefined });
@@ -127,9 +130,10 @@ async function runTake(take: Take, ctx: TakeContext): Promise<string[]> {
   const { session, rule } = ctx;
   const dir = join(ctx.runDir, take.id);
   await mkdir(dir, { recursive: true });
-  const pcm = await ctx.clips.pcm48k(take.replyId);
+  const pcm = take.replyId === undefined ? new Float32Array(samplesOf(take.replyMs)) : await ctx.clips.pcm48k(take.replyId);
   const recorder = new TakeRecorder(take, dir, ctx.now);
-  session.begin(recorder, ctx.detector(take));
+  // An owner-only take is the near-end reference: a detector stop would cut it short of the clip's end.
+  session.begin(recorder, take.type === "ownerOnly" ? neverActs(take) : ctx.detector(take));
   const witness = ctx.devices.startWitness(join(dir, TAKE_WITNESS), ctx.mic);
   const startChirp = session.waitForEvent("chirp");
   session.send({ type: "chirp", amp: rule.chirp.amp }, "start chirp");
@@ -165,7 +169,9 @@ async function rigRun(opts: RunOptions, deps: RunDeps): Promise<void> {
   const volume = volumes.rows.find((r) => r.id === opts.volume);
   if (!volume) throw new Error(`no volume row ${opts.volume}; rows: ${volumes.rows.map((r) => r.id).join(", ")}`);
   const clips = deps.clips ?? corpusClips(env);
-  const takes = scheduleTakes(rule, clips.catalogue(), { row: opts.takes, volume: opts.volume, condition: opts.condition, seed: opts.seed });
+  const vad = vadRow(readBargeRule(opts.bargeRule), opts.vad).id;
+  const scheduled = scheduleTakes(rule, clips.catalogue(), { row: opts.takes, volume: opts.volume, condition: opts.condition, seed: opts.seed });
+  const takes = scheduled.map((take) => ({ ...take, vad }));
   const root = privateRoot({ env });
   await preflightStorage(root, takes, { takes: rule, storagePath: opts.storageRule }, deps);
   const devices = deps.devices ?? macDevices();
@@ -173,7 +179,7 @@ async function rigRun(opts: RunOptions, deps: RunDeps): Promise<void> {
   await preflightDevices(devices, speakers);
   const runDir = join(root, "rig", runId((deps.date ?? (() => new Date()))(), opts));
   await mkdir(runDir, { recursive: true });
-  await writeFile(join(runDir, "takes.json"), `${JSON.stringify({ seed: opts.seed ?? rule.seed, row: opts.takes, volume, condition: opts.condition, takes }, null, 2)}\n`);
+  await writeFile(join(runDir, "takes.json"), `${JSON.stringify({ seed: opts.seed ?? rule.seed, row: opts.takes, volume, condition: opts.condition, vad, takes }, null, 2)}\n`);
   const before = await devices.readVolume();
   try {
     await setVolume(devices, volume.volume);
@@ -223,12 +229,14 @@ export function addRunCommand(rig: Command, deps: RunDeps): void {
     .requiredOption("--volume <row>", "a row id of rig/volumes.json")
     .requiredOption("--probe <path>", "the audio probe binary")
     .option("--takes <row>", "a row id of rig/takes.json", "smoke")
+    .option("--vad <row>", "the detector's VAD row of rig/bargein.json, recorded in every take (default: the rule file's)")
     .option("--mic <name>", "witness microphone device name (default: the rule file's placeholder)")
     .option("--speakers <name>", "output device name the default output must match (default: the rule file's placeholder)")
     .option("--seed <n>", "take list seed (default: the rule file's)", (v) => Number.parseInt(v, 10))
     .option("--takes-rule <file>", "takes rule file")
     .option("--volumes-rule <file>", "volumes rule file")
     .option("--storage-rule <file>", "storage rule file")
+    .option("--barge-rule <file>", "barge-in rule file, for the VAD rows")
     .action((opts: RunOptions) => {
       if (!CONDITIONS.includes(opts.condition)) throw new Error(`--condition is one of ${CONDITIONS.join(", ")}, not ${opts.condition}`);
       return rigRun(opts, deps);

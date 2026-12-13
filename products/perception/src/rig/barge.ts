@@ -40,9 +40,6 @@ export type BargeRule = z.infer<typeof BargeRule>;
 type DetectorTiming = z.infer<typeof DetectorTiming>;
 type VadRow = z.infer<typeof VadRow>;
 
-/** Picks the VAD for a room run at run time, so one rule file serves every row the run compares. */
-const VAD_ENV = "PERCEPTION_BARGE_VAD";
-
 export const readBargeRule = (path = join(PACKAGE_DIR, "rig", "bargein.json")): BargeRule => readRule(path, BargeRule);
 
 export function vadRow(rule: BargeRule, id = rule.vad.default): VadRow {
@@ -258,10 +255,10 @@ interface DetectorOptions {
   rulePath?: string;
 }
 
-/** Opens Silero and the spotter once, on the first take, from the rule's VAD row and keyword list. */
-function openSteps(opts: DetectorOptions): { machine: () => BargeMachine; vad: VadStep; keyword: KeywordStep } {
+/** Opens Silero and the spotter once, on the first take, from the VAD row the take records and the rule's keyword list. */
+function openSteps(opts: DetectorOptions, vadId: string | undefined): { machine: () => BargeMachine; vad: VadStep; keyword: KeywordStep } {
   const rule = readBargeRule(opts.rulePath);
-  const row = vadRow(rule, opts.env[VAD_ENV] || undefined);
+  const row = vadRow(rule, vadId);
   const vad = createSileroVad({ modelPath: benchModelPath(row.model, opts.env), version: row.version === "v4" ? "v4" : "v6" });
   const spotter = keywordSpotter({ modelDir: join(modelDir(opts.env), rule.keyword.model), keywords: rule.keyword.phrases, threshold: rule.keyword.threshold });
   const leadMs = readTakesRule().chirp.gapMs + (CHIRP_SAMPLES * 1000) / PROBE_RATE;
@@ -272,8 +269,8 @@ function openSteps(opts: DetectorOptions): { machine: () => BargeMachine; vad: V
 /** The rig's detector: models load on the first take, never when the CLI merely starts. */
 export function bargeDetectors(opts: DetectorOptions): DetectorFactory {
   let steps: ReturnType<typeof openSteps> | undefined;
-  return () => {
-    steps ??= openSteps(opts);
+  return (take) => {
+    steps ??= openSteps(opts, take.vad);
     return streamingDetector(steps.machine(), steps);
   };
 }
