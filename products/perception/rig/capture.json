@@ -1,10 +1,11 @@
 {
-  "$comment": "rig capture-cost rule values (PX-12 plan section 1.6). ps %cpu on macOS is a decaying average, so the first readings of each 60 s run are dropped.",
+  "$comment": "rig capture-cost rule values (PX-12 plan section 1.6). ps %cpu on macOS is a decaying average, so the first readings of each 60 s run are dropped. probe matches rig/takes.json, so the probe routes cost what rig run runs.",
   "seconds": 60,
   "repeat": 3,
   "dropFirstSeconds": 10,
   "sampleIntervalMs": 500,
   "clockToleranceMs": 250,
   "soxMic": { "sampleRate": 48000 },
-  "ffmpegCam": { "captureSize": "1280x720", "captureFps": 30, "scaleTo": "320x180", "fps": 10 }
+  "ffmpegCam": { "captureSize": "1280x720", "captureFps": 30, "scaleTo": "320x180", "fps": 10 },
+  "probe": { "ducking": "min", "buffer": 512, "clockPairs": 10 }
 }
