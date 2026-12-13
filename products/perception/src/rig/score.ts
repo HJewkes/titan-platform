@@ -17,7 +17,7 @@ import { readTakesRule } from "./takes.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export interface ScoreDeps extends Partial<TakeScoreDeps> {
+interface ScoreDeps extends Partial<TakeScoreDeps> {
   write: (line: string) => void;
   env?: Env;
 }
