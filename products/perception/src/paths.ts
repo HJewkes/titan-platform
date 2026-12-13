@@ -14,5 +14,14 @@ export function corpusRoot(opts: PathOptions = {}): string {
   return join(appDirs("perception", opts).cache, "corpus");
 }
 
+export const PRIVATE_DIR_ENV = "PERCEPTION_PRIVATE_DIR";
+
+/** Where room audio lives, never inside a repository: `$PERCEPTION_PRIVATE_DIR` when set, else `<per-user data>/perception/private`. */
+export function privateRoot(opts: PathOptions = {}): string {
+  const override = (opts.env ?? process.env)[PRIVATE_DIR_ENV];
+  if (override) return override;
+  return join(appDirs("perception", opts).data, "private");
+}
+
 export const defaultSpecDir = (): string => join(PACKAGE_DIR, "corpus", "spec");
 export const defaultManifestPath = (): string => join(PACKAGE_DIR, "corpus", "manifest.json");

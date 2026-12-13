@@ -252,6 +252,46 @@ worker thread of one process runs a session, so they can run in one invocation:
 PERCEPTION_MODEL_DIR=<model dir> PERCEPTION_CORPUS_DIR=<corpus root> TITAN_TEST_HOST_STATE=1 pnpm vitest run --project native-smoke
 ```
 
+## Loopback rig
+
+`rig run` plays replies through the native audio probe while a second clip plays as the simulated
+owner, and records each take for scoring:
+
+```sh
+PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|aec3|vp --volume mid \
+  --probe <probe binary> --mic "<witness mic>" --speakers "<output device>" [--takes smoke|edge|headline]
+```
+
+- **Privacy.** Room audio is written only under `$PERCEPTION_PRIVATE_DIR` (default
+  `<per-user data>/perception/private`). The run refuses to start when that root sits inside a
+  git work tree or under a folder matched by `rig/storage.json` (empty as shipped) or by the
+  comma-separated regular expressions in `$PERCEPTION_REFUSED_FOLDERS`, when the run would exceed the
+  disk cap or floor there, when the Mac is on battery, or when the default output is not the
+  `--speakers` device. The device names in `rig/volumes.json` are placeholders.
+- **The probe** is a small native program built outside this repository; pass its path with
+  `--probe`. Conditions `none` and `aec3` run it with voice processing bypassed (`aec3` cleans the
+  raw mic in process with WebRTC AEC3); `vp` runs it with voice processing on.
+- **Take list.** `rig/takes.json` and its seed fix the take list, which is written to the run
+  directory as `takes.json` before anything plays. Each take is a start chirp, the reply (with the
+  owner clip started at a seeded onset), and an end chirp.
+- **Stored per take**, in `<private dir>/rig/<run>/<take>/`: `ref.wav` (what the speaker was
+  handed, chirps included), `mic.wav` (the probe's capture: raw in `none` and `aec3`, processed in
+  `vp`), `aec3.wav` (in `aec3`, on the capture counter, not trimmed for AEC3's own delay),
+  `witness.wav` (an independent sox recording, the scoring clock), `log.jsonl` (every frame header,
+  event, command and detector decision) and `take.json` (each stream's first sample index, and why
+  the take is void if it is).
+- **Detector.** `rig run` takes the barge-in detector as an injected function; without one it never
+  acts, so takes record the undisturbed reply.
+
+**Probe protocol (as the client speaks it).** Frames in both directions are a u32 little-endian
+length (type byte plus body), one ASCII type byte, then the body. Down: `P` play (`{id}` + PCM),
+`G` gain (`{db, rampMs}`), `S` stop (`{rampMs}`), `C` chirp (`{amp}`), `Q` quit, `K` ping. Up: `c`
+capture and `r` render (header + PCM), `k` clock pair, `e` event. Audio bodies are a JSON line,
+optional space padding, a newline, then 48 kHz mono float32 PCM. Sample indices count per stream
+from unit start, and a gap means dropped records. Host times are nanosecond decimal strings on the
+absolute host clock; each clock frame pairs it with the continuous clock, which is Node's hrtime
+base.
+
 ## Imports
 
 Public datasets and pulled clips come in through `corpus import`. `corpus/spec/public.json` names
