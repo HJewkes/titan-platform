@@ -11,9 +11,9 @@
  * which is Node's hrtime base. Gain is a linear amplitude factor; commands take dB.
  */
 import type { Readable, Writable } from "node:stream";
+import { z } from "zod";
 
 const DOWN = { play: "P", gain: "G", stop: "S", chirp: "C", quit: "Q", ping: "K" } as const;
-const UP = { c: "cap", r: "ren", k: "clk", e: "evt" } as const;
 const AUDIO_TYPES = new Set(["P", "c", "r"]);
 const HEADER_BYTES = 4;
 const NEWLINE = 0x0a;
@@ -32,33 +32,19 @@ export type DownFrame =
   | { type: "quit" }
   | { type: "ping"; t: string };
 
-interface StreamHeader {
-  hostAbs: string;
-  idx: number;
-  n: number;
-  tsFlags: number;
-}
-
-export interface CapHeader extends StreamHeader {
-  status: number;
-}
-
-export interface RenHeader extends StreamHeader {
-  replyId: string | null;
-  replyIdx: number | null;
-  gainStart: number;
-  gainEnd: number;
-}
-
-export interface ClockPair {
-  abs: string;
-  cont: string;
-  src: "timer" | "ping";
-  t?: string;
-}
-
+const Ns = z.string().regex(/^\d+$/, "a host time is a decimal string of ns");
+const StreamHeader = z.looseObject({ hostAbs: Ns, idx: z.number().int().nonnegative(), n: z.number().int().nonnegative(), tsFlags: z.number().int() });
+const CapHeader = StreamHeader.extend({ status: z.number().int() });
+const RenHeader = StreamHeader.extend({ replyId: z.string().nullable(), replyIdx: z.number().int().nullable(), gainStart: z.number(), gainEnd: z.number() });
+const ClockPair = z.looseObject({ abs: Ns, cont: Ns, src: z.enum(["timer", "ping"]), t: z.unknown().optional() });
 /** Every event carries `what`; the rest of its fields depend on it, and unknown `what` values are to be ignored. */
-export type ProbeEvent = { what: string } & Record<string, unknown>;
+const ProbeEvent = z.looseObject({ what: z.string() });
+
+type StreamHeader = z.infer<typeof StreamHeader>;
+export type CapHeader = z.infer<typeof CapHeader>;
+export type RenHeader = z.infer<typeof RenHeader>;
+export type ClockPair = z.infer<typeof ClockPair>;
+export type ProbeEvent = z.infer<typeof ProbeEvent>;
 
 export type UpFrame =
   | { type: "cap"; header: CapHeader; pcm: Float32Array }
@@ -148,16 +134,26 @@ export class FrameDecoder {
   }
 }
 
-/** Types a raw up frame, checking that a stream header's sample count matches its PCM. */
+function streamFrame<H extends StreamHeader>(type: string, header: H, pcm: Float32Array | undefined): { header: H; pcm: Float32Array } {
+  const samples = pcm ?? new Float32Array(0);
+  if (header.n !== samples.length) throw new Error(`${type} at idx ${header.idx} says n=${header.n} but carries ${samples.length} samples`);
+  return { header, pcm: samples };
+}
+
+/** Types and checks a raw up frame (a stream header's sample count must match its PCM); unknown types give undefined. */
 export function toUpFrame(raw: RawFrame): UpFrame | undefined {
-  const type = UP[raw.typeByte as keyof typeof UP];
-  if (type === undefined) return undefined;
-  if (type === "clk") return { type, header: raw.header as ClockPair };
-  if (type === "evt") return { type, header: raw.header as ProbeEvent };
-  const header = raw.header as StreamHeader;
-  const pcm = raw.pcm!;
-  if (header.n !== pcm.length) throw new Error(`${type} at idx ${header.idx} says n=${header.n} but carries ${pcm.length} samples`);
-  return type === "cap" ? { type, header: header as CapHeader, pcm } : { type, header: header as RenHeader, pcm };
+  switch (raw.typeByte) {
+    case "c":
+      return { type: "cap", ...streamFrame("cap", CapHeader.parse(raw.header), raw.pcm) };
+    case "r":
+      return { type: "ren", ...streamFrame("ren", RenHeader.parse(raw.header), raw.pcm) };
+    case "k":
+      return { type: "clk", header: ClockPair.parse(raw.header) };
+    case "e":
+      return { type: "evt", header: ProbeEvent.parse(raw.header) };
+    default:
+      return undefined;
+  }
 }
 
 /** Maps a probe host time onto Node's hrtime base with the latest clock pair. */
@@ -193,6 +189,7 @@ export interface ProbeClient {
 }
 
 const KILL_AFTER_MS = 2000;
+const asError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 const STDERR_TAIL = 10;
 
 class FrameQueue implements AsyncIterable<UpFrame> {
@@ -238,7 +235,7 @@ function pipeFrames(child: PipedChild, queue: FrameQueue): void {
         if (frame) queue.put(frame);
       }
     } catch (error) {
-      queue.end(error as Error);
+      queue.end(asError(error));
       child.kill();
     }
   });
@@ -252,7 +249,7 @@ export function startProbe(spawner: PipedSpawner, path: string, args: readonly s
   let tail: string[] = [];
   child.stderr.on("data", (chunk: Buffer) => (tail = [...tail, ...chunk.toString("utf8").split("\n").filter((l) => l.trim() !== "")].slice(-STDERR_TAIL)));
   pipeFrames(child, queue);
-  child.done.catch((error: unknown) => queue.end(error as Error));
+  child.done.catch((error: unknown) => queue.end(asError(error)));
   let closing: Promise<number | null> | undefined;
   const close = (killAfterMs = KILL_AFTER_MS): Promise<number | null> => {
     closing ??= quitThenKill(child, killAfterMs);

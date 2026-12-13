@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { z } from "zod";
 import type { PipedChild, PipedSpawner } from "./probe.js";
 
 /** A device process the rig started and must stop: the witness recorder, the owner player, the keep-awake. */
@@ -58,6 +59,11 @@ interface ProfilerItem {
   _items?: ProfilerItem[];
 }
 
+const ProfilerItem: z.ZodType<ProfilerItem> = z.lazy(() =>
+  z.object({ _name: z.string().optional(), coreaudio_default_audio_output_device: z.string().optional(), _items: z.array(ProfilerItem).optional() }),
+);
+const ProfilerOutput = z.object({ SPAudioDataType: z.array(ProfilerItem).default([]) });
+
 /** Finds the item flagged as default output anywhere in `system_profiler SPAudioDataType -json` output. */
 export function defaultOutputOf(json: string): string | undefined {
   const walk = (items: readonly ProfilerItem[]): string | undefined => {
@@ -68,8 +74,7 @@ export function defaultOutputOf(json: string): string | undefined {
     }
     return undefined;
   };
-  const parsed = JSON.parse(json) as { SPAudioDataType?: ProfilerItem[] };
-  return walk(parsed.SPAudioDataType ?? []);
+  return walk(ProfilerOutput.parse(JSON.parse(json)).SPAudioDataType);
 }
 
 export function macDevices(spawner: PipedSpawner = spawnPiped): Devices {

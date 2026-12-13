@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeWav } from "@titan-design/speech-tts";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { runCli } from "../cli.js";
 import { tempRoot } from "../corpus/fixtures.test-helpers.js";
 import type { Devices, Running } from "./devices.js";
@@ -15,7 +16,7 @@ const RUN_NAME = "2026-12-12T10-00-00-000Z-none-mid";
 
 /** A rule with one interruption take and one reply-only take, so a run takes a fraction of a second. */
 function tinyTakesRule(): string {
-  const rule = JSON.parse(readFileSync(defaultTakesRule(), "utf8")) as Record<string, unknown>;
+  const rule = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(defaultTakesRule(), "utf8")));
   const path = join(tempRoot(), "takes.json");
   writeFileSync(path, JSON.stringify({ ...rule, chirp: { amp: 0.5, gapMs: 20 }, rows: [{ id: "tiny", interruption: 1, stopWord: 0, backchannel: 0, replyOnlyMinutes: 0.05 }] }));
   return path;
@@ -68,8 +69,13 @@ async function rigRun(argv: string[], run: Omit<RunDeps, "write">): Promise<Rig>
   return { code, lines, runDir: join(run.env?.PERCEPTION_PRIVATE_DIR ?? "", "rig", RUN_NAME) };
 }
 
+const LogLine = z.record(z.string(), z.unknown());
 const logOf = (dir: string): Array<Record<string, unknown>> =>
-  readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+  readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((line) => LogLine.parse(JSON.parse(line)));
+
+const TakesFile = z.object({ takes: z.array(z.object({ id: z.string(), type: z.string() })) });
+const takesOf = (runDir: string) => TakesFile.parse(JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8"))).takes;
+const TakeMeta = z.object({ streams: z.record(z.string(), z.object({ firstIdx: z.number().nullable().optional(), samples: z.number().optional() })) });
 
 describe("titan-perception rig run", () => {
   it("writes the take list before the probe starts, then per take a reference that opens and closes on a chirp", async () => {
@@ -88,7 +94,7 @@ describe("titan-perception rig run", () => {
     expect(code).toBe(0);
     expect(listWritten).toBe(true);
     expect(probes.spawned[0]!.args).toEqual(["run", "--vp", "bypass", "--ducking", "min", "--buffer", "512"]);
-    const { takes } = JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8")) as { takes: Array<{ id: string }> };
+    const takes = takesOf(runDir);
     for (const take of takes) {
       const log = logOf(join(runDir, take.id));
       const chirps = log.filter((e) => e.what === "chirp").map((e) => Number(e.idx));
@@ -142,7 +148,7 @@ describe("titan-perception rig run", () => {
 
     expect(code).toBe(0);
     expect(probes.spawned[0]!.received.filter((f) => f.typeByte === "S")).toEqual([{ typeByte: "S", header: { rampMs: 10 } }]);
-    const take = (JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8")) as { takes: Array<{ id: string; type: string }> }).takes.find((t) => t.type === "interruption")!;
+    const take = takesOf(runDir).find((t) => t.type === "interruption")!;
     const log = logOf(join(runDir, take.id));
     expect(log.find((e) => e.kind === "detector")).toMatchObject({ action: "stop" });
     expect(log.find((e) => e.what === "replyEnd")).toMatchObject({ complete: false });
@@ -160,8 +166,8 @@ describe("titan-perception rig run", () => {
 
     expect(code).toBe(0);
     const runDir = join(env.PERCEPTION_PRIVATE_DIR, "rig", RUN_NAME.replace("-none-", "-aec3-"));
-    const { takes } = JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8")) as { takes: Array<{ id: string }> };
-    const meta = JSON.parse(readFileSync(join(runDir, takes[0]!.id, "take.json"), "utf8")) as { streams: Record<string, { firstIdx: number; samples: number }> };
+    const takes = takesOf(runDir);
+    const meta = TakeMeta.parse(JSON.parse(readFileSync(join(runDir, takes[0]!.id, "take.json"), "utf8")));
     expect(meta.streams.aec3!.firstIdx).toBe(meta.streams.mic!.firstIdx);
     expect(decodeWav(readFileSync(join(runDir, takes[0]!.id, "aec3.wav"))).samples.length).toBe(meta.streams.aec3!.samples);
   });

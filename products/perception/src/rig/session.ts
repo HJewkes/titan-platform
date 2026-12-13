@@ -1,7 +1,10 @@
+import { z } from "zod";
 import type { aec3 } from "./aec3.js";
 import type { DownFrame, ProbeClient, ProbeEvent, UpFrame } from "./probe.js";
 import type { TakeRecorder } from "./take-recorder.js";
 import type { Take, TakesRule } from "./takes.js";
+
+const CaptureFormat = z.object({ captureClient: z.object({ sampleRate: z.number().positive() }) });
 
 type Aec3 = Awaited<ReturnType<typeof aec3>>;
 
@@ -54,7 +57,7 @@ export class ProbeSession {
       for await (const frame of this.client.frames) this.dispatch(frame);
       this.ended = new Error(`probe exited mid-run: ${this.client.stderrTail().join(" | ") || "no stderr"}`);
     } catch (error) {
-      this.ended = error as Error;
+      this.ended = error instanceof Error ? error : new Error(String(error));
     }
     for (const waiter of this.waiters.splice(0)) waiter.reject(this.ended);
   }
@@ -69,7 +72,7 @@ export class ProbeSession {
   }
 
   send(frame: DownFrame, why: string): void {
-    const { pcm: _pcm, ...fields } = frame as DownFrame & { pcm?: Float32Array };
+    const fields = frame.type === "play" ? { type: frame.type, id: frame.id, samples: frame.pcm.length } : frame;
     this.active?.recorder.note("cmd", { ...fields, why, renIdx: this.renEnd });
     this.client.send(frame);
   }
@@ -81,7 +84,8 @@ export class ProbeSession {
 
   async waitForEvent(what: string, id?: string): Promise<ProbeEvent> {
     const frame = await this.waitFor((f) => f.type === "evt" && f.header.what === what && (id === undefined || f.header.id === id));
-    return frame.header as ProbeEvent;
+    if (frame.type !== "evt") throw new Error(`waited for event ${what} but matched a ${frame.type} frame`);
+    return frame.header;
   }
 
   /** Settles once a render buffer reaching `idx` has been handed to the speaker. */
@@ -104,9 +108,9 @@ export class ProbeSession {
     }
   }
 
-  private noteFormat(header: Record<string, unknown>): void {
-    const rate = (header.captureClient as { sampleRate?: unknown } | undefined)?.sampleRate;
-    if (typeof rate === "number") this.captureRate = rate;
+  private noteFormat(header: ProbeEvent): void {
+    const format = CaptureFormat.safeParse(header);
+    if (format.success) this.captureRate = format.data.captureClient.sampleRate;
   }
 
   private listen(idx: number, hostAbs: string, pcm: Float32Array): void {

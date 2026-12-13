@@ -1,5 +1,9 @@
 import { PassThrough } from "node:stream";
+import { z } from "zod";
 import { CHIRP_SAMPLES, encodeFrame, FrameDecoder, PROBE_RATE, type PipedChild, type RawFrame } from "./probe.js";
+
+/** The fields any down command may carry. */
+const Command = z.object({ id: z.string().optional(), amp: z.number().optional(), db: z.number().optional(), rampMs: z.number().optional(), t: z.string().optional() });
 
 interface FakeProbeOptions {
   /** Samples per render and capture callback. */
@@ -84,7 +88,7 @@ export class FakeProbe implements PipedChild {
     this.received.push(...frames);
     for (const frame of frames) {
       if (frame.typeByte === "Q") this.quit();
-      else if (frame.typeByte === "K") this.clock("ping", (frame.header as { t: string }).t);
+      else if (frame.typeByte === "K") this.clock("ping", Command.parse(frame.header).t);
       else this.commands.push(frame);
     }
   }
@@ -136,11 +140,11 @@ export class FakeProbe implements PipedChild {
 
   private applyCommands(): void {
     for (const frame of this.commands.splice(0)) {
-      const header = frame.header as Record<string, number | string | undefined>;
-      if (frame.typeByte === "P") this.replies.push({ id: String(header.id), pcm: frame.pcm!, at: 0, started: false });
-      if (frame.typeByte === "C") this.startChirp(Number(header.amp ?? 0.5));
-      if (frame.typeByte === "G") this.startRamp(10 ** (Number(header.db) / 20), Number(header.rampMs), false);
-      if (frame.typeByte === "S") this.startRamp(0, Number(header.rampMs), true);
+      const header = Command.parse(frame.header);
+      if (frame.typeByte === "P") this.replies.push({ id: header.id ?? "", pcm: frame.pcm!, at: 0, started: false });
+      if (frame.typeByte === "C") this.startChirp(header.amp ?? 0.5);
+      if (frame.typeByte === "G") this.startRamp(10 ** ((header.db ?? 0) / 20), header.rampMs ?? 0, false);
+      if (frame.typeByte === "S") this.startRamp(0, header.rampMs ?? 0, true);
     }
   }
 
