@@ -3,6 +3,7 @@ import { addAec3Offline } from "./aec3-offline.js";
 import type { Aec3Factory } from "./aec3.js";
 import { addCaptureCostCommand, type CaptureCostDeps } from "./capture-cost.js";
 import { addRunCommand, type RunDeps } from "./run.js";
+import { addScoreCommand } from "./score.js";
 
 export type RigCliDeps = CaptureCostDeps & { aec3Factory?: Aec3Factory; run?: Omit<RunDeps, "write" | "aec3Factory"> };
 
@@ -12,5 +13,6 @@ export function addRigCommands(program: Command, deps: RigCliDeps): Command {
   addCaptureCostCommand(rig, deps);
   addAec3Offline(rig, { write: deps.write, factory: deps.aec3Factory });
   addRunCommand(rig, { ...deps.run, write: deps.write, aec3Factory: deps.aec3Factory });
+  addScoreCommand(rig, { write: deps.write, env: deps.run?.env });
   return rig;
 }
