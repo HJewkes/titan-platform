@@ -3,9 +3,10 @@ import { readTakesRule, scheduleTakes, type CatalogueClip } from "./takes.js";
 
 const rule = readTakesRule();
 const clips: CatalogueClip[] = [
-  ...Array.from({ length: 12 }, (_, i) => ({ id: `ls-dev-full/r${i}`, durationMs: 9_000 + i * 2_000 })),
-  { id: "ls-dev-full/short", durationMs: 4_000 },
-  ...Array.from({ length: 6 }, (_, i) => ({ id: `gen-tech/t0${i}/am_michael`, durationMs: 4_000 })),
+  ...Array.from({ length: 12 }, (_, i) => ({ id: `rig-replies/r${i}/af_heart`, durationMs: 9_000 + i * 2_000 })),
+  { id: "rig-replies/short/af_heart", durationMs: 4_000 },
+  ...Array.from({ length: 6 }, (_, i) => ({ id: `owner-sim/interruption/i0${i}/am_michael`, durationMs: 2_000 })),
+  { id: "gen-tech/t01/am_michael", durationMs: 4_000 },
   ...Array.from({ length: 4 }, (_, i) => ({ id: `owner-sim/stop/s${i}`, durationMs: 1_000 })),
   ...Array.from({ length: 4 }, (_, i) => ({ id: `owner-sim/backchannel/b${i}`, durationMs: 800 })),
 ];
@@ -37,6 +38,14 @@ describe("rig take scheduler", () => {
 
     expect(replyOnly.reduce((sum, t) => sum + t.replyMs, 0)).toBeGreaterThanOrEqual(20 * 60_000);
     expect(new Set(replyOnly.map((t) => `${t.volume}/${t.condition}`))).toEqual(new Set(["mid/aec3"]));
+  });
+
+  it("draws replies and interruptions from the rig sets, never from another set in the corpus", () => {
+    const takes = scheduleTakes(rule, clips, options);
+
+    expect(takes.every((t) => t.replyId.startsWith("rig-replies/"))).toBe(true);
+    const interruptions = takes.filter((t) => t.type === "interruption");
+    expect(interruptions.every((t) => t.ownerId!.startsWith("owner-sim/interruption/"))).toBe(true);
   });
 
   it("names the empty pool when a row asks for clips the corpus does not have", () => {

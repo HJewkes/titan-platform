@@ -9,6 +9,31 @@ import { ttsSpeechStep, type SpeechStep } from "./speech.js";
 
 const LICENCE = { spdx: "CC0-1.0", readOn: "2026-01-01" };
 
+const TEST_RIG = {
+  replies: [{ id: "r01", text: "I ran the suite in the worktree and two tests fail", terms: ["worktree"] }],
+  owner: {
+    interruption: [{ id: "i01", text: "Hold on, use pnpm", terms: ["pnpm"] }],
+    stop: [{ id: "s01", text: "Stop." }],
+    backchannel: [{ id: "b01", text: "Okay." }],
+  },
+};
+
+const TEST_TERMS = {
+  terms: [
+    { term: "pnpm", written: "pnpm", spoken: "p n p m", aliases: ["pnpm", "p n p m"] },
+    { term: "worktree", written: "worktree", spoken: "work tree", aliases: ["worktree"] },
+  ],
+};
+
+const TEST_VOICES = {
+  voices: [
+    { id: "fake-a", engine: "fake", speed: 1, licence: LICENCE },
+    { id: "fake-b", engine: "fake", speed: 1, licence: LICENCE },
+  ],
+  sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"], "gen-keyword": ["fake-a"], "rig-replies": ["fake-a"], "owner-sim": ["fake-b"] },
+  sampleRates: { "rig-replies": 24_000, "owner-sim": 24_000 },
+};
+
 const TEST_KEYWORD = {
   phrases: ["hey bolt"],
   gapMs: 150,
@@ -17,7 +42,10 @@ const TEST_KEYWORD = {
   nearMisses: [{ id: "n01", text: "the bolts are loose" }],
 };
 
-/** A small spec over the fake TTS's `fake-a` voice: two utterances, one three-phrase turn script, short noise. */
+/**
+ * A small spec over the fake TTS's `fake-a` voice: two utterances, one three-phrase turn script, short noise, and rig
+ * sets at 24 kHz with the owner in `fake-b`.
+ */
 export function testSpec(): CorpusSpec {
   return checkSpec(
     CorpusSpecSchema.parse({
@@ -28,9 +56,10 @@ export function testSpec(): CorpusSpec {
         ],
         turns: [{ id: "u01", phrases: ["So", "the bracket", "is loose"] }],
         keyword: TEST_KEYWORD,
+        rig: TEST_RIG,
       },
-      terms: { terms: [{ term: "pnpm", written: "pnpm", spoken: "p n p m", aliases: ["pnpm", "p n p m"] }] },
-      voices: { voices: [{ id: "fake-a", engine: "fake", speed: 1, licence: LICENCE }], sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"], "gen-keyword": ["fake-a"] } },
+      terms: TEST_TERMS,
+      voices: TEST_VOICES,
       pauses: { gapsMs: [300, 900], leadingMs: 300, trailingMs: 1500 },
       noise: {
         seed: 7,

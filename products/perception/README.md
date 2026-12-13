@@ -12,9 +12,9 @@ per-user cache (`appDirs("perception").cache` + `/corpus`).
 
 | Rule file | Holds |
 | --- | --- |
-| `scripts.json` | 20 plain and 20 technical utterances, 20 turn scripts of 2 to 4 phrases, and the keyword block: wake phrases, 10 carriers, 10 near misses |
+| `scripts.json` | 20 plain and 20 technical utterances, 20 turn scripts of 2 to 4 phrases, the keyword block: wake phrases, 10 carriers, 10 near misses, and the rig block: 14 replies and the owner's interruption, stop and backchannel lines |
 | `terms.json` | each technical term: written form, spoken reading (a `[word](/misaki phonemes/)` override is allowed), recogniser aliases |
-| `voices.json` | voices, the engine that speaks each, and which sets each voices |
+| `voices.json` | voices, the engine that speaks each, which sets each voices, and any set's own sample rate |
 | `pauses.json` | mid-turn gaps, lead-in and trailing silence |
 | `noise.json` | SNR grid, mixing seed, generated noise beds and quiet clips |
 | `video.json` | box-motion scenes and their move windows |
@@ -29,6 +29,19 @@ Generated sets (`core` is all of them):
 | `gen-quiet` | long clips with no speech, labelled `addressed: false` |
 | `gen-video` | ffmpeg `lavfi` scenes labelled with `motion_start` and `settle` events |
 | `gen-keyword` | each carrier once per wake phrase and once bare, then each near miss, in every `gen-keyword` voice; each clip also under every noise bed at the keyword SNR |
+
+Rig sets, built by name and left out of `core` (`corpus build --set rig-replies owner-sim`):
+
+| Set | Clips |
+| --- | --- |
+| `rig-replies` | each `scripts.json` `rig.replies` line spoken whole in the reply voice, about 20 s each |
+| `owner-sim` | each `rig.owner` line (interruption, stop, backchannel) in both owner voices, none of them the reply voice; ids are `owner-sim/<kind>/<line>/<voice>` |
+
+Both are stored at 24 kHz, Kokoro's own rate (`voices.json` `sampleRates`; a set not listed is
+16 kHz), because the loopback rig resamples them to 48 kHz for an echo canceller that a 16 kHz clip
+would leave untested above 8 kHz. Replay and the bench read 16 kHz only and refuse these clips by
+name. An owner clip's event is named by its kind; its `t_us` and `attrs.t1_us` are the speech onset
+and end from sample counts. A reply that says a stop or backchannel word fails the spec check.
 
 `gen-keyword` speaks the wake phrase and the carrier separately and joins them with `gapMs` of silence,
 so the phrase's `keyword` event (`t_us` its first sample, `attrs.phrase` the exact phrase,
