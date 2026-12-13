@@ -1,0 +1,6 @@
+{
+  "$comment": "rig storage rules (PX-12 plan sections 0.2 and 0.3). Room audio stays under the private root. The root is refused inside any git work tree, or under a folder whose name matches one of refusedFolderPatterns (the research notes folder, which is copied into shared sources). A run is refused when its estimated size exceeds maxRunGiB, or when writing it would leave less than freeFloorGiB free.",
+  "refusedFolderPatterns": ["^_research"],
+  "maxRunGiB": 4,
+  "freeFloorGiB": 10
+}
