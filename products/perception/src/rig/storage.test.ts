@@ -2,7 +2,7 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { tempRoot } from "../corpus/fixtures.test-helpers.js";
-import { checkDisk, checkPrivateRoot, readStorageRule } from "./storage.js";
+import { checkDisk, checkPrivateRoot, readStorageRule, REFUSED_FOLDERS_ENV } from "./storage.js";
 
 const rule = readStorageRule();
 const GIB = 1024 ** 3;
@@ -28,14 +28,20 @@ describe("rig private root guard", () => {
     expect(() => checkPrivateRoot(link, rule)).toThrow("is inside the git work tree");
   });
 
-  it("refuses a root under a folder the rule file names", () => {
-    const root = join(tempRoot(), "_research-notes", "private");
+  it("refuses a root under a folder named at run time in the environment, and only that folder", () => {
+    const base = tempRoot();
+    const env = { [REFUSED_FOLDERS_ENV]: " ^other$ , ^shared-" };
 
-    expect(() => checkPrivateRoot(root, rule)).toThrow("is under the refused folder _research-notes");
+    expect(() => checkPrivateRoot(join(base, "shared-notes", "private"), rule, env)).toThrow("is under the refused folder shared-notes");
+    expect(() => checkPrivateRoot(join(base, "notes", "private"), rule, env)).not.toThrow();
+  });
+
+  it("ships no refused folder in the public rule file", () => {
+    expect(rule.refusedFolderPatterns).toEqual([]);
   });
 
   it("accepts a root outside any work tree and refused folder", () => {
-    expect(() => checkPrivateRoot(join(tempRoot(), "private"), rule)).not.toThrow();
+    expect(() => checkPrivateRoot(join(tempRoot(), "private"), rule, {})).not.toThrow();
   });
 });
 

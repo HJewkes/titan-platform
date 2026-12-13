@@ -264,7 +264,8 @@ PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|a
 
 - **Privacy.** Room audio is written only under `$PERCEPTION_PRIVATE_DIR` (default
   `<per-user data>/perception/private`). The run refuses to start when that root sits inside a
-  git work tree or under a folder matched by `rig/storage.json`, when the run would exceed the
+  git work tree or under a folder matched by `rig/storage.json` (empty as shipped) or by the
+  comma-separated regular expressions in `$PERCEPTION_REFUSED_FOLDERS`, when the run would exceed the
   disk cap or floor there, when the Mac is on battery, or when the default output is not the
   `--speakers` device. The device names in `rig/volumes.json` are placeholders.
 - **The probe** is a small native program built outside this repository; pass its path with

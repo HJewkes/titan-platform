@@ -32,12 +32,20 @@ function gitWorkTree(dir: string): string | undefined {
   }
 }
 
-/** Throws unless `root` sits outside every git work tree and outside every refused folder. */
-export function checkPrivateRoot(root: string, rule: StorageRule): void {
+/** Throws unless `root` sits outside every git work tree and outside every refused folder (rule file or environment). */
+export const REFUSED_FOLDERS_ENV = "PERCEPTION_REFUSED_FOLDERS";
+
+/** The rule file's patterns plus the comma-separated ones in `$PERCEPTION_REFUSED_FOLDERS`. */
+function refusedPatterns(rule: StorageRule, env: Readonly<Record<string, string | undefined>>): RegExp[] {
+  const fromEnv = (env[REFUSED_FOLDERS_ENV] ?? "").split(",").map((p) => p.trim()).filter((p) => p !== "");
+  return [...rule.refusedFolderPatterns, ...fromEnv].map((p) => new RegExp(p));
+}
+
+export function checkPrivateRoot(root: string, rule: StorageRule, env: Readonly<Record<string, string | undefined>> = process.env): void {
   const real = existingReal(root);
   const tree = gitWorkTree(real);
   if (tree !== undefined) throw new Error(`private root ${root} is inside the git work tree ${tree}; room audio never goes in a repository`);
-  const patterns = rule.refusedFolderPatterns.map((p) => new RegExp(p));
+  const patterns = refusedPatterns(rule, env);
   const segments = [...real.split(sep), ...resolve(root).split(sep)].filter((s) => s !== "");
   const refused = segments.find((segment) => patterns.some((p) => p.test(segment)));
   if (refused !== undefined) throw new Error(`private root ${root} is under the refused folder ${refused}`);

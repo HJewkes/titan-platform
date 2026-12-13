@@ -89,7 +89,7 @@ function estimateBytes(takes: readonly Take[], rule: TakesRule): number {
 /** The refusals that need no device: the private root's location and the disk. */
 async function preflightStorage(root: string, takes: readonly Take[], rules: { takes: TakesRule; storagePath?: string }, deps: RunDeps): Promise<void> {
   const storage = readStorageRule(rules.storagePath);
-  checkPrivateRoot(root, storage);
+  checkPrivateRoot(root, storage, deps.env ?? process.env);
   await checkDisk(root, estimateBytes(takes, rules.takes), storage, deps.freeBytes);
 }
 
