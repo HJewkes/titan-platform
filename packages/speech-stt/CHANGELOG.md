@@ -1,5 +1,11 @@
 # @titan-design/speech-stt
 
+## 0.2.0
+
+### Minor Changes
+
+- 4d92774: Add `wordErrorRate` (word-level Levenshtein with substitution, deletion and insertion counts and an alignment) and `termRecall` (spoken aliases matched as whole-word runs).
+
 ## 0.1.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/turn-detect",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "End-of-turn detection: Smart Turn v3.2 over onnxruntime-node with a transformers.js Whisper feature front end",
   "type": "module",
