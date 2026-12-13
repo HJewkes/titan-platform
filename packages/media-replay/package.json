@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/media-replay",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches",
   "type": "module",
