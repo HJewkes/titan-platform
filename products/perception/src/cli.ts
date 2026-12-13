@@ -6,6 +6,7 @@ import { addImportCommands } from "./corpus/import-cli.js";
 import { kokoroSpeechStep } from "./corpus/kokoro.js";
 import { saySpeechStep } from "./corpus/say.js";
 import { addReplayCommands, realReplayDeps, type ReplayCliDeps } from "./replay/cli.js";
+import { bargeDetectors } from "./rig/barge.js";
 import { addRigCommands, type RigCliDeps } from "./rig/cli.js";
 import type { SpeechStep } from "./corpus/speech.js";
 
@@ -24,7 +25,7 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
  */
 export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
   replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env), benchDeps: BenchCliDeps = realBenchDeps(write, deps.env),
-  rigDeps: RigCliDeps = { write }): Promise<number> {
+  rigDeps: RigCliDeps = { write, run: { detector: bargeDetectors({ env: deps.env ?? process.env, write }) } }): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
   const corpus = addCorpusCommands(program, deps);
   addImportCommands(corpus, deps);

@@ -1,0 +1,24 @@
+{
+  "$comment": "Barge-in detector and rig score rule values (PX-12 plan A4 and section 1.3; detector timings cited to research report 02 section 6.3). The detector ducks on duckMs of speech frames (p >= the VAD row's enter) inside the last windowMs, stops on stopMs of speech within stopWindowMs of the duck (a stand-in for the STT confirmation of rule B2), and resumes when no stop came within resumeMs. A keyword hit on one of keyword.phrases stops at once (B4). During warmupMs from the reply's first sample only the keyword applies (B6). The VAD model and threshold are a row, so a room run can compare them: v4 is the default because the PX-11 bench saw far more false speech onsets from v6.3 on generated noise at default thresholds; set PERCEPTION_BARGE_VAD to a row id to pick another for rig run, and pass the same id to rig score --vad. score.* are the section 1.3 windows: a duck within duckWindowMs after onset (or preOnsetMs before it) answers it, a stop within stopWindowMs; aec3LagSamples is AEC3's output delay, used when the take holds too little near-end audio to measure it.",
+  "detector": { "duckMs": 200, "windowMs": 300, "stopMs": 500, "stopWindowMs": 1000, "resumeMs": 2000, "warmupMs": 3000 },
+  "vad": {
+    "default": "v4",
+    "rows": [
+      { "id": "v4", "model": "silero-vad-v4", "version": "v4", "enter": 0.5 },
+      { "id": "v6.3", "model": "silero-vad-v6.3", "version": "v6.3", "enter": 0.5 }
+    ]
+  },
+  "keyword": { "phrases": ["stop", "wait"], "model": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01" },
+  "score": {
+    "duckWindowMs": 1000,
+    "stopWindowMs": 2000,
+    "preOnsetMs": 100,
+    "onsetFrameSamples": 48,
+    "onsetFloorDb": 30,
+    "echoWarmupMs": 3000,
+    "echoWindowMs": 500,
+    "speechThreshold": 0.5,
+    "aec3LagSamples": 430,
+    "maxAec3LagSamples": 2400
+  }
+}
