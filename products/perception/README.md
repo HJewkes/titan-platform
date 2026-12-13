@@ -280,8 +280,22 @@ PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|a
   `witness.wav` (an independent sox recording, the scoring clock), `log.jsonl` (every frame header,
   event, command and detector decision) and `take.json` (each stream's first sample index, and why
   the take is void if it is).
-- **Detector.** `rig run` takes the barge-in detector as an injected function; without one it never
-  acts, so takes record the undisturbed reply.
+- **Detector.** `rig run` listens with the barge-in detector in `src/rig/barge.ts`: Silero on the
+  mic (or AEC3's output) resampled to 16 kHz, plus the keyword spotter for "stop" and "wait". Its
+  timings, keyword list and VAD rows live in `rig/bargein.json`; `v4` is the default row, and
+  `PERCEPTION_BARGE_VAD=v6.3` picks another for a run. Models load on the first take, from the
+  bench model folder (`bench models fetch --id silero-vad-v4`, and the keyword model).
+
+`rig score` turns a run directory into numbers: per take it finds both chirps, the reply and the
+owner clip in the witness, then reports missed and false ducks and stops, duck and stop latency
+(owner speech onset to the reply going quiet, both on the witness clock), the detection and
+actuation split, residual echo (ERLE where AEC3 output sits beside the raw mic, residual level, and
+the speech-like share under the chosen VAD row) and the owner's level in each stream. The report
+holds numbers and take ids only:
+
+```sh
+titan-perception rig score --run <private dir>/rig/<run> --out <results dir> [--vad v4|v6.3|none]
+```
 
 **Probe protocol (as the client speaks it).** Frames in both directions are a u32 little-endian
 length (type byte plus body), one ASCII type byte, then the body. Down: `P` play (`{id}` + PCM),

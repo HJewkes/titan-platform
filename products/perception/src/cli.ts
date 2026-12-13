@@ -25,7 +25,7 @@ const realDeps = (write: Write): CorpusCliDeps => ({ write, run: execRunner, spe
  */
 export async function runCli(argv: string[], write: Write = console.log, writeErr: Write = console.error, deps: CorpusCliDeps = realDeps(write),
   replayDeps: ReplayCliDeps = realReplayDeps(write, deps.env), benchDeps: BenchCliDeps = realBenchDeps(write, deps.env),
-  rigDeps: RigCliDeps = { write, run: { detector: bargeDetectors({ env: deps.env ?? process.env, write }) } }): Promise<number> {
+  rigDeps: RigCliDeps = { write, run: { detector: bargeDetectors({ env: deps.env, write }) } }): Promise<number> {
   const program = new Command("titan-perception").exitOverride().configureOutput({ writeOut: write, writeErr });
   const corpus = addCorpusCommands(program, deps);
   addImportCommands(corpus, deps);

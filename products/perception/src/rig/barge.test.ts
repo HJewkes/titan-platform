@@ -162,6 +162,7 @@ describe("rig/bargein.json", () => {
 
     expect(factory).toBeTypeOf("function");
     expect(lines).toEqual([]);
-    expect(() => factory({} as Take)).toThrow(/bench models fetch/);
+    const take: Take = { id: "t1-replyOnly", type: "replyOnly", replyId: "r", replyMs: 9000, volume: "mid", condition: "none" };
+    expect(() => factory(take)).toThrow(/bench models fetch/);
   });
 });
