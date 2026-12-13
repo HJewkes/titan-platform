@@ -18,6 +18,22 @@ const TEST_RIG = {
   },
 };
 
+const TEST_TERMS = {
+  terms: [
+    { term: "pnpm", written: "pnpm", spoken: "p n p m", aliases: ["pnpm", "p n p m"] },
+    { term: "worktree", written: "worktree", spoken: "work tree", aliases: ["worktree"] },
+  ],
+};
+
+const TEST_VOICES = {
+  voices: [
+    { id: "fake-a", engine: "fake", speed: 1, licence: LICENCE },
+    { id: "fake-b", engine: "fake", speed: 1, licence: LICENCE },
+  ],
+  sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"], "gen-keyword": ["fake-a"], "rig-replies": ["fake-a"], "owner-sim": ["fake-b"] },
+  sampleRates: { "rig-replies": 24_000, "owner-sim": 24_000 },
+};
+
 const TEST_KEYWORD = {
   phrases: ["hey bolt"],
   gapMs: 150,
@@ -42,20 +58,8 @@ export function testSpec(): CorpusSpec {
         keyword: TEST_KEYWORD,
         rig: TEST_RIG,
       },
-      terms: {
-        terms: [
-          { term: "pnpm", written: "pnpm", spoken: "p n p m", aliases: ["pnpm", "p n p m"] },
-          { term: "worktree", written: "worktree", spoken: "work tree", aliases: ["worktree"] },
-        ],
-      },
-      voices: {
-        voices: [
-          { id: "fake-a", engine: "fake", speed: 1, licence: LICENCE },
-          { id: "fake-b", engine: "fake", speed: 1, licence: LICENCE },
-        ],
-        sets: { "gen-tech": ["fake-a"], "gen-turns": ["fake-a"], "gen-keyword": ["fake-a"], "rig-replies": ["fake-a"], "owner-sim": ["fake-b"] },
-        sampleRates: { "rig-replies": 24_000, "owner-sim": 24_000 },
-      },
+      terms: TEST_TERMS,
+      voices: TEST_VOICES,
       pauses: { gapsMs: [300, 900], leadingMs: 300, trailingMs: 1500 },
       noise: {
         seed: 7,

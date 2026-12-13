@@ -7,12 +7,12 @@ import { CORPUS_RATE } from "./speech.js";
 
 /** The loopback rig's sets: built by name only, never part of `core`, because replay reads 16 kHz and these need not be. */
 export const RIG_SETS = ["rig-replies", "owner-sim"] as const;
-export type RigSet = (typeof RIG_SETS)[number];
+type RigSet = (typeof RIG_SETS)[number];
 
 export const isRigSet = (set: string): set is RigSet => (RIG_SETS as readonly string[]).includes(set);
 
 /** The set's own rate from voices.json, else the corpus rate. */
-export const setRate = (spec: CorpusSpec, set: string): number => spec.voices.sampleRates[set] ?? CORPUS_RATE;
+const setRate = (spec: CorpusSpec, set: string): number => spec.voices.sampleRates[set] ?? CORPUS_RATE;
 
 interface RigScript {
   id: string;
