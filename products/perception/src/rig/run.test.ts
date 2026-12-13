@@ -25,7 +25,7 @@ function tinyTakesRule(): string {
 function fakeClips(): ClipSource {
   const reply = Float32Array.from({ length: 48_000 * 10 }, (_, i) => 0.1 * Math.sin(i / 7));
   return {
-    catalogue: () => [{ id: "ls-dev-full/r1", durationMs: 10_000 }, { id: "gen-tech/t01/am_michael", durationMs: 1_000 }],
+    catalogue: () => [{ id: "rig-replies/r01/af_heart", durationMs: 10_000 }, { id: "owner-sim/interruption/i01/am_michael", durationMs: 1_000 }],
     pcm48k: () => Promise.resolve(reply),
     file: (id) => `/clips/${id}.wav`,
   };
@@ -105,7 +105,7 @@ describe("titan-perception rig run", () => {
       const ref = decodeWav(readFileSync(join(runDir, take.id, "ref.wav"))).samples;
       expect(ref[480]).toBeCloseTo(chirpSignal()[480]!, 3);
     }
-    expect(devices.calls.filter((c) => c.startsWith("owner"))).toEqual(["owner /clips/gen-tech/t01/am_michael.wav Test Speakers"]);
+    expect(devices.calls.filter((c) => c.startsWith("owner"))).toEqual(["owner /clips/owner-sim/interruption/i01/am_michael.wav Test Speakers"]);
     expect(devices.calls.filter((c) => c.startsWith("volume"))).toEqual(["volume 50", "volume 30"]);
   });
 

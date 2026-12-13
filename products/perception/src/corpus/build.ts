@@ -8,6 +8,7 @@ import { SpeechGenerator } from "./generate.js";
 import { keywordSet } from "./keyword.js";
 import { mergeBuild, type ClipOutcome } from "./manifest.js";
 import { noiseSet, quietSet } from "./mix.js";
+import { isRigSet, RIG_SETS, rigSet } from "./rig-sets.js";
 import type { CorpusSpec } from "./spec.js";
 import type { SpeechStep } from "./speech.js";
 import { videoSet } from "./video.js";
@@ -15,11 +16,11 @@ import { videoSet } from "./video.js";
 const CORE_SETS = ["gen-tech", "gen-turns", "gen-noise", "gen-quiet", "gen-video", "gen-keyword"] as const;
 
 /**
- * `core` expands to every generated set; any other name must be one of them or one of `known`, the sets a manifest
- * already holds (imported sets can be verified and synced, never built).
+ * `core` expands to every 16 kHz generated set; any other name must be one of them, a rig set, or one of `known`, the
+ * sets a manifest already holds (imported sets can be verified and synced, never built).
  */
 export function resolveSets(names: readonly string[], known: Iterable<string> = []): string[] {
-  const accepted = new Set<string>([...CORE_SETS, ...known]);
+  const accepted = new Set<string>([...CORE_SETS, ...RIG_SETS, ...known]);
   const sets = names.flatMap((name) => (name === "core" ? [...CORE_SETS] : [name]));
   const unknown = sets.filter((set) => !accepted.has(set));
   if (unknown.length > 0) throw new Error(`unknown set ${unknown.join(", ")}; known: core, ${[...accepted].join(", ")}`);
@@ -45,6 +46,7 @@ function setItems(set: string, deps: BuildDeps, speech: SpeechGenerator): AsyncI
   if (set === "gen-noise") return noiseSet(deps.spec, speech);
   if (set === "gen-quiet") return quietSet(deps.spec);
   if (set === "gen-keyword") return keywordSet(deps.spec, speech);
+  if (isRigSet(set)) return rigSet(set, deps.spec, speech);
   return videoSet(deps.spec, deps.run);
 }
 
