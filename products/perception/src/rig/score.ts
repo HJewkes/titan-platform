@@ -222,7 +222,8 @@ function vpRows(r: RunReport): string[] {
   const vp = r.echo.vpWitness;
   if (r.condition !== "vp") return [];
   if (!vp) return [`| vp ERLE dB, ${VP_DERIVATION} | – (no bypass twins: pass --bypass) |`];
-  return [`| vp ERLE dB p50 / p10 after warm-up, ${vp.derivation} | ${fmt(vp.main.erleDb.p50)} / ${fmt(vp.main.erleDb.p10)} (warm-up ${fmt(vp.warmup.erleDb.p50)}; ${vp.takes} takes, ${r.vpUnpaired.length} unpaired) |`];
+  const counts = `${vp.takes} takes, ${r.vpUnpaired.length} unpaired`;
+  return [`| vp ERLE dB p50 / p10 after warm-up, ${vp.derivation} | ${fmt(vp.main.erleDb.p50)} / ${fmt(vp.main.erleDb.p10)} (warm-up ${fmt(vp.warmup.erleDb.p50)}; ${counts}) |`];
 }
 
 function nearEndRows(n: NearEnd | undefined): string[] {
