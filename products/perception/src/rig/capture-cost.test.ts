@@ -273,8 +273,7 @@ describe("rig capture-cost, probe routes", () => {
     expect(vp.probes.spawned[0]!.args).toEqual(["run", "--vp", "on", "--ducking", "min", "--buffer", "512"]);
     expect(bypass.probes.spawned[0]!.received.map((f) => f.typeByte)).toEqual(["Q"]);
     expect(report).toMatchObject({ route: "probe-bypass", unit: "callback", framesPerCallbackP50: CALLBACK, droppedSamples: 0, cpuP50: 5, rssMb: 30 });
-    expect(report.count).toEqual(expect.any(Number));
-    expect(report.count as number).toBeGreaterThan(0);
+    expect(z.number().positive().safeParse(report.count).success).toBe(true);
   });
 
   it("runs AEC3 in Node on the bypass mic and render, reporting ms per 10 ms frame, and frees it", async () => {

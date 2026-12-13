@@ -17,7 +17,7 @@ export const PROBE_ROUTES = ["probe-bypass", "probe-vp", "aec3"] as const;
 export type ProbeRoute = (typeof PROBE_ROUTES)[number];
 
 /** `aec3` runs the probe in bypass and cleans its raw mic in this process, so its cost is Node plus the probe. */
-export const probeRouteArgs = (route: ProbeRoute, rule: ProbeRule): string[] =>
+const probeRouteArgs = (route: ProbeRoute, rule: ProbeRule): string[] =>
   ["run", "--vp", route === "probe-vp" ? "on" : "bypass", "--ducking", rule.ducking, "--buffer", String(rule.buffer)];
 
 /** One mic callback as the probe reported it; the PCM itself is dropped on arrival. */
