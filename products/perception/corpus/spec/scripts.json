@@ -97,45 +97,45 @@
   "rig": {
     "$comment": "rig-replies voices each reply in the reply voice; owner-sim voices each owner line in the owner voices. Replies hold no stop or backchannel word, so the reply's own echo never reads as one.",
     "replies": [
-      {"id": "r01", "text": "I looked at the failing test. The parser drops the last line of the file when it has no newline at the end, so the final record never reaches the check. I can fix it by flushing the buffer when the stream closes, and I will add a test that feeds in a file without a trailing newline. Should I go ahead?"},
-      {"id": "r02", "text": "The build is green again. The problem was a stale lock file in the new worktree, so pnpm installed an older copy of the logging package than the one on the main branch. I removed the lock file, ran the install again, and the versions now match. Every test passes, and the bundle is the same size as before.", "terms": ["worktree", "pnpm"]},
-      {"id": "r03", "text": "Here is what I found in the slow suite. Most of the time goes into three tests that each start a real server and sleep for five seconds before the first request. If we replace that sleep with a check that polls every fifty milliseconds, the suite should drop from forty seconds to about ten. The vitest runner already supports this, so the change is small.", "terms": ["vitest"]},
-      {"id": "r04", "text": "I measured the shelf before you cut the boards. The left side is two millimetres lower than the other side, so the top will not sit flat unless we add a thin shim under the front corner. I would use a strip of the same hardwood and glue it in place, then sand it flush once it has dried overnight."},
-      {"id": "r05", "text": "The search was slow because every query scanned the whole notes table. I moved the text into an SQLite full text index using FTS5, and the same query now returns in under ten milliseconds on the large test set. The old table is still there for now, so we can compare the results side by side before we delete it.", "terms": ["SQLite", "FTS5"]},
-      {"id": "r06", "text": "Before you open the pull request, there are two things left. The package you changed needs a changeset, or the release check will fail, and the reference page should mention the new option. I drafted both. The changeset marks it as a minor version, since the option is new and nothing existing breaks. Do you want to read them first?", "terms": ["changeset"]},
-      {"id": "r07", "text": "I traced the crash to the settings loader. When the file is missing a field, the loader passes the empty value straight through, and the server fails much later with a confusing message. I added a zod schema that checks the file when it is read, so the error now names the missing field and the line it should be on.", "terms": ["zod"]},
-      {"id": "r08", "text": "The video export works, but it is slower than it needs to be. Each frame is written to disk and read back before ffmpeg encodes it. If we pipe the frames straight into the encoder instead, the export should take about half the time and use far less disk. I can make that change and keep the old path behind a flag.", "terms": ["ffmpeg"]},
-      {"id": "r09", "text": "The daemon went down last night because the disk filled up with old log files. On the server it runs under systemd, which restarted it five times and then gave up. I set the logs to rotate once a day and keep a week of history, and I added an alert that fires when free space drops below ten percent.", "terms": ["daemon", "systemd"]},
-      {"id": "r10", "text": "Here is a plan for the weekend project. First we cut the four legs and the two long rails, then we drill the pocket holes before anything is glued. The top goes on last, after the frame has dried and been checked for square. If we start early on Saturday, the finish can dry on Sunday afternoon."},
-      {"id": "r11", "text": "I compared the two speech models on the same recordings. Whisper made fewer mistakes on the technical words, but it took almost twice as long to answer on this laptop. The smaller model was faster and good enough for short commands. I would use the small one for commands and keep Whisper for long notes.", "terms": ["Whisper"]},
-      {"id": "r12", "text": "The tool call failed because the MCP server was started in the wrong working folder, so it could not find its config file. It printed a warning, but the client hides warnings by default. I changed the launch script to pass the folder explicitly, and the client now shows warnings from the server in its log.", "terms": ["MCP"]},
-      {"id": "r13", "text": "I reviewed your change to the retry logic. It reads well, and the tests cover the happy path. Two cases are missing, though: what happens when the server answers with an error after the third attempt, and what happens when the request is cancelled halfway through a retry delay. I wrote both tests, and one of them fails at the moment."},
-      {"id": "r14", "text": "The paint on the cabinet doors needs another coat. The first coat went on thin near the hinges, and you can still see the primer in a few places. Leave it at least four hours before the second coat, keep the window open, and use the small brush for the corners so the paint does not pool along the edges."}
+      { "id": "r01", "text": "I looked at the failing test. The parser drops the last line of the file when it has no newline at the end, so the final record never reaches the check. I can fix it by flushing the buffer when the stream closes, and I will add a test that feeds in a file without a trailing newline. Should I go ahead?", "terms": ["newline"] },
+      { "id": "r02", "text": "The build is green again. The problem was a stale lock file in the new worktree, so pnpm installed an older copy of the logging package than the one on the main branch. I removed the lock file, ran the install again, and the versions now match. Every test passes, and the bundle is the same size as before.", "terms": ["worktree", "pnpm"] },
+      { "id": "r03", "text": "Here is what I found in the slow suite. Most of the time goes into three tests that each start a real server and sleep for five seconds before the first request. If we replace that sleep with a check that polls every fifty milliseconds, the suite should drop from forty seconds to about ten. The vitest runner already supports this, so the change is small.", "terms": ["vitest"] },
+      { "id": "r04", "text": "I measured the shelf before you cut the boards. The left side is two millimetres lower than the other side, so the top will not sit flat unless we add a thin shim under the front corner. I would use a strip of the same hardwood and glue it in place, then sand it flush once it has dried overnight." },
+      { "id": "r05", "text": "The search was slow because every query scanned the whole notes table. I moved the text into an SQLite full text index using FTS5, and the same query now returns in under ten milliseconds on the large test set. The old table is still there for now, so we can compare the results side by side before we delete it.", "terms": ["SQLite", "FTS5"] },
+      { "id": "r06", "text": "Before you open the pull request, there are two things left. The package you changed needs a changeset, or the release check will fail, and the reference page should mention the new option. I drafted both. The changeset marks it as a minor version, since the option is new and nothing existing breaks. Do you want to read them first?", "terms": ["changeset"] },
+      { "id": "r07", "text": "I traced the crash to the settings loader. When the file is missing a field, the loader passes the empty value straight through, and the server fails much later with a confusing message. I added a zod schema that checks the file when it is read, so the error now names the missing field and the line it should be on.", "terms": ["zod"] },
+      { "id": "r08", "text": "The video export works, but it is slower than it needs to be. Each frame is written to disk and read back before ffmpeg encodes it. If we pipe the frames straight into the encoder instead, the export should take about half the time and use far less disk. I can make that change and keep the old path behind a flag.", "terms": ["ffmpeg"] },
+      { "id": "r09", "text": "The daemon went down last night because the disk filled up with old log files. On the server it runs under systemd, which restarted it five times and then gave up. I set the logs to rotate once a day and keep a week of history, and I added an alert that fires when free space drops below ten percent.", "terms": ["daemon", "systemd"] },
+      { "id": "r10", "text": "Here is a plan for the weekend project. First we cut the four legs and the two long rails, then we drill the pocket holes before anything is glued. The top goes on last, after the frame has dried and been checked for square. If we start early on Saturday, the finish can dry on Sunday afternoon." },
+      { "id": "r11", "text": "I compared the two speech models on the same recordings. Whisper made fewer mistakes on the technical words, but it took almost twice as long to answer on this laptop. The smaller model was faster and good enough for short commands. I would use the small one for commands and keep Whisper for long notes.", "terms": ["Whisper"] },
+      { "id": "r12", "text": "The tool call failed because the MCP server was started in the wrong working folder, so it could not find its config file. It printed a warning, but the client hides warnings by default. I changed the launch script to pass the folder explicitly, and the client now shows warnings from the server in its log.", "terms": ["MCP", "config"] },
+      { "id": "r13", "text": "I reviewed your change to the retry logic. It reads well, and the tests cover the happy path. Two cases are missing, though: what happens when the server answers with an error after the third attempt, and what happens when the request is cancelled halfway through a retry delay. I wrote both tests, and one of them fails at the moment." },
+      { "id": "r14", "text": "The paint on the cabinet doors needs another coat. The first coat went on thin near the hinges, and you can still see the primer in a few places. Leave it at least four hours before the second coat, keep the window open, and use the small brush for the corners so the paint does not pool along the edges." }
     ],
     "owner": {
       "interruption": [
-        {"id": "i01", "text": "Hold on, use pnpm for that instead.", "terms": ["pnpm"]},
-        {"id": "i02", "text": "No, not that file, the other one."},
-        {"id": "i03", "text": "Actually, can you run the tests first?"},
-        {"id": "i04", "text": "Hang on, which branch is that on?"},
-        {"id": "i05", "text": "Sorry, go back to the part about the schema."},
-        {"id": "i06", "text": "Skip that, just show me the error."},
-        {"id": "i07", "text": "No, put the clamp in the second drawer."},
-        {"id": "i08", "text": "Can you make that shorter, please?"},
-        {"id": "i09", "text": "Hold on, did you push that already?"},
-        {"id": "i10", "text": "Let me see the changes before you commit."}
+        { "id": "i01", "text": "Hold on, use pnpm for that instead.", "terms": ["pnpm"] },
+        { "id": "i02", "text": "No, not that file, the other one." },
+        { "id": "i03", "text": "Actually, can you run the tests first?" },
+        { "id": "i04", "text": "Hang on, which branch is that on?" },
+        { "id": "i05", "text": "Sorry, go back to the part about the schema." },
+        { "id": "i06", "text": "Skip that, just show me the error." },
+        { "id": "i07", "text": "No, put the clamp in the second drawer." },
+        { "id": "i08", "text": "Can you make that shorter, please?" },
+        { "id": "i09", "text": "Hold on, did you push that already?" },
+        { "id": "i10", "text": "Let me see the changes before you commit." }
       ],
       "stop": [
-        {"id": "s01", "text": "Stop."},
-        {"id": "s02", "text": "Wait."},
-        {"id": "s03", "text": "Stop, please."},
-        {"id": "s04", "text": "Wait, wait."}
+        { "id": "s01", "text": "Stop." },
+        { "id": "s02", "text": "Wait." },
+        { "id": "s03", "text": "Stop, please." },
+        { "id": "s04", "text": "Wait, wait." }
       ],
       "backchannel": [
-        {"id": "b01", "text": "Mm-hm."},
-        {"id": "b02", "text": "Yeah."},
-        {"id": "b03", "text": "Okay."},
-        {"id": "b04", "text": "Right."}
+        { "id": "b01", "text": "Mm-hm." },
+        { "id": "b02", "text": "Yeah." },
+        { "id": "b03", "text": "Okay." },
+        { "id": "b04", "text": "Right." }
       ]
     }
   }

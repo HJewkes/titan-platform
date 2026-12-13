@@ -24,6 +24,8 @@
     { "term": "Playwright", "written": "Playwright", "spoken": "playwright", "aliases": ["playwright", "play right", "play write"] },
     { "term": "transformers.js", "written": "transformers.js", "spoken": "transformers dot j s", "aliases": ["transformers.js", "transformers js", "transformers dot js", "transformers dot j s"] },
     { "term": "CUDA", "written": "CUDA", "spoken": "coo da", "aliases": ["cuda", "cooda", "kuda", "coulda"] },
+    { "term": "newline", "written": "newline", "spoken": "new line", "aliases": ["newline", "new line"] },
+    { "term": "config", "written": "config", "spoken": "con fig", "aliases": ["config", "con fig", "conf ig"] },
     { "term": "Silero", "written": "Silero", "spoken": "sill air oh", "aliases": ["silero", "sillero", "cilero", "sill air oh"] }
   ]
 }

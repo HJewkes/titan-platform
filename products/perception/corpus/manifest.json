@@ -129326,6 +129326,3458 @@
       }
     },
     {
+      "id": "owner-sim/backchannel/b01/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "d7b66eaf5f47d9ce9e17f50ce1dfc64e94e063b9168611e7c82147255782c24a",
+      "bytes": 104684,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2180000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Mm-hm."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "a1babe53b75600e92f5f4ae275da147ec25f23108a503a087f0f3be226e90056"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Mm-hm.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 680000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 680000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b01/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "4ac99f871a91149154ef0f1fa69ddba86610dbe095352cd7a1552bb32c9c9337",
+      "bytes": 109484,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2280000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Mm-hm."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "a1babe53b75600e92f5f4ae275da147ec25f23108a503a087f0f3be226e90056"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Mm-hm.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 780000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 780000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b02/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "0734e12968054f3e37a6ac1e0b12ec4cdf1f96f2cafd55ab57793a66c5817bfa",
+      "bytes": 103724,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2160000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Yeah."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "3085596305d1313ed1ef5fa5ca17b12132950909e35b5a12ce9b447a90ae5540"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Yeah.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 660000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 660000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b02/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "2f67500cb39f4fbaf288e60204cffcc217878b01c59197213723b5621553be0f",
+      "bytes": 109484,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2280000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Yeah."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "3085596305d1313ed1ef5fa5ca17b12132950909e35b5a12ce9b447a90ae5540"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Yeah.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 780000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 780000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b03/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "118264772b3633e91ee1575b58891a1c55c2e000a9b9899135b712242e18866e",
+      "bytes": 109484,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2280000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Okay."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "1177ab57b1dc6c67855e2a2bf683e0d8600111b0fc149852b38970c7a25bd955"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Okay.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 780000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 780000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b03/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "b946eb3d0c7b81c882cec06583a7e1e1d8df1f470569679313063faf46b0814b",
+      "bytes": 113324,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2360000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Okay."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "1177ab57b1dc6c67855e2a2bf683e0d8600111b0fc149852b38970c7a25bd955"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Okay.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 860000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 860000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b04/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "bafbe7d0f0ce885273e803c99479d9ed83d46d0113380fa470d15c86290235be",
+      "bytes": 107564,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2240000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Right."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "7bf393d85d2d9f8410612f2b13d50b9f52d456a21f57a3811611d7a61f06b3e6"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Right.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 740000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 740000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/backchannel/b04/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "68918c0301b7575871955c00aa33f31b9607228edda5ac06b44603a25eacc5a3",
+      "bytes": 111404,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2320000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Right."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "7bf393d85d2d9f8410612f2b13d50b9f52d456a21f57a3811611d7a61f06b3e6"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Right.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 820000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "backchannel",
+            "attrs": {
+              "t1_us": 820000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i01/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "739398ad49b20a056ea2da83b5d3e7a3abd9346752929100fdbe41d45f04def9",
+      "bytes": 208364,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 4340000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Hold on, use p n p m for that instead."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "2f49b5029bce5ad186c0a15f185d6088083d497310a67eba8254664443901b8a"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hold on, use pnpm for that instead.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2840000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "pnpm"
+        ],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2840000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i01/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "95531ad3d762a0778ff9985080fc22979715b48cf19108e9609b522ba471aa5d",
+      "bytes": 217004,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 4520000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Hold on, use p n p m for that instead."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "2f49b5029bce5ad186c0a15f185d6088083d497310a67eba8254664443901b8a"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hold on, use pnpm for that instead.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 3020000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "pnpm"
+        ],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 3020000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i02/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "bc59fa2dca8895b557df70230cfad4a97d043d63edfb50d5fcc25532b1da51e1",
+      "bytes": 164204,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3420000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "No, not that file, the other one."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "a8d851cde4550b83ff7c736faccc78895474be25cb8c88522517bb748eff9930"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "No, not that file, the other one.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1920000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 1920000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i02/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "b1c1cade45c48aef0427a81cef3bb7cd55d68d86e7641ae8d64fd4db60e910c9",
+      "bytes": 171884,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3580000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "No, not that file, the other one."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "a8d851cde4550b83ff7c736faccc78895474be25cb8c88522517bb748eff9930"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "No, not that file, the other one.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2080000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2080000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i03/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "28d7ed1cb6dfc27705a888d4e9d31799917df988b6e4ea2d805d9c894bb50cca",
+      "bytes": 178604,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3720000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Actually, can you run the tests first?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "5f5f21b9d25831ec0befcf877a04daf5bf8411a89e6df177d74458b1b664b69b"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Actually, can you run the tests first?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2220000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2220000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i03/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "b1549d73447752aede87210bd60cebf9265922bcf4cbcee5156c1f465ccef359",
+      "bytes": 182444,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3800000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Actually, can you run the tests first?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "5f5f21b9d25831ec0befcf877a04daf5bf8411a89e6df177d74458b1b664b69b"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Actually, can you run the tests first?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2300000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2300000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i04/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "7ff1b5c38ed1efa26f96a49b7fc263d8c5a2fd1c8e7e5bc98a270dd5fe545147",
+      "bytes": 174764,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3640000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Hang on, which branch is that on?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "ca2a6f597deae4cc207369945527134352fdd2975b81f15bde84adbede18c604"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hang on, which branch is that on?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2140000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2140000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i04/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "6b8245458056254bf46638299d2f946cb0176219dce94a85d4a881af0767938a",
+      "bytes": 178604,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3720000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Hang on, which branch is that on?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "ca2a6f597deae4cc207369945527134352fdd2975b81f15bde84adbede18c604"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hang on, which branch is that on?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2220000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2220000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i05/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "1b3cd3db73ac783e118b73ae8b3e27c7e136034b1898dec71ad35e645e160672",
+      "bytes": 191084,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3980000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Sorry, go back to the part about the schema."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "0a5ef2f1519349b6c52f412081a032ae832263bcfb9d593fbb2f38b57dd56552"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Sorry, go back to the part about the schema.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2480000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2480000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i05/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "886b04177ef1ca0f1506ffd1ed09af6614d4a6ef3b5b1dcaa3da89d8f5e3b6eb",
+      "bytes": 194924,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 4060000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Sorry, go back to the part about the schema."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "0a5ef2f1519349b6c52f412081a032ae832263bcfb9d593fbb2f38b57dd56552"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Sorry, go back to the part about the schema.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2560000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2560000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i06/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "def1c6ed6878ee3cad40a4dae741ea322d42fcd6027c6e69b5dfde1002df1fbc",
+      "bytes": 164204,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3420000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Skip that, just show me the error."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "e626853c8f7517a51533498e0322698385af36002d5003c244a1f4a30615c829"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Skip that, just show me the error.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1920000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 1920000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i06/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "101492a0f0f1a6aa19152ae26c573587b03becb5f3507506d1037dc96b6caf28",
+      "bytes": 169964,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3540000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Skip that, just show me the error."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "e626853c8f7517a51533498e0322698385af36002d5003c244a1f4a30615c829"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Skip that, just show me the error.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2040000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2040000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i07/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "5607db2a183a5b7bbde82c6badf16e31860e12f77df3a977fa305ce3e76ab594",
+      "bytes": 179564,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3740000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "No, put the clamp in the second drawer."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "55db61c93436f9eea13974e3817e067bc1609b168b64dbbd4895b25ac1ab4f8f"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "No, put the clamp in the second drawer.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2240000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2240000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i07/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "e3ad006760474be9df733586315e10cc8b7db490f528f5c16e64b42585deb624",
+      "bytes": 184364,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3840000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "No, put the clamp in the second drawer."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "55db61c93436f9eea13974e3817e067bc1609b168b64dbbd4895b25ac1ab4f8f"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "No, put the clamp in the second drawer.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2340000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2340000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i08/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "085c91a63218deb6cca20deb6bd751630e60022598e1421276fd4c93f36fa41e",
+      "bytes": 156524,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3260000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Can you make that shorter, please?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "70932f3f4b5589b573da504355951b627afe06f8a8cfc619d6a5fd37478cf02d"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Can you make that shorter, please?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1760000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 1760000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i08/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "fcc57e30cc16d40d9e27d161d68b2d90ede773b47073cb600eff9e170ebbdd58",
+      "bytes": 166124,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3460000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Can you make that shorter, please?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "70932f3f4b5589b573da504355951b627afe06f8a8cfc619d6a5fd37478cf02d"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Can you make that shorter, please?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1960000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 1960000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i09/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "bae6359b97c49683ccf6149bc1336c1483f4c01be3689f9c37ee6db3d7bc89a8",
+      "bytes": 176684,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3680000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Hold on, did you push that already?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "b9d9b748f84b76d1911a30c60491fa51425783dc281be0853437322306cc18c0"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hold on, did you push that already?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2180000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2180000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i09/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "3c78662e45fe9f23a86c427a381cf91b143a91a38a703b2bcdf9d558b1b73c94",
+      "bytes": 179564,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3740000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Hold on, did you push that already?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "b9d9b748f84b76d1911a30c60491fa51425783dc281be0853437322306cc18c0"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Hold on, did you push that already?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2240000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2240000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i10/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "e3b5df4a92266bddb34e28bae460ba0842245235a99fb5582023eecee9de4495",
+      "bytes": 183404,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3820000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Let me see the changes before you commit."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "744444fe87f00896641bc33a9ba4f7a051cfa35b4c2505a19d841eb60657e02f"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Let me see the changes before you commit.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2320000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2320000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/interruption/i10/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "d90a3d70e947afef1d3a89824b0ea26f9b74336abf65fb5c250114666c2dc95b",
+      "bytes": 189164,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 3940000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Let me see the changes before you commit."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "744444fe87f00896641bc33a9ba4f7a051cfa35b4c2505a19d841eb60657e02f"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Let me see the changes before you commit.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 2440000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "interruption",
+            "attrs": {
+              "t1_us": 2440000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s01/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "6390b1870383f466588a25feefe80772fbfa857a28487cab215a00bf662a6750",
+      "bytes": 109484,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2280000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Stop."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "e42922b5ac5947484ac637659c45074fcb77fbb99a851d9b2a207644a7ac1389"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Stop.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 780000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 780000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s01/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "805aa300113c8e9e796f04b4cbe158f9420815512bf1ea0a3fa516c26ad07bdc",
+      "bytes": 113324,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2360000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Stop."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "e42922b5ac5947484ac637659c45074fcb77fbb99a851d9b2a207644a7ac1389"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Stop.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 860000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 860000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s02/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "f225c572587e79f7485278e5804faa71aafdf077348fc7d46ffa57c18ef8a338",
+      "bytes": 106604,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2220000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Wait."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "8fbd43bdec6545ab721c01b842b511307cb91e71948adafb37d0a14b9ad5ebea"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Wait.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 720000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 720000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s02/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "3184dff0ee3df8096369288606298f8366608fa9b019b3f4db2629546b70acc4",
+      "bytes": 110444,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2300000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Wait."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "8fbd43bdec6545ab721c01b842b511307cb91e71948adafb37d0a14b9ad5ebea"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Wait.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 800000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 800000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s03/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "e282832ccfd81f75c1c3d76a10f5bcbade2db1fb5acdb0d6017abf683d8c75a4",
+      "bytes": 126764,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2640000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Stop, please."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "afe935e0c6f5641731cf8be30d764214e779c40daeacc87b87398d89572a4a51"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Stop, please.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1140000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 1140000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s03/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "254d187efd492dda9ce516d39839d8803b3efc83acbed702d2e288610094fe6e",
+      "bytes": 130604,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2720000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Stop, please."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "afe935e0c6f5641731cf8be30d764214e779c40daeacc87b87398d89572a4a51"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Stop, please.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1220000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 1220000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s04/af_bella",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "84247d3d62de857433d290005c11789e0fc281faf1657bebe55978f7378bb717",
+      "bytes": 120044,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2500000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_bella",
+          "speed": 1,
+          "spoken": [
+            "Wait, wait."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "75689a58a366238f2fb65f7d1a0798dd0ba1d0c8572de0c0d828f89c4d897897"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-12",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Wait, wait.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1000000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_bella",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 1000000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "owner-sim/stop/s04/am_michael",
+      "set": "owner-sim",
+      "kind": "audio",
+      "sha256": "8ee495c0a57db652025ab850ba03d17a57ffc3484e2cd283617ed74b5c60e628",
+      "bytes": 122924,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 2560000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "am_michael",
+          "speed": 1,
+          "spoken": [
+            "Wait, wait."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "75689a58a366238f2fb65f7d1a0798dd0ba1d0c8572de0c0d828f89c4d897897"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Wait, wait.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 1060000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "am_michael",
+        "events": [
+          {
+            "t_us": 300000,
+            "kind": "stop",
+            "attrs": {
+              "t1_us": 1060000
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rig-replies/r01/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "5873c72496d4f8b994b34a98c7730fe9b3d70b47233591a13d4820d4fa958d1e",
+      "bytes": 910124,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 18960000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "I looked at the failing test. The parser drops the last line of the file when it has no new line at the end, so the final record never reaches the check. I can fix it by flushing the buffer when the stream closes, and I will add a test that feeds in a file without a trailing new line. Should I go ahead?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "95fee201fc2d2461abc02f865d1dabdef1f59ca488936c50efcd72d79884f4a5"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "I looked at the failing test. The parser drops the last line of the file when it has no newline at the end, so the final record never reaches the check. I can fix it by flushing the buffer when the stream closes, and I will add a test that feeds in a file without a trailing newline. Should I go ahead?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 17460000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "newline"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r02/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "a81295874024898a501ba50ddf6d17ae1372fba37e4dbcf3cbec7e7d12183ff8",
+      "bytes": 1030124,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 21460000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The build is green again. The problem was a stale lock file in the new work tree, so p n p m installed an older copy of the logging package than the one on the main branch. I removed the lock file, ran the install again, and the versions now match. Every test passes, and the bundle is the same size as before."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "0001b755368b18f860f857fd3a0db451b1d4feb379b41eb11e2e6b6abb66121e"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The build is green again. The problem was a stale lock file in the new worktree, so pnpm installed an older copy of the logging package than the one on the main branch. I removed the lock file, ran the install again, and the versions now match. Every test passes, and the bundle is the same size as before.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19960000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "worktree",
+          "pnpm"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r03/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "28f834e11956718bb4c09235cdad40e3e7e0eb4d539678ac1b021921a0c4a4a6",
+      "bytes": 1096364,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 22840000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "Here is what I found in the slow suite. Most of the time goes into three tests that each start a real server and sleep for five seconds before the first request. If we replace that sleep with a check that polls every fifty milliseconds, the suite should drop from forty seconds to about ten. The vee test runner already supports this, so the change is small."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "96bf735fd9bbd3a9cda4ce684f056c254c92c7469a317074932dd1a44e9b4650"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Here is what I found in the slow suite. Most of the time goes into three tests that each start a real server and sleep for five seconds before the first request. If we replace that sleep with a check that polls every fifty milliseconds, the suite should drop from forty seconds to about ten. The vitest runner already supports this, so the change is small.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 21340000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "vitest"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r04/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "e2b119db3d798234b74eabee99b4978961ea5f3136d3f814486c5132ec9c28d5",
+      "bytes": 882284,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 18380000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "I measured the shelf before you cut the boards. The left side is two millimetres lower than the other side, so the top will not sit flat unless we add a thin shim under the front corner. I would use a strip of the same hardwood and glue it in place, then sand it flush once it has dried overnight."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "0dbbf3a46ed2864e578e97e347b1ad67f12ff61d5a254e497d5305fe442dfc7c"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "I measured the shelf before you cut the boards. The left side is two millimetres lower than the other side, so the top will not sit flat unless we add a thin shim under the front corner. I would use a strip of the same hardwood and glue it in place, then sand it flush once it has dried overnight.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 16880000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r05/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "6cad1daf6981308d2de7eb94b7b3e5fff37a40fe719eb3eb317847fe649688d0",
+      "bytes": 1021484,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 21280000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The search was slow because every query scanned the whole notes table. I moved the text into an sequel light full text index using f t s five, and the same query now returns in under ten milliseconds on the large test set. The old table is still there for now, so we can compare the results side by side before we delete it."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "1d9bed9e95904cd5652fd596cae843bb94ab4005a6ba9947c63c5b3386b8e02c"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The search was slow because every query scanned the whole notes table. I moved the text into an SQLite full text index using FTS5, and the same query now returns in under ten milliseconds on the large test set. The old table is still there for now, so we can compare the results side by side before we delete it.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19780000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "SQLite",
+          "FTS5"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r06/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "8c28793147e60fb11523305bc897ff1aa876d32a1ac6eab901d361d8d6897d51",
+      "bytes": 1000364,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 20840000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "Before you open the pull request, there are two things left. The package you changed needs a change set, or the release check will fail, and the reference page should mention the new option. I drafted both. The change set marks it as a minor version, since the option is new and nothing existing breaks. Do you want to read them first?"
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "1aa8050934e40932f0826f7088886a42817192b66535c4c86d66fbef2a8b2efa"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Before you open the pull request, there are two things left. The package you changed needs a changeset, or the release check will fail, and the reference page should mention the new option. I drafted both. The changeset marks it as a minor version, since the option is new and nothing existing breaks. Do you want to read them first?",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19340000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "changeset"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r07/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "a31708b49fcac48fa59dd1219abed1ff426f72b158da345a32e1dd2445e1c04b",
+      "bytes": 956204,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 19920000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "I traced the crash to the settings loader. When the file is missing a field, the loader passes the empty value straight through, and the server fails much later with a confusing message. I added a zod schema that checks the file when it is read, so the error now names the missing field and the line it should be on."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "c9bf941da261c4c4d1aed82a99378244fe8b3b32bea0812730e1ce5549bde0a3"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "I traced the crash to the settings loader. When the file is missing a field, the loader passes the empty value straight through, and the server fails much later with a confusing message. I added a zod schema that checks the file when it is read, so the error now names the missing field and the line it should be on.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 18420000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "zod"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r08/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "a093dda1c15e0d2b4d37f6c67ebbf7103d8de4e7ec49ff95dd2e82278b96c782",
+      "bytes": 1008044,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 21000000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The video export works, but it is slower than it needs to be. Each frame is written to disk and read back before f f m peg encodes it. If we pipe the frames straight into the encoder instead, the export should take about half the time and use far less disk. I can make that change and keep the old path behind a flag."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "372a4ba363b855c869afe9cbca86ee99b49e15875ba3b5cd12dc4941d9ed3244"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The video export works, but it is slower than it needs to be. Each frame is written to disk and read back before ffmpeg encodes it. If we pipe the frames straight into the encoder instead, the export should take about half the time and use far less disk. I can make that change and keep the old path behind a flag.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19500000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "ffmpeg"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r09/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "efa4162616114641baa4ea98a497563576ddbfefe25ec88f8eaed741c8b4033a",
+      "bytes": 971564,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 20240000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The daemon went down last night because the disk filled up with old log files. On the server it runs under system d, which restarted it five times and then gave up. I set the logs to rotate once a day and keep a week of history, and I added an alert that fires when free space drops below ten percent."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "678cf2a986a90059d20504e6ec80bcbc7a0b5bf0f0457314ab75e0162d76f552"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The daemon went down last night because the disk filled up with old log files. On the server it runs under systemd, which restarted it five times and then gave up. I set the logs to rotate once a day and keep a week of history, and I added an alert that fires when free space drops below ten percent.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 18740000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "daemon",
+          "systemd"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r10/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "abe0b86c588985f3ae721dc5020cfadd30dbd4e549e9392022a1590c55488b3e",
+      "bytes": 947564,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 19740000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "Here is a plan for the weekend project. First we cut the four legs and the two long rails, then we drill the pocket holes before anything is glued. The top goes on last, after the frame has dried and been checked for square. If we start early on Saturday, the finish can dry on Sunday afternoon."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "19d9bef7dd2e7fb7b47a906aa74fe77d5dd8e2d98c4009baeba949ae9c3dfab8"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "Here is a plan for the weekend project. First we cut the four legs and the two long rails, then we drill the pocket holes before anything is glued. The top goes on last, after the frame has dried and been checked for square. If we start early on Saturday, the finish can dry on Sunday afternoon.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 18240000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r11/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "51a96b1d59ae4cc2f698478b6e0f8779046ed1b36fcf2c530369b9c451ad1f62",
+      "bytes": 943724,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 19660000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "I compared the two speech models on the same recordings. whisper made fewer mistakes on the technical words, but it took almost twice as long to answer on this laptop. The smaller model was faster and good enough for short commands. I would use the small one for commands and keep whisper for long notes."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "1c3f2394883681ad51ca0c031451433124f428e614d603ff6f4faf473417df42"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "I compared the two speech models on the same recordings. Whisper made fewer mistakes on the technical words, but it took almost twice as long to answer on this laptop. The smaller model was faster and good enough for short commands. I would use the small one for commands and keep Whisper for long notes.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 18160000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "Whisper"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r12/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "81f9372012ad69556bd6cf2938868668c9a5b5998f7ce20b77b061a9200d5d9b",
+      "bytes": 986924,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 20560000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The tool call failed because the M C P server was started in the wrong working folder, so it could not find its con fig file. It printed a warning, but the client hides warnings by default. I changed the launch script to pass the folder explicitly, and the client now shows warnings from the server in its log."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "be8d0e4cd85bacb466f3e666f34db39f526e8fc2a954d18cbac40f49d16570ba"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The tool call failed because the MCP server was started in the wrong working folder, so it could not find its config file. It printed a warning, but the client hides warnings by default. I changed the launch script to pass the folder explicitly, and the client now shows warnings from the server in its log.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19060000,
+            "end": "complete"
+          }
+        ],
+        "terms": [
+          "MCP",
+          "config"
+        ],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r13/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "ea0042f6b6bc2cbcafa907a64fd64ca305f8c1f35ecb05ef84bd470425ad772d",
+      "bytes": 1008044,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 21000000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "I reviewed your change to the retry logic. It reads well, and the tests cover the happy path. Two cases are missing, though: what happens when the server answers with an error after the third attempt, and what happens when the request is cancelled halfway through a retry delay. I wrote both tests, and one of them fails at the moment."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "ecd1ed0c3c5a036411336ec067ee3a5f92df96934e8aee40129695a0193fc2d4"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "I reviewed your change to the retry logic. It reads well, and the tests cover the happy path. Two cases are missing, though: what happens when the server answers with an error after the third attempt, and what happens when the request is cancelled halfway through a retry delay. I wrote both tests, and one of them fails at the moment.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 19500000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_heart"
+      }
+    },
+    {
+      "id": "rig-replies/r14/af_heart",
+      "set": "rig-replies",
+      "kind": "audio",
+      "sha256": "b94bf161fc9f68544f90abecc05efc7ad19a330b0771b58bd7259e82ed565309",
+      "bytes": 910124,
+      "ext": "wav",
+      "format": {
+        "sampleRate": 24000,
+        "channels": 1,
+        "durationUs": 18960000
+      },
+      "source": {
+        "type": "generated",
+        "recipe": "speech",
+        "params": {
+          "engine": "kokoro",
+          "voice": "af_heart",
+          "speed": 1,
+          "spoken": [
+            "The paint on the cabinet doors needs another coat. The first coat went on thin near the hinges, and you can still see the primer in a few places. Leave it at least four hours before the second coat, keep the window open, and use the small brush for the corners so the paint does not pool along the edges."
+          ],
+          "leadingMs": 300,
+          "trailingMs": 1500,
+          "sampleRate": 24000
+        },
+        "inputs": [
+          "8f096783fac0f7fe7b51e6a5a2173bf9ec91bb93173a3896c52df9bfb3ef154e"
+        ],
+        "tools": {
+          "@titan-design/perception": "0.0.0",
+          "@titan-design/media-replay": "0.0.0",
+          "@titan-design/speech-stt": "0.1.1",
+          "@titan-design/speech-tts": "0.1.1",
+          "@titan-design/speech-g2p": "0.2.0",
+          "kokoro-js": "1.2.1",
+          "@huggingface/transformers": "3.8.1",
+          "model": "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped",
+          "modelSha256": "651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054",
+          "dtype": "fp32",
+          "device": "cpu"
+        }
+      },
+      "licence": {
+        "spdx": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "readOn": "2026-12-10",
+        "attribution": "Kokoro-82M voice; licence of record not yet re-read"
+      },
+      "labels": {
+        "transcript": "The paint on the cabinet doors needs another coat. The first coat went on thin near the hinges, and you can still see the primer in a few places. Leave it at least four hours before the second coat, keep the window open, and use the small brush for the corners so the paint does not pool along the edges.",
+        "turns": [
+          {
+            "t0_us": 300000,
+            "t1_us": 17460000,
+            "end": "complete"
+          }
+        ],
+        "terms": [],
+        "speaker": "af_heart"
+      }
+    },
+    {
       "id": "st-eot/0000e086-fffb-4cde-818b-f4963bd68adc",
       "set": "st-eot",
       "kind": "audio",
