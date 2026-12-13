@@ -161,15 +161,19 @@ function pairAec3(take: Take, rule: BargeRule["score"]): { paired: Float32Array;
   return { paired, lag, measured };
 }
 
-/** The owner clip's level in a stream, in dB against the clean clip, by projection onto it where it aligns. */
-function projectionDb(stream: Float32Array, clip: Float32Array, lag: number): number {
+/**
+ * The owner clip's level in a stream, in dB against the clean clip, by projection onto it where it aligns. A take
+ * ends at its end chirp, which a detector stop brings forward, so only the part of the clip the stream holds counts.
+ */
+function projectionDb(stream: Float32Array, clip: Float32Array, lag: number): number | undefined {
   let dot = 0;
   let energy = 0;
-  for (let i = 0; i < clip.length; i++) {
-    dot += (stream[i + lag] ?? 0) * clip[i]!;
+  const covered = Math.min(clip.length, stream.length - lag);
+  for (let i = Math.max(0, -lag); i < covered; i++) {
+    dot += stream[i + lag]! * clip[i]!;
     energy += clip[i]! * clip[i]!;
   }
-  return 20 * Math.log10(Math.abs(dot / energy));
+  return energy > 0 ? 20 * Math.log10(Math.abs(dot / energy)) : undefined;
 }
 
 interface StreamEcho {
@@ -279,8 +283,10 @@ async function scoreOwnerOnly(take: Take, deps: TakeScoreDeps, rule: BargeRule["
   const { id, type, ownerId } = take.meta.take;
   if (ownerId === undefined) throw new Error(`take ${id}: an owner-only take names no owner clip`);
   const nearEnd = nearEndOf(take, await deps.clip(ownerId));
+  const mic = nearEnd(take.mic);
   const aec3 = take.aec3 && nearEnd(pairAec3(take, rule).paired);
-  return { id, type, void: [], ownerOnlyDb: { mic: nearEnd(take.mic)!, ...(aec3 === undefined ? {} : { aec3 }) } };
+  if (mic === undefined) return { id, type, void: [] };
+  return { id, type, void: [], ownerOnlyDb: { mic, ...(aec3 === undefined ? {} : { aec3 }) } };
 }
 
 /** Section 1.3 for one take: barge-in instants on W, the decomposition, residual echo and near-end level. */

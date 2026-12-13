@@ -202,6 +202,20 @@ describe("titan-perception rig run", () => {
     expect(log.calls.filter((c) => c.startsWith("owner"))).toEqual(["owner /clips/owner-sim/interruption/i01/am_michael.wav Test Speakers"]);
   });
 
+  it("never asks the detector about an owner-only take, so a stop cannot cut the near-end reference short", async () => {
+    const env = { PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") };
+    const asked: string[] = [];
+    const detector: DetectorFactory = (take) => (asked.push(take.type), { push: () => "stop" });
+    const rule = tinyTakesRule({ replyOnlyMinutes: 0, ownerOnly: 1 });
+
+    const { code, runDir } = await rigRun([], { env, spawnProbe: fakeProbeSpawner().spawn, devices: fakeDevices({ calls: [], volume: 30 }), detector }, rule);
+
+    expect(code).toBe(0);
+    expect(asked).toEqual(["interruption"]);
+    const ownerOnly = takesOf(runDir).find((t) => t.type === "ownerOnly")!;
+    expect(logOf(join(runDir, ownerOnly.id)).some((e) => e.kind === "detector")).toBe(false);
+  });
+
   it("in the aec3 condition stores the cleaned stream on the capture counter beside the raw mic, untrimmed", async () => {
     const env = { PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") };
     const passThrough = () => Promise.resolve({ analyze: () => undefined, processSize: ([d]: Float32Array[]) => d!.length, process: ([o]: Float32Array[], [d]: Float32Array[]) => o!.set(d!), free: () => undefined });

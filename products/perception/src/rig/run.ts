@@ -132,7 +132,8 @@ async function runTake(take: Take, ctx: TakeContext): Promise<string[]> {
   await mkdir(dir, { recursive: true });
   const pcm = take.replyId === undefined ? new Float32Array(samplesOf(take.replyMs)) : await ctx.clips.pcm48k(take.replyId);
   const recorder = new TakeRecorder(take, dir, ctx.now);
-  session.begin(recorder, ctx.detector(take));
+  // An owner-only take is the near-end reference: a detector stop would cut it short of the clip's end.
+  session.begin(recorder, take.type === "ownerOnly" ? neverActs(take) : ctx.detector(take));
   const witness = ctx.devices.startWitness(join(dir, TAKE_WITNESS), ctx.mic);
   const startChirp = session.waitForEvent("chirp");
   session.send({ type: "chirp", amp: rule.chirp.amp }, "start chirp");

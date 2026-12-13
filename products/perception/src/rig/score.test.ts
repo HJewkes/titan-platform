@@ -36,6 +36,8 @@ interface Scene {
   micEcho?: number;
   /** The owner clip's gain in the probe mic. */
   micOwner?: number;
+  /** Where the mic (and AEC3's output) end, in render samples: a detector stop brings the end chirp forward. */
+  micEndIdx?: number;
   take?: { id: string; type: string; condition: string; vad?: string };
 }
 
@@ -104,14 +106,15 @@ async function writeTake(dir: string, scene: Scene): Promise<void> {
   owner.forEach((v, i) => (witness[ownerRen - startIdx + scene.lag + PLAYER_DELAY + i]! += 0.3 * v));
   const mic = Float32Array.from(ref, (v) => v * (scene.micEcho ?? 0.5));
   owner.forEach((v, i) => (mic[ownerRen - startIdx + PLAYER_DELAY + i]! += (scene.micOwner ?? 0.25) * v));
+  const micKept = mic.subarray(0, (scene.micEndIdx ?? endIdx + ms(20)) - startIdx);
   await mkdir(dir, { recursive: true });
   const wav = (samples: Float32Array) => encodeWav({ samples, sampleRate: RATE });
   await writeFile(join(dir, "ref.wav"), wav(ref));
-  await writeFile(join(dir, "mic.wav"), wav(mic));
+  await writeFile(join(dir, "mic.wav"), wav(micKept));
   await writeFile(join(dir, "witness.wav"), wav(witness));
   if (scene.aec3) {
     const { delay, gain } = scene.aec3;
-    await writeFile(join(dir, "aec3.wav"), wav(Float32Array.from({ length: mic.length }, (_, i) => gain * (mic[i - delay] ?? 0))));
+    await writeFile(join(dir, "aec3.wav"), wav(Float32Array.from({ length: micKept.length }, (_, i) => gain * (micKept[i - delay] ?? 0))));
   }
   const stream = { firstIdx: startIdx, droppedSamples: 0, sampleRate: RATE };
   const meta = {
@@ -253,6 +256,18 @@ describe("rig score inputs from the run", () => {
     expect(nearEnd.attenuationDb.mic.p50).toBeCloseTo(0, 1);
     expect(nearEnd.attenuationDb.aec3.p50).toBeCloseTo(20, 1);
     expect(md).toContain("| Near-end attenuation dB in double talk against the none owner-only level, aec3 p50 |");
+  });
+
+  it("reads the same near-end level when a stop ends the take halfway through the owner's speech", async () => {
+    const bypass = await writeRun("none", [{ ...BASE, take: OWNER_ONLY }]);
+    const micEndIdx = LAYOUT.ownerRen + PLAYER_DELAY + OWNER_LEAD + ms(500);
+    const aec3Take = { ...INTERRUPTION, condition: "aec3" };
+    const run = await writeRun("aec3", [{ ...BASE, aec3: { delay: 430, gain: 0.1 }, micEndIdx, take: aec3Take }]);
+
+    const nearEnd = nearEndOf((await scoreRun(run, ["--vad", "none", "--bypass", bypass])).json);
+
+    expect(Math.abs(nearEnd.attenuationDb.mic.p50!)).toBeLessThan(0.2);
+    expect(Math.abs(nearEnd.attenuationDb.aec3.p50! - 20)).toBeLessThan(0.2);
   });
 
   it("gives VP's ERLE from the witness scaled by the bypass twin's gain, in its own labelled row", async () => {
