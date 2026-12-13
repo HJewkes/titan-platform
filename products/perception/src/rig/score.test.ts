@@ -1,6 +1,6 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { encodeWav } from "@titan-design/speech-tts";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -32,7 +32,14 @@ interface Scene {
   lag: number;
   echoGain: number;
   aec3: { delay: number; gain: number } | undefined;
+  /** The echo's gain in the probe mic: 0.5 raw, lower where voice processing cancels it. */
+  micEcho?: number;
+  /** The owner clip's gain in the probe mic. */
+  micOwner?: number;
+  take?: { id: string; type: string; condition: string; vad?: string };
 }
+
+const INTERRUPTION = { id: "t1-interruption", type: "interruption", condition: "none" };
 
 /** Render-counter layout of one take: start chirp, gap, reply, gap, end chirp. */
 const LAYOUT = (() => {
@@ -87,15 +94,16 @@ function logLines(): string[] {
 
 async function writeTake(dir: string, scene: Scene): Promise<void> {
   const { startIdx, endIdx, ownerRen } = LAYOUT;
-  const ref = renderStream(babble(ms(8000), 3, 0.4));
+  const take = scene.take ?? INTERRUPTION;
+  const ref = renderStream(babble(ms(8000), 3, take.type === "ownerOnly" ? 0 : 0.4));
   const owner = ownerClip();
   const witness = new Float32Array(endIdx - startIdx + scene.lag + ms(600));
   const noise = seededRandom(11);
   for (let i = 0; i < witness.length; i++) witness[i] = 0.001 * (noise() * 2 - 1);
   ref.forEach((v, i) => (witness[i + scene.lag]! += scene.echoGain * v));
   owner.forEach((v, i) => (witness[ownerRen - startIdx + scene.lag + PLAYER_DELAY + i]! += 0.3 * v));
-  const mic = Float32Array.from(ref, (v) => v * 0.5);
-  owner.forEach((v, i) => (mic[ownerRen - startIdx + PLAYER_DELAY + i]! += 0.25 * v));
+  const mic = Float32Array.from(ref, (v) => v * (scene.micEcho ?? 0.5));
+  owner.forEach((v, i) => (mic[ownerRen - startIdx + PLAYER_DELAY + i]! += (scene.micOwner ?? 0.25) * v));
   await mkdir(dir, { recursive: true });
   const wav = (samples: Float32Array) => encodeWav({ samples, sampleRate: RATE });
   await writeFile(join(dir, "ref.wav"), wav(ref));
@@ -107,7 +115,7 @@ async function writeTake(dir: string, scene: Scene): Promise<void> {
   }
   const stream = { firstIdx: startIdx, droppedSamples: 0, sampleRate: RATE };
   const meta = {
-    take: { id: "t1-interruption", type: "interruption", replyId: "r", replyMs: 8000, ownerId: "owner/a", onsetMs: 4500, volume: "mid", condition: "none" },
+    take: { replyId: take.type === "ownerOnly" ? undefined : "r", replyMs: 8000, ownerId: "owner/a", onsetMs: 4500, volume: "mid", ...take },
     streams: { ref: { file: "ref.wav", counter: "render", ...stream }, mic: { file: "mic.wav", counter: "capture", ...stream }, witness: { file: "witness.wav", counter: "witness" } },
     chirps: { startIdx, endIdx },
     clockOffsetsNs: [],
@@ -115,7 +123,7 @@ async function writeTake(dir: string, scene: Scene): Promise<void> {
     ownerStart: { clip: "owner/a", renIdx: ownerRen, hrtimeNs: "0", pid: null },
   };
   await writeFile(join(dir, "take.json"), JSON.stringify(meta));
-  await writeFile(join(dir, "log.jsonl"), `${logLines().join("\n")}\n`);
+  await writeFile(join(dir, "log.jsonl"), `${logLines().map((l) => l.replaceAll("t1-interruption", take.id)).join("\n")}\n`);
 }
 
 let root: string;
@@ -135,18 +143,39 @@ const Report = z.looseObject({
   echo: z.looseObject({ aec3: z.looseObject({ main: z.looseObject({ erleDb: z.looseObject({ p50: Num }) }) }).optional() }),
   takes: z.looseObject({ listed: Num, scored: Num, missing: z.array(z.string()) }),
 });
+const Vads = z.looseObject({ vad: z.string().nullable(), detectorVad: z.string().nullable(), echo: z.looseObject({ aec3: z.unknown().optional() }) });
+const Stats = z.looseObject({ p50: Num.optional(), n: Num });
+const NearEnd = z.object({ referenceDb: Stats, attenuationDb: z.object({ mic: Stats, aec3: Stats }) }).loose();
+const VpWitness = z.looseObject({ derivation: z.string(), main: z.looseObject({ erleDb: Stats }) });
+const nearEndOf = (json: object) => NearEnd.parse(z.looseObject({ nearEnd: z.unknown() }).parse(json).nearEnd);
+const vpOf = (json: object) => VpWitness.parse(z.looseObject({ echo: z.looseObject({ vpWitness: z.unknown() }) }).parse(json).echo.vpWitness);
 
-async function score(scene: Scene, extraTakes: object[] = []): Promise<{ json: z.infer<typeof Report>; md: string; lines: string[] }> {
-  const run = join(root, "2026-12-12T00-00-00-000Z-none-mid");
-  await writeTake(join(run, "t1-interruption"), scene);
-  const takes = [{ id: "t1-interruption" }, ...extraTakes];
-  await writeFile(join(run, "takes.json"), JSON.stringify({ seed: 1, row: "smoke", volume: { id: "mid", volume: 50 }, condition: "none", takes }));
+const OWNER_ONLY = { id: "t2-ownerOnly", type: "ownerOnly", condition: "none" };
+
+/** Writes a run of the given scenes under a name ending in its condition, and returns its directory. */
+async function writeRun(condition: string, scenes: Scene[], extraTakes: object[] = [], vad?: string): Promise<string> {
+  const run = join(root, `2026-12-12T00-00-00-000Z-${condition}-mid`);
+  for (const scene of scenes) await writeTake(join(run, (scene.take ?? INTERRUPTION).id), scene);
+  const takes = [...scenes.map((scene) => ({ id: (scene.take ?? INTERRUPTION).id, vad })), ...extraTakes];
+  await writeFile(join(run, "takes.json"), JSON.stringify({ seed: 1, row: "smoke", volume: { id: "mid", volume: 50 }, condition, vad, takes }));
+  return run;
+}
+
+type Scored = { json: z.infer<typeof Report>; md: string; lines: string[] };
+type Raw = { json: object; md: string; lines: string[] };
+
+async function scoreRun(run: string, args: string[] = ["--vad", "none"], deps: { speech?: () => Promise<{ p: number[]; frameUs: number }> } = {}): Promise<Raw> {
   const lines: string[] = [];
   const program = new Command().exitOverride();
-  addScoreCommand(program.command("rig"), { write: (l) => lines.push(l), clip: () => Promise.resolve(ownerClip()) });
-  await program.parseAsync(["rig", "score", "--run", run, "--out", join(root, "out"), "--vad", "none"], { from: "user" });
-  const out = join(root, "out", "2026-12-12T00-00-00-000Z-none-mid");
-  return { json: Report.parse(JSON.parse(await readFile(join(out, "report.json"), "utf8"))), md: await readFile(join(out, "report.md"), "utf8"), lines };
+  addScoreCommand(program.command("rig"), { write: (l) => lines.push(l), clip: () => Promise.resolve(ownerClip()), ...deps });
+  await program.parseAsync(["rig", "score", "--run", run, "--out", join(root, "out"), ...args], { from: "user" });
+  const out = join(root, "out", basename(run));
+  return { json: z.looseObject({}).parse(JSON.parse(await readFile(join(out, "report.json"), "utf8"))), md: await readFile(join(out, "report.md"), "utf8"), lines };
+}
+
+async function score(scene: Scene, extraTakes: object[] = []): Promise<Scored> {
+  const { json, ...rest } = await scoreRun(await writeRun("none", [scene], extraTakes));
+  return { json: Report.parse(json), ...rest };
 }
 
 const BASE: Scene = { lag: 7000, echoGain: 0.3, aec3: undefined };
@@ -190,5 +219,60 @@ describe("rig score", () => {
     expect(json.takes).toMatchObject({ listed: 2, scored: 1, missing: ["t2-replyOnly"] });
     for (const text of [JSON.stringify(json), md, ...lines]) expect(text).not.toContain(root);
     expect(md).toContain("| Stop latency ms p50 / p90 / p95 |");
+  });
+});
+
+describe("rig score inputs from the run", () => {
+  it("scores with the VAD row the takes recorded when --vad is left out", async () => {
+    const run = await writeRun("none", [BASE], [], "v6.3");
+    const speech = () => Promise.resolve({ p: [0], frameUs: 32_000 });
+
+    const json = Vads.parse((await scoreRun(run, [], { speech })).json);
+
+    expect(json.vad).toBe("v6.3");
+    expect(json.detectorVad).toBe("v6.3");
+  });
+
+  it("refuses a --vad that disagrees with the row the takes recorded", async () => {
+    const run = await writeRun("none", [BASE], [], "v4");
+
+    await expect(scoreRun(run, ["--vad", "v6.3"])).rejects.toThrow("--vad v6.3 disagrees with the VAD row v4 the takes recorded");
+  });
+
+  it("gives near-end attenuation against the none run's owner-only level: 0 dB raw, 20 dB where AEC3 takes 20 dB off", async () => {
+    const bypass = await writeRun("none", [BASE, { ...BASE, take: OWNER_ONLY }]);
+    const aec3Take = { ...INTERRUPTION, condition: "aec3" };
+    const run = await writeRun("aec3", [{ ...BASE, aec3: { delay: 430, gain: 0.1 }, take: aec3Take }]);
+
+    const own = nearEndOf((await scoreRun(bypass)).json);
+    const { json, md } = await scoreRun(run, ["--vad", "none", "--bypass", bypass]);
+
+    expect(own.attenuationDb.mic.p50).toBeCloseTo(0, 1);
+    const nearEnd = nearEndOf(json);
+    expect(nearEnd.referenceDb.p50).toBeCloseTo(20 * Math.log10(0.25), 1);
+    expect(nearEnd.attenuationDb.mic.p50).toBeCloseTo(0, 1);
+    expect(nearEnd.attenuationDb.aec3.p50).toBeCloseTo(20, 1);
+    expect(md).toContain("| Near-end attenuation dB in double talk against the none owner-only level, aec3 p50 |");
+  });
+
+  it("gives VP's ERLE from the witness scaled by the bypass twin's gain, in its own labelled row", async () => {
+    const bypass = await writeRun("none", [BASE]);
+    const vpTake = { ...INTERRUPTION, condition: "vp" };
+    const run = await writeRun("vp", [{ ...BASE, micEcho: 0.05, take: vpTake }]);
+
+    const { json, md } = await scoreRun(run, ["--vad", "none", "--bypass", bypass]);
+
+    const vp = vpOf(json);
+    expect(vp.derivation).toBe("witness x bypass gain (level-based, approximate)");
+    expect(vp.main.erleDb.p50).toBeCloseTo(20, 0);
+    expect(Vads.parse(json).echo.aec3).toBeUndefined();
+    expect(md).toContain("| vp ERLE dB p50 / p10 after warm-up, witness x bypass gain (level-based, approximate) |");
+    expect(md).toMatch(/\| mic ERLE dB p50 \/ p10, after warm-up \| – \/ –/);
+  });
+
+  it("refuses a bypass run that is not the none run at the same volume", async () => {
+    const vpRun = await writeRun("vp", [{ ...BASE, take: { ...INTERRUPTION, condition: "vp" } }]);
+
+    await expect(scoreRun(vpRun, ["--vad", "none", "--bypass", vpRun])).rejects.toThrow("--bypass must be a none run, not vp");
   });
 });

@@ -24,7 +24,7 @@ describe("rig take scheduler", () => {
   });
 
   it("starts every owner clip at least 3 s into its reply and at least 2 s before the reply ends", () => {
-    const takes = scheduleTakes(rule, clips, options).filter((t) => t.ownerId !== undefined);
+    const takes = scheduleTakes(rule, clips, options).filter((t) => t.ownerId !== undefined && t.type !== "ownerOnly");
 
     expect(takes.length).toBe(50);
     for (const take of takes) {
@@ -43,9 +43,28 @@ describe("rig take scheduler", () => {
   it("draws replies and interruptions from the rig sets, never from another set in the corpus", () => {
     const takes = scheduleTakes(rule, clips, options);
 
-    expect(takes.every((t) => t.replyId.startsWith("rig-replies/"))).toBe(true);
+    expect(takes.filter((t) => t.type !== "ownerOnly").every((t) => t.replyId!.startsWith("rig-replies/"))).toBe(true);
     const interruptions = takes.filter((t) => t.type === "interruption");
     expect(interruptions.every((t) => t.ownerId!.startsWith("owner-sim/interruption/"))).toBe(true);
+  });
+
+  it("schedules owner-only takes as silence around one interruption clip, with no reply", () => {
+    const ownerOnly = scheduleTakes(rule, clips, options).filter((t) => t.type === "ownerOnly");
+
+    expect(ownerOnly).toHaveLength(10);
+    for (const take of ownerOnly) {
+      expect(take.replyId).toBeUndefined();
+      expect(take.ownerId!.startsWith("owner-sim/interruption/")).toBe(true);
+      expect(take.onsetMs).toBe(1_000);
+      expect(take.replyMs).toBe(1_000 + 2_000 + 1_000);
+    }
+  });
+
+  it("draws the same replies and owner clips in every condition, so a none run is the bypass twin of the others", () => {
+    const untagged = (condition: "none" | "aec3" | "vp") => scheduleTakes(rule, clips, { ...options, condition }).map(({ condition: _, ...take }) => take);
+
+    expect(untagged("vp")).toEqual(untagged("none"));
+    expect(untagged("aec3")).toEqual(untagged("none"));
   });
 
   it("names the empty pool when a row asks for clips the corpus does not have", () => {

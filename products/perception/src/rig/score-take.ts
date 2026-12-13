@@ -12,7 +12,13 @@ import { TAKE_WITNESS } from "./take-recorder.js";
 
 const Stream = z.looseObject({ firstIdx: z.number().int().nullable() });
 const TakeMeta = z.looseObject({
-  take: z.looseObject({ id: z.string(), type: z.enum(["interruption", "stopWord", "backchannel", "replyOnly"]), ownerId: z.string().optional() }),
+  take: z.looseObject({
+    id: z.string(),
+    type: z.enum(["interruption", "stopWord", "backchannel", "replyOnly", "ownerOnly"]),
+    replyId: z.string().optional(),
+    ownerId: z.string().optional(),
+    condition: z.string().optional(),
+  }),
   streams: z.looseObject({ ref: Stream, mic: Stream, aec3: Stream.optional() }),
   chirps: z.object({ startIdx: z.number().int(), endIdx: z.number().int() }),
   void: z.array(z.string()),
@@ -22,7 +28,8 @@ type TakeMeta = z.infer<typeof TakeMeta>;
 const LogLine = z.looseObject({ t: z.string(), kind: z.string() });
 type LogLine = z.infer<typeof LogLine>;
 
-const KIND: Record<TakeMeta["take"]["type"], BargeTakeKind> = { interruption: "interruption", stopWord: "stop-word", backchannel: "backchannel", replyOnly: "reply-only" };
+type ReplyType = Exclude<TakeMeta["take"]["type"], "ownerOnly">;
+const KIND: Record<ReplyType, BargeTakeKind> = { interruption: "interruption", stopWord: "stop-word", backchannel: "backchannel", replyOnly: "reply-only" };
 const W_RATE = PROBE_RATE;
 const usOf = (samples: number): number => (samples * 1e6) / W_RATE;
 const samplesOf = (ms: number): number => Math.round((ms * W_RATE) / 1000);
@@ -30,10 +37,18 @@ const samplesOf = (ms: number): number => Math.round((ms * W_RATE) / 1000);
 const GAIN_EPS = 1e-4;
 const RELIABLE_SECOND_PEAK = 0.5;
 
+/** How a bypass take of a reply maps the witness onto the probe mic: level gain, and the render-to-mic delay. */
+export interface BypassTwin {
+  gainDb: number;
+  lagSamples: number;
+}
+
 /** Owner clips as 48 kHz PCM, and per-frame speech probabilities of a 48 kHz stream; both injected in tests. */
 export interface TakeScoreDeps {
   clip: (id: string) => Promise<Float32Array>;
   speech?: (pcm: Float32Array) => Promise<{ p: number[]; frameUs: number }>;
+  /** The bypass twin of a reply at this run's volume, for the `vp` condition's witness-based ERLE. */
+  bypass?: (replyId: string) => BypassTwin | undefined;
 }
 
 interface Take {
@@ -166,6 +181,10 @@ export interface TakeScore {
   id: string;
   type: TakeMeta["take"]["type"];
   void: string[];
+  /** Owner-only takes: the owner clip's level against the clean clip, with no reply under it. */
+  ownerOnlyDb?: { mic: number; aec3?: number };
+  /** `vp` only: raw echo estimated as the witness scaled by the bypass twin's gain; level-based, not sample-paired. */
+  vp?: { echo: EchoScore; bypassGainDb: number };
   barge?: BargeTake;
   chirpSecondPeak?: number;
   onsetSecondPeak?: number;
@@ -191,15 +210,26 @@ function answeringDecision(decisions: { action: string; w: number }[], onsetW: n
   return { detectionMs: ((decision.w - onsetW) * 1000) / W_RATE, actuationMs: duck === undefined ? undefined : ((duck - decision.w) * 1000) / W_RATE };
 }
 
+/** The reply-only stretch before the owner starts, on the mic's sample count, and where its warm-up ends. */
+function replyOnlySpan(take: Take, reply: { start: number; end: number }, rule: BargeRule["score"]): { start: number; end: number; spans: ReplySpan[]; warmupUs: number } {
+  const micFirst = take.meta.streams.mic.firstIdx ?? 0;
+  const start = reply.start - micFirst;
+  const end = Math.min(reply.end, take.meta.ownerStart?.renIdx ?? reply.end) - micFirst;
+  return { start, end, spans: [{ t0_us: usOf(start), t1_us: usOf(end) }], warmupUs: usOf(start) + rule.echoWarmupMs * 1000 };
+}
+
+/** The owner clip's level in a stream sample-paired with the mic, by projection where the clip aligns in the mic. */
+function nearEndOf(take: Take, clip: Float32Array | undefined): (stream: Float32Array) => number | undefined {
+  if (!clip) return () => undefined;
+  const clipFrom = (take.meta.ownerStart?.renIdx ?? 0) - (take.meta.streams.mic.firstIdx ?? 0);
+  const clipLag = Math.round(alignLag(clip, take.mic, { maxLagSamples: take.mic.length, from: clipFrom, to: clipFrom + samplesOf(3000) + clip.length }).lag);
+  return (stream) => projectionDb(stream, clip, clipLag);
+}
+
 /** Residual echo on the reply-only stretch before the owner starts, and the owner's level, in the mic and in AEC3's output. */
 async function echoParts(take: Take, reply: { start: number; end: number }, clip: Float32Array | undefined, deps: TakeScoreDeps, rule: BargeRule["score"]): Promise<Pick<TakeScore, "mic" | "aec3">> {
-  const micFirst = take.meta.streams.mic.firstIdx ?? 0;
-  const spanEnd = Math.min(reply.end, take.meta.ownerStart?.renIdx ?? reply.end);
-  const spans = [{ t0_us: usOf(reply.start - micFirst), t1_us: usOf(spanEnd - micFirst) }];
-  const warmupUs = usOf(reply.start - micFirst) + rule.echoWarmupMs * 1000;
-  const clipFrom = (take.meta.ownerStart?.renIdx ?? 0) - micFirst;
-  const clipLag = clip && Math.round(alignLag(clip, take.mic, { maxLagSamples: take.mic.length, from: clipFrom, to: clipFrom + samplesOf(3000) + clip.length }).lag);
-  const nearEnd = (stream: Float32Array) => (clip && clipLag !== undefined ? projectionDb(stream, clip, clipLag) : undefined);
+  const { spans, warmupUs } = replyOnlySpan(take, reply, rule);
+  const nearEnd = nearEndOf(take, clip);
   const mic = { echo: await streamEcho(take.mic, undefined, spans, warmupUs, deps, rule), nearEndDb: nearEnd(take.mic) };
   if (!take.aec3) return { mic };
   const aec3 = pairAec3(take, rule);
@@ -207,11 +237,58 @@ async function echoParts(take: Take, reply: { start: number; end: number }, clip
   return { mic, aec3: { echo, nearEndDb: nearEnd(aec3.paired), lagSamples: aec3.lag, lagMeasured: aec3.measured } };
 }
 
+/** The witness re-indexed onto the mic: mic sample i holds render sample i - lag, which the chirp map places on W. */
+function witnessOnMic(take: Take, toW: (r: number) => number, lagSamples: number, gain: number): Float32Array {
+  const micFirst = take.meta.streams.mic.firstIdx ?? 0;
+  return Float32Array.from({ length: take.mic.length }, (_, i) => gain * (take.witness[Math.round(toW(i + micFirst - lagSamples))] ?? 0));
+}
+
+const powerOf = (pcm: Float32Array, start: number, end: number): number => pcm.subarray(start, end).reduce((sum, v) => sum + v * v, 0);
+
+/**
+ * Plan section 1.3 (a) for `vp`: in a bypass take, the witness-to-mic gain over the reply-only stretch after warm-up,
+ * and the render-to-mic delay that pairs the two; `undefined` for a void take or one with no reply.
+ */
+export async function bypassTwin(dir: string, rule: BargeRule["score"]): Promise<{ replyId: string; twin: BypassTwin } | undefined> {
+  const take = await readTake(dir);
+  const { replyId } = take.meta.take;
+  if (take.meta.void.length > 0 || replyId === undefined || take.meta.take.type === "ownerOnly") return undefined;
+  const map = renderMap(take);
+  const reply = replyRange(take);
+  const span = replyOnlySpan(take, reply, rule);
+  const segment = take.ref.subarray(reply.start - (take.meta.streams.ref.firstIdx ?? 0), span.end + (take.meta.streams.mic.firstIdx ?? 0) - (take.meta.streams.ref.firstIdx ?? 0));
+  const found = alignLag(segment, take.mic, { maxLagSamples: take.mic.length, from: span.start - samplesOf(50), to: span.start + segment.length + samplesOf(250) });
+  const lagSamples = Math.round(found.lag) - span.start;
+  const from = Math.min(span.end, span.start + samplesOf(rule.echoWarmupMs));
+  const witness = witnessOnMic(take, map.toW, lagSamples, 1);
+  const gainDb = 10 * Math.log10(powerOf(take.mic, from, span.end) / powerOf(witness, from, span.end));
+  return Number.isFinite(gainDb) ? { replyId, twin: { gainDb, lagSamples } } : undefined;
+}
+
+function vpEcho(take: Take, reply: { start: number; end: number }, toW: (r: number) => number, deps: TakeScoreDeps, rule: BargeRule["score"]): TakeScore["vp"] {
+  const { condition, replyId } = take.meta.take;
+  const twin = condition === "vp" && replyId !== undefined ? deps.bypass?.(replyId) : undefined;
+  if (!twin) return undefined;
+  const { spans, warmupUs } = replyOnlySpan(take, reply, rule);
+  const raw = witnessOnMic(take, toW, twin.lagSamples, 10 ** (twin.gainDb / 20));
+  return { echo: echoScore({ raw, processed: take.mic, sampleRate: W_RATE, replyOnlySpans: spans, warmupUs, windowUs: rule.echoWindowMs * 1000 }), bypassGainDb: twin.gainDb };
+}
+
+/** An owner-only take scores only the owner's level, in the mic and in AEC3's output: no reply, so no echo or barge-in. */
+async function scoreOwnerOnly(take: Take, deps: TakeScoreDeps, rule: BargeRule["score"]): Promise<TakeScore> {
+  const { id, type, ownerId } = take.meta.take;
+  if (ownerId === undefined) throw new Error(`take ${id}: an owner-only take names no owner clip`);
+  const nearEnd = nearEndOf(take, await deps.clip(ownerId));
+  const aec3 = take.aec3 && nearEnd(pairAec3(take, rule).paired);
+  return { id, type, void: [], ownerOnlyDb: { mic: nearEnd(take.mic)!, ...(aec3 === undefined ? {} : { aec3 }) } };
+}
+
 /** Section 1.3 for one take: barge-in instants on W, the decomposition, residual echo and near-end level. */
 export async function scoreTake(dir: string, rule: BargeRule, duckDb: number, deps: TakeScoreDeps): Promise<TakeScore> {
   const take = await readTake(dir);
   const { id, type, ownerId } = take.meta.take;
   if (take.meta.void.length > 0) return { id, type, void: take.meta.void };
+  if (type === "ownerOnly") return scoreOwnerOnly(take, deps, rule.score);
   const map = renderMap(take);
   const reply = replyRange(take);
   const ducksW = duckIndices(take.log, duckDb).map(map.toW);
@@ -229,5 +306,6 @@ export async function scoreTake(dir: string, rule: BargeRule, duckDb: number, de
     replyCheckMs: replyCheckMs(take, reply, map.toW),
     ...(onset ? answeringDecision(decisionsOnW(take, map), onset.onsetW, ducksW, rule.score) : {}),
     ...(await echoParts(take, reply, clip, deps, rule.score)),
+    vp: vpEcho(take, reply, map.toW, deps, rule.score),
   };
 }

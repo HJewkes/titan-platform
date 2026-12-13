@@ -14,11 +14,13 @@ import { defaultTakesRule } from "./takes.js";
 const RUN_DATE = new Date("2026-12-12T10:00:00.000Z");
 const RUN_NAME = "2026-12-12T10-00-00-000Z-none-mid";
 
-/** A rule with one interruption take and one reply-only take, so a run takes a fraction of a second. */
-function tinyTakesRule(): string {
+const TINY = { id: "tiny", interruption: 1, stopWord: 0, backchannel: 0, replyOnlyMinutes: 0.05, ownerOnly: 0 };
+
+/** A rule with one interruption take and one reply-only take (or the counts given), so a run takes a fraction of a second. */
+function tinyTakesRule(counts: Partial<typeof TINY> = {}): string {
   const rule = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(defaultTakesRule(), "utf8")));
   const path = join(tempRoot(), "takes.json");
-  writeFileSync(path, JSON.stringify({ ...rule, chirp: { amp: 0.5, gapMs: 20 }, rows: [{ id: "tiny", interruption: 1, stopWord: 0, backchannel: 0, replyOnlyMinutes: 0.05 }] }));
+  writeFileSync(path, JSON.stringify({ ...rule, chirp: { amp: 0.5, gapMs: 20 }, rows: [{ ...TINY, ...counts }] }));
   return path;
 }
 
@@ -61,10 +63,10 @@ interface Rig {
   runDir: string;
 }
 
-async function rigRun(argv: string[], run: Omit<RunDeps, "write">): Promise<Rig> {
+async function rigRun(argv: string[], run: Omit<RunDeps, "write">, takesRule = tinyTakesRule()): Promise<Rig> {
   const lines: string[] = [];
   const write = (line: string): number => lines.push(line);
-  const args = ["rig", "run", "--condition", "none", "--volume", "mid", "--probe", "audio-probe", "--takes", "tiny", "--takes-rule", tinyTakesRule(), ...argv];
+  const args = ["rig", "run", "--condition", "none", "--volume", "mid", "--probe", "audio-probe", "--takes", "tiny", "--takes-rule", takesRule, ...argv];
   const code = await runCli(args, write, write, undefined, undefined, undefined, { write, run: { date: () => RUN_DATE, clips: fakeClips(), ...run } });
   return { code, lines, runDir: join(run.env?.PERCEPTION_PRIVATE_DIR ?? "", "rig", RUN_NAME) };
 }
@@ -73,8 +75,10 @@ const LogLine = z.record(z.string(), z.unknown());
 const logOf = (dir: string): Array<Record<string, unknown>> =>
   readFileSync(join(dir, "log.jsonl"), "utf8").trim().split("\n").map((line) => LogLine.parse(JSON.parse(line)));
 
-const TakesFile = z.object({ takes: z.array(z.object({ id: z.string(), type: z.string() })) });
-const takesOf = (runDir: string) => TakesFile.parse(JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8"))).takes;
+const TakesFile = z.object({ vad: z.string().optional(), takes: z.array(z.object({ id: z.string(), type: z.string(), vad: z.string().optional() })) });
+const takesFileOf = (runDir: string) => TakesFile.parse(JSON.parse(readFileSync(join(runDir, "takes.json"), "utf8")));
+const takesOf = (runDir: string) => takesFileOf(runDir).takes;
+const TakeVad = z.object({ take: z.object({ vad: z.string().optional() }) });
 const TakeMeta = z.object({ streams: z.record(z.string(), z.object({ firstIdx: z.number().nullable().optional(), samples: z.number().optional() })) });
 
 describe("titan-perception rig run", () => {
@@ -152,6 +156,50 @@ describe("titan-perception rig run", () => {
     const log = logOf(join(runDir, take.id));
     expect(log.find((e) => e.kind === "detector")).toMatchObject({ action: "stop" });
     expect(log.find((e) => e.what === "replyEnd")).toMatchObject({ complete: false });
+  });
+
+  it("records the --vad row in the take list and in every take, and hands it to the detector", async () => {
+    const env = { PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") };
+    const seen: (string | undefined)[] = [];
+    const detector: DetectorFactory = (take) => (seen.push(take.vad), { push: () => undefined });
+
+    const { code, runDir } = await rigRun(["--vad", "v6.3"], { env, spawnProbe: fakeProbeSpawner().spawn, devices: fakeDevices({ calls: [], volume: 30 }), detector });
+
+    expect(code).toBe(0);
+    const list = takesFileOf(runDir);
+    expect(list.vad).toBe("v6.3");
+    expect(list.takes.map((t) => t.vad)).toEqual(["v6.3", "v6.3"]);
+    for (const take of list.takes) expect(TakeVad.parse(JSON.parse(readFileSync(join(runDir, take.id, "take.json"), "utf8"))).take.vad).toBe("v6.3");
+    expect(seen).toEqual(["v6.3", "v6.3"]);
+  });
+
+  it("refuses a --vad row that rig/bargein.json does not have, before any process starts", async () => {
+    const probes = fakeProbeSpawner();
+    const log: DeviceLog = { calls: [], volume: 30 };
+
+    const { code, lines } = await rigRun(["--vad", "v5"], { env: { PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") }, spawnProbe: probes.spawn, devices: fakeDevices(log) });
+
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toMatch(/no VAD row v5/);
+    expect(probes.spawned).toHaveLength(0);
+    expect(log.calls).toEqual([]);
+  });
+
+  it("plays silence between the chirps of an owner-only take while the owner clip plays", async () => {
+    const env = { PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") };
+    const log: DeviceLog = { calls: [], volume: 30 };
+    const rule = tinyTakesRule({ interruption: 0, replyOnlyMinutes: 0, ownerOnly: 1 });
+
+    const { code, runDir } = await rigRun([], { env, spawnProbe: fakeProbeSpawner().spawn, devices: fakeDevices(log) }, rule);
+
+    expect(code).toBe(0);
+    const [take] = takesOf(runDir);
+    expect(take!.type).toBe("ownerOnly");
+    const ref = decodeWav(readFileSync(join(runDir, take!.id, "ref.wav"))).samples;
+    const between = ref.subarray(960 + 960, ref.length - 960 - 960);
+    expect(between.length).toBeGreaterThan(48_000 * 2);
+    expect(Math.max(...between.map(Math.abs))).toBe(0);
+    expect(log.calls.filter((c) => c.startsWith("owner"))).toEqual(["owner /clips/owner-sim/interruption/i01/am_michael.wav Test Speakers"]);
   });
 
   it("in the aec3 condition stores the cleaned stream on the capture counter beside the raw mic, untrimmed", async () => {

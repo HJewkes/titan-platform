@@ -272,7 +272,8 @@ owner, and records each take for scoring:
 
 ```sh
 PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|aec3|vp --volume mid \
-  --probe <probe binary> --mic "<witness mic>" --speakers "<output device>" [--takes smoke|edge|headline]
+  --probe <probe binary> --mic "<witness mic>" --speakers "<output device>" [--takes smoke|edge|headline] \
+  [--vad v4|v6.3]
 ```
 
 - **Privacy.** Room audio is written only under `$PERCEPTION_PRIVATE_DIR` (default
@@ -286,7 +287,10 @@ PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|a
   raw mic in process with WebRTC AEC3); `vp` runs it with voice processing on.
 - **Take list.** `rig/takes.json` and its seed fix the take list, which is written to the run
   directory as `takes.json` before anything plays. Each take is a start chirp, the reply (with the
-  owner clip started at a seeded onset), and an end chirp.
+  owner clip started at a seeded onset), and an end chirp. An `ownerOnly` take plays silence in the
+  reply's place (1 s, the owner clip, 1 s), so the owner's level can be read with no echo under it.
+  The condition never changes the draw: runs that share a row and seed play the same replies, so the
+  `none` run at a volume is the bypass twin of the `aec3` and `vp` runs at that volume.
 - **Stored per take**, in `<private dir>/rig/<run>/<take>/`: `ref.wav` (what the speaker was
   handed, chirps included), `mic.wav` (the probe's capture: raw in `none` and `aec3`, processed in
   `vp`), `aec3.wav` (in `aec3`, on the capture counter, not trimmed for AEC3's own delay),
@@ -296,19 +300,31 @@ PERCEPTION_PRIVATE_DIR=<private dir> titan-perception rig run --condition none|a
 - **Detector.** `rig run` listens with the barge-in detector in `src/rig/barge.ts`: Silero on the
   mic (or AEC3's output) resampled to 16 kHz, plus the keyword spotter for "stop" and "wait". Its
   timings, keyword list and VAD rows live in `rig/bargein.json`; `v4` is the default row, and
-  `PERCEPTION_BARGE_VAD=v6.3` picks another for a run. Models load on the first take, from the
-  bench model folder (`bench models fetch --id silero-vad-v4`, and the keyword model).
+  `--vad v6.3` picks another for a run. The row is written into `takes.json` and every take's
+  `take.json`. Models load on the first take, from the bench model folder
+  (`bench models fetch --id silero-vad-v4`, and the keyword model).
 
 `rig score` turns a run directory into numbers: per take it finds both chirps, the reply and the
 owner clip in the witness, then reports missed and false ducks and stops, duck and stop latency
 (owner speech onset to the reply going quiet, both on the witness clock), the detection and
 actuation split, residual echo (ERLE where AEC3 output sits beside the raw mic, residual level, and
-the speech-like share under the chosen VAD row) and the owner's level in each stream. The report
-holds numbers and take ids only:
+the speech-like share under the VAD row the takes recorded) and the owner's level in each stream.
+The report holds numbers and take ids only:
 
 ```sh
-titan-perception rig score --run <private dir>/rig/<run> --out <results dir> [--vad v4|v6.3|none]
+titan-perception rig score --run <private dir>/rig/<run> --out <results dir> \
+  [--bypass <private dir>/rig/<none run at the same volume>] [--vad none]
 ```
+
+- **VAD row.** Read from the takes. `--vad` may repeat it or say `none` to skip the speech-like
+  share; any other row is refused.
+- **Bypass run.** `--bypass` names the `none` run at the same volume (a `none` run is its own). It
+  gives two figures. **Near-end attenuation**: the owner-only takes' owner level in the bypass mic,
+  minus the owner's level in this run's double-talk takes, per stream (positive is quieter).
+  **VP ERLE**: per reply, the bypass take gives the witness-to-mic gain and the render-to-mic delay;
+  the `vp` take's witness, scaled and shifted by those, stands in for its raw echo. That figure is
+  level-based and approximate (VP's gain control moves it), so it has its own row, labelled
+  `witness x bypass gain`, never the sample-paired AEC3 ERLE row.
 
 **Probe protocol (as the client speaks it).** Frames in both directions are a u32 little-endian
 length (type byte plus body), one ASCII type byte, then the body. Down: `P` play (`{id}` + PCM),

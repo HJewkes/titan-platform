@@ -6,12 +6,12 @@ import { resample } from "@titan-design/speech-stt";
 import { decodeWav } from "@titan-design/speech-tts";
 import { createSileroVad, VAD_FRAME_SAMPLES } from "@titan-design/speech-vad";
 import type { Command } from "commander";
-import { z } from "zod";
 import { readManifest } from "../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath } from "../paths.js";
 import { benchModelPath } from "../replay/pipelines/silero.js";
 import { readBargeRule, vadRow, type BargeRule } from "./barge.js";
 import { PROBE_RATE } from "./probe.js";
+import { readBypass, readRunTakes, scoringVad, type Bypass, type RunTakes, type ScoringVad } from "./score-inputs.js";
 import { scoreTake, type TakeScore, type TakeScoreDeps } from "./score-take.js";
 import { readTakesRule } from "./takes.js";
 
@@ -25,18 +25,11 @@ interface ScoreDeps extends Partial<TakeScoreDeps> {
 interface ScoreOptions {
   run: string;
   out: string;
-  vad: string;
+  vad?: string;
+  bypass?: string;
   rule?: string;
   takesRule?: string;
 }
-
-const RunTakes = z.looseObject({
-  seed: z.number(),
-  row: z.string(),
-  volume: z.looseObject({ id: z.string(), volume: z.number() }),
-  condition: z.string(),
-  takes: z.array(z.looseObject({ id: z.string() })),
-});
 
 const VAD_RATE = 16_000;
 
@@ -90,6 +83,36 @@ function partSummary(parts: readonly EchoPart[]): PartSummary {
   };
 }
 
+/** VP's ERLE from the witness scaled by the bypass gain: its own summary, never pooled with the sample-paired figure. */
+function vpSummary(scores: readonly TakeScore[]): { derivation: string; takes: number; main: PartSummary; warmup: PartSummary } | undefined {
+  const vp = scores.flatMap((s) => (s.vp ? [s.vp.echo] : []));
+  if (vp.length === 0) return undefined;
+  return { derivation: VP_DERIVATION, takes: vp.length, main: partSummary(vp.map((e) => e.main)), warmup: partSummary(vp.map((e) => e.warmup)) };
+}
+
+const VP_DERIVATION = "witness x bypass gain (level-based, approximate)";
+
+interface NearEnd {
+  bypassRun: string;
+  referenceDb: LatencyStats;
+  ownerOnlyDb: { mic: LatencyStats; aec3: LatencyStats };
+  attenuationDb: { mic: LatencyStats; aec3: LatencyStats };
+}
+
+/** Near-end attenuation: the bypass run's owner-only level minus the owner's level in double talk, so positive is quieter. */
+function nearEnd(scores: readonly TakeScore[], bypass: Bypass | undefined): NearEnd | undefined {
+  if (!bypass) return undefined;
+  const referenceDb = latencyStats(bypass.ownerOnlyDb);
+  const ref = referenceDb.p50;
+  const against = (levels: (number | undefined)[]) => latencyStats(ref === undefined ? [] : defined(levels).map((l) => ref - l));
+  return {
+    bypassRun: bypass.run,
+    referenceDb,
+    ownerOnlyDb: { mic: latencyStats(defined(scores.map((s) => s.ownerOnlyDb?.mic))), aec3: latencyStats(defined(scores.map((s) => s.ownerOnlyDb?.aec3))) },
+    attenuationDb: { mic: against(scores.map((s) => s.mic?.nearEndDb)), aec3: against(scores.map((s) => s.aec3?.nearEndDb)) },
+  };
+}
+
 function echoSummary(streams: readonly (TakeScore["mic"] | undefined)[]): EchoSummary | undefined {
   const present = streams.filter((s) => s !== undefined);
   if (present.length === 0) return undefined;
@@ -127,6 +150,9 @@ function perTake(score: TakeScore, rule: BargeRule["score"]): Record<string, unk
     nearEndDbAec3: score.aec3?.nearEndDb,
     aec3LagSamples: score.aec3?.lagSamples,
     aec3LagMeasured: score.aec3?.lagMeasured,
+    ownerOnlyDbMic: score.ownerOnlyDb?.mic,
+    ownerOnlyDbAec3: score.ownerOnlyDb?.aec3,
+    vpBypassGainDb: score.vp?.bypassGainDb,
   };
 }
 
@@ -137,26 +163,40 @@ interface RunReport {
   row: string;
   seed: number;
   vad: string | null;
+  detectorVad: string | null;
   takes: { listed: number; scored: number; void: { id: string; reasons: string[] }[]; missing: string[] };
   barge: BargeInScore;
   decomposition: { detectionMs: LatencyStats; actuationMs: LatencyStats };
-  echo: { mic?: EchoSummary; aec3?: EchoSummary };
+  echo: { mic?: EchoSummary; aec3?: EchoSummary; vpWitness?: ReturnType<typeof vpSummary> };
+  nearEnd?: NearEnd;
+  vpUnpaired: string[];
   perTake: Record<string, unknown>[];
 }
 
-function buildReport(meta: z.infer<typeof RunTakes>, run: string, vad: string | null, scores: TakeScore[], missing: string[], rule: BargeRule["score"]): RunReport {
+interface ReportInputs {
+  meta: RunTakes;
+  run: string;
+  vad: ScoringVad;
+  bypass: Bypass | undefined;
+}
+
+function buildReport({ meta, run, vad, bypass }: ReportInputs, scores: TakeScore[], missing: string[], rule: BargeRule["score"]): RunReport {
   const live = scores.filter((s) => s.void.length === 0);
+  const unpaired = meta.condition === "vp" ? live.filter((s) => s.mic && !s.vp).map((s) => s.id) : [];
   return {
     run,
     condition: meta.condition,
     volume: { id: meta.volume.id, volume: meta.volume.volume },
     row: meta.row,
     seed: meta.seed,
-    vad,
+    vad: vad.row,
+    detectorVad: vad.recorded,
     takes: { listed: meta.takes.length, scored: live.length, void: scores.filter((s) => s.void.length > 0).map((s) => ({ id: s.id, reasons: s.void })), missing },
     barge: bargeInScore(live.flatMap((s) => (s.barge ? [s.barge] : [])), { duckWindowUs: rule.duckWindowMs * 1000, stopWindowUs: rule.stopWindowMs * 1000, preOnsetUs: rule.preOnsetMs * 1000 }),
     decomposition: { detectionMs: latencyStats(defined(live.map((s) => s.detectionMs))), actuationMs: latencyStats(defined(live.map((s) => s.actuationMs))) },
-    echo: { mic: echoSummary(live.map((s) => s.mic)), aec3: echoSummary(live.map((s) => s.aec3)) },
+    echo: { mic: echoSummary(live.map((s) => s.mic)), aec3: echoSummary(live.map((s) => s.aec3)), vpWitness: vpSummary(live) },
+    nearEnd: nearEnd(live, bypass),
+    vpUnpaired: unpaired,
     perTake: scores.map((s) => perTake(s, rule)),
   };
 }
@@ -178,12 +218,29 @@ function echoRows(name: string, e: EchoSummary | undefined): string[] {
   ];
 }
 
+function vpRows(r: RunReport): string[] {
+  const vp = r.echo.vpWitness;
+  if (r.condition !== "vp") return [];
+  if (!vp) return [`| vp ERLE dB, ${VP_DERIVATION} | – (no bypass twins: pass --bypass) |`];
+  return [`| vp ERLE dB p50 / p10 after warm-up, ${vp.derivation} | ${fmt(vp.main.erleDb.p50)} / ${fmt(vp.main.erleDb.p10)} (warm-up ${fmt(vp.warmup.erleDb.p50)}; ${vp.takes} takes, ${r.vpUnpaired.length} unpaired) |`];
+}
+
+function nearEndRows(n: NearEnd | undefined): string[] {
+  if (!n) return [];
+  const rows = [
+    `| Owner-only level in the none run, dB against the clean clip p50 | ${fmt(n.referenceDb.p50)} (n ${n.referenceDb.n}) |`,
+    `| Owner-only level in this run, mic / aec3 p50 | ${fmt(n.ownerOnlyDb.mic.p50)} / ${fmt(n.ownerOnlyDb.aec3.p50)} |`,
+    `| Near-end attenuation dB in double talk against the none owner-only level, mic p50 | ${stats(n.attenuationDb.mic)} |`,
+  ];
+  return n.attenuationDb.aec3.n === 0 ? rows : [...rows, `| Near-end attenuation dB in double talk against the none owner-only level, aec3 p50 | ${stats(n.attenuationDb.aec3)} |`];
+}
+
 function markdown(r: RunReport): string {
   const b = r.barge;
   return [
     `# rig score: ${r.run}`,
     "",
-    `Condition ${r.condition}, volume ${r.volume.id} (${r.volume.volume}), takes row ${r.row}, seed ${r.seed}, VAD ${r.vad ?? "none"}.`,
+    `Condition ${r.condition}, volume ${r.volume.id} (${r.volume.volume}), takes row ${r.row}, seed ${r.seed}, detector VAD ${r.detectorVad ?? "not recorded"}, speech share VAD ${r.vad ?? "none"}.`,
     `Takes: ${r.takes.listed} listed, ${r.takes.scored} scored, ${r.takes.void.length} void, ${r.takes.missing.length} missing.`,
     "",
     "| Measurement | Value |",
@@ -200,21 +257,32 @@ function markdown(r: RunReport): string {
     `| Detection ms p50, actuation ms p50 | ${fmt(r.decomposition.detectionMs.p50)}, ${fmt(r.decomposition.actuationMs.p50)} |`,
     ...echoRows("mic", r.echo.mic),
     ...echoRows("aec3", r.echo.aec3),
+    ...vpRows(r),
+    ...nearEndRows(r.nearEnd),
     "",
   ].join("\n");
 }
 
-function speechFor(opts: ScoreOptions, rule: BargeRule, deps: ScoreDeps, env: Env): TakeScoreDeps["speech"] {
-  if (opts.vad === "none") return undefined;
-  return deps.speech ?? sileroSpeech(vadRow(rule, opts.vad), env);
+function speechFor(row: string | null, rule: BargeRule, deps: ScoreDeps, env: Env): TakeScoreDeps["speech"] {
+  if (row === null) return undefined;
+  return deps.speech ?? sileroSpeech(vadRow(rule, row), env);
+}
+
+/** The bypass run: the one named, or the scored run itself when it is the `none` run. */
+function bypassDir(opts: ScoreOptions, meta: RunTakes): string | undefined {
+  return opts.bypass ?? (meta.condition === "none" ? opts.run : undefined);
 }
 
 async function rigScore(opts: ScoreOptions, deps: ScoreDeps): Promise<void> {
   const env = deps.env ?? process.env;
   const rule = readBargeRule(opts.rule);
   const duckDb = readTakesRule(opts.takesRule).actuation.duck.db;
-  const meta = RunTakes.parse(JSON.parse(await readFile(join(opts.run, "takes.json"), "utf8")));
-  const takeDeps: TakeScoreDeps = { clip: deps.clip ?? corpusClip(env), speech: speechFor(opts, rule, deps, env) };
+  const meta = await readRunTakes(opts.run);
+  const vad = await scoringVad(opts.run, meta, opts.vad, rule, deps.write);
+  const clip = deps.clip ?? corpusClip(env);
+  const from = bypassDir(opts, meta);
+  const bypass = from === undefined ? undefined : await readBypass(from, meta, rule, clip);
+  const takeDeps: TakeScoreDeps = { clip, speech: speechFor(vad.row, rule, deps, env), bypass: (id) => bypass?.twins.get(id) };
   const scores: TakeScore[] = [];
   const missing: string[] = [];
   for (const { id } of meta.takes) {
@@ -222,7 +290,7 @@ async function rigScore(opts: ScoreOptions, deps: ScoreDeps): Promise<void> {
     else missing.push(id);
   }
   const run = basename(opts.run);
-  const report = buildReport(meta, run, opts.vad === "none" ? null : opts.vad, scores, missing, rule.score);
+  const report = buildReport({ meta, run, vad, bypass }, scores, missing, rule.score);
   const out = join(opts.out, run);
   await mkdir(out, { recursive: true });
   await writeFile(join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
@@ -233,10 +301,11 @@ async function rigScore(opts: ScoreOptions, deps: ScoreDeps): Promise<void> {
 export function addScoreCommand(rig: Command, deps: ScoreDeps): void {
   rig
     .command("score")
-    .description("Score a rig run: barge-in latency and misses, residual echo and near-end level, as numbers and take ids only")
+    .description("Score a rig run: barge-in latency and misses, residual echo and near-end attenuation, as numbers and take ids only")
     .requiredOption("--run <dir>", "a run directory written by rig run")
     .requiredOption("--out <dir>", "results folder; the report goes in a subfolder named after the run")
-    .option("--vad <row>", "VAD row of rig/bargein.json for the speech-like residual, or none", readBargeRule().vad.default)
+    .option("--vad <row>", "VAD row for the speech-like residual: the takes' recorded row (default), the same id, or none")
+    .option("--bypass <dir>", "the none run at the same volume: VP's witness-based ERLE and the near-end reference (default: the run itself when it is none)")
     .option("--rule <file>", "barge-in rule file")
     .option("--takes-rule <file>", "takes rule file, for the duck gain")
     .action((opts: ScoreOptions) => rigScore(opts, deps));
