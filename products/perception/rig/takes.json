@@ -1,9 +1,9 @@
 {
-  "$comment": "rig take list rules (PX-12 plan sections 1.2 and R1). Pools pick corpus clips by id prefix and suffix. Until the rig-replies and owner-sim sets exist, replies stand in from ls-dev-full and interruptions from gen-tech in a second voice; the stop-word and backchannel pools name the owner-sim set and are empty until it is built. Owner onsets are drawn between onset.minAfterStartMs and onset.maxAfterStartMs into the reply, and never later than onset.minBeforeEndMs before its end. Actuation is what the rig sends the probe when the detector ducks, resumes or stops.",
+  "$comment": "rig take list rules (PX-12 plan sections 1.2 and R1). Pools pick corpus clips by id prefix and suffix. Replies come from the rig-replies set; interruptions, stop words and backchannels from the owner-sim set, voiced in other voices than the replies. Owner onsets are drawn between onset.minAfterStartMs and onset.maxAfterStartMs into the reply, and never later than onset.minBeforeEndMs before its end. Actuation is what the rig sends the probe when the detector ducks, resumes or stops.",
   "seed": 1212,
   "pools": {
-    "reply": { "prefix": "ls-dev-full/", "minMs": 9000 },
-    "interruption": { "prefix": "gen-tech/t", "suffix": "/am_michael" },
+    "reply": { "prefix": "rig-replies/" },
+    "interruption": { "prefix": "owner-sim/interruption/" },
     "stopWord": { "prefix": "owner-sim/stop/" },
     "backchannel": { "prefix": "owner-sim/backchannel/" }
   },

@@ -46,9 +46,9 @@ export function audioTools(): Record<string, string> {
   return packageVersions(["@titan-design/perception", "@titan-design/media-replay", "@titan-design/speech-stt", "@titan-design/speech-tts"]);
 }
 
-/** 16 kHz mono int16 WAV. */
-export function audioDraft(fields: DraftFields, samples: Float32Array): ClipDraft {
-  const data = encodeWav({ samples, sampleRate: CORPUS_RATE });
-  const format = { sampleRate: CORPUS_RATE, channels: 1, durationUs: samplesToMicros(samples.length) };
+/** Mono int16 WAV at `rate`, 16 kHz unless the set has its own rate. */
+export function audioDraft(fields: DraftFields, samples: Float32Array, rate = CORPUS_RATE): ClipDraft {
+  const data = encodeWav({ samples, sampleRate: rate });
+  const format = { sampleRate: rate, channels: 1, durationUs: samplesToMicros(samples.length, rate) };
   return { ...fields, kind: "audio", ext: "wav", data, format };
 }

@@ -26,6 +26,18 @@ const TurnScriptSchema = z.object({
 
 const KeywordLineSchema = z.object({ id: z.string().regex(/^[a-z0-9]+$/), text: z.string().min(1) });
 
+const RigLineSchema = z.object({ id: z.string().regex(/^[a-z0-9]+$/), text: z.string().min(1), terms: z.array(z.string()).optional() });
+
+/** The simulated owner's clip kinds; each names a folder under owner-sim and a pool in rig/takes.json. */
+export const OWNER_KINDS = ["interruption", "stop", "backchannel"] as const;
+export type OwnerKind = (typeof OWNER_KINDS)[number];
+
+/** Assistant replies the rig plays through the probe, and the lines the simulated owner says over them. */
+const RigSchema = z.object({
+  replies: z.array(RigLineSchema).min(1),
+  owner: z.object({ interruption: z.array(RigLineSchema).min(1), stop: z.array(RigLineSchema).min(1), backchannel: z.array(RigLineSchema).min(1) }),
+});
+
 /** Wake phrases spoken ahead of carrier sentences, and near-miss sentences that must not wake anything. */
 const KeywordSchema = z.object({
   phrases: z.array(z.string().regex(/^[a-z]+( [a-z]+)*$/)).min(1),
@@ -79,9 +91,14 @@ const VideoClipSchema = z.object({
 });
 
 export const CorpusSpecSchema = z.object({
-  scripts: z.object({ utterances: z.array(UtteranceSchema), turns: z.array(TurnScriptSchema), keyword: KeywordSchema }),
+  scripts: z.object({ utterances: z.array(UtteranceSchema), turns: z.array(TurnScriptSchema), keyword: KeywordSchema, rig: RigSchema }),
   terms: z.object({ terms: z.array(TermSchema) }),
-  voices: z.object({ voices: z.array(VoiceSchema), sets: z.record(z.string(), z.array(z.string())) }),
+  voices: z.object({
+    voices: z.array(VoiceSchema),
+    sets: z.record(z.string(), z.array(z.string())),
+    /** A set's own sample rate; a set not listed is 16 kHz. */
+    sampleRates: z.record(z.string(), z.number().int().min(16_000)).default({}),
+  }),
   pauses: z.object({ gapsMs: z.array(z.number().int().positive()).min(1), leadingMs: z.number().int().nonnegative(), trailingMs: z.number().int().nonnegative() }),
   noise: z.object({
     seed: z.number().int(),
@@ -101,6 +118,7 @@ export type Utterance = z.infer<typeof UtteranceSchema>;
 export type TurnScript = z.infer<typeof TurnScriptSchema>;
 export type KeywordSpec = z.infer<typeof KeywordSchema>;
 export type KeywordLine = z.infer<typeof KeywordLineSchema>;
+export type RigLine = z.infer<typeof RigLineSchema>;
 export type NoiseSource = z.infer<typeof NoiseSourceSchema>;
 export type VideoClipSpec = z.infer<typeof VideoClipSchema>;
 
@@ -115,7 +133,9 @@ export function loadSpec(dir: string): CorpusSpec {
 /** A term a script names must exist and appear in its text; a voice a set names must exist. */
 export function checkSpec(spec: CorpusSpec): CorpusSpec {
   const terms = new Map(spec.terms.terms.map((t) => [t.term, t]));
-  const scripts = [...spec.scripts.utterances, ...spec.scripts.turns.map((t) => ({ id: t.id, text: t.phrases.join(" "), terms: t.terms }))];
+  const { rig } = spec.scripts;
+  const rigLines = [...rig.replies, ...OWNER_KINDS.flatMap((kind) => rig.owner[kind])];
+  const scripts = [...spec.scripts.utterances, ...rigLines, ...spec.scripts.turns.map((t) => ({ id: t.id, text: t.phrases.join(" "), terms: t.terms }))];
   for (const script of scripts) {
     for (const name of script.terms ?? []) {
       const term = terms.get(name);
@@ -128,9 +148,23 @@ export function checkSpec(spec: CorpusSpec): CorpusSpec {
     const missing = ids.filter((id) => !voices.has(id));
     if (missing.length > 0) throw new Error(`voices.sets.${set} names unknown voices ${missing.join(", ")}`);
   }
+  const unvoiced = Object.keys(spec.voices.sampleRates).filter((set) => !(set in spec.voices.sets));
+  if (unvoiced.length > 0) throw new Error(`voices.sampleRates names sets with no voices: ${unvoiced.join(", ")}`);
   if (!voices.has(spec.noise.mix.voice)) throw new Error(`noise.mix.voice ${spec.noise.mix.voice} is not a voice`);
   checkKeywordLines(spec.scripts.keyword);
+  checkRigReplies(spec.scripts.rig);
   return spec;
+}
+
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^a-z'-]+/).filter(Boolean);
+
+/** A reply that says a stop or backchannel word would make its own echo read as the owner's. */
+function checkRigReplies(rig: z.infer<typeof RigSchema>): void {
+  const ownerWords = new Set([...rig.owner.stop, ...rig.owner.backchannel].map((line) => wordsOf(line.text)[0]!));
+  for (const reply of rig.replies) {
+    const held = wordsOf(reply.text).find((word) => ownerWords.has(word));
+    if (held) throw new Error(`rig reply ${reply.id} says the owner word "${held}"`);
+  }
 }
 
 /** A carrier or near miss that already holds a wake phrase as whole words would carry an unlabelled keyword. */

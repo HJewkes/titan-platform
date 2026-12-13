@@ -29,7 +29,7 @@ interface PathOptions {
 }
 
 const withSetOption = (command: Command): Command =>
-  command.option("--set <name...>", "sets to cover: core, or gen-tech, gen-turns, gen-noise, gen-quiet, gen-video, gen-keyword (verify, push and fetch also take any set in the manifest)", ["core"]);
+  command.option("--set <name...>", "sets to cover: core, or gen-tech, gen-turns, gen-noise, gen-quiet, gen-video, gen-keyword, and the rig sets rig-replies and owner-sim, which core leaves out (verify, push and fetch also take any set in the manifest)", ["core"]);
 
 /** `fromManifest` lets verify and sync name the imported sets the manifest holds; build knows only the generated ones. */
 function paths(opts: PathOptions, env: CorpusCliDeps["env"], fromManifest = false): { manifest: string; root: string; sets: Set<string> } {
