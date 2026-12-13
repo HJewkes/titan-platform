@@ -6,8 +6,8 @@ import { CHIRP_SAMPLES, PROBE_RATE, type UpFrame } from "./probe.js";
 import type { Take } from "./takes.js";
 
 export const TAKE_WITNESS = "witness.wav";
-export const TAKE_LOG = "log.jsonl";
-export const TAKE_META = "take.json";
+const TAKE_LOG = "log.jsonl";
+const TAKE_META = "take.json";
 
 // Host-clock offsets that move by more than this mean the Mac slept mid-take (the probe's own guidance).
 const CLOCK_JUMP_NS = 1_000_000n;

@@ -11,9 +11,9 @@ const StorageRule = z.object({
   maxRunGiB: z.number().positive(),
   freeFloorGiB: z.number().nonnegative(),
 });
-export type StorageRule = z.infer<typeof StorageRule>;
+type StorageRule = z.infer<typeof StorageRule>;
 
-export const defaultStorageRule = (): string => join(PACKAGE_DIR, "rig", "storage.json");
+const defaultStorageRule = (): string => join(PACKAGE_DIR, "rig", "storage.json");
 export const readStorageRule = (path = defaultStorageRule()): StorageRule => readRule(path, StorageRule);
 
 const GIB = 1024 ** 3;

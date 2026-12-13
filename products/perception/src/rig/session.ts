@@ -8,13 +8,13 @@ const CaptureFormat = z.object({ captureClient: z.object({ sampleRate: z.number(
 
 type Aec3 = Awaited<ReturnType<typeof aec3>>;
 
-export type BargeAction = "duck" | "resume" | "stop";
+type BargeAction = "duck" | "resume" | "stop";
 
 /**
  * The barge-in detector: fed the stream it listens to (the processed mic, or AEC3's output) in arrival order, it
  * answers with an action or nothing. `idx` is the capture index of the chunk's first sample.
  */
-export interface BargeDetector {
+interface BargeDetector {
   push(samples: Float32Array, at: { idx: number; hostAbs: string }): BargeAction | undefined;
 }
 

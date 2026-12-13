@@ -41,9 +41,9 @@ const ClockPair = z.looseObject({ abs: Ns, cont: Ns, src: z.enum(["timer", "ping
 const ProbeEvent = z.looseObject({ what: z.string() });
 
 type StreamHeader = z.infer<typeof StreamHeader>;
-export type CapHeader = z.infer<typeof CapHeader>;
-export type RenHeader = z.infer<typeof RenHeader>;
-export type ClockPair = z.infer<typeof ClockPair>;
+type CapHeader = z.infer<typeof CapHeader>;
+type RenHeader = z.infer<typeof RenHeader>;
+type ClockPair = z.infer<typeof ClockPair>;
 export type ProbeEvent = z.infer<typeof ProbeEvent>;
 
 export type UpFrame =
@@ -160,9 +160,6 @@ export function toUpFrame(raw: RawFrame): UpFrame | undefined {
 export function toHrtime(hostAbs: string, clock: Pick<ClockPair, "abs" | "cont">): bigint {
   return BigInt(hostAbs) + (BigInt(clock.cont) - BigInt(clock.abs));
 }
-
-const HOST_TIME_VALID = 2;
-export const hostTimeValid = (header: StreamHeader): boolean => (header.tsFlags & HOST_TIME_VALID) !== 0;
 
 /** A child process with piped stdio; the real one wraps `child_process.spawn`, tests pass a fake probe. */
 export interface PipedChild {
