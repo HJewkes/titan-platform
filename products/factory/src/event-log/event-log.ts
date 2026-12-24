@@ -158,6 +158,14 @@ export function headSeq(db: Db): number {
   return db.prepare<[], { head: number | null }>("SELECT MAX(seq) AS head FROM factory_event").get()?.head ?? 0;
 }
 
+/** The newest seq of any of `kinds` for one subject, or 0 when there is none; an observed marker's pin (TP-3107 S2). */
+export function newestSeq(db: Db, query: { subject: string; kinds: readonly string[] }): number {
+  if (query.kinds.length === 0) return 0;
+  const marks = query.kinds.map(() => "?").join(", ");
+  const row = db.prepare<string[], { newest: number | null }>(`SELECT MAX(seq) AS newest FROM factory_event WHERE subject = ? AND kind IN (${marks})`).get(query.subject, ...query.kinds);
+  return row?.newest ?? 0;
+}
+
 type ReadEventsQuery = ({ subject: string; repo?: never } | { repo: string; subject?: never }) & {
   sinceSeq: number;
   kind?: string;
@@ -179,12 +187,17 @@ const fromRow = (row: StoredRow): EventRow => ({
   payload: JSON.parse(row.payload) as unknown,
 });
 
+const DEFAULT_READ_LIMIT = 500;
+
 /** Rows above `sinceSeq` for one subject or one repo, in ascending seq, at most `limit`. */
 export function readEvents(db: Db, query: ReadEventsQuery): EventRow[] {
+  const limit = query.limit ?? DEFAULT_READ_LIMIT;
+  // SQLite treats a negative LIMIT as unbounded and 0 as empty, so neither is a usable page size.
+  if (!Number.isInteger(limit) || limit <= 0) throw new Error(`readEvents limit must be a positive integer, got ${String(limit)}`);
   const [column, value] = query.subject !== undefined ? ["subject", query.subject] : ["repo", query.repo];
   const kindClause = query.kind === undefined ? "" : " AND kind = @kind";
   const rows = db
     .prepare<Record<string, unknown>, StoredRow>(`SELECT * FROM factory_event WHERE ${column} = @value AND seq > @since${kindClause} ORDER BY seq LIMIT @limit`)
-    .all({ value, since: query.sinceSeq, limit: query.limit ?? 500, ...(query.kind !== undefined && { kind: query.kind }) });
+    .all({ value, since: query.sinceSeq, limit, ...(query.kind !== undefined && { kind: query.kind }) });
   return rows.map(fromRow);
 }

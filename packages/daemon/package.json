@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/daemon",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "hono host: /rpc + /mcp + SSE events, file watch, and process lifecycle",
   "type": "module",
   "main": "./dist/index.js",
@@ -49,6 +49,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@titan-design/test-kit": "workspace:*",
     "zod": "^4.4.3"
   }
 }

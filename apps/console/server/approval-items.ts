@@ -5,14 +5,9 @@
  */
 import { answeredFromFeedback, collapseRepeats, fromRoundQuestions, type OwnerItem, type WithdrawnItem } from "@titan-design/owner-queue";
 import { readAnswer, readSpool } from "@titan-design/owner-queue/spool";
+import { withStepOutcomes } from "@titan-design/owner-queue/sitting";
 import { readWithdrawal } from "@titan-design/owner-queue/withdraw";
-import {
-  FeedbackSchema as OwnerQueueFeedbackSchema,
-  ManifestSchema,
-  type Feedback as OwnerQueueFeedback,
-  type Manifest as OwnerQueueManifest,
-} from "@titan-design/review-schema";
-import type { Feedback } from "./round-schema.js";
+import { reviewManifest, type ReviewManifest } from "./round-schema.js";
 import type { QueueRound, Withdrawal } from "./rounds.js";
 
 interface QueueItems {
@@ -35,7 +30,7 @@ function withdrawnItem(item: OwnerItem, { reason }: Withdrawal): WithdrawnItem {
 }
 
 /** An unsent round's questions are asked, unless the round was withdrawn: then they are listed as withdrawn only. */
-function openItems(round: QueueRound, manifest: OwnerQueueManifest, items: QueueItems): void {
+function openItems(round: QueueRound, manifest: ReviewManifest, items: QueueItems): void {
   try {
     const asked = fromRoundQuestions(manifest, round.id, { openedAt: round.updatedAt });
     const { withdrawn } = round;
@@ -47,49 +42,17 @@ function openItems(round: QueueRound, manifest: OwnerQueueManifest, items: Queue
 }
 
 /**
- * The console reads rounds with review-schema 0.3 and owner-queue still with 0.1, so a round only 0.3 accepts
- * is a gap until TP-3232 installs 0.3 in both.
+ * A sent round is closed, so its questions are answered items only; feedback that does not fit leaves it open.
+ * owner-queue parses the manifest strictly, so it gets the review-schema manifest, never the console's own fields.
  */
-function ownerQueueManifest(round: QueueRound, items: QueueItems): OwnerQueueManifest | undefined {
-  const result = ManifestSchema.safeParse(round.manifest);
-  if (!result.success) items.gaps.push(`${round.id}: needs review-schema 0.3 in owner-queue (TP-3232)`);
-  return result.data;
-}
-
-/** Keys review-schema 0.3 added to feedback@1 that 0.1 refuses as unknown; `answeredFromFeedback` reads none of them. */
-const NEW_ANSWER_KEYS = ["optionNotes", "after", "recommendationSeen"];
-const NEW_RECOMMENDATION_KEYS = ["weakPoint", "fallback"];
-const NEW_VARIANT_KEYS = ["clip", "audio"];
-
-const without = (value: object, keys: readonly string[]): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
-
-function answerFor01({ recommendation, ...answer }: Feedback["answers"][number]): Record<string, unknown> {
-  const kept = without(answer, NEW_ANSWER_KEYS);
-  return recommendation === undefined ? kept : { ...kept, recommendation: without(recommendation, NEW_RECOMMENDATION_KEYS) };
-}
-
-/**
- * 0.3 feedback projected onto the 0.1 shape owner-queue parses. Any other drift fails the 0.1 parse and is a gap,
- * with no items: the round was answered, so its questions must not open again.
- */
-function ownerQueueFeedback(round: QueueRound, feedback: Feedback, items: QueueItems): OwnerQueueFeedback | undefined {
-  const projected = { ...feedback, answers: feedback.answers.map(answerFor01), variants: feedback.variants.map((each) => without(each, NEW_VARIANT_KEYS)) };
-  const result = OwnerQueueFeedbackSchema.safeParse(projected);
-  if (!result.success) items.gaps.push(`${round.id}: its feedback needs review-schema 0.3 in owner-queue (TP-3232)`);
-  return result.data;
-}
-
-/** A sent round is closed, so its questions are answered items only; feedback that does not fit leaves it open. */
 function roundItems(round: QueueRound, items: QueueItems): void {
-  const manifest = ownerQueueManifest(round, items);
-  if (manifest === undefined) return;
-  if (round.feedback === null) {
-    openItems(round, manifest, items);
+  const { feedback } = round;
+  const manifest = reviewManifest(round.manifest);
+  if (feedback === null) {
+    // An open feedback sheet (TP-5458) waits on no decision, so it asks the inbox nothing; its sent notes still record.
+    if (round.manifest.kind !== "feedback" || round.withdrawn !== null) openItems(round, manifest, items);
     return;
   }
-  const feedback = ownerQueueFeedback(round, round.feedback, items);
-  if (feedback === undefined) return;
   try {
     const context = { roundId: round.id, openedAt: round.updatedAt };
     items.answered.push(...answeredFromFeedback(feedback, manifest, context));
@@ -119,8 +82,19 @@ async function withdrawnDeposit(dir: string, item: OwnerItem, items: QueueItems)
   }
 }
 
-async function spoolItem(dir: string, item: OwnerItem, items: QueueItems): Promise<void> {
-  if (await withdrawnDeposit(dir, item, items)) return;
+/** A sitting's steps carry the outcomes its asker recorded; a malformed step marker is a gap and leaves that step open. */
+async function withOutcomes(dir: string, item: OwnerItem, items: QueueItems): Promise<OwnerItem> {
+  try {
+    return await withStepOutcomes(dir, item);
+  } catch {
+    items.gaps.push(`${item.id}: a step outcome file is malformed`);
+    return item;
+  }
+}
+
+async function spoolItem(dir: string, filed: OwnerItem, items: QueueItems): Promise<void> {
+  if (await withdrawnDeposit(dir, filed, items)) return;
+  const item = await withOutcomes(dir, filed, items);
   try {
     const answer = await readAnswer(dir, item.id);
     if (answer === undefined) items.open.push(item);

@@ -43,11 +43,12 @@ export interface SearchClass {
  * A workspace session record and a mined transcript are both owned by
  * `session:<id>` — deliberately, because that shared key is what makes the
  * cross-class join work. It means a prefix alone cannot tell them apart: the
- * record is the `body` field, the transcript is everything else. A prefix-only
- * scope would put 92,713 transcript spans into the records' list and look like
- * it was working.
+ * record is the `body` field, the transcript is its prompts and replies. A
+ * prefix-only scope would put 92,713 transcript spans into the records' list and
+ * look like it was working. Tool spans a graph indexed before TP-881 still holds
+ * are left out, so an old graph answers as a rebuilt one would.
  */
-const TRANSCRIPT_FIELDS = ['prompt', 'assistant_response', 'tool_input', 'tool_result'];
+const TRANSCRIPT_FIELDS = ['prompt', 'assistant_response'];
 
 export const SEARCH_CLASSES: SearchClass[] = [
   { name: 'notes', scope: { ownerPrefix: 'note:' }, weight: 1.3, share: 0.5 },
@@ -57,6 +58,8 @@ export const SEARCH_CLASSES: SearchClass[] = [
   { name: 'initiatives', scope: { ownerPrefix: 'initiative:' }, weight: 1.15, share: 0.2 },
   { name: 'sources', scope: { ownerPrefix: 'source:' }, weight: 1.1, share: 0.3 },
   { name: 'tasks', scope: { ownerPrefix: 'task:' }, weight: 1.0, share: 0.3 },
+  // Outcomes, bets and the owner's intent lines: a bet, its outcome and its intent lines must fit one default page together.
+  { name: 'plans', scope: { ownerPrefix: 'plan:' }, weight: 1.0, share: 0.5 },
   // Narrative restatements of the notes, written by the session that wrote
   // them: the workspace's own duplicate content, so low on both counts.
   {
@@ -72,6 +75,13 @@ export const SEARCH_CLASSES: SearchClass[] = [
     share: 0.2,
   },
 ];
+
+/**
+ * Owner decisions come from the precedent ledger, not the workspace graph, so
+ * this is not a `SearchClass`: only related context ranks it, and `search`
+ * never queries it.
+ */
+export const DECISIONS_CLASS = { name: 'decisions', share: 0.2 };
 
 /** How many candidates a class may contribute for a page of `limit`. */
 export function capFor(cls: SearchClass, limit: number): number {

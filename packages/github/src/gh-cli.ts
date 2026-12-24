@@ -1,17 +1,22 @@
 import { sharedRateBudget, type RateBudget } from "./budget.js";
 import { redact, redactStreams } from "./redact.js";
 import { listForcePushes } from "./force-pushes.js";
+import { readPrOutcome } from "./pr-outcome.js";
 import { graphql } from "./graphql.js";
 import { checkRunBody } from "./check-run-create.js";
 import { GhError, execGh, type GhExec } from "./exec.js";
-import type { CreateCheckRunRequest } from "./check-run-create.js";
-import type { CheckRun, Commit, CommitStatus, GitHubWire, IssueComment, JobStep, PrFile, PullRequest, RepoFile, SquashSource } from "./port.js";
+import type { CheckRun, Commit, GitHubWire, IssueComment, JobStep, PrFile, PullRequest, RepoFile, SquashSource } from "./port-types.js";
+import { listRefActivity } from "./ref-activity.js";
 import type { OpenPrList } from "./pr-list.js";
 import { revalidateRef, revalidateRulesets } from "./conditional-reads.js";
 import type { ReviewComment } from "./review-comment.js";
+import { createReview, dismissReview, listReviews } from "./pull-reviews.js";
 import { restCaller, type Rest } from "./rest.js";
+import { readContentBytes } from "./file-bytes.js";
+import { listDirectory } from "./directory.js";
+import { listCommitStatuses } from "./commit-status-read.js";
 import { sendMergeIntoBranch } from "./merge-into-branch.js";
-import { compareFiles, readAncestry } from "./compare.js";
+import { compareCommits, compareFiles, readAncestry } from "./compare.js";
 import { branchRules, classicRequiredChecks, type GhRule } from "./rules-read.js";
 
 export interface GhCliOptions {
@@ -20,8 +25,8 @@ export interface GhCliOptions {
   /** Most recent conditional GETs whose ETag and body are kept. */
   etagCacheSize?: number;
   /**
-   * Mints the GitHub App installation token that `createCheckRun` posts under. It is called per
-   * check run, so a cached provider should refresh itself; without it `createCheckRun` refuses.
+   * Mints the GitHub App installation token that `createCheckRun`, `createReview` and `dismissReview` write under. It
+   * is called per write, so a cached provider should refresh itself; without it those writes refuse.
    */
   appToken?: () => Promise<string>;
   /** Waits between attempts of a failed read; tests inject one so they do not sleep. */
@@ -35,14 +40,17 @@ const stripEscapes = (log: string): string => log.replace(/\u001b\[[0-9;]*[A-Za-
 /** The `gh` CLI wire, for CLI processes; a long-running service uses `octokitWire` instead. */
 export function ghCliWire(exec: GhExec = execGh, options: GhCliOptions = {}): GitHubWire {
   const api = restCaller(exec, options.budget ?? sharedRateBudget, options.etagCacheSize ?? 500, options.sleep);
-  return wireOver(api, (repo, request) => createCheckRun(exec, options, repo, request));
+  return wireOver(api, (name, call) => asAppOverGh(exec, options, name, call));
 }
 
-/** Posts a check run as the GitHub App, which is a different identity from the one `api` speaks as. */
-export type CheckRunPoster = (repo: string, request: CreateCheckRunRequest) => Promise<{ id: number }>;
+/**
+ * Runs `call` over a `Rest` that speaks as the GitHub App, a different identity from the one the wire reads as.
+ * `name` labels the refusal when the wire has no App token provider.
+ */
+type AppScope = <T>(name: string, call: (app: Rest) => Promise<T>) => Promise<T>;
 
 /** Every wire method over one `Rest`, whichever transport implements it. */
-export function wireOver(api: Rest, postCheckRun: CheckRunPoster): GitHubWire {
+export function wireOver(api: Rest, asApp: AppScope): GitHubWire {
   return {
     getRef: async (repo, branch) => (await api.getOrNull<{ object: { sha: string } }>(`repos/${repo}/git/ref/heads/${branch}`))?.object.sha ?? null,
     createRef: async (repo, branch, sha) => void (await api.send("POST", `repos/${repo}/git/refs`, { ref: `refs/heads/${branch}`, sha })),
@@ -51,6 +59,8 @@ export function wireOver(api: Rest, postCheckRun: CheckRunPoster): GitHubWire {
     deleteRef: async (repo, branch) => void (await api.send("DELETE", `repos/${repo}/git/refs/heads/${branch}`)),
     getDefaultBranch: async (repo) => (await api.get<{ default_branch: string }>(`repos/${repo}`)).default_branch,
     getContent: (repo, path, ref) => getContent(api, repo, path, ref),
+    getContentBytes: (repo, path, ref, maxBytes) => readContentBytes(api, repo, path, ref, maxBytes),
+    listDirectory: (repo, path, ref) => listDirectory(api, repo, path, ref),
     putContent: async (repo, request) => {
       const body = { message: request.message, content: Buffer.from(request.content, "utf8").toString("base64"), branch: request.branch, ...(request.expectedBlobSha ? { sha: request.expectedBlobSha } : {}) };
       const written = await api.send<{ content: { sha: string } }>("PUT", `repos/${repo}/contents/${request.path}`, {}, JSON.stringify(body));
@@ -68,7 +78,7 @@ export function wireOver(api: Rest, postCheckRun: CheckRunPoster): GitHubWire {
     reviewRulesBypassable: (repo, branch) => reviewRulesBypassable(api, repo, branch),
     getBranchProtected: (repo, branch) => branchProtected(api, repo, branch),
     listCheckRuns: (repo, sha, filter) => listCheckRuns(api, repo, sha, filter),
-    createCheckRun: postCheckRun,
+    createCheckRun: (repo, request) => asApp("createCheckRun", async (app) => ({ id: (await app.send<{ id: number }>("POST", `repos/${repo}/check-runs`, {}, checkRunBody(request))).id })),
     getCommit: async (repo, sha) => {
       const commit = await api.get<{ sha: string; parents: { sha: string }[]; tree?: { sha: string }; committer?: { date?: string }; message?: string }>(`repos/${repo}/git/commits/${sha}`);
       const committedAt = commit.committer?.date;
@@ -76,6 +86,7 @@ export function wireOver(api: Rest, postCheckRun: CheckRunPoster): GitHubWire {
       const message = commit.message;
       return { sha: commit.sha, parents: commit.parents.map((parent) => parent.sha), ...(tree ? { tree } : {}), ...(committedAt ? { committedAt } : {}), ...(message !== undefined ? { message } : {}) } satisfies Commit;
     },
+    listRefActivity: (repo, branch) => listRefActivity(api, repo, branch),
     resolveCommit: (repo, sha) => resolveCommit(api, repo, sha),
     listCommitStatuses: (repo, sha) => listCommitStatuses(api, repo, sha),
     getWorkflowRunStatus: async (repo, runId) => (await api.get<{ status: string }>(`repos/${repo}/actions/runs/${runId}`)).status,
@@ -96,24 +107,28 @@ export function wireOver(api: Rest, postCheckRun: CheckRunPoster): GitHubWire {
     listPrCommits: (repo, number) => api.pages(`repos/${repo}/pulls/${number}/commits`, { per_page: "100" }, (page: { sha: string }[]) => page.map((commit) => commit.sha)),
     listCommits: (repo, since) => api.pages(`repos/${repo}/commits`, { since, per_page: "100" }, (page: { sha: string; commit: { message: string } }[]) => page.map((commit) => ({ sha: commit.sha, message: commit.commit.message }))),
     compareFiles: (repo, base, head) => compareFiles(api, repo, base, head),
+    compareCommits: (repo, base, head) => compareCommits(api, repo, base, head),
     compareAncestry: (repo, base, head) => readAncestry(api, repo, base, head),
     getAuthenticatedLogin: async () => (await api.get<{ login: string }>("user")).login,
     listIssueComments: (repo, number) => listIssueComments(api, repo, number),
     createComment: async (repo, number, body) => ({ id: (await api.send<{ id: number }>("POST", `repos/${repo}/issues/${number}/comments`, {}, JSON.stringify({ body }))).id }),
     listReviewComments: (repo, number) => listReviewComments(api, repo, number),
+    listReviews: (repo, number) => listReviews(api, repo, number),
+    createReview: (repo, number, request) => asApp("createReview", (app) => createReview(app, repo, number, request)),
+    dismissReview: (repo, number, reviewId, message) => asApp("dismissReview", (app) => dismissReview(app, repo, number, reviewId, message)),
     listForcePushes: (repo, number) => listForcePushes(api, repo, number),
+    getPrOutcome: (repo, number) => readPrOutcome(api, repo, number),
   };
 }
 
 /** The token rides in the child env of this one call; any error is rebuilt without it. */
-async function createCheckRun(exec: GhExec, options: GhCliOptions, repo: string, request: CreateCheckRunRequest): Promise<{ id: number }> {
-  if (!options.appToken) throw new Error("createCheckRun needs a GitHub App token provider (GhCliOptions.appToken)");
+async function asAppOverGh<T>(exec: GhExec, options: GhCliOptions, name: string, call: (app: Rest) => Promise<T>): Promise<T> {
+  if (!options.appToken) throw new Error(`${name} needs a GitHub App token provider (GhCliOptions.appToken)`);
   let token = "";
   try {
     token = await options.appToken();
     const scoped: GhExec = (args, input, execOptions) => exec(args, input, { ...execOptions, env: { ...execOptions?.env, GH_TOKEN: token } });
-    const api = restCaller(scoped, options.budget ?? sharedRateBudget, 0);
-    return { id: (await api.send<{ id: number }>("POST", `repos/${repo}/check-runs`, {}, checkRunBody(request))).id };
+    return await call(restCaller(scoped, options.budget ?? sharedRateBudget, 0));
   } catch (error) {
     throw redactedError(error, [token]);
   }
@@ -124,7 +139,7 @@ export function redactedError(error: unknown, secrets: readonly string[]): Error
   if (error instanceof GhError) {
     const { code, stdout, stderr } = error.result;
     const [cleanOut, cleanErr] = redactStreams(stdout, stderr, secrets);
-    return new GhError(error.args, { code, stdout: cleanOut, stderr: cleanErr }, error.status);
+    return new GhError(error.args, { code, stdout: cleanOut, stderr: cleanErr }, error.status, error.rateLimit, error.transport);
   }
   return new Error(redact(error instanceof Error ? error.message : String(error), secrets));
 }
@@ -209,7 +224,7 @@ async function getPr(api: Rest, repo: string, number: number): Promise<PullReque
 }
 
 async function branchProtected(api: Rest, repo: string, branch: string): Promise<boolean> {
-  const body = await api.get<{ protected?: unknown }>(`repos/${repo}/branches/${branch}`);
+  const body = await api.get<{ protected?: unknown } | undefined>(`repos/${repo}/branches/${branch}`);
   if (typeof body?.protected !== "boolean") throw new Error("the branch answered no boolean protected flag, so whether it is protected is unknown");
   return body.protected;
 }
@@ -237,6 +252,8 @@ interface GhCheckRun {
   status: string;
   conclusion: string | null;
   started_at: string | null;
+  completed_at: string | null;
+  output?: { title: string | null } | null;
   head_sha: string;
   details_url: string | null;
   html_url: string | null;
@@ -253,6 +270,8 @@ async function listCheckRuns(api: Rest, repo: string, sha: string, filter?: "all
     status: run.status,
     conclusion: run.conclusion,
     startedAt: run.started_at,
+    completedAt: run.completed_at ?? null,
+    title: run.output?.title ?? null,
     headSha: run.head_sha,
     appId: run.app?.id ?? null,
     workflowRunId: workflowRunIdOf(run.details_url ?? run.html_url),
@@ -269,17 +288,6 @@ async function resolveCommit(api: Rest, repo: string, sha: string): Promise<stri
     if (error instanceof GhError && (error.status === 422 || error.status === 404)) return null;
     throw error;
   }
-}
-
-/** A list shorter than `total_count` throws rather than read as complete, because a missing failure would read as green. */
-async function listCommitStatuses(api: Rest, repo: string, sha: string): Promise<CommitStatus[]> {
-  let total = 0;
-  const statuses = await api.pages(`repos/${repo}/commits/${sha}/status`, { per_page: "100" }, (page: { total_count: number; statuses: CommitStatus[] }) => {
-    total = page.total_count;
-    return page.statuses;
-  });
-  if (statuses.length !== total) throw new Error(`the combined status of ${sha} listed ${statuses.length} of ${total} statuses`);
-  return statuses.map((status) => ({ context: status.context, state: status.state }));
 }
 
 /** Actions job URLs read `.../actions/runs/<runId>/job/<jobId>`. */

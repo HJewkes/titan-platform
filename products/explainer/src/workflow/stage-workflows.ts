@@ -1,14 +1,16 @@
 import path from "node:path";
-import { codeRecordRoute, codeStep, type StepRoute, type StepUsage, type WorkflowFn } from "@titan-design/workflow";
+import { codeRecordRoute, codeStep, type StepRoute, type WorkflowFn } from "@titan-design/workflow";
 import { z } from "zod";
+import type { BeatWorker, LayerRepairer } from "../build/beat-worker.js";
+import type { LayerTextCheck } from "../build/layer-text.js";
 import { L0_CHECKS, type L0Check } from "../eval-l0.js";
 import { runResolveStage } from "../resolve-stage.js";
 import type { ArtifactStore } from "./artifacts.js";
 import { runAuditionStage } from "./audition-stage.js";
 import { runGatherStage } from "./gather-stage.js";
-import { runBridgeStage, type BridgeExec, type BridgeFile } from "./bridge.js";
+import { buildCustomLayers, LAYER_STEP_IDS, layerRoutes } from "./layer-build.js";
 import { runEvalStage, runRewriteStage, runScriptStage, StageFailure, type HarnessFor, type ModelStageInput, type RunnerFor } from "./model-stages.js";
-import { addUsage, isBridgeStage, NO_USAGE, StageRecordSchema, type StageName, type StageOutcome, type StageRecord, type StageUsage } from "./records.js";
+import { addUsage, NO_USAGE, StageRecordSchema, stepUsage, type CachedStage, type StageName, type StageOutcome, type StageRecord } from "./records.js";
 import type { GatherDeps } from "./run-gather.js";
 import { runPaths, writeJson } from "./run-dir.js";
 import { BODY_STEP, CHECKS_STEP } from "./stage-cache.js";
@@ -16,12 +18,16 @@ import { failedGates, runJudgedChecks, runStageChecks, type CheckJudge } from ".
 import { StageSpecSchema, type StageSpec } from "./stage-spec.js";
 import { kokoroEngine } from "./tts-engine.js";
 import { runTtsStage, type TtsEngine } from "./tts-stage.js";
+import type { FfmpegExec } from "../contact-sheet-render.js";
+import { ffmpegMedia, runSheetsStage, type MediaExec } from "./sheets-stage.js";
+import { chromiumQaEngine, type QaEngine } from "../qa/qa-engine.js";
+import { runQaStage } from "../qa/qa-stage.js";
+import { defaultRenderEngine, renderSpillDir, runRenderStage, type RenderEngine } from "../render/render-stage.js";
+import type { TimingProfile } from "../qa/timing-gates.js";
 
 interface BodyDeps {
   dataDir: string;
   store: ArtifactStore;
-  bridge: () => BridgeFile;
-  exec: BridgeExec;
   runnerFor?: RunnerFor;
   harnessFor?: HarnessFor;
   /** The L0 checks the script, rewrite and eval stages run; all of them by default. */
@@ -31,13 +37,24 @@ interface BodyDeps {
   ttsEngine?: () => Promise<TtsEngine>;
   /** The gather stage's outside world; gh, the transcript roots, the task list and git by default. */
   gather?: GatherDeps;
+  /** The sheets stage's ffprobe and ffmpeg; the host's own by default. */
+  media?: MediaExec;
+  /** The sheets stage's contact-sheet ffmpeg; the host's own by default. */
+  ffmpeg?: FfmpegExec;
+  /** The qa stage's browser and ffprobe; real Chromium and the host's ffprobe by default. */
+  qaEngine?: QaEngine;
+  /** The render stage's page build and capture; the composition page and Chromium by default. */
+  renderEngine?: RenderEngine;
+  /** The qa stage's timing thresholds in place of the spec's; the type profile's by default. */
+  qaTiming?: TimingProfile;
 }
 
-/** One `explainer.<stage>` run: the stage body on the spec it was started with, then the stage's checks over its artifacts. */
+/** One `explainer.<stage>` run: the stage body on the spec it was started with, resolve's custom-layer builds, then the stage's checks over its artifacts. */
 export const stageWorkflow = (): WorkflowFn => async (ctx) => {
   const spec = StageSpecSchema.parse(JSON.parse(ctx.param("spec") ?? "{}"));
   const body = await codeStep(ctx, `${BODY_STEP}:${spec.stage}`, spec, StageRecordSchema);
-  await codeStep(ctx, `${CHECKS_STEP}:${spec.stage}`, { spec, body }, StageRecordSchema);
+  const built = spec.stage === "resolve" ? await buildCustomLayers(ctx, spec, body) : body;
+  await codeStep(ctx, `${CHECKS_STEP}:${spec.stage}`, { spec, body: built }, StageRecordSchema);
 };
 
 async function runBody(spec: StageSpec, input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
@@ -47,11 +64,7 @@ async function runBody(spec: StageSpec, input: ModelStageInput, deps: BodyDeps):
     return runGatherStage(config.gather, input, deps.dataDir, deps.gather);
   }
   if (stage === "audition") return runAuditionBody(config, input, deps);
-  if (stage === "script") {
-    const seams = { ...(deps.runnerFor ? { runnerFor: deps.runnerFor } : {}), ...(deps.evalChecks ? { l0Checks: deps.evalChecks } : {}), ...(deps.signal ? { signal: deps.signal } : {}) };
-    if (!config.model) throw new Error("script stage spec has no model");
-    return runScriptStage(input, { model: config.model, ...(config.profile ? { profile: config.profile.type } : {}), ...seams });
-  }
+  if (stage === "script") return runScriptBody(config, input, deps);
   if (stage === "rewrite") {
     if (!config.judge || config.rounds === undefined) throw new Error("rewrite stage spec has no judge or rounds");
     return runRewriteStage(input, { judge: config.judge, rounds: config.rounds, ...(deps.harnessFor ? { harnessFor: deps.harnessFor } : {}) });
@@ -65,10 +78,25 @@ async function runBody(spec: StageSpec, input: ModelStageInput, deps: BodyDeps):
     return runEvalStage(input, { judge: config.judge, ...(deps.harnessFor ? { harnessFor: deps.harnessFor } : {}) }, deps.evalChecks);
   }
   if (stage === "tts") return runTtsBody(config, input, deps);
-  return runBridgeStage({
-    stage, artifacts: input.artifacts, runId: input.from.runId, store: deps.store, file: deps.bridge(), exec: deps.exec,
-    logDir: runPaths(deps.dataDir, input.from.runId).logs, vars: config.vars ?? {},
-  });
+  if (stage === "sheets") return runSheetsBody(config, input, deps);
+  if (stage === "qa") return runQaBody(config, input, deps);
+  return runRenderBody(spec, input, deps);
+}
+
+/** Render runs qa's gate rows after encode on the qa stage's engine, type and timing, so it refuses what qa would fail. */
+function runRenderBody({ config, steps }: StageSpec, input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
+  if (!config.render) throw new Error("render stage spec has no render settings");
+  const settings = {
+    ...config.render, spillDir: renderSpillDir(deps.dataDir), ...(config.profile ? { profile: config.profile.type } : {}),
+    ...(deps.qaTiming ? { timing: deps.qaTiming } : {}), ...(steps ? { steps } : {}),
+  };
+  return runRenderStage({ ...input, store: deps.store }, settings, deps.renderEngine ?? defaultRenderEngine(), deps.qaEngine ?? chromiumQaEngine(deps.media), deps.now);
+}
+
+function runScriptBody(config: StageSpec["config"], input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
+  const seams = { ...(deps.runnerFor ? { runnerFor: deps.runnerFor } : {}), ...(deps.evalChecks ? { l0Checks: deps.evalChecks } : {}), ...(deps.signal ? { signal: deps.signal } : {}) };
+  if (!config.model) throw new Error("script stage spec has no model");
+  return runScriptStage(input, { model: config.model, ...(config.profile ? { profile: config.profile.type } : {}), ...seams });
 }
 
 function runAuditionBody(config: StageSpec["config"], input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
@@ -83,10 +111,23 @@ function runTtsBody(config: StageSpec["config"], input: ModelStageInput, deps: B
   return runTtsStage({ ...input, store: deps.store }, { voice: config.voice, rates: config.rates }, { engine: deps.ttsEngine ?? kokoroEngine, takesDir });
 }
 
+function runSheetsBody(config: StageSpec["config"], input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
+  if (!config.sheets) throw new Error("sheets stage spec has no sidecar settings");
+  const { take, day, status, stem } = config.sheets;
+  const settings = { status, stem, ...(take ? { take } : {}), ...(day ? { day } : {}), ...(config.profile ? { profile: config.profile.type } : {}), ...(config.video ? { video: config.video } : {}) };
+  return runSheetsStage({ ...input, store: deps.store }, settings, deps.media ?? ffmpegMedia(), deps.ffmpeg);
+}
+
+function runQaBody(config: StageSpec["config"], input: ModelStageInput, deps: BodyDeps): Promise<StageOutcome> {
+  if (!config.qa) throw new Error("qa stage spec has no gate profile");
+  const settings = { ...config.qa, ...(config.profile ? { profile: config.profile.type } : {}), ...(deps.qaTiming ? { timing: deps.qaTiming } : {}) };
+  return runQaStage({ ...input, store: deps.store }, settings, deps.qaEngine ?? chromiumQaEngine(deps.media));
+}
+
 export function stageRecord(stage: StageName, startedAt: Date, endedAt: Date, outcome: StageOutcome): StageRecord {
   return {
     stage,
-    bridged: isBridgeStage(stage),
+    bridged: false,
     startedAt: startedAt.toISOString(),
     endedAt: endedAt.toISOString(),
     wallMs: endedAt.getTime() - startedAt.getTime(),
@@ -100,14 +141,9 @@ export function stageRecord(stage: StageName, startedAt: Date, endedAt: Date, ou
 
 /** The record of a stage that threw: its timing, and its spend when the body had spent before failing. */
 export function failedRecord(stage: StageName, startedAt: Date, endedAt: Date, error: unknown): StageRecord {
-  const spent = error instanceof StageFailure ? { usage: error.usage, retries: error.retries, checks: [...error.checks] } : {};
+  const spent = error instanceof StageFailure ? { usage: error.usage, retries: error.retries, checks: [...error.checks], outputs: error.outputs } : {};
   return stageRecord(stage, startedAt, endedAt, { outputs: {}, checks: [], ...spent, notes: [error instanceof Error ? error.message : String(error)] });
 }
-
-const stepUsage = (usage: StageUsage): StepUsage => ({
-  costUsd: usage.usd, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheReadTokens: usage.cacheReadTokens,
-  ...(usage.costUnknown ? { costUnknown: true as const } : {}),
-});
 
 /** The route for every child's `body:<stage>` step. A failed body leaves its record in the child's `failed/<stage>.json`. */
 export function bodyRoute(deps: BodyDeps): StepRoute {
@@ -152,4 +188,12 @@ export function checksRoute(deps: Pick<BodyDeps, "dataDir" | "store" | "evalChec
     writeJson(runPaths(deps.dataDir, step.runId).failed(spec.stage), { ...record, notes: [...record.notes, message] });
     throw new Error(message);
   });
+}
+
+/** The step ids an `explainer.<stage>` child dispatches; the host asserts each has a route. */
+export const childStepIds = (stage: CachedStage): string[] => [`${BODY_STEP}:${stage}`, `${CHECKS_STEP}:${stage}`, ...(stage === "resolve" ? LAYER_STEP_IDS : [])];
+
+/** Every route a child stage run dispatches to: its body, its checks, and resolve's custom-layer builds. */
+export function childRoutes(deps: BodyDeps & { judge?: CheckJudge; worker?: BeatWorker; repairer?: LayerRepairer; textCheck?: LayerTextCheck }): StepRoute[] {
+  return [bodyRoute(deps), checksRoute(deps), ...layerRoutes(deps)];
 }

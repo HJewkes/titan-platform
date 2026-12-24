@@ -7,20 +7,22 @@ import { z } from "zod";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
 import { factoryRoutesFor } from "../workflows.js";
-import { CleanupResult, type CleanupPorts } from "./cleanup.js";
+import { CleanupResult } from "./cleanup.js";
 import { freezeStoreRef } from "./freeze.js";
-import { MainCiReads } from "./main-watch.js";
+import { MainCiReads } from "./main-ci-reads.js";
 import type { MainRedWiring } from "./main-red.js";
 import { readMainCi, SH_MAIN_CI_TIMEOUT_MS, type Classified, type MainCiInput } from "./post-merge.js";
 import { shepherdPrWorkflow } from "./pr.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
 import type { MAIN_CI_ROUTES } from "./route-table.js";
 import { shepherdStoreRef } from "./store.js";
-import type { Waiting } from "./waiting.js";
+import type { Waiting } from "./waiting-schema.js";
 import { expectBrief } from "../test-support/brief.js";
 import { callCommand } from "../test-support/shepherd.js";
 import { OWNER } from "../test-support/resolver.js";
 import { LEAKY_MESSAGE, expectNoLeak } from "../test-support/leak.js";
+import type { CleanupPorts } from "./ports.js";
 
 const MERGE = fakeSha("merge");
 const OTHER_APP = 999;
@@ -438,7 +440,7 @@ function shepherdWorld(mergeRuns: () => ReturnType<typeof successRun>[], cleanup
   let clock = 0;
   const store = shepherdStoreRef();
   const freeze = freezeStoreRef(() => clock);
-  const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal?.throwIfAborted(), void (clock += ms)), cleanup, mainRed, stackRestack, advisory });
+  const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)), cleanup, mainRed, stackRestack, advisory });
   const host = openFactoryHost({ dbPath: deploy?.dbPath ?? ":memory:", workflows: [shepherdPrWorkflow()], routes, gatePollMs: 5 });
   hosts.push(host);
   return { host, fake, store, routes, freezes: () => freeze.get() };
@@ -669,7 +671,7 @@ describe("shepherd-pr after land", () => {
   it("reads the PR no more after its own merge: main CI and cleanup take the base, head ref and merge sha from the merge", async () => {
     const notes: string[] = [];
     const cleanup: CleanupPorts = {
-      tasks: { state: async () => "open", slicing: async () => ({ tags: [], notes: "", plan: undefined }), done: async () => undefined, appendNote: async (_initiative, _id, line) => void notes.push(line) },
+      tasks: { state: async () => "open", slicing: async () => ({ tags: [], notes: "", plan: undefined }), done: async () => undefined, reopen: async () => undefined, appendNote: async (_initiative, _id, line) => void notes.push(line) },
       agents: { invalidate: () => undefined, roster: async () => [], retire: async () => undefined },
     };
     const w = shepherdWorld(() => [successRun("validate", 5)], cleanup);
@@ -692,7 +694,7 @@ describe("shepherd-pr after land", () => {
     const closed: string[] = [];
     const retired: string[] = [];
     const cleanup: CleanupPorts = {
-      tasks: { state: async () => "open", slicing: async () => ({ tags: [], notes: "", plan: undefined }), done: async (initiative, id) => void closed.push(`${initiative}/${id}`), appendNote: async () => undefined },
+      tasks: { state: async () => "open", slicing: async () => ({ tags: [], notes: "", plan: undefined }), done: async (initiative, id) => void closed.push(`${initiative}/${id}`), reopen: async () => undefined, appendNote: async () => undefined },
       agents: { invalidate: () => undefined, roster: async () => (retired.includes("impl-a") ? [] : [{ name: "impl-a", presence: "exited", status: "finished" }]), retire: async (name) => void retired.push(name) },
     };
     const w = shepherdWorld(() => [successRun("validate", 5)], cleanup);

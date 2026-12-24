@@ -1,20 +1,31 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { TtsUnknownWordsError, type TtsProvider } from "@titan-design/speech-tts";
+import { plainText } from "@titan-design/speech-vet";
 import type { AgentRunnerOptions, StepRunInput, StepRunOutcome } from "@titan-design/workflow";
 import { fakeAuditionModel } from "../audition-fakes.test-helpers.js";
 import { fakeRubricJudge, routeRubric } from "../cold-rubric-fakes.test-helpers.js";
+import { emphasisTargets, loadBeatSpecs } from "../beat-load.js";
 import type { L0Check } from "../eval-l0.js";
 import { choppy, fakeRewriter } from "../rewrite-fixtures.test-helpers.js";
 import { loadProfiles } from "../profile-load.js";
 import { beatsFor } from "../script-budget.js";
+import { draftFill } from "../script-fill.js";
 import type { ScriptBeat, ScriptV1 } from "../script-schema.js";
+import { FillError } from "../template-fill/fill.js";
 import { sha256 } from "./artifacts.js";
 import { z } from "zod";
-import type { BridgeExec, BridgeFileSchema, ExecRequest } from "./bridge.js";
-import type { RunHost } from "./host.js";
+import { runVideo, type RunHost, type RunOutcome, type RunRequest } from "./host.js";
+import type { FfmpegExec } from "../contact-sheet-render.js";
+import type { MediaExec } from "./sheets-stage.js";
 import type { TtsEngine } from "./tts-stage.js";
+import { fakeQa } from "../qa/qa-fakes.test-helpers.js";
+import { treeSha } from "../render/composition-page.js";
+import { fakeRenderDeps, type FakeRenderOptions } from "../render/render-fakes.test-helpers.js";
+import type { RenderEngine } from "../render/render-stage.js";
+import { renderVideo, type RenderInput } from "../render/render-video.js";
+import { PACING_DEFAULTS, type TimingProfile } from "../qa/timing-gates.js";
 
 /** A synthetic spine with the four required tables; nothing here quotes a real video. */
 export const SPINE = `# Story spine: parcel-desk
@@ -43,38 +54,21 @@ const FACTS = "# Facts\n\n| Id | Claim |\n|---|---|\n| F1 | Every scan passes th
 
 export interface Fixture {
   dataDir: string;
-  workdir: string;
+  /** A stand-in for the built composition page. */
+  page: string;
   theater: string;
   spine: string;
   facts: string;
   cleanup: () => void;
 }
 
-const BRIDGE: Omit<z.input<typeof BridgeFileSchema>, "workdir" | "theater"> = {
-  schema: "explainer-bridge/v1",
-  stages: {
-    render: {
-      inputs: { words: "out/words.json", audio: "out/audio" },
-      outputs: { mp4: { path: "out/demo.mp4", tree: false }, vtt: { path: "out/demo.vtt", tree: false } },
-      commands: [{ argv: ["node", "tools/render.ts", "{out.mp4}", "--workers", "{var.workers}"], timeoutS: 60 }],
-      vars: { workers: "4" },
-    },
-    qa: { inputs: { mp4: "out/demo.mp4" }, outputs: { qa: { path: "out/qa.json", tree: false } }, commands: [{ argv: ["node", "tools/qa.ts"], timeoutS: 60, check: "qa" }], vars: {} },
-    sheets: {
-      inputs: { mp4: "out/demo.mp4" },
-      outputs: { sheet: { path: "out/sheet.png", tree: false } },
-      commands: [{ argv: ["sh", "tools/sheets.sh"], timeoutS: 60 }, { argv: ["node", "tools/variety.mjs"], timeoutS: 60, check: "variety", gate: false }],
-      vars: {},
-    },
-  },
-};
-
 export function fixture(): Fixture {
   const root = mkdtempSync(path.join(tmpdir(), "explainer-run-"));
-  const dirs = { dataDir: path.join(root, "data"), workdir: path.join(root, "work"), theater: path.join(root, "theater") };
+  const dirs = { dataDir: path.join(root, "data"), page: path.join(root, "page"), theater: path.join(root, "theater") };
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
-  const file = { ...BRIDGE, workdir: dirs.workdir, theater: { dir: dirs.theater, stem: "demo", files: { mp4: ".mp4", vtt: ".vtt" } } };
+  const file = { schema: "explainer-bridge/v1", theater: { dir: dirs.theater, stem: "demo", files: { mp4: ".mp4", vtt: ".vtt" } } };
   writeFileSync(path.join(dirs.dataDir, "bridge.json"), JSON.stringify(file));
+  writeFileSync(path.join(dirs.page, "index.html"), "<!doctype html><html><head><title>fake composition</title></head><body></body></html>\n");
   const spine = path.join(root, "spine.md");
   const facts = path.join(root, "facts.md");
   writeFileSync(spine, SPINE);
@@ -82,10 +76,11 @@ export function fixture(): Fixture {
   return { ...dirs, spine, facts, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-interface FakeBridge {
-  exec: BridgeExec;
-  /** Each command's script name, in order. */
-  calls: string[];
+interface FakeRender {
+  /** The render stage's engine over the fixture's stand-in page, with renderVideo on fake capture and encode. */
+  engine: (fx: Fixture) => RenderEngine;
+  /** Each render's input, in order. */
+  renders: RenderInput[];
 }
 
 const write = (file: string, text: string) => {
@@ -93,46 +88,41 @@ const write = (file: string, text: string) => {
   writeFileSync(file, text);
 };
 
-const at = (req: ExecRequest, rel: string) => path.join(req.cwd, rel);
-
-interface BridgeOptions {
-  qaFails?: boolean;
-  /** The variety lint (a reported-only check) exits non-zero. */
-  varietyFails?: boolean;
+/** Renders in process with no browser and no ffmpeg, and records each render's input. */
+export function fakeRender(options: FakeRenderOptions = {}): FakeRender {
+  const renders: RenderInput[] = [];
+  const deps = fakeRenderDeps(options);
+  const engine = (fx: Fixture): RenderEngine => ({
+    page: async () => ({ dir: fx.page, sha: treeSha(fx.page) }),
+    render: (input) => {
+      renders.push(input);
+      return renderVideo(input, deps);
+    },
+  });
+  return { engine, renders };
 }
 
-/** Each template command's stand-in, by script name: it writes what the real one would, derived from its inputs. */
-function templateBodies(options: BridgeOptions): Record<string, (req: ExecRequest) => { code: number; stdout: string }> {
+const FAKE_DURATION_S = 200;
+
+/** ffprobe and ffmpeg on the fake render's text MP4: a fixed duration, and a "frame" naming its time and the video's hash. */
+export function fakeMedia(durationS = FAKE_DURATION_S): MediaExec & { frames: number[] } {
+  const frames: number[] = [];
   return {
-    "render.ts": (req) => {
-      write(req.argv[2]!, `mp4:workers=${req.argv[4]}:${readFileSync(at(req, "out/words.json"), "utf8")}`);
-      write(at(req, "out/demo.vtt"), "WEBVTT\n");
-      return { code: 0, stdout: '{"frames":30}\n' };
+    frames,
+    durationS: async () => durationS,
+    frame: async (mp4, atS, widthPx, out) => {
+      frames.push(atS);
+      write(out, `jpg:${widthPx}:${atS}:${sha256(readFileSync(mp4))}`);
     },
-    "qa.ts": (req) => {
-      write(at(req, "out/qa.json"), JSON.stringify({ pass: !options.qaFails }));
-      return options.qaFails ? { code: 1, stdout: "qa FAIL demo: 1 held errors\n" } : { code: 0, stdout: "qa PASS demo: 0 held errors, 2 moments\n" };
-    },
-    "sheets.sh": (req) => {
-      write(at(req, "out/sheet.png"), `png:${sha256(readFileSync(at(req, "out/demo.mp4")))}`);
-      return { code: 0, stdout: "" };
-    },
-    "variety.mjs": () => (options.varietyFails ? { code: 1, stdout: "variety WARN: 3 beats in a row share a framing\n" } : { code: 0, stdout: "variety ok\n" }),
   };
 }
 
-/** Stands in for the template commands and records which ran. */
-export function fakeBridge(options: BridgeOptions = {}): FakeBridge {
-  const calls: string[] = [];
-  const bodies = templateBodies(options);
-  const exec: BridgeExec = async (req) => {
-    const name = path.basename(req.argv[1]!);
-    calls.push(name);
-    const { code, stdout } = bodies[name]!(req);
-    return { code, stdout, stderr: code === 0 ? "" : "held errors at b1\n" };
-  };
-  return { exec, calls };
-}
+/** An ffmpeg that writes its last argument, the output file, and never runs a real one. */
+export const fakeFfmpeg: FfmpegExec = async (args) => {
+  const out = args.at(-1)!;
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, `fake:${args.join(" ")}`);
+};
 
 export interface FakeScriptModel {
   runnerFor: (options: AgentRunnerOptions) => { run: (input: StepRunInput) => Promise<StepRunOutcome> };
@@ -150,6 +140,21 @@ function withLeadChapters(script: ScriptV1, ids: readonly string[]): ScriptV1 {
   return { ...script, chapters, beats: script.beats.map((beat) => ({ ...beat, chapter: renamed.get(beat.chapter)! })) };
 }
 
+/**
+ * The lead beats cued again as a model answering the template-fill hint would: a beat that falls back cues the first
+ * element of the kind it draws instead.
+ */
+function onDrawnElements(script: ScriptV1, leads: ReadonlySet<string>): ScriptV1 {
+  const filled = draftFill(script);
+  if (filled instanceof FillError) return script;
+  const specs = loadBeatSpecs();
+  const first = new Map(filled.beats.filter((beat) => beat.fallback && leads.has(beat.id)).map((beat) => [beat.id, emphasisTargets(specs.get(beat.spec)!, beat.slots)[0]]));
+  return { ...script, beats: script.beats.map((beat) => {
+    const target = first.get(beat.id);
+    return target === undefined ? beat : { ...beat, visual: { ...beat.visual, cues: beat.visual.cues.slice(0, 1).map((cue) => ({ ...cue, target })) } };
+  }) };
+}
+
 /** `script` with each lead beat the prompt lists on its chapter's first beat, cued once per target on a word it speaks. */
 function withLeadBeats(written: ScriptV1, prompt: string): ScriptV1 {
   const leads = new Map([...prompt.matchAll(LEAD_LINE)].map(([, chapter, spec, targets]) => [chapter!, { spec: spec!, targets: targets!.split(", ") }]));
@@ -161,7 +166,8 @@ function withLeadBeats(written: ScriptV1, prompt: string): ScriptV1 {
     const cues = lead.targets.map((target) => ({ action: "V6" as const, target: `${target}-1`, atCue: word }));
     return { ...beat, visual: { ...beat.visual, beat: lead.spec, cues } };
   });
-  return { ...script, beats };
+  const leadIds = new Set(beats.filter((beat, i) => beat !== script.beats[i]).map((beat) => beat.id));
+  return onDrawnElements({ ...script, beats }, leadIds);
 }
 
 const PROMPT_RUNTIME = /plannedS sum to about (\d+) s/;
@@ -249,7 +255,8 @@ export function fakeVoice(options: { dropWord?: string } = {}): FakeVoice {
     id: "fake-voice",
     capabilities: { phonemeInput: [], wordTimestamps: true, speedControl: true, voices: [], languages: ["en-US"], sampleRate: FAKE_RATE },
     synthesize: async (input, _voice, synthesis) => {
-      const words = ("text" in input ? input.text : "").split(/\s+/).filter(Boolean);
+      // Like Kokoro's g2p, it hears a `[w](=reading)` declaration as its word.
+      const words = plainText("text" in input ? input.text : "").split(/\s+/).filter(Boolean);
       const unknown = words.map((word, index) => ({ word, index })).filter((w) => w.word === options.dropWord);
       if (unknown.length > 0) throw new TtsUnknownWordsError("fake-voice", unknown);
       spoken.push(words.join(" "));
@@ -270,11 +277,77 @@ export function spokenOf(fx: Fixture, sha: string): string {
   return beats.map((beat) => beat.spoken).join("\n");
 }
 
-export function fakeHost(fx: Fixture, model: FakeScriptModel, bridge: FakeBridge, extra: Partial<RunHost & Fakes> = {}): RunHost & Fakes {
+/** The fixture's beats run 16-18 s with no cues, so the DIRECTION timing gates would stop every run at qa; these never fire. */
+export const LAX_TIMING: TimingProfile = { pacing: { ...PACING_DEFAULTS, pictureChangeMaxS: 600, pictureChangeFailS: 600, staticMaxS: 600, held: [0, 600] } };
+
+export function fakeHost(fx: Fixture, model: FakeScriptModel, render: FakeRender, extra: Partial<RunHost & Fakes> = {}): RunHost & Fakes {
   const rewriter = extra.rewriter ?? fakeRewriter();
   const rubric = extra.rubric ?? fakeRubricJudge();
   let tick = Date.parse("2026-10-22T00:00:00Z");
   const now = () => new Date((tick += 1000));
   const harnessFor = () => routeRubric(rubric.harness, rewriter.harness);
-  return { dataDir: fx.dataDir, runnerFor: model.runnerFor, harnessFor, exec: bridge.exec, ttsEngine: fakeVoice().engine, evalChecks: [l0Check(true)], now, ...extra, rewriter, rubric };
+  // No beat worker unless a test passes one: the default would spawn a real claude wherever one is installed.
+  const media = { media: fakeMedia(), ffmpeg: fakeFfmpeg, qaEngine: fakeQa(), qaTiming: LAX_TIMING };
+  // Nor a layer text check: the default renders each layer in Chromium.
+  const layers = { beatWorker: null, layerTextCheck: null };
+  const seams = { runnerFor: model.runnerFor, harnessFor, renderEngine: render.engine(fx), ttsEngine: fakeVoice().engine, ...media, evalChecks: [l0Check(true)], now, ...layers };
+  return { dataDir: fx.dataDir, ...seams, ...extra, rewriter, rubric };
+}
+
+interface SeededRun {
+  /** The seed's own fixture: read it, never run in it; `cloneFixture` gives a test its own copy. */
+  fx: Fixture;
+  model: FakeScriptModel;
+  render: FakeRender;
+  host: RunHost & Fakes;
+  result: RunOutcome;
+}
+
+const seeds = new Map<string, Promise<SeededRun>>();
+
+/**
+ * One run on the default fakes per `request`, made on first call and shared by every later call in the test file, so
+ * tests that only read a default run, or start from one, skip the pipeline. A test that asserts first-run cache misses
+ * makes its own run.
+ */
+export function seededRun(request: Omit<RunRequest, "spine" | "facts"> = {}): Promise<SeededRun> {
+  const key = JSON.stringify(request);
+  let seed = seeds.get(key);
+  if (!seed) {
+    seed = seedRun(request);
+    seeds.set(key, seed);
+  }
+  return seed;
+}
+
+async function seedRun(request: Omit<RunRequest, "spine" | "facts">): Promise<SeededRun> {
+  const fx = fixture();
+  const model = fakeScriptModel();
+  const render = fakeRender();
+  const host = fakeHost(fx, model, render);
+  const result = await runVideo({ spine: fx.spine, facts: fx.facts, ...request }, host);
+  return { fx, model, render, host, result };
+}
+
+/** Removes every seed's fixture; a file that seeds calls it in `afterAll`. */
+export async function dropSeeds(): Promise<void> {
+  const all = await Promise.all(seeds.values());
+  seeds.clear();
+  for (const seed of all) seed.fx.cleanup();
+}
+
+/**
+ * A copy of the seed's fixture with its data dir, sqlite state and artifacts, mtimes kept so cache freshness reads
+ * the same, and its bridge pointed at the copy's own theater.
+ */
+export function cloneFixture(seed: Pick<SeededRun, "fx">): Fixture {
+  const from = path.dirname(seed.fx.dataDir);
+  const root = mkdtempSync(path.join(tmpdir(), "explainer-run-"));
+  cpSync(from, root, { recursive: true, preserveTimestamps: true });
+  const at = (file: string) => path.join(root, path.relative(from, file));
+  const fx = { dataDir: at(seed.fx.dataDir), page: at(seed.fx.page), theater: at(seed.fx.theater), spine: at(seed.fx.spine), facts: at(seed.fx.facts) };
+  const bridgeFile = path.join(fx.dataDir, "bridge.json");
+  const bridge = JSON.parse(readFileSync(bridgeFile, "utf8"));
+  writeFileSync(bridgeFile, JSON.stringify({ ...bridge, theater: { ...bridge.theater, dir: fx.theater } }));
+  return { ...fx, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }

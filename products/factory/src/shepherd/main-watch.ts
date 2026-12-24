@@ -1,11 +1,12 @@
 import { join } from "node:path";
+import { DispatchTimeoutError } from "@titan-design/agent-dispatch";
 import type { Logger } from "@titan-design/daemon";
 import type { CheckRun, GitHubPort } from "@titan-design/github";
 import type { ShepherdServices } from "./services.js";
 import { failureOf } from "./error-class.js";
 import { singleSeat } from "./held-repair.js";
 import { MAIN_WATCH_DB, MainWatchLedger, type WatchedSha } from "./main-watch-ledger.js";
-import { judgeMain, readMainRules, type MainRules } from "./main-verdict.js";
+import { judgeMain, onlyCancels, readMainRules, type MainRules } from "./main-verdict.js";
 import { resolveEffectivePolicy } from "./policy.js";
 import { lookupSeat, type SeatBook } from "./seats.js";
 import type { ShepherdStore } from "./store.js";
@@ -16,50 +17,6 @@ export const MAIN_WATCH_MS = 5 * 60_000;
 /** How far back main is read, and how long a sha may stay unread before it goes quiet: longer than post-merge's longest wait. */
 export const MAIN_WATCH_WINDOW_MS = 6 * 3_600_000;
 
-interface SharedRead {
-  at: number;
-  runs: Promise<readonly CheckRun[]>;
-}
-
-/**
- * Post-merge's per-repo ledger of main CI reads. Every run polling a repo's main shares one check-run read per sha per
- * `freshMs`, so several live runs on one tip cost what one does. A failed read is dropped, so the next poll reads again.
- */
-export class MainCiReads {
-  private readonly repos = new Map<string, Map<string, SharedRead>>();
-
-  constructor(
-    private readonly port: Pick<GitHubPort, "checkRuns">,
-    private readonly now: () => number,
-    private readonly freshMs: number,
-  ) {}
-
-  async checkRuns(repo: string, sha: string): Promise<CheckRun[]> {
-    const reads = this.ledgerOf(repo);
-    const now = this.now();
-    for (const [key, read] of reads) if (now - read.at >= this.freshMs) reads.delete(key);
-    let read = reads.get(sha);
-    if (read === undefined) {
-      const fresh: SharedRead = { at: now, runs: this.port.checkRuns(repo, sha) };
-      fresh.runs.catch(() => reads.get(sha) === fresh && reads.delete(sha));
-      reads.set(sha, (read = fresh));
-    }
-    return [...(await read.runs)];
-  }
-
-  /** `port` with its check-run reads answered through this ledger. */
-  over(port: GitHubPort): GitHubPort {
-    return { ...port, checkRuns: (repo, sha) => this.checkRuns(repo, sha) };
-  }
-
-  private ledgerOf(repo: string): Map<string, SharedRead> {
-    const key = repo.toLowerCase();
-    let reads = this.repos.get(key);
-    if (reads === undefined) this.repos.set(key, (reads = new Map()));
-    return reads;
-  }
-}
-
 /** Where a red event goes and how it is sent; absent from serve, nothing watches main outside a Shepherd run. */
 export interface MainWatchPorts {
   /** The config's shepherd.hubSeat: told about a red merge no seat can be found for. */
@@ -69,6 +26,13 @@ export interface MainWatchPorts {
   send(seat: string, text: string): Promise<void>;
   /** The names `send` can reach now, by the send's own rule; absent, no red-event seat is checked. */
   liveNames?(): Promise<ReadonlySet<string>>;
+  /** The factory's own repo: each green sha on its main queues a redeploy, so a merge outside Shepherd's land still deploys; absent, only Shepherd's own merges do. */
+  deploy?: MainDeploy;
+}
+
+export interface MainDeploy {
+  repo: string;
+  queue(sha: string): Promise<{ detail: string }>;
 }
 
 export interface MainWatchDeps {
@@ -83,7 +47,7 @@ export interface MainWatchDeps {
 interface MainWatchNote {
   repo: string;
   sha: string;
-  outcome: "sent" | "unsent" | "expired" | "error";
+  outcome: "sent" | "unsent" | "expired" | "error" | "queued";
   detail: string;
   seat?: string;
 }
@@ -107,19 +71,22 @@ export function openMainWatch(services: ShepherdServices, ports: MainWatchPorts,
     for (const alarm of alarms) log.error({ ...alarm }, `main CI watch ALARM: red events go to seat ${alarm.seat}, which no live agent-chat session holds`);
   };
   const tick = async (): Promise<void> => {
-    const repos = watchedRepos(services.seats());
+    const repos = watchedRepos(services.seats(), ports.deploy?.repo);
     await alarmOnChange(repos);
     for (const note of await sweepMain(deps, repos)) {
       if (note.outcome === "sent") log.info({ ...note }, "main CI watch sent a red event");
+      else if (note.outcome === "queued") log.info({ ...note }, "main CI watch queued a redeploy");
       else log.warn({ ...note }, "main CI watch");
     }
   };
   return { tick, close: () => ledger.close() };
 }
 
-/** Every seat's owned remotes, once each: the repos whose main a merge can land on outside a run. */
-function watchedRepos(book: SeatBook): string[] {
-  return [...new Set(book.seats.flatMap((seat) => seat.remotes))];
+/** Every seat's owned remotes and the deploy repo, once each: the repos whose main a merge can land on outside a run. */
+export function watchedRepos(book: SeatBook, deployRepo: string | undefined): string[] {
+  const repos = book.seats.flatMap((seat) => seat.remotes);
+  const unlisted = deployRepo !== undefined && !repos.some((repo) => sameRepo(repo, deployRepo));
+  return [...new Set(unlisted ? [...repos, deployRepo] : repos)];
 }
 
 /** A red-event seat no live session holds, with the repos whose red merges it is sent; none means it stands in as the hub seat. */
@@ -191,7 +158,9 @@ async function watchRepo(deps: MainWatchDeps, repo: string): Promise<MainWatchNo
     const { rules } = await readMainRules(deps.port, repo, await deps.port.defaultBranch(repo));
     for (const row of watching) notes.push(...(await judgeSha(deps, repo, row, rules, now)));
   }
-  for (const row of deps.ledger.inState(repo, "red")) notes.push(await deliver(deps, repo, row, now));
+  // Both lists are read before any send, so a red row a timeout turns unacked waits for the next sweep's retry.
+  const owed = [...deps.ledger.inState(repo, "red").map((row) => ({ row, retried: false })), ...deps.ledger.inState(repo, "unacked").map((row) => ({ row, retried: true }))];
+  for (const { row, retried } of owed) notes.push(await deliver(deps, repo, row, now, retried));
   return notes;
 }
 
@@ -202,7 +171,7 @@ function verdictAt(sha: string, runs: readonly CheckRun[], rules: MainRules | un
   const { findings, counted } = judgeMain(sha, runs, rules);
   if (counted === 0) return { kind: "pending" };
   const failed = findings.flatMap((finding) => (finding.kind === "failed" ? [finding.run] : []));
-  if (failed.length > 0 && failed.every((run) => run.conclusion === "cancelled")) return { kind: "cancelled" };
+  if (onlyCancels(failed)) return { kind: "cancelled" };
   if (failed.length > 0) return { kind: "red", failing: [...new Set(failed.map((run) => run.name))] };
   return { kind: findings.length > 0 ? "pending" : "green" };
 }
@@ -215,11 +184,23 @@ async function judgeSha(deps: MainWatchDeps, repo: string, row: WatchedSha, rule
     deps.ledger.settle(repo, row.sha, "expired");
     return [{ repo, sha: row.sha, outcome: "expired", detail: `no settled main CI run within ${MAIN_WATCH_WINDOW_MS / 3_600_000} h` }];
   }
-  return [];
+  return verdict.kind === "green" ? queueDeploy(deps.ports.deploy, repo, row.sha) : [];
+}
+
+const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** Shepherd's own land already queued its sha, and the queue keeps it, so a repeat here changes nothing; a failed queue is not retried, as /health's origin lag reports the drift. */
+async function queueDeploy(deploy: MainDeploy | undefined, repo: string, sha: string): Promise<MainWatchNote[]> {
+  if (deploy === undefined || !sameRepo(repo, deploy.repo)) return [];
+  try {
+    return [{ repo, sha, outcome: "queued", detail: (await deploy.queue(sha)).detail }];
+  } catch (error) {
+    return [{ repo, sha, outcome: "error", detail: `the redeploy was not queued: ${failureOf(error)}` }];
+  }
 }
 
 /** A red sha past the window that still has no seat or no send goes quiet, so a dead broker cannot make the sweep send forever. */
-async function deliver(deps: MainWatchDeps, repo: string, row: WatchedSha, now: number): Promise<MainWatchNote> {
+async function deliver(deps: MainWatchDeps, repo: string, row: WatchedSha, now: number, retried: boolean): Promise<MainWatchNote> {
   const pr = prNumberOf(row.subject);
   const seat = await ownerSeat(deps, repo, pr);
   const stale = now - row.firstSeen > MAIN_WATCH_WINDOW_MS;
@@ -232,9 +213,17 @@ async function deliver(deps: MainWatchDeps, repo: string, row: WatchedSha, now: 
     deps.ledger.settle(repo, row.sha, "sent", seat);
     return { repo, sha: row.sha, outcome: "sent", seat, detail: `told ${seat}` };
   } catch (error) {
+    if (error instanceof DispatchTimeoutError) return timedOut(deps, repo, row, seat, retried);
     if (stale) deps.ledger.settle(repo, row.sha, "unsent", seat);
     return { repo, sha: row.sha, outcome: "unsent", seat, detail: `the red event failed${stale ? ", and the sha left the window" : "; the next sweep retries"}: ${failureOf(error)}` };
   }
+}
+
+/** A timed-out send usually arrived, so it is retried on the next sweep (one `MAIN_WATCH_MS` on, as seat-digest waits its `UNACKED_RETRY_MS`) and then taken as told. */
+function timedOut(deps: MainWatchDeps, repo: string, row: WatchedSha, seat: string, retried: boolean): MainWatchNote {
+  deps.ledger.settle(repo, row.sha, retried ? "sent" : "unacked", seat);
+  if (retried) return { repo, sha: row.sha, outcome: "sent", seat, detail: `the red event to ${seat} timed out twice, so it counts as told` };
+  return { repo, sha: row.sha, outcome: "unsent", seat, detail: "the red event timed out and may have arrived; the next sweep retries once" };
 }
 
 function redEventText(repo: string, sha: string, pr: number | undefined, failing: readonly string[]): string {

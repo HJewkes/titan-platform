@@ -16,9 +16,13 @@ export function isInjectedCause(cause: WakeCause): boolean {
   return INJECTED_CAUSES.has(cause);
 }
 
-/** A line nobody typed: an injected cause, or a headless `sdk` prompt unless the caller keeps those. */
-export function isUntypedPrompt(inbound: Pick<Inbound, "cause" | "promptSource">, indexSdkPrompts = false): boolean {
-  return isInjectedCause(inbound.cause) || (!indexSdkPrompts && inbound.promptSource === "sdk");
+/**
+ * A line nobody typed: an injected cause, or a headless `sdk` prompt unless the caller keeps those.
+ * Older transcripts carry no `promptSource`; their session's `sdk-cli` entrypoint stands in for it.
+ */
+export function isUntypedPrompt(inbound: Pick<Inbound, "cause" | "promptSource">, indexSdkPrompts = false, sessionEntrypoint: string | null = null): boolean {
+  const headless = inbound.promptSource === "sdk" || (inbound.promptSource === null && sessionEntrypoint === "sdk-cli");
+  return isInjectedCause(inbound.cause) || (!indexSdkPrompts && headless);
 }
 
 /** session-read's closed markers (system reminders, channel messages, task notifications) plus host echoes it does not list. */
@@ -74,7 +78,8 @@ const INTERRUPTION = /\[Request interrupted by user[^\]\n]*\]/g;
 const HUMAN_WRAPPERS = ["command-args", "bash-input"].map(tag => new RegExp(`</?${tag}>`, "g"));
 
 /** Unclosed markers in session-read's list: when one heads the text, the whole turn is injected. */
-const WHOLE_TURN_MARKERS = (Object.keys(INJECTED_MARKERS) as InjectedMarkerName[])
+const WHOLE_TURN_MARKERS = Object.keys(INJECTED_MARKERS)
+  .filter((name): name is InjectedMarkerName => name in INJECTED_MARKERS)
   .filter(name => INJECTED_MARKERS[name].close === null);
 
 /**

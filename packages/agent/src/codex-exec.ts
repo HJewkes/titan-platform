@@ -13,7 +13,8 @@ import {
   type SupervisedCodexProcess,
   type CodexVersionInspectionOptions,
 } from "./codex-process.js";
-import { EXECUTION_CAPABILITIES } from "./harness-contracts.js";
+import { capabilityRecord } from "./capability-record.js";
+import { readImageAttachments } from "./image-attachments.js";
 import type {
   CapabilityAssessment,
   CodexRunRequest,
@@ -104,12 +105,7 @@ export function prepareCodexEnv(env: NodeJS.ProcessEnv): Record<string, string> 
 export function codexExecCapabilities(): HarnessCapabilityDescriptor<"codex"> {
   const supported = (evidence: string): CapabilityAssessment => ({ status: "supported", evidence });
   const unsupported = (reason: string): CapabilityAssessment => ({ status: "unsupported", reason });
-  const capabilities = Object.fromEntries(
-    EXECUTION_CAPABILITIES.map((capability) => [
-      capability,
-      unsupported("not implemented by the supervised exec adapter"),
-    ]),
-  ) as HarnessCapabilityDescriptor<"codex">["capabilities"];
+  const capabilities = capabilityRecord(() => unsupported("not implemented by the supervised exec adapter"));
   capabilities.fresh_run = supported("codex exec starts a persisted thread");
   capabilities.resume = supported("codex exec resume uses an explicit native thread ID");
   capabilities.structured_output = supported("native output schema plus caller parser validation");
@@ -174,6 +170,8 @@ function validateAdapterRequest<T>(request: CodexRunRequest<T>): HarnessRunFailu
   if (request.native.approvalPolicy && request.native.approvalPolicy !== "never") {
     return { kind: "invalid_request", reason: "Codex exec supports only the noninteractive never approval policy" };
   }
+  const images = readImageAttachments(request.native.images ?? []);
+  if ("reason" in images) return { kind: "invalid_request", reason: images.reason };
   return undefined;
 }
 
@@ -270,6 +268,8 @@ export function buildCodexExecArgs<T>(request: CodexRunRequest<T>, schemaPath?: 
   const args = ["exec"];
   if (request.target.kind === "resume") args.push("resume");
   args.push("--json", "--strict-config", "--ignore-user-config", "--model", native.model!);
+  // -i takes several values, so each image sits before other flags and never swallows the resume id.
+  for (const image of native.images ?? []) args.push("-i", image);
   args.push("--config", `approval_policy=${JSON.stringify(native.approvalPolicy ?? "never")}`);
   args.push("--config", `sandbox_mode=${JSON.stringify(native.sandbox ?? "read-only")}`);
   if (native.reasoningEffort) {

@@ -1,29 +1,19 @@
-import type { ReactNode } from "react";
-import {
-  Alert,
-  Badge,
-  BreadcrumbItem,
-  Breadcrumbs,
-  Card,
-  CardContent,
-  DataRow,
-  DateTime,
-  HStack,
-  Link,
-  Spinner,
-  Typography,
-  VStack,
-} from "@titan-design/react-ui";
+import { useState, type ReactNode } from "react";
+import { Alert, Badge, BreadcrumbItem, Breadcrumbs, Button, ButtonText, Card, CardContent, DataRow, DateTime, HStack, Link, Typography, VStack } from "@titan-design/react-ui";
+import { Spinner } from "../shell/Loading.js";
 import { EXIT } from "@titan-design/registry";
 import type { ConsoleCommands } from "../../server/commands.js";
-import { useQuery } from "../data/rpc.js";
+import { useInvalidate, useQuery } from "../data/rpc.js";
+import { useAnswerSource } from "../data/submit.js";
 import { open } from "../router.js";
+import { StatePill } from "./AgentParts.js";
 import { GuessedCaption, RefLink, TaskStageBadge } from "./TaskParts.js";
 
 type Detail = ConsoleCommands["work.task"]["result"];
-type Mention = Detail["mentions"][number];
+type Mention = ConsoleCommands["work.taskMentions"]["result"]["mentions"][number];
+type Branch = ConsoleCommands["work.taskArtifacts"]["result"]["branches"][number];
 
-/** One task from `work.task`: its record, pull request state, mentions and the sessions spawned for it. */
+/** One task from `work.task`, rendered first; branch PR state and mentions are slower reads that fill in after it. */
 export function TaskDetailPage({ id }: { id: string }): ReactNode {
   const detail = useQuery("work.task", { id });
   if (detail.status === "loading") return <Spinner size="sm" label="Loading task" />;
@@ -36,20 +26,38 @@ export function TaskDetailPage({ id }: { id: string }): ReactNode {
       </VStack>
     );
   }
+  return <Loaded id={id} detail={detail.data} />;
+}
+
+function Loaded({ id, detail }: { id: string; detail: Detail }): ReactNode {
   return (
     <VStack gap={4}>
       <Trail id={id} />
-      <Header task={detail.data.task} />
-      <Panel title="Pull requests">
-        <PullRequests detail={detail.data} />
+      <Header task={detail.task} />
+      <Panel title="Related">
+        <Related detail={detail} />
       </Panel>
+      <Panel title="Pull requests">
+        <PullRequests detail={detail} />
+      </Panel>
+      <Panel title="Agents">
+        <Agents id={id} />
+      </Panel>
+      <Records id={id} detail={detail} />
+    </VStack>
+  );
+}
+
+function Records({ id, detail }: { id: string; detail: Detail }): ReactNode {
+  return (
+    <>
       <Panel title="Mentions">
-        <Mentions mentions={detail.data.mentions} />
+        <Mentions id={id} />
       </Panel>
       <Panel title="Linked sessions">
-        <Sessions detail={detail.data} />
+        <Sessions detail={detail} />
       </Panel>
-    </VStack>
+    </>
   );
 }
 
@@ -91,7 +99,35 @@ function Header({ task }: { task: Detail["task"] }): ReactNode {
       <DataRow label="Updated" value={task.updated} />
       {task.doneWhen ? <Field label="Done when" text={task.doneWhen} /> : null}
       {task.notes ? <Field label="Notes" text={task.notes} /> : null}
+      <DoneControl slug={task.slug} id={task.id} open={task.status === "open"} />
     </Panel>
+  );
+}
+
+/** Mark done on an open task, then Undo until the page is left; each write is followed by a fresh read of the task. */
+function DoneControl({ slug, id, open: isOpen }: { slug: string; id: string; open: boolean }): ReactNode {
+  const source = useAnswerSource();
+  const invalidate = useInvalidate();
+  const [justDone, setJustDone] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const send = async (undo: boolean): Promise<void> => {
+    if (source === null) return;
+    setRefusal(null);
+    const envelope = await source.call("work.task-done", { slug, id, ...(undo ? { undo } : {}) });
+    if (!envelope.ok) return setRefusal(envelope.error);
+    setJustDone(!undo);
+    invalidate(["work.task"]);
+  };
+  if (source === null || (!isOpen && !justDone)) return null;
+  return (
+    <VStack gap={2}>
+      {justDone ? (
+        <Button size="sm" variant="outline" onPress={() => void send(true)}><ButtonText>Undo</ButtonText></Button>
+      ) : (
+        <Button size="sm" onPress={() => void send(false)}><ButtonText>Mark done</ButtonText></Button>
+      )}
+      {refusal !== null ? <Alert status="warning" size="compact" message={`The task was not changed: ${refusal}`} /> : null}
+    </VStack>
   );
 }
 
@@ -104,13 +140,35 @@ function Field({ label, text }: { label: string; text: string }): ReactNode {
   );
 }
 
+function Related({ detail }: { detail: Detail }): ReactNode {
+  const { task, children, deliverables, deliverablesDegraded } = detail;
+  const empty = task.parent === null && task.dep.length === 0 && children.length === 0 && deliverables.length === 0 && deliverablesDegraded === null;
+  if (empty) return <Typography variant="body1">No related tasks</Typography>;
+  return (
+    <VStack gap={2} testID="related-panel">
+      {task.parent !== null ? <DataRow label="Parent" value={<RefLink refText={`task:${task.parent}`} label={task.parent} />} /> : null}
+      {task.dep.map((dep) => (
+        <DataRow key={dep} label="Depends on" value={<RefLink refText={`task:${dep}`} label={dep} />} />
+      ))}
+      {children.map((child) => (
+        <HStack key={child.id} gap={2} align="center" wrap>
+          <RefLink refText={`task:${child.id}`} label={`${child.id} ${child.title}`} />
+          <Badge variant="subtle" size="sm">{child.status}</Badge>
+        </HStack>
+      ))}
+      {deliverablesDegraded !== null ? <Alert status="warning" size="compact" message={`Deliverables are unavailable: ${deliverablesDegraded}`} /> : null}
+      {deliverables.map((entry) => (
+        <Typography key={entry.id} variant="body1">{`${entry.id} ${entry.record?.title ?? "no record"}`}</Typography>
+      ))}
+    </VStack>
+  );
+}
+
 function PullRequests({ detail }: { detail: Detail }): ReactNode {
-  const { openPrs, artifacts, evidence } = detail;
-  const branches = artifacts.branches;
+  const { openPrs, evidence } = detail;
   return (
     <VStack gap={2}>
       {evidence.degraded.length > 0 ? <Alert status="warning" size="compact" message={`Pull request state is unavailable: ${evidence.degraded.join("; ")}.`} /> : null}
-      {openPrs.length === 0 && branches.length === 0 ? <Typography variant="caption" color="secondary">No branch or pull request carries this task.</Typography> : null}
       {openPrs.map((pr) => (
         <HStack key={`${pr.repo}#${pr.number}`} gap={2} align="center" wrap>
           <RefLink refText={`pr:${pr.repo}#${pr.number}`} label={`${pr.repo}#${pr.number}`} />
@@ -118,14 +176,28 @@ function PullRequests({ detail }: { detail: Detail }): ReactNode {
           <Typography variant="caption" color="secondary">{pr.headRef}</Typography>
         </HStack>
       ))}
-      {branches.map((branch) => (
-        <BranchRow key={`${branch.repo}/${branch.name}`} branch={branch} />
-      ))}
+      <Branches id={detail.task.id} slug={detail.task.slug} openPrs={openPrs.length} />
     </VStack>
   );
 }
 
-function BranchRow({ branch }: { branch: Detail["artifacts"]["branches"][number] }): ReactNode {
+function Branches({ id, slug, openPrs }: { id: string; slug: string; openPrs: number }): ReactNode {
+  const artifacts = useQuery("work.taskArtifacts", { id, slug });
+  if (artifacts.status === "loading") return <Spinner size="sm" label="Loading branch pull requests" />;
+  if (artifacts.data === undefined) return <Alert status="warning" size="compact" message={`Branch pull requests are unavailable: ${artifacts.error.message}`} />;
+  const { branches, degraded } = artifacts.data;
+  return (
+    <>
+      {degraded.length > 0 ? <Alert status="warning" size="compact" message={`Branch pull requests are unavailable: ${degraded.join("; ")}.`} /> : null}
+      {openPrs === 0 && branches.length === 0 ? <Typography variant="caption" color="secondary">No branch or pull request carries this task.</Typography> : null}
+      {branches.map((branch) => (
+        <BranchRow key={`${branch.repo}/${branch.name}`} branch={branch} />
+      ))}
+    </>
+  );
+}
+
+function BranchRow({ branch }: { branch: Branch }): ReactNode {
   const { pr } = branch;
   return (
     <HStack gap={2} align="center" wrap>
@@ -144,7 +216,25 @@ function BranchRow({ branch }: { branch: Detail["artifacts"]["branches"][number]
   );
 }
 
-const TASK_FILE = /^tasks\/(.+)\.yml$/;
+function Agents({ id }: { id: string }): ReactNode {
+  const roster = useQuery("agents.roster");
+  if (roster.status === "loading") return <Spinner size="sm" label="Loading agents" />;
+  if (roster.data === undefined) return <Alert status="warning" size="compact" message={`Agents are unavailable: ${roster.error.message}`} />;
+  const working = roster.data.agents.filter((agent) => agent.taskId === id);
+  if (working.length === 0) return <Typography variant="caption" color="secondary">No live agent on this task</Typography>;
+  return (
+    <VStack gap={2} testID="task-agents">
+      {working.map((agent) => (
+        <HStack key={agent.id} gap={2} align="center" wrap>
+          <RefLink refText={`agent:${agent.name}`} label={agent.name} />
+          <StatePill state={agent.state} />
+        </HStack>
+      ))}
+    </VStack>
+  );
+}
+
+const TASK_FILE =/^tasks\/(.+)\.yml$/;
 
 /** A mention in another task's file names that task; session and artifact mentions have no page yet. */
 function mentionRef(mention: Mention): string | undefined {
@@ -152,7 +242,13 @@ function mentionRef(mention: Mention): string | undefined {
   return taskId ? `task:${taskId}` : undefined;
 }
 
-function Mentions({ mentions }: { mentions: readonly Mention[] }): ReactNode {
+function Mentions({ id }: { id: string }): ReactNode {
+  const read = useQuery("work.taskMentions", { id });
+  if (read.status === "loading") return <Spinner size="sm" label="Loading mentions" />;
+  const unavailable = (why: string) => <Alert status="warning" size="compact" message={`Mentions are unavailable: ${why}`} />;
+  if (read.data === undefined) return unavailable(read.error.message);
+  const { mentions, degraded } = read.data;
+  if (degraded) return unavailable(degraded);
   if (mentions.length === 0) return <Typography variant="caption" color="secondary">No record mentions this task.</Typography>;
   return (
     <VStack gap={2}>

@@ -4,9 +4,13 @@ import type { WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import { step } from "../workflows/land.js";
 import { accountHeld } from "./account-hold.js";
+import type { AttestVerdicts } from "./attest-evidence.js";
+import { attestUnmetSteps } from "./attest-read.js";
 import { AWAIT_VERDICT_STEP } from "./await-verdict.js";
 import { ciUnreadAsNone } from "./ci-unread.js";
 import { correctOnce } from "./correct-verdict.js";
+import { recordCheckCandidatesAt } from "./check-candidates-step.js";
+import { fileFollowUpsAt } from "./follow-ups-step.js";
 import { evidenceOrGate } from "./merge-evidence-gate.js";
 import type { MergeEvidenceInput } from "./merge-facts.js";
 import { grantWithheldOf, proofUnverifiedOf, type GrantStanding } from "./grant-withheld.js";
@@ -22,10 +26,14 @@ export const LATE_VERDICT_STEP = "sh-late-verdict";
 
 /** A MERGE at one head, taken or carried, published before its evidence step reads the check; a replay reuses each step's output. */
 export async function mergeVerdict(ctx: WorkflowContext, input: Omit<MergeEvidenceInput, "runId">, ownerBrief?: OwnerBrief): Promise<Verdict> {
-  await publishReview(ctx, input, { outcome: "MERGE", verdictHead: input.verdict.head, head: input.head, ...(input.carry && { carriedFrom: input.carry.fromHead, carryRule: input.carry.rule ?? "tree-equal" }) });
-  const { visualPaths } = effectivePolicy(ctx);
-  const request: MergeEvidenceInput = { ...input, runId: ctx.runId, ...(visualPaths && { visualPaths }) };
+  const check = { outcome: "MERGE" as const, verdictHead: input.verdict.head, head: input.head, ...(input.carry && { carriedFrom: input.carry.fromHead, carryRule: input.carry.rule ?? "tree-equal" }) };
+  await publishReview(ctx, input, check);
+  const { visualPaths, visualBaselines } = effectivePolicy(ctx);
+  const request: MergeEvidenceInput = { ...input, runId: ctx.runId, ...(visualPaths && { visualPaths }), ...(visualBaselines && { visualBaselines }) };
   const evidence = await evidenceOrGate(ctx, input.head, request);
+  const attestUnmet = attestUnmetSteps(evidence.attest);
+  // The check was posted before the evidence existed, so an unmet attestation posts it again, blocking, at this head.
+  if (attestUnmet.length > 0) await publishReview(ctx, input, { ...check, attestUnmet }, ":attest");
   return { kind: "MERGE", headSha: input.head, evidence, ...(ownerBrief && { ownerBrief }) };
 }
 
@@ -39,10 +47,11 @@ export const asksOwnerBrief = (ctx: WorkflowContext): boolean => {
   return policy.merge === "owner-gate" || (policy.visualPaths?.length ?? 0) > 0;
 };
 /** The grant follows the run policy and an owner's proof waiver; a withheld one names which (TP-2658), and an unverified proof is only recorded. */
-function seatGrants(ctx: WorkflowContext, standing: ProofStanding): Pick<MergeEvidenceInput, "seatGrants" | "grantWithheld" | "proofUnverified"> {
+function seatGrants(ctx: WorkflowContext, standing: ProofStanding): Pick<MergeEvidenceInput, "seatGrants" | "grantWithheld" | "proofUnverified" | "proofBase"> {
   const grantWithheld = grantWithheldOf(effectivePolicy(ctx).merge, standing);
   const proofUnverified = proofUnverifiedOf(standing);
-  return { ...(grantWithheld ? { seatGrants: [], grantWithheld } : { seatGrants: [MERGE_ON_GREEN_GRANT] }), ...(proofUnverified !== undefined && { proofUnverified }) };
+  const proof = { ...(proofUnverified !== undefined && { proofUnverified }), ...(standing.proofBase !== undefined && { proofBase: standing.proofBase }) };
+  return { ...(grantWithheld ? { seatGrants: [], grantWithheld } : { seatGrants: [MERGE_ON_GREEN_GRANT] }), ...proof };
 }
 
 type ExternalAwaiting = ReviewTarget & { external: string };
@@ -90,8 +99,25 @@ function limitHeld(ctx: WorkflowContext, target: ReviewTarget, result: AwaitedRe
  * final message gets one correction turn. A reviewer stopped by its account's usage limit, read on time, late or as the
  * correction's reply, is held on `account` until the reset, never handed to a fresh reviewer. An own MERGE a seat WAIT held
  * has its verdict already, so it is neither read late nor corrected. A scoped fix round's FIX_FIRST is checked against its scope.
+ * A settled verdict's Follow-ups block is filed and its Check-candidates recorded here, so every caller, the panel's
+ * correctness member included, does both.
  */
 export async function takeAwaited(ctx: WorkflowContext, target: ReviewTarget, awaiting: AwaitVerdictInput | ExternalAwaiting, dispatchedReviewer: AgentIdentity | undefined, account: string, scope?: ScopeRound): Promise<{ held: Verdict } | { awaited: AwaitedResult }> {
+  const taken = await settleAwaited(ctx, target, awaiting, dispatchedReviewer, account, scope);
+  if ("held" in taken) return taken;
+  await fileFollowUpsAt(ctx, target, taken.awaited);
+  await recordCheckCandidatesAt(ctx, target, taken.awaited);
+  return taken;
+}
+
+async function settleAwaited(
+  ctx: WorkflowContext,
+  target: ReviewTarget,
+  awaiting: AwaitVerdictInput | ExternalAwaiting,
+  dispatchedReviewer: AgentIdentity | undefined,
+  account: string,
+  scope?: ScopeRound,
+): Promise<{ held: Verdict } | { awaited: AwaitedResult }> {
   const onTime = await step(ctx, `${AWAIT_VERDICT_STEP}:${target.head}`, awaiting, Awaited);
   const heldOnTime = limitHeld(ctx, target, onTime, dispatchedReviewer, account);
   if (heldOnTime) return { held: await heldOnTime };
@@ -116,12 +142,21 @@ export async function takeVerdict(ctx: WorkflowContext, target: ReviewTarget, aw
   return dispatchedReviewer && !("external" in awaiting) ? ciUnreadAsNone(ctx, target.head, verdict) : verdict;
 }
 
-/** The caller passes the round's fix-proof standing: an empty one reads as verified and drops `proofUnverified` from the MERGE. */
-export async function verdictOf(ctx: WorkflowContext, target: ReviewTarget, awaiting: AwaitVerdictInput | ExternalAwaiting, dispatchedReviewer: AgentIdentity | undefined, awaited: AwaitedResult, standing: ProofStanding): Promise<Verdict> {
+/**
+ * The caller passes the round's fix-proof standing: an empty one reads as verified and drops `proofUnverified` from the MERGE. A panel
+ * passes its adversary member's MERGE, so the evidence step judges the adversary's `Attests:` line beside the accepted one.
+ */
+export async function verdictOf(ctx: WorkflowContext, target: ReviewTarget, awaiting: AwaitVerdictInput | ExternalAwaiting, dispatchedReviewer: AgentIdentity | undefined, awaited: AwaitedResult, standing: ProofStanding, panel?: Omit<AttestVerdicts, "attests">): Promise<Verdict> {
   const seatHeld = dispatchedReviewer && seatHeldOf(awaited, dispatchedReviewer);
   if (seatHeld) return { kind: "none", cause: "external-hold", ...(typeof awaited.reason === "string" && { reason: awaited.reason }), seatHeld };
   if (awaited.kind !== "verdict") return dispatchedReviewer && !("external" in awaiting) ? dispatchedNone(ctx, target.head, awaiting.startedAt ?? awaiting.dispatchedAt, awaited.reason) : { kind: "none", cause: "external-hold", ...(typeof awaited.reason === "string" && { reason: awaited.reason }) };
   if (awaited.verdict === "FIX_FIRST") return { kind: "FIX_FIRST", headSha: target.head, text: awaited.text ?? "", ...(awaited.closer === "yes" || awaited.closer === "no" ? { closer: awaited.closer } : {}) };
   const verdict = { value: "MERGE" as const, head: awaited.head, locator: awaited.locator };
-  return mergeVerdict(ctx, { ...target, verdict, resolver: awaited.reviewer, dispatchedReviewer: dispatchedReviewer ?? awaited.reviewer, ...seatGrants(ctx, standing), ...(awaited.ciPolicy && { ciPolicy: awaited.ciPolicy }) }, awaited.ownerBrief ?? undefined);
+  return mergeVerdict(ctx, { ...target, verdict, resolver: awaited.reviewer, dispatchedReviewer: dispatchedReviewer ?? awaited.reviewer, ...seatGrants(ctx, standing), ...(awaited.ciPolicy && { ciPolicy: awaited.ciPolicy }), ...attestOf(awaited, panel) }, awaited.ownerBrief ?? undefined);
+}
+
+/** A MERGE with no tokens and no panel adversary attests nothing, so its evidence input is as it was before attestations. */
+function attestOf(awaited: AwaitedResult, panel: Omit<AttestVerdicts, "attests"> | undefined): { attest?: AttestVerdicts } {
+  const attests = awaited.kind === "verdict" ? (awaited.attests ?? []) : [];
+  return attests.length === 0 && panel?.adversary === undefined && panel?.adversaryPlanned === undefined ? {} : { attest: { attests, ...panel } };
 }

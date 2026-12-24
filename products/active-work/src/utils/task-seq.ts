@@ -9,7 +9,7 @@ import { NotFoundError, ValidationError } from '../errors.js';
 
 const PREFIX_RE = /^[A-Z][A-Z0-9]*$/;
 
-export interface Brief {
+interface Brief {
   slug: string;
   path: string;
   frontmatter: Record<string, unknown>;
@@ -41,20 +41,44 @@ export async function loadBrief(slug: string): Promise<Brief> {
   };
 }
 
-export async function loadExistingTasks(slug: string): Promise<Task[]> {
+async function taskFilePaths(slug: string): Promise<string[]> {
   const dir = path.join(getInitiativeDir(slug), 'tasks');
-  let entries: string[];
   try {
-    entries = (await fs.readdir(dir)).filter((e) => e.endsWith('.yml'));
+    return (await fs.readdir(dir)).filter((e) => e.endsWith('.yml')).map((e) => path.join(dir, e));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
+}
+
+export async function loadExistingTasks(slug: string): Promise<Task[]> {
   const tasks: Task[] = [];
-  for (const file of entries) {
-    tasks.push(await readYaml(path.join(dir, file), TaskSchema));
+  for (const file of await taskFilePaths(slug)) {
+    tasks.push(await readYaml(file, TaskSchema));
   }
   return tasks;
+}
+
+interface TaskScan {
+  tasks: Task[];
+  /** One message per task file that failed to parse or validate, naming the file. */
+  skipped: string[];
+}
+
+/**
+ * Like loadExistingTasks, but one hand-edited file that no longer validates is
+ * reported and skipped instead of failing every caller for the whole initiative.
+ */
+export async function scanExistingTasks(slug: string): Promise<TaskScan> {
+  const scan: TaskScan = { tasks: [], skipped: [] };
+  for (const file of await taskFilePaths(slug)) {
+    try {
+      scan.tasks.push(await readYaml(file, TaskSchema));
+    } catch (err) {
+      scan.skipped.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  return scan;
 }
 
 // Scans task filenames directly rather than parsing every task file's YAML.
@@ -65,6 +89,15 @@ export async function maxOnDiskTaskNumberFromFilenames(
   slug: string,
 ): Promise<number> {
   const dir = path.join(getInitiativeDir(slug), 'tasks');
+  // Archived tasks keep their ids: reissuing one would collide with its history.
+  const [live, archived] = await Promise.all([
+    maxFilenameNumber(prefix, dir),
+    maxFilenameNumber(prefix, path.join(dir, 'archive')),
+  ]);
+  return Math.max(live, archived);
+}
+
+async function maxFilenameNumber(prefix: string, dir: string): Promise<number> {
   let entries: string[];
   try {
     entries = await fs.readdir(dir);

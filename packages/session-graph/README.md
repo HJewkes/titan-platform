@@ -60,8 +60,10 @@ off by default and ignored when `readonly` is set. See migration 9.
    verbatim line, or goes if no copy holds one. Only that copy's search spans are dropped.
 4. `resolveOrigins` runs if the caller passed a `resolveOrigins` resolver. See migration 5.
 5. `reconcile` folds cross-transcript observations: `gh pr merge` sightings onto PRs,
-   complete `gh pr create` sightings into new PR rows, subagent end times and parentage
-   from child sessions.
+   complete `gh pr create` sightings into new PR rows and `pr --built_on--> branch` edges
+   (the head from `--head`/`-H`, or the checked-out branch; `--base` in the edge's
+   `attrs`), subagent end times and parentage from child sessions. A create whose result
+   never named a PR writes no edge.
 6. `enrichPrs` runs if the caller passed a `resolvePrs` resolver. See below.
 7. `projectReviewRounds` resolves chat verdicts and writes review rounds. See below.
 8. `enrichTasks` runs if the caller passed a `resolveTasks` resolver, once over the whole
@@ -71,6 +73,32 @@ off by default and ignored when `readonly` is set. See migration 9.
 
 `resetIndex` clears every derived table and rewinds watermarks; the next refresh rebuilds
 from byte 0 to the same rows a chunked history produced.
+
+## Emit policy and echo state
+
+`indexTranscript` and `refreshCorpus` store two bulk classes only on request. Both options
+default to false:
+
+- `indexToolSpans: true` stores `tool_input` and `tool_result` search spans. Prompt and
+  assistant spans are always stored.
+- `contextBlocks: true` stores `context_block` audit rows. `refreshCorpus` passes the same
+  flag to `backfillFacets` (`BackfillOptions.contextBlocks`), which replaces a transcript's
+  audit rows, so a graph indexed with the flag off drops its `context_block` rows as each
+  stale facet is re-extracted. Turning the flag on later fills only bytes read after that;
+  the facet version does not record it, so only a rebuild fills the rest.
+
+Neither flag deletes a tool span already stored; old spans go only with a rebuild.
+
+Echo lines (session-read facts that carry `state`: titles, agent name, mode, permission mode,
+cost) store a fact only when the value changed. The last value lives in `echo_state`
+(`transcript_id`, `session_id`, `key`, `value`, keyed on the first three), so a chunked read
+stores the same facts as a whole-file read. It is per transcript: each copy of a mirrored
+session keeps its own first echo, and `purgeTranscript` clears only the purged copy's state.
+`resetIndex` clears it too. `summary.facts` still counts facts read, not facts stored.
+
+Echo lines carry no timestamp of their own. A stored echo between a tool result and the next
+assistant line used to hide that gap from `turn.thinking_ms`; a skipped echo no longer does,
+so `thinking_ms` now counts it. A graph built before this change reads lower until rebuilt.
 
 ## The task resolver
 
@@ -167,6 +195,24 @@ passes, and `summary.reviews` reports `resolved` (this pass) and `unresolved` (s
 checked. Once the resolver has answered for a PR, its `merged_at` is the forge's and a later
 pass never overwrites it with a sighting time.
 
+## Commit lineage
+
+`commitLineage(graph, links)` walks one commit to the work behind it. The caller reads the
+commit message and passes its `(#n)` PR number, the checkout's repo name, any
+`Agent-Session:` trailer values and the task ids on its `Refs:` line. Each row carries the rung
+that found it, and the first rung wins:
+
+| Rung | Finds | Through |
+|---|---|---|
+| `trailer` | session | the commit's own `Agent-Session:` trailer |
+| `pr-subject` | session | a live `linked` edge to a `pr` row with that number and repo name |
+| `refs` | task | the `Refs:` line the squash message writes |
+| `session-ran` | task | a `ran` edge from a session found above |
+| `pr-task` | session | a `ran` edge to one of those tasks |
+
+Sessions carry their cwd and task initiatives; which of them a caller may see is the caller's
+policy, as with `sessionsTouchingFiles`.
+
 ## Tables
 
 Kit tables: `transcript` (watermark), `edge` (bi-temporal, `session:… touched file:…`),
@@ -191,7 +237,7 @@ Not everything can be rebuilt from transcripts. Original sources can be pruned, 
 migrations must preserve `fact` and `session` rows rather than assuming a replay is possible.
 `resetIndex` clears the tables in `DERIVED_TABLES`, including `fact` and `session`. That is a
 deliberate reset, not a migration step. It keeps the `transcript` watermark table (rewound, not
-deleted), `price` and `session_state`, which nothing derives from transcripts, and `conversation`
+deleted), `price`, which nothing derives from transcripts, and `conversation`
 and `conversation_alias`, which are derived from `session` rows or sources but are not in
 `DERIVED_TABLES`. `session_origin` and `session_external_event` are not derived from transcripts
 either: `resetIndex` clears them and the next pass refills them from their own sources.
@@ -325,7 +371,7 @@ requested session it examined, with `taskIds` empty when nothing links; a sessio
 out keeps a null `task_source` and is offered again on every pass. The
 upsert updates only the columns it names, so a later column keeps its value. Each linked id
 projects a `task` row and a `session ran task` edge with `attrs = { via: "origin", source }`
-and a confidence of 1.0 for `name` or `name-over-brief`, 0.9 for `brief-anchor` and 0.6 for
+and a confidence of 1.0 for `name`, `name-over-brief` or `spawn-meta`, 0.9 for `brief-anchor` and 0.6 for
 `brief-paragraph`. Only rows resolved in the current pass are projected. When a
 re-resolution drops an id, only that origin-made edge expires. A transcript's `ran` edge
 carries no `via`, and when a transcript claims an edge the origin made first, the edge is
@@ -344,7 +390,7 @@ Migration 9, `stop storing bulk classes`, runs DDL only and deletes no row it ke
 the `artifact` table. It drops `normalized_span`, `normalized_event` and `normalized_source`
 only when every one that exists is empty, so a graph that holds Codex evidence keeps all
 three. It then creates `session_state` (`session_id`, `key`, `value`, primary key
-`(session_id, key)`) if missing.
+`(session_id, key)`) if missing; migration 14 replaces it.
 
 Migration 10, `request_cost model-id boundary`, runs DDL only and rewrites no row: it drops
 and recreates the `request_cost` view with the same columns. Only the price join changes. A
@@ -353,6 +399,11 @@ the prefix is followed by `[..]`, or by `-YYYYMMDD` with an optional `[..]`. Lon
 then latest `effective_from`, still wins. A model the prices do not list, such as an
 `claude-opus-5-9` against a `claude-opus-5` row, no longer takes the shorter prefix's rate; it
 reads `priced = 0` and shows under the cost report's `unpricedModels`.
+
+Migration 14, `echo state per transcript`, runs DDL only. It drops migration 9's
+`session_state`, which never had a writer, and creates `echo_state` with primary key
+`(transcript_id, session_id, key)`. A session can live in two transcripts, so state keyed on
+the session alone would let one copy's state suppress the other copy's echoes after a rewind.
 
 The normalized tables are now opt-in. `openSessionGraph(path, { normalized: true })` creates
 them when absent; without it a graph holds none unless migration 3 left rows in them.

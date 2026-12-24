@@ -1,18 +1,5 @@
+import { isoDate } from '@titan-design/pm';
 import { z } from 'zod';
-
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
-const isValidIsoDate = (value: string): boolean => {
-  if (!ISO_DATE_REGEX.test(value)) return false;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return false;
-  // Reject dates like 2026-02-30 that JS happily rolls forward.
-  return parsed.toISOString().slice(0, 10) === value;
-};
-
-const isoDate = z
-  .string()
-  .refine(isValidIsoDate, { message: 'Must be a valid zero-padded YYYY-MM-DD date' });
 
 /**
  * What a note is for. Actionable work becomes a task; these cover the durable
@@ -53,13 +40,24 @@ export const NoteReadIfSchema = z
   })
   .refine((value) => !/[\r\n]/.test(value), { message: 'read_if must be a single line' });
 
+const ISO_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+const isoTimestamp = z
+  .string()
+  .refine((value) => ISO_TIMESTAMP_REGEX.test(value) && !Number.isNaN(Date.parse(value)), {
+    message: 'Must be a full ISO 8601 timestamp with a UTC offset',
+  });
+
 export const NoteFrontmatterSchema = z.object({
   kind: NoteKindSchema,
   title: z.string().min(1),
   created: isoDate,
+  // Stamped by note.add; absent on notes filed before TP-6217.
+  created_at: isoTimestamp.optional(),
+  session: z.string().min(1).optional(),
+  agent: z.string().min(1).optional(),
   tags: z.array(z.string().min(1)).optional(),
   read_if: NoteReadIfSchema.optional(),
 });
 
-export type NoteKind = z.infer<typeof NoteKindSchema>;
 export type NoteFrontmatter = z.infer<typeof NoteFrontmatterSchema>;

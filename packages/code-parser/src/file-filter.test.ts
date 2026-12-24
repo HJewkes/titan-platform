@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { shouldIncludeFile, getLanguageFromPath, isExcludedDir } from "./file-filter.js";
+import { shouldIncludeFile, type FilterLanguage, getLanguageFromPath, isExcludedDir } from "./file-filter.js";
 
 describe("shouldIncludeFile", () => {
-  const languages = ["typescript", "python"];
+  const languages: FilterLanguage[] = ["typescript", "python"];
 
   it("includes .ts files when typescript is requested", () => {
     expect(shouldIncludeFile("src/utils.ts", languages)).toBe(true);
@@ -10,6 +10,11 @@ describe("shouldIncludeFile", () => {
 
   it("includes .tsx files when typescript is requested", () => {
     expect(shouldIncludeFile("src/App.tsx", languages)).toBe(true);
+  });
+
+  it("includes .mjs and .cjs scripts when typescript is requested", () => {
+    expect(shouldIncludeFile("scripts/gen.mjs", languages)).toBe(true);
+    expect(shouldIncludeFile("scripts/legacy.cjs", languages)).toBe(true);
   });
 
   it("includes .py files when python is requested", () => {
@@ -68,6 +73,13 @@ describe("isExcludedDir", () => {
     }
   });
 
+  it("prunes Python virtualenv and tool-cache directories", () => {
+    for (const d of [".venv", "venv", "__pycache__", ".pytest_cache", ".tox"]) {
+      expect(isExcludedDir(d)).toBe(true);
+      expect(shouldIncludeFile(`${d}/lib/dep.py`, ["python"])).toBe(false);
+    }
+  });
+
   it("does not prune ordinary source directories", () => {
     for (const d of ["src", "packages", "lib", "server", "node_modules_helper"]) {
       expect(isExcludedDir(d)).toBe(false);
@@ -93,11 +105,26 @@ describe("getLanguageFromPath", () => {
     expect(getLanguageFromPath("src/App.tsx")).toBe("typescript");
   });
 
+  it("returns typescript for .mjs and .cjs", () => {
+    expect(getLanguageFromPath("scripts/gen.mjs")).toBe("typescript");
+    expect(getLanguageFromPath("scripts/legacy.cjs")).toBe("typescript");
+  });
+
   it("returns python for .py", () => {
     expect(getLanguageFromPath("main.py")).toBe("python");
   });
 
   it("returns null for unknown extensions", () => {
     expect(getLanguageFromPath("styles.css")).toBeNull();
+  });
+});
+
+describe("language parameter types", () => {
+  it("rejects grammar names the filter does not know", () => {
+    // @ts-expect-error "tsx" is a grammar, not a FilterLanguage
+    shouldIncludeFile("a.tsx", ["tsx"]);
+    // @ts-expect-error "javascript" has no grammar
+    shouldIncludeFile("a.js", ["javascript"]);
+    expect(shouldIncludeFile("a.tsx", ["typescript"])).toBe(true);
   });
 });

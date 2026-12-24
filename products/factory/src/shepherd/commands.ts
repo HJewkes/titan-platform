@@ -5,38 +5,50 @@ import type { WorkflowRun, WorkflowStatus } from "@titan-design/workflow";
 import { z } from "zod";
 import type { GateDecision } from "../gate-policy.js";
 import type { FactoryHost } from "../host.js";
-import type { FactoryContext } from "../registry.js";
-import { RegistrationRefused, runPolicyCeiling, shepherdGatePolicy, stricterPolicy, type EffectivePolicy } from "./policy.js";
+import type { FactoryContext } from "../context.js";
+import { runPolicyCeiling, shepherdGatePolicy } from "./policy.js";
+import { RegistrationRefused, stricterPolicy, type EffectivePolicy } from "./policy-schema.js";
 import { HoldReasonSchema, OWNER_HOLD_CLASS, ReleasableClassSchema, type HoldResult } from "./hold-reason.js";
 import { isOwnerHold } from "./owner-hold-rows.js";
-import { RELEASE_IMPLEMENTER, releaseTask } from "./release.js";
+import { refuseUnknownGates } from "./lan-gates.js";
 import { ownUpdatedHeads } from "./merge-up-release.js";
 import { ReleaseHeadArg, releaseAtHead, updateBranchRunning } from "./release-head.js";
 import { cachedByHead, localPrFiles } from "./git-pr-files.js";
 import { applyRegistrationHold } from "./registration-hold.js";
-import { hostPrsSources, shepherdPrs, type PrRow } from "./prs.js";
-import { kindMove, testOnlyHint, type KindMove } from "./register-kind.js";
+import { briefCommand } from "./brief-command.js";
+import { prsCommand } from "./prs-command.js";
+import { kindHintFor, kindMove } from "./register-kind.js";
+import type { KindMove } from "./task-kind.js";
 import { PrArg, RegisterArgs, RepoArg, coded, headBranch, policyFor, refuseKindMove, sliceAfter } from "./register-args.js";
-import { endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
+import { cancelSupersededGates, pendingGateIds, endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
 import { lastReadHead } from "./last-read-head.js";
 import { sizeFlagFor, type SliceFlag } from "./size-flag.js";
 import { resyncShepherd, type ResyncReport } from "./resync.js";
+import { REASK_COMMANDS } from "./refollow-command.js";
+import { orderCommand, type StatusOrder } from "./merge-order-command.js";
 import { repairStopCommand } from "./repair-stop-command.js";
+import { mergeBaseCommand } from "./merge-base-command.js";
 import { repoFreezeCommand } from "./repo-freeze-command.js";
 import { reviewCommand } from "./review-request.js";
 import { thawCommand } from "./thaw-command.js";
+import { fixPrCommand } from "./fix-pr-command.js";
 import { findRegistration, releaseFinishedBranch } from "./registration-lookup.js";
 import type { Registration, ShepherdStore } from "./store.js";
 import { SHEPHERD_WORKFLOW, type ShepherdServices } from "./services.js";
 import type { Phase } from "./step-phase.js";
 import { carry, type CarryInput } from "./tree-carry.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { waitingCommand } from "./waiting.js";
-import { timelineEntries, type PrTimeline, type WatchRow } from "./view.js";
-import { LIST_FILTER, mapRows, rowOf, runFinished, waitingFilter, watchRows } from "./watch-rows.js";
+import { visualDeltaCommand } from "./visual-delta-command.js";
+import { visualWeekCommand } from "./visual-week-command.js";
+import { visualFeedbackCommand } from "./visual-feedback-command.js";
+import { visualFeedbackNotesCommand } from "./visual-feedback-notes-command.js";
+import { watchCommand } from "./watch-command.js";
+import { ownerMeterCommand } from "./owner-meter-command.js";
+import { timelineEntries, type PrTimeline } from "./view.js";
+import type { WatchRow } from "./view-schema.js";
+import { LIST_FILTER, mapRows, rowOf, runFinished, waitingFilter, watchRows, withOrder } from "./watch-rows.js";
 import { stackFrozen } from "./stack-cascade.js";
-
-/** Transitional, for workflows.ts until TP-2466 b repoints it. */
-export type { ShepherdServices } from "./services.js";
 
 export interface Registered {
   runId: string;
@@ -75,7 +87,7 @@ function servicesOf(ctx: FactoryContext): ShepherdServices {
 function refresh(store: ShepherdStore, existing: Registration, args: RegisterArgs, policy: EffectivePolicy, move: KindMove): Registered {
   const { runId } = existing;
   const { task, implementer, registrant, reviewer, kind, head: headSha, base } = args;
-  const meta = { task, implementer, registrant, reviewer, policy, kind, slice: sliceAfter(existing, args), headSha, base };
+  const meta = { task, implementer, registrant, reviewer, policy, kind, slice: sliceAfter(existing, args), headSha, base, lastSlice: args.lastSlice, reverts: args.reverts };
   try {
     store.update(runId, { ...meta, ...move });
   } catch (error) {
@@ -89,7 +101,9 @@ function refresh(store: ShepherdStore, existing: Registration, args: RegisterArg
 /** `onStart` writes the registration in the transaction that inserts the run, so neither commits without the other. */
 function startRun(ctx: FactoryContext, args: RegisterArgs, branch: string | undefined, policy: EffectivePolicy, onStart: (runId: string) => void): string {
   const target = { repo: args.repo, ...(args.pr !== undefined && { pr: String(args.pr) }), ...(branch !== undefined && { branch }) };
-  return ctx.host.runtime.start(SHEPHERD_WORKFLOW, { ...target, policy: JSON.stringify(policy), task: args.task }, { onStart });
+  // `workflow_run.params.taskVerified = "false"` is the one durable mark of a key stored without a complete index.
+  const unverified: Record<string, string> = args.taskUnverified === true ? { taskVerified: "false" } : {};
+  return ctx.host.runtime.start(SHEPHERD_WORKFLOW, { ...target, policy: JSON.stringify(policy), task: args.task, ...unverified }, { onStart });
 }
 
 /** A dead run's registration moves to a new run, which starts at the pull request's current head; any other run comes back unchanged. */
@@ -112,7 +126,11 @@ export async function restartRegistered(ctx: FactoryContext, store: ShepherdStor
     }
     return refresh(store, winner, args, policy, move);
   }
-  if (isReplayDiverged(previousRun)) endSuperseded(ctx.host, previousRunId, runId);
+  if (isReplayDiverged(previousRun)) {
+    const pending = pendingGateIds(ctx.host, previousRunId);
+    endSuperseded(ctx.host, previousRunId, runId);
+    cancelSupersededGates(ctx.host, store, pending, runId, new Date(servicesOf(ctx).now?.() ?? Date.now()).toISOString());
+  }
   return { ...refresh(store, store.byRun(runId)!, seeded, policy, move), created: true, previousRunId, ...restart };
 }
 
@@ -137,7 +155,7 @@ async function startRegistered(ctx: FactoryContext, store: ShepherdStore, args: 
   }
 }
 
-async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
+export async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const services = servicesOf(ctx);
   const policy = policyFor(services.seats, args);
   const known = findRegistration(ctx, services.store.get(), args.repo, args.pr, args.branch);
@@ -158,7 +176,7 @@ async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Regist
  */
 async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const registered = await classifyRegistered(ctx, await register(args, ctx));
-  const kindHint = await testOnlyHint(servicesOf(ctx), registered.registration);
+  const kindHint = await kindHintFor(servicesOf(ctx), registered.registration);
   return kindHint === undefined ? registered : { ...registered, kindHint };
 }
 
@@ -166,27 +184,12 @@ async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promis
 export async function classifyRegistered(ctx: FactoryContext, registered: Registered, head?: string): Promise<Registered> {
   const services = servicesOf(ctx);
   const local = cachedByHead(services.prFiles ?? localPrFiles);
-  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, { local, ...(head !== undefined && { head }) });
+  const lowTier = services.lowTierPolicy?.();
+  const files = { local, ...(head !== undefined && { head }), ...(lowTier && { lowTier }), ...(services.releaseAppLogin && { releaseAppLogin: services.releaseAppLogin }) };
+  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, files);
   const held = g10Hold === undefined ? registered : { ...registered, g10Hold, registration: services.store.get().byRun(registered.runId)! };
   const sizeFlag = await sizeFlagFor(services.port, head === undefined ? held.registration : { ...held.registration, headSha: head }, { local });
   return sizeFlag === undefined ? held : { ...held, sizeFlag };
-}
-
-/** Registers the changesets PR the way `shepherd register` would, with no fixer: no agent wrote it, so none can fix it. */
-export async function registerVersionPackages(ctx: FactoryContext, repo: RepoSlug, pr: number): Promise<Registered> {
-  return register({ repo, pr, task: releaseTask(repo), implementer: RELEASE_IMPLEMENTER, kind: "unknown", policy: { fixer: false } }, ctx);
-}
-
-/** The registration's implementer: the factory toolchain sweep wrote this PR, so a wake for it is never handled. */
-export const TOOLCHAIN_IMPLEMENTER = "toolchain-fanout";
-
-function toolchainTask(repo: RepoSlug): string {
-  return `${repo.split("/")[1] ?? repo}/toolchain`;
-}
-
-/** Registers a toolchain adoption PR with no fixer, since no agent can fix a plan the sweep wrote, and owner-gated, since it edits other repos' release workflows. */
-export async function registerToolchainAdoption(ctx: FactoryContext, repo: RepoSlug, pr: number): Promise<Registered> {
-  return register({ repo, pr, task: toolchainTask(repo), implementer: TOOLCHAIN_IMPLEMENTER, kind: "unknown", policy: { fixer: false, merge: "owner-gate", ownerGateReason: "owner-asked" } }, ctx);
 }
 
 /** `repo#pr` directly, or through its head branch when a branch registration has not seen the PR yet. */
@@ -238,14 +241,14 @@ type PrRefArgs = z.infer<typeof PrRefArgs>;
 
 const registerCommand = defineCommand<RegisterArgs, Registered, FactoryContext>({
   name: "shepherd.register",
-  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable, on a conflict or abandoned, with its PR still open",
+  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable or draft, on a conflict, abandoned, or closed, with its PR still open",
   args: RegisterArgs,
   result: z.custom<Registered>(),
   run: registerWithHold,
 });
 
 /** `stackFrozen` is read by agent-chat, which stacks no new child on a parent past its fix-round limit. */
-export type StatusRow = WatchRow & { stackFrozen: boolean };
+export type StatusRow = WatchRow & StatusOrder & { stackFrozen: boolean };
 
 interface StatusArgs {
   repo?: string;
@@ -268,7 +271,7 @@ const statusCommand = defineCommand<StatusArgs, StatusRow[], FactoryContext>({
   description: "One row per shepherded PR whose run has not finished, optionally narrowed to a repo or a PR (which lists its finished runs too): phase, head, next action, blockers, and whether new stacking on it is frozen; all lists every finished run as well",
   args: z.object({ repo: RepoArg.optional(), pr: PrArg.optional(), all: z.boolean().optional() }),
   result: z.custom<StatusRow[]>(),
-  run: (args, ctx) => mapRows(ctx.host, servicesOf(ctx), statusFilter(args), ({ row, run }) => ({ ...row, stackFrozen: stackFrozen(run) })),
+  run: (args, ctx) => mapRows(ctx.host, servicesOf(ctx), statusFilter(args), ({ row, run }) => ({ ...withOrder(ctx.host, servicesOf(ctx), row), stackFrozen: stackFrozen(run) })),
 });
 
 const waiting = waitingCommand((ctx) => watchRows(ctx.host, servicesOf(ctx), waitingFilter(ctx.host)));
@@ -278,20 +281,20 @@ const listCommand = defineCommand<{ state: (typeof LIST_STATES)[number] }, Watch
   description: "The watch list: every shepherded PR whose run is active (default), finished, or all of them",
   args: z.object({ state: z.enum(LIST_STATES).default("active") }),
   result: z.custom<WatchRow[]>(),
-  run: async ({ state }, ctx) =>
-    watchRows(ctx.host, servicesOf(ctx), LIST_FILTER[state]),
+  run: async ({ state }, ctx) => watchRows(ctx.host, servicesOf(ctx), LIST_FILTER[state]),
 });
 
-const timelineCommand = defineCommand<PrRefArgs, PrTimeline, FactoryContext>({
+const timelineCommand = defineCommand<PrRefArgs, PrTimeline & { row: StatusOrder }, FactoryContext>({
   name: "shepherd.timeline",
   description: "The watch row for owner/repo#pr and every step result, gate, hold, release, freeze and thaw its run recorded, oldest first",
   args: PrRefArgs,
-  result: z.custom<PrTimeline>(),
+  result: z.custom<PrTimeline & { row: StatusOrder }>(),
   async run({ repo, pr }, ctx) {
     const services = servicesOf(ctx);
     const registration = await locate(services, repo, pr);
     const run = runOf(ctx.host, registration);
-    return { row: rowOf(ctx.host, services, registration, run), entries: timelineEntries(run, gatesOf(ctx.host, run), services.store.get().eventsOf(registration.runId)) };
+    const row = withOrder(ctx.host, services, rowOf(ctx.host, services, registration, run));
+    return { row, entries: timelineEntries(run, gatesOf(ctx.host, run), services.store.get().eventsOf(registration.runId)) };
   },
 });
 
@@ -307,6 +310,7 @@ const holdCommand = defineCommand<z.infer<typeof HoldArgs>, HoldResult, FactoryC
   result: z.custom<HoldResult>(),
   async run({ repo, pr, reason, reviewer, actor }, ctx) {
     const services = servicesOf(ctx);
+    refuseUnknownGates(services.store.get().gateEvidence(), reason);
     const { runId } = await locate(services, repo, pr);
     const held = services.store.get().hold(runId, reason, reviewer, { actor });
     return { runId, held: { reason: held.holdReason ?? reason, ...(held.holdReviewer !== null && { reviewer: held.holdReviewer }) } };
@@ -324,11 +328,10 @@ const releaseCommand = defineCommand<z.infer<typeof ReleaseArgs>, HoldResult, Fa
   async run({ repo, pr, head, actor, holdClass }, ctx) {
     const services = servicesOf(ctx);
     const registration = await locate(services, repo, pr);
-    const { runId } = registration;
     const run = () => runOf(ctx.host, registration);
-    const reads = { ownUpdates: () => ownUpdatedHeads(run()), updating: () => updateBranchRunning(run()), carry: (input: CarryInput) => carry(input) };
-    const after = await releaseAtHead(services.store.get(), services.port, { runId, repo, pr, head, actor, ...(holdClass && { holdClass }) }, reads);
-    return { runId, held: after.held ? { reason: after.holdReason ?? "held", ...(after.holdReviewer !== null && { reviewer: after.holdReviewer }) } : null };
+    const reads = { ownUpdates: () => ownUpdatedHeads(run()), updating: () => updateBranchRunning(run()), carry: (input: CarryInput) => carry(input, { ports: hostCarryPorts }) };
+    const after = await releaseAtHead(services.store.get(), services.port, { runId: registration.runId, repo, pr, head, actor, ...(holdClass && { holdClass }) }, reads);
+    return { runId: registration.runId, held: after.held ? { reason: after.holdReason ?? "held", ...(after.holdReviewer !== null && { reviewer: after.holdReviewer }) } : null };
   },
 });
 
@@ -348,19 +351,6 @@ const resyncCommand = defineCommand<{ dryRun?: boolean }, ResyncReport, FactoryC
   run: async ({ dryRun }, ctx) => resyncShepherd(ctx.host, servicesOf(ctx), { dryRun }),
 });
 
-/** Answers from the snapshot alone: a host with none wired refuses rather than reading GitHub per call. */
-const prsCommand = defineCommand<{ repo?: string }, PrRow[], FactoryContext>({
-  name: "shepherd.prs",
-  description: "Every open PR of each seat repo (or of --repo) from Shepherd's snapshot, plus the PRs Shepherd merged in the last 24 h, with head, base, run and cached CI; no GitHub call while the list is under a minute old",
-  args: z.object({ repo: RepoArg.optional() }),
-  result: z.custom<PrRow[]>(),
-  async run({ repo }, ctx) {
-    const services = servicesOf(ctx);
-    if (!services.snapshot) throw coded("shepherd prs reads the PR snapshot, and this host was opened without one", EXIT.UNAVAILABLE);
-    return shepherdPrs(hostPrsSources(ctx.host, services, services.snapshot), repo);
-  },
-});
-
 /** Keyed by name so a consumer can type itself per verb; each key must equal its command's `name`. */
 export const SHEPHERD_COMMAND_MAP = {
   "shepherd.register": registerCommand,
@@ -373,10 +363,21 @@ export const SHEPHERD_COMMAND_MAP = {
   "shepherd.repair-stop": repairStopCommand,
   "shepherd.freeze": repoFreezeCommand,
   "shepherd.thaw": thawCommand,
+  "shepherd.order": orderCommand,
+  "shepherd.fix-pr": fixPrCommand,
+  "shepherd.merge-base": mergeBaseCommand,
   "shepherd.merge": mergeCommand,
   "shepherd.review": reviewCommand,
   "shepherd.resync": resyncCommand,
+  ...REASK_COMMANDS,
   "shepherd.prs": prsCommand,
+  "shepherd.watch": watchCommand,
+  "shepherd.visual-delta": visualDeltaCommand,
+  "shepherd.visual-week": visualWeekCommand,
+  "shepherd.visual-week-feedback": visualFeedbackCommand,
+  "shepherd.visual-feedback-notes": visualFeedbackNotesCommand,
+  "shepherd.brief": briefCommand,
+  "shepherd.ownerMeter": ownerMeterCommand,
 };
 
 export type ShepherdCommandName = keyof typeof SHEPHERD_COMMAND_MAP;

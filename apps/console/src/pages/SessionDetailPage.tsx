@@ -1,24 +1,13 @@
 import { useState, type ReactNode } from "react";
-import {
-  Alert,
-  BreadcrumbItem,
-  Breadcrumbs,
-  Card,
-  CardContent,
-  DataRow,
-  DateTime,
-  Spinner,
-  Tab,
-  TabList,
-  Tabs,
-  Typography,
-  VStack,
-} from "@titan-design/react-ui";
+import { Alert, BreadcrumbItem, Breadcrumbs, Card, CardContent, DataRow, DateTime, Tab, TabList, Tabs, Typography, VStack } from "@titan-design/react-ui";
+import { LoadError } from "../shell/LoadError.js";
+import { Spinner } from "../shell/Loading.js";
 import type { ConsoleCommands } from "../../server/commands.js";
 import { useQuery } from "../data/rpc.js";
 import { open } from "../router.js";
+import { PHONE_TAP, PHONE_TAP_LINK } from "./phone.js";
 import { ConversationTurns, TouchedFiles, type Timeline } from "./SessionTurns.js";
-import { GRAPH_STATE, NoneText, RefLinks, formatCost, formatDuration, formatTokens, spanMs, usageTokens, type SessionRow } from "./SessionFormat.js";
+import { GRAPH_STATE, migrationHint, NoneText, RefLinks, formatCost, formatDuration, formatTokens, spanMs, usageTokens, type SessionRow } from "./SessionFormat.js";
 
 type TimelineResult = ConsoleCommands["sessions.timeline"]["result"];
 type TimelineOk = Extract<TimelineResult, { status: "ok" }>;
@@ -33,7 +22,7 @@ const NOT_INDEXED = "This session is not in the session graph yet, so its agent,
 export function SessionDetailPage({ sessionId, query }: { sessionId: string; query: string | undefined }): ReactNode {
   const result = useQuery("sessions.timeline", { sessionId });
   if (result.status === "loading") return <Spinner size="sm" label="Loading session" />;
-  const body = result.data === undefined ? <LoadFailure sessionId={sessionId} code={result.error?.code} message={result.error?.message} /> : <Loaded result={result.data} query={query} />;
+  const body = result.data === undefined ? <LoadFailure sessionId={sessionId} code={result.error?.code} message={result.error?.message} onRetry={result.refetch} /> : <Loaded result={result.data} query={query} />;
   return (
     <VStack gap={4}>
       <Trail sessionId={sessionId} />
@@ -42,16 +31,16 @@ export function SessionDetailPage({ sessionId, query }: { sessionId: string; que
   );
 }
 
-function LoadFailure({ sessionId, code, message }: { sessionId: string; code: number | undefined; message: string | undefined }): ReactNode {
+function LoadFailure({ sessionId, code, message, onRetry }: { sessionId: string; code: number | undefined; message: string | undefined; onRetry: () => void }): ReactNode {
   if (code === NOT_FOUND) return <Alert status="warning" message={`No session ${sessionId} in the session graph or on disk.`} />;
-  return <Alert status="error" message={`Could not load session ${sessionId}: ${message ?? "no answer"}`} />;
+  return <LoadError message={`Could not load session ${sessionId}: ${message ?? "no answer"}`} onRetry={onRetry} />;
 }
 
 function Loaded({ result, query }: { result: TimelineResult; query: string | undefined }): ReactNode {
   if (result.status === "degraded") {
     const { reason, detail } = result.degraded;
     if (reason === "transcript-missing") return <Degraded session={result.session} sessionId={result.sessionId} message={TRANSCRIPT_GONE} />;
-    return <Degraded session={null} sessionId={result.sessionId} message={`The session graph is ${GRAPH_STATE[reason]}, and no transcript for this session is on disk. ${detail}`} />;
+    return <Degraded session={null} sessionId={result.sessionId} message={`The session graph is ${GRAPH_STATE[reason]}, and no transcript for this session is on disk.${migrationHint(result.degraded)} ${detail}`} />;
   }
   const openTurn = Number(new URLSearchParams(query ?? "").get("turn") ?? 0);
   return (
@@ -75,7 +64,9 @@ function Degraded({ session, sessionId, message }: { session: SessionRow | null;
 function Trail({ sessionId }: { sessionId: string }): ReactNode {
   return (
     <Breadcrumbs>
-      <BreadcrumbItem onPress={() => open({ view: "sessions" })}>Sessions</BreadcrumbItem>
+      <BreadcrumbItem className={PHONE_TAP_LINK} onPress={() => open({ view: "sessions" })}>
+        Sessions
+      </BreadcrumbItem>
       <BreadcrumbItem isCurrentPage>{sessionId}</BreadcrumbItem>
     </Breadcrumbs>
   );
@@ -142,7 +133,9 @@ function Records({ result, openTurn }: { result: TimelineOk; openTurn: number })
       <Tabs index={tab} onChange={setTab}>
         <TabList>
           {labels.map((label) => (
-            <Tab key={label}>{label}</Tab>
+            <Tab key={label} className={PHONE_TAP}>
+              {label}
+            </Tab>
           ))}
         </TabList>
       </Tabs>

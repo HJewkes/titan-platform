@@ -4,16 +4,16 @@ import { UNIMPORTED_ROLES } from "../unimported-roles.js";
 import { buildReportContext } from "./graph-report-sections.js";
 import { topDeadModules } from "./dead-modules.js";
 
-const file = (id: string, role?: string): GraphNode => ({
+const file = (id: string, role?: NodeRole): GraphNode => ({
   id,
   kind: "file",
   name: id,
-  ...(role ? { role: role as GraphNode["role"] } : {}),
+  ...(role ? { role } : {}),
 });
-const edge = (srcId: string, dstId: string, kind: string): GraphEdge => ({
+const edge = (srcId: string, dstId: string, kind: GraphEdge["kind"]): GraphEdge => ({
   srcId,
   dstId,
-  kind: kind as GraphEdge["kind"],
+  kind,
 });
 const loc = (nodeId: string, value: number): GraphMetric => ({
   nodeId,
@@ -172,5 +172,18 @@ describe("topDeadModules views (C-155)", () => {
 
     expect(rows.find((r) => r.nodeId === "src/shared.ts")?.reachableOnlyFrom).toBe("lab");
     expect(rows.find((r) => r.nodeId === "src/storyTest.ts")?.reachableOnlyFrom).toBe("story");
+  });
+
+  it("the public view seeds a manifest entry and what it imports, though no role does", () => {
+    const graphNodes = [...repoNodes, file("src/entry.ts", "source"), file("src/entryDep.ts", "source")];
+    const graphEdges = [...repoEdges, edge("src/entry.ts", "src/entryDep.ts", "imports")];
+
+    const ids = topDeadModules(graphNodes, graphEdges, ctxOf(graphNodes), 10, {
+      view: "public",
+      entryIds: new Set(["src/entry.ts"]),
+    }).map((r) => r.nodeId);
+
+    expect(ids).not.toContain("src/entry.ts");
+    expect(ids).not.toContain("src/entryDep.ts");
   });
 });

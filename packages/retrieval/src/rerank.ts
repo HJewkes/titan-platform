@@ -1,3 +1,5 @@
+import { loadTransformersPipeline } from "@titan-design/embed";
+
 /** Scores query/candidate pairs; higher is more relevant. Cross-encoders live here. */
 export interface Reranker {
   readonly model: string;
@@ -32,17 +34,15 @@ export interface CrossEncoderOptions {
 
 const MISSING = "@huggingface/transformers is not installed; add it as a dependency or supply your own Reranker";
 
+function isClassifier(value: unknown): value is Classifier {
+  return typeof value === "function";
+}
+
 async function defaultLoadClassifier(model: string): Promise<Classifier> {
-  const name = "@huggingface/transformers";
-  let mod: { pipeline?: unknown };
-  try {
-    mod = (await import(name)) as { pipeline?: unknown };
-  } catch (err) {
-    throw new Error(MISSING, { cause: err });
-  }
-  if (typeof mod.pipeline !== "function") throw new Error(MISSING);
-  const pipeline = mod.pipeline as (task: string, model: string, options: { dtype: string }) => Promise<Classifier>;
-  return pipeline("text-classification", model, { dtype: "q8" });
+  const pipeline = await loadTransformersPipeline(MISSING);
+  const classifier: unknown = await pipeline("text-classification", model, { dtype: "q8" });
+  if (!isClassifier(classifier)) throw new Error("@huggingface/transformers pipeline did not return a classifier function");
+  return classifier;
 }
 
 /** In-process cross-encoder (default `Xenova/ms-marco-MiniLM-L-6-v2`), loaded on first use. */

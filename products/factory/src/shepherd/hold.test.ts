@@ -2,19 +2,22 @@ import { fakeGitHub, fakeSha, githubPort, type FakeGitHub, type GitHubPort } fro
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { SourceTextLocator } from "@titan-design/session-read";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import type { StepRoute } from "@titan-design/workflow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seatTranscript, type SeatTranscript } from "../test-support/seat-transcript.js";
 import { holdSlotsMigration } from "./store-migrations.js";
-import { shepherdEventMigration } from "./events.js";
+import { gateCancelKindMigration, mergeWaitKindMigration, orderEventKindsMigration, orderWaitKindMigration, reclassMarkMigration, shepherdEventMigration } from "./events.js";
 import type { CarryResult } from "./tree-carry.js";
 import { MergeHeldError, heldCheck, holdSatisfier, holdingPort, openHeadRead, waitWhileHeld } from "./hold.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
 import type { ReviewerAgent, ReviewerMessage } from "@titan-design/review-panel";
 import { transcriptReviewerReader } from "./reviewer-reader.js";
 import { ShepherdStore, holdReviewerMigration, holdSatisfiedMigration, lineageMigration, shepherdMigration, sliceMigration } from "./store.js";
+import { partialFake } from "@titan-design/test-kit";
+import { fakeLocator } from "../test-support/fakes.js";
+import type { RoutedStepInput } from "@titan-design/workflow";
+import { readPath } from "../narrow.js";
 
 const REPO = "octo/demo";
 const H1 = fakeSha("head-1");
@@ -58,7 +61,7 @@ function rig(kind?: string): Rig {
 
 function say(r: Rig, text: string, from: ReviewerAgent = agent(REVIEWER)): void {
   const writtenAt = r.messages.length + 1;
-  r.messages.push({ agentId: from.agentId, sessionId: from.sessionId, writtenAt, text, locator: { sourceId: `line-${writtenAt}` } as unknown as SourceTextLocator });
+  r.messages.push({ agentId: from.agentId, sessionId: from.sessionId, writtenAt, text, locator: fakeLocator({ sourceId: `line-${writtenAt}` }) });
 }
 
 const satisfier = (r: Rig) => holdSatisfier({ store: () => r.store, roster: async () => r.roster, reader: { read: async () => r.messages } });
@@ -177,6 +180,18 @@ describe("a hold that names a reviewer", () => {
     expect(r.store.byRun("run-1")?.holdSatisfied).toBeNull();
   });
 
+  it("refuses a reviewer whose spawning seat's retired first generation the implementer spawned, which only the lineage holds", async () => {
+    const r = rig();
+    const retiredFirst = agent("coord", { agentId: "agent-coord-1", spawnedBy: "impl-a" });
+    const lineage = async () => ({ rows: [...r.roster, retiredFirst], complete: true });
+    say(r, verdictAt(H1));
+
+    const held = heldCheck(r.port, () => r.store, undefined, holdSatisfier({ store: () => r.store, roster: async () => r.roster, lineage, reader: { read: async () => r.messages } }));
+
+    expect(await held(REPO, r.pr, H1)).toBeDefined();
+    expect(r.store.byRun("run-1")?.holdSatisfied).toBeNull();
+  });
+
   it("refuses a reviewer whose agent id the run recorded as an author", async () => {
     const r = rig();
     r.store.recordAuthor("run-1", { agentId: `agent-${REVIEWER}`, name: "impl-a-s1", role: "successor", predecessor: "impl-a" });
@@ -218,9 +233,9 @@ describe("a hold that names a reviewer", () => {
     const r = rig();
     let ran = false;
     const route = { match: "merge", runner: { run: async () => ((ran = true), { ok: true as const, output: "{}" }) } };
-    const waiting = waitWhileHeld(route as never, heldCheck(r.port, () => r.store, undefined, satisfier(r)), { sleep: async () => say(r, verdictAt(H1)), now: () => 0 }, openHeadRead(r.port));
+    const waiting = waitWhileHeld(partialFake<StepRoute>(route), heldCheck(r.port, () => r.store, undefined, satisfier(r)), { sleep: async () => say(r, verdictAt(H1)), now: () => 0 }, openHeadRead(r.port));
 
-    const result = await (waiting.runner.run as (i: unknown) => Promise<{ ok: boolean; output?: string }>)({ prompt: JSON.stringify({ repo: REPO, pr: r.pr, sha: H1 }), signal: new AbortController().signal, stepId: "merge", attempt: 0 });
+    const result = await waiting.runner.run(partialFake<RoutedStepInput>({ prompt: JSON.stringify({ repo: REPO, pr: r.pr, sha: H1 }), signal: new AbortController().signal, stepId: "merge", attempt: 0 }));
 
     expect(result.ok).toBe(true);
     expect(ran).toBe(false);
@@ -348,7 +363,7 @@ describe("a satisfied hold across an update of the reviewed head", () => {
   it("reads every session under the reviewer's name for a FIX_FIRST", async () => {
     const { r, satisfy } = await updated("correctness", EQUAL);
     const older = agent(REVIEWER, { agentId: "agent-older", sessionId: "session-older" });
-    r.roster.splice(r.roster.findIndex((a) => a.name === REVIEWER), 1, older, agent(REVIEWER));
+    r.roster.splice(r.roster.findIndex((a) => a.name === REVIEWER), 1, agent(REVIEWER), older);
     r.messages.length = 0;
     say(r, verdictAt(H1));
     r.messages.push({ ...r.messages[0]!, agentId: older.agentId, sessionId: older.sessionId, writtenAt: 9, text: verdictAt(H2, "FIX_FIRST") });
@@ -381,7 +396,6 @@ describe("a run held at registration whose seat sends the reviewed head back", (
     return r;
   }
 
-  type Run = (input: unknown) => Promise<{ ok: boolean; output?: string; error?: string }>;
   const MAX_POLLS = 5;
 
   /** The step's sleep runs `onPoll` and gives up after MAX_POLLS by aborting, so a wait that never ends fails the test instead of hanging it. */
@@ -394,13 +408,13 @@ describe("a run held at registration whose seat sends the reviewed head back", (
       onPoll(probe.polls);
     };
     const route = { match: "merge", runner: { run: async () => ((probe.ran = true), { ok: true as const, output: "{}" }) } };
-    const waiting = waitWhileHeld(route as never, heldCheck(r.port, () => r.store, undefined, satisfier(r)), { sleep, now: () => 0 }, openHeadRead(r.port));
-    const run = (sha: string) => (waiting.runner.run as Run)({ prompt: JSON.stringify({ repo: REPO, pr: r.pr, sha }), signal: control.signal, stepId: "merge:0", attempt: 0 });
+    const waiting = waitWhileHeld(partialFake<StepRoute>(route), heldCheck(r.port, () => r.store, undefined, satisfier(r)), { sleep, now: () => 0 }, openHeadRead(r.port));
+    const run = (sha: string) => waiting.runner.run(partialFake<RoutedStepInput>({ prompt: JSON.stringify({ repo: REPO, pr: r.pr, sha }), signal: control.signal, stepId: "merge:0", attempt: 0 }));
     return { probe, run };
   }
 
   /** The step gave up still waiting: it neither merged nor answered. */
-  function stillWaiting(r: Rig, step: ReturnType<typeof mergeStep>, result: Awaited<ReturnType<Run>>): void {
+  function stillWaiting(r: Rig, step: ReturnType<typeof mergeStep>, result: Awaited<ReturnType<ReturnType<typeof mergeStep>["run"]>>): void {
     expect(result.ok).toBe(false);
     expect(step.probe).toMatchObject({ ran: false, polls: MAX_POLLS + 1 });
     expect(r.fake.pr(r.pr).merged).toBe(false);
@@ -436,7 +450,7 @@ describe("a run held at registration whose seat sends the reviewed head back", (
 
     expect(result).toMatchObject({ ok: true });
     expect(step.probe).toMatchObject({ ran: false, polls: 1 });
-    expect(JSON.parse(result.output!).result).toEqual(AFTER_HOLD);
+    expect(JSON.parse(String(readPath(result, "output"))).result).toEqual(AFTER_HOLD);
     expect(r.fake.pr(r.pr).merged).toBe(false);
   });
 
@@ -448,7 +462,7 @@ describe("a run held at registration whose seat sends the reviewed head back", (
 
     expect(result).toMatchObject({ ok: true });
     expect(step.probe).toMatchObject({ ran: false, polls: 1 });
-    expect(JSON.parse(result.output!).result).toEqual(AFTER_HOLD);
+    expect(JSON.parse(String(readPath(result, "output"))).result).toEqual(AFTER_HOLD);
     expect(r.fake.pr(r.pr).merged).toBe(false);
     expect(r.store.byRun("run-1")).toMatchObject({ held: true, holdReason: "g10-review: +415/-0 diff over 400" });
   });
@@ -492,7 +506,7 @@ describe("a run held at registration whose seat sends the reviewed head back", (
 
     expect(result).toMatchObject({ ok: true });
     expect(step.probe.ran).toBe(false);
-    expect(JSON.parse(result.output!).result).toEqual(AFTER_HOLD);
+    expect(JSON.parse(String(readPath(result, "output"))).result).toEqual(AFTER_HOLD);
   });
 });
 
@@ -617,5 +631,61 @@ describe("a hold whose named reviewer is read from its real transcript", () => {
     expect(r.store.byRun("run-1")?.holdSatisfied?.head).toBe(H1);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("roster could not be read"));
     log.mockRestore();
+  });
+});
+
+describe("a merge step waiting on a hold", () => {
+  it("names each new reason it waits on once on the console, then ends the wait on release without merging", async () => {
+    const reasons = ["the Version Packages PR #1 is ready and lands first", "the Version Packages PR #1 is ready and lands first", "the repo is frozen", undefined];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let ran = false;
+    const route = partialFake<StepRoute>({ match: "merge", runner: { run: async () => ((ran = true), { ok: true as const, output: "{}" }) } });
+    const waiting = waitWhileHeld(route, async () => reasons.shift(), { sleep: async () => undefined, now: () => 0 }, async () => H1);
+
+    await waiting.runner.run(partialFake<RoutedStepInput>({ prompt: JSON.stringify({ repo: REPO, pr: 7, sha: H1 }), signal: new AbortController().signal, stepId: "merge", attempt: 0 }));
+
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      `shepherd: the merge of ${REPO}#7 waits: the Version Packages PR #1 is ready and lands first`,
+      `shepherd: the merge of ${REPO}#7 waits: the repo is frozen`,
+    ]);
+    expect(ran).toBe(false);
+    warn.mockRestore();
+  });
+
+  it("records each changed reason as a merge-wait timeline row, once per change", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const db = openDatabase(":memory:");
+    runMigrations(db, [shepherdMigration(4), lineageMigration(5), sliceMigration(8), holdReviewerMigration(9), holdSatisfiedMigration(11), shepherdEventMigration(16), holdSlotsMigration(19), reclassMarkMigration(25), gateCancelKindMigration(39), orderEventKindsMigration(44), orderWaitKindMigration(45), mergeWaitKindMigration(53)]);
+    const store = new ShepherdStore(db, () => 0);
+    store.register({ repo: REPO, pr: 7, runId: "run-7", task: "demo/7", implementer: "impl-a", policy: OWNER_GATE_POLICY });
+    const reasons = ["the repo is frozen", "the repo is frozen", "the Version Packages PR #1 is ready and lands first", undefined];
+    const route = partialFake<StepRoute>({ match: "merge", runner: { run: async () => ({ ok: true as const, output: "{}" }) } });
+    const noteWait = (_repo: string, _pr: number, reason: string, sha: string | undefined) => store.recordMergeWait("run-7", reason, "2026-01-01T00:00:00.000Z", sha);
+    const waiting = waitWhileHeld(route, async () => reasons.shift(), { sleep: async () => undefined, now: () => 0 }, async () => H1, undefined, undefined, undefined, noteWait);
+
+    await waiting.runner.run(partialFake<RoutedStepInput>({ prompt: JSON.stringify({ repo: REPO, pr: 7, sha: H1 }), signal: new AbortController().signal, stepId: "merge", attempt: 0 }));
+
+    const rows = store.eventsOf("run-7").filter((event) => event.kind === "merge-wait");
+    expect(rows.map(({ reason, headSha }) => ({ reason, headSha }))).toEqual([
+      { reason: "the repo is frozen", headSha: H1 },
+      { reason: "the Version Packages PR #1 is ready and lands first", headSha: H1 },
+    ]);
+  });
+
+  it("carries on to the merge when recording a merge wait throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const reasons = ["the repo is frozen", undefined];
+    let ran = false;
+    const route = partialFake<StepRoute>({ match: "merge", runner: { run: async () => { ran = true; return { ok: true as const, output: "{}" }; } } });
+    const noteWait = () => { throw new Error("SQLITE_BUSY"); };
+    const waiting = waitWhileHeld(route, async () => reasons.shift(), { sleep: async () => undefined, now: () => 0 }, async () => H1, undefined, undefined, undefined, noteWait);
+
+    const result = await waiting.runner.run(partialFake<RoutedStepInput>({ prompt: JSON.stringify({ repo: REPO, pr: 7, sha: H1 }), signal: new AbortController().signal, stepId: "merge", attempt: 0 }));
+
+    expect(result).toMatchObject({ ok: true });
+    expect(JSON.parse(String(readPath(result, "output"))).result).toMatchObject({ skipped: "held" });
+    expect(ran).toBe(false);
+    expect(warn.mock.calls.map(([line]) => line)).toContain(`shepherd: could not record the merge wait of ${REPO}#7: SQLITE_BUSY`);
+    warn.mockRestore();
   });
 });

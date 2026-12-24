@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/queue-mirror",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Projects a local queue of human-actionable items into a Matrix room and folds the owner's verdicts back",
   "type": "module",
   "main": "./dist/index.js",
@@ -45,6 +45,10 @@
   "dependencies": {
     "@titan-design/hitl": "workspace:^",
     "@titan-design/matrix-bus": "workspace:^",
+    "@titan-design/rpc-protocol": "workspace:^",
     "@titan-design/store-sqlite": "workspace:^"
+  },
+  "devDependencies": {
+    "@titan-design/test-kit": "workspace:*"
   }
 }

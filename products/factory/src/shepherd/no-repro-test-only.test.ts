@@ -1,55 +1,55 @@
-import { CONFIG_PATH, formatResultLine, type FixProofResult } from "@titan-design/fix-proof";
-import { fakeGitHub, fakeSha, githubPort, type GitHubPort, type PrFile } from "@titan-design/github";
+import type { GitHubPort } from "@titan-design/github";
 import { describe, expect, it } from "vitest";
 import { proceedsOnNoRepro } from "./no-repro-test-only.js";
-
-const REPO = "o/r";
-const HEAD = fakeSha("head");
-const MERGE_BASE = fakeSha("merge-base");
-const TEST_GLOBS = JSON.stringify({ tests: ["packages/*/src/**/*.test.ts"], carry: [] });
-const CHANGESET: PrFile = { path: ".changeset/quiet-tests.md", status: "added" };
-const TEST: PrFile = { path: "packages/x/src/view.test.ts", status: "modified" };
-const SPEC: PrFile = { path: "packages/x/src/view.test.mutations.json", status: "added" };
-
-/** A PR whose diff the fail-closed classifier can read in full: the merge base, the config at both ends and every changed blob. */
-function scene(files: readonly PrFile[]): GitHubPort {
-  const fake = fakeGitHub();
-  fake.addPr({ headSha: HEAD });
-  fake.prFiles.set(1, [...files]);
-  fake.compares.set(`main...${HEAD}`, { mergeBaseSha: MERGE_BASE, files: [] });
-  for (const ref of [MERGE_BASE, "main"]) fake.files.set(`${ref}:${CONFIG_PATH}`, { content: TEST_GLOBS, blobSha: fakeSha(`${ref}:config`) });
-  for (const file of files) {
-    if (file.status !== "removed") fake.files.set(`${HEAD}:${file.path}`, { content: "blob", blobSha: fakeSha(`head:${file.path}`) });
-    if (file.status !== "added") fake.files.set(`${MERGE_BASE}:${file.path}`, { content: "blob", blobSha: fakeSha(`base:${file.path}`) });
-  }
-  return githubPort(fake.wire);
-}
-
-function vacuousLine(mutants?: FixProofResult["mutants"]): string {
-  const counts: FixProofResult["counts"] = { reproduces: 0, "passes-on-base": 1, "new-api": 0, "fails-on-head": 0, "not-run": 0 };
-  return formatResultLine({ head: HEAD, mergeBase: MERGE_BASE, verdict: "vacuous", counts, notCollected: [], deletedTests: [], configEdited: false, tests: [], truncated: false, ...(mutants && { mutants }) });
-}
-
-const gate = (kind: string) => ({ flag: "on" as const, kind, repo: REPO, pr: 1, head: HEAD });
+import { CHANGESET, SPEC, TEST, gate, scene, vacuousLine } from "./no-repro-test-only.test-helpers.js";
 
 describe("proceedsOnNoRepro on a diff of tests and a changeset", () => {
   it("lets a correctness registration proceed, since its diff makes it test-only for proof", async () => {
-    expect(await proceedsOnNoRepro(scene([TEST, CHANGESET]), gate("correctness"), vacuousLine())).toBe(true);
+    expect((await proceedsOnNoRepro(scene([TEST, CHANGESET]), gate("correctness"), vacuousLine())).proceeds).toBe(true);
   });
 
   it("keeps a security registration gated", async () => {
-    expect(await proceedsOnNoRepro(scene([TEST, CHANGESET]), gate("security"), vacuousLine())).toBe(false);
+    expect((await proceedsOnNoRepro(scene([TEST, CHANGESET]), gate("security"), vacuousLine())).proceeds).toBe(false);
   });
 
   it("keeps a correctness registration gated once the diff also changes source", async () => {
     const files = [TEST, CHANGESET, { path: "packages/x/src/view.ts", status: "modified" } as const];
 
-    expect(await proceedsOnNoRepro(scene(files), gate("correctness"), vacuousLine())).toBe(false);
+    expect((await proceedsOnNoRepro(scene(files), gate("correctness"), vacuousLine())).proceeds).toBe(false);
   });
 
   it("keeps a correctness registration gated when its mutation spec is refused", async () => {
     const refused = vacuousLine({ verdict: "error", results: [], error: "mutants: spec refused" });
 
-    expect(await proceedsOnNoRepro(scene([TEST, SPEC, CHANGESET]), gate("correctness"), refused)).toBe(false);
+    expect((await proceedsOnNoRepro(scene([TEST, SPEC, CHANGESET]), gate("correctness"), refused)).proceeds).toBe(false);
+  });
+
+  describe("when the diff read fails", () => {
+    const failing = (failures: number): GitHubPort => {
+      const port = scene([TEST, CHANGESET]);
+      let left = failures;
+      return { ...port, listPrFiles: async (repo, pr) => (left-- > 0 ? Promise.reject(new Error("synthetic read error")) : port.listPrFiles(repo, pr)) };
+    };
+
+    it("reads the diff once more, so one failed read does not end a test-only review", async () => {
+      expect(await proceedsOnNoRepro(failing(1), gate("test-only"), vacuousLine())).toEqual({ proceeds: true });
+    });
+
+    it("keeps the gate and names the failed read when the diff stays unread", async () => {
+      const decision = await proceedsOnNoRepro(failing(2), gate("test-only"), vacuousLine());
+
+      expect(decision.proceeds).toBe(false);
+      expect(decision.unreadReason).toContain("changed files could not be read");
+    });
+
+    it("keeps a correctness registration's verdict the same when the diff stays unread", async () => {
+      expect((await proceedsOnNoRepro(failing(2), gate("correctness"), vacuousLine())).proceeds).toBe(false);
+    });
+
+    it("records no reason for a diff that read in full as source", async () => {
+      const files = [TEST, { path: "packages/x/src/view.ts", status: "modified" } as const];
+
+      expect(await proceedsOnNoRepro(scene(files), gate("test-only"), vacuousLine())).toEqual({ proceeds: false });
+    });
   });
 });

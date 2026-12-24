@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { calibrateSpeed, encodeWav, type Audio, type TtsProvider } from "@titan-design/speech-tts";
 import type { SpeechBand } from "../beat-schema.js";
-import { ResolvedSchema } from "../resolve-stage.js";
+import { keptBeats, ResolvedSchema } from "../resolve-stage.js";
 import { parseScript } from "../script-load.js";
-import type { ScriptV1 } from "../script-schema.js";
+import { plainWords, type ScriptV1 } from "../script-schema.js";
 import type { ArtifactStore, Provenance } from "./artifacts.js";
 import type { StageOutcome } from "./records.js";
 import { TakeCache, takeKey, type Take } from "./tts-cache.js";
@@ -70,16 +70,21 @@ interface VoicedBeat extends BeatRate {
   wav: Uint8Array;
 }
 
-const spokenWords = (spoken: string): string[] => spoken.split(/\s+/).filter(Boolean);
+// The voice reads the markup; the timed words, word count and captions take only the words a listener hears.
+const spokenWords = (spoken: string): string[] => plainWords(spoken).filter(Boolean);
 
 const tenths = (value: number): number => Math.round(value * 10) / 10;
 
-/** Each beat's band from the resolve stage's beat type, and its rate; a beat the resolver left out stops the stage. */
+/**
+ * Each beat's band from the resolve stage's beat type, and its rate; a beat resolve cut is not voiced, and any other
+ * beat the resolver left out stops the stage.
+ */
 function beatRates(script: ScriptV1, input: TtsStageInput, speech: StageSpeech): Map<string, BeatRate> {
   const sha = input.artifacts.resolved;
   if (sha === undefined) throw new Error(`stage tts needs artifact "resolved", which no earlier stage produced`);
-  const bands = new Map(ResolvedSchema.parse(JSON.parse(input.store.readText(sha))).beats.map((beat) => [beat.id, beat.band]));
-  return new Map(script.beats.map((beat) => {
+  const resolved = ResolvedSchema.parse(JSON.parse(input.store.readText(sha)));
+  const bands = new Map(resolved.beats.map((beat) => [beat.id, beat.band]));
+  return new Map(keptBeats(script.beats, resolved).map((beat) => {
     const band = bands.get(beat.id);
     if (band === undefined) throw new Error(`stage tts: beat ${beat.id} has no band in "resolved"; re-run resolve on this script`);
     return [beat.id, { band, rateWpm: tenths(speech.rates[band] * speech.voice.rate) }];
@@ -113,6 +118,9 @@ interface Voicing {
   padding: Padding;
 }
 
+/** A beat the script holds still, by `heldS` or the held band, as qa reads it. */
+const isHeld = (beat: ScriptV1["beats"][number], rate: BeatRate): boolean => rate.band === "held" || (beat.heldS ?? 0) > 0;
+
 /** Truing reads the calibrated take, so a beat's length is the length of speech at its band's rate. */
 async function voiceBeat(beat: ScriptV1["beats"][number], rate: BeatRate, { voice, engine, cache, padding }: Voicing): Promise<VoicedBeat> {
   const take = await takeFor(beat.spoken, rate.rateWpm, voice, engine, cache);
@@ -120,7 +128,7 @@ async function voiceBeat(beat: ScriptV1["beats"][number], rate: BeatRate, { voic
   const speechS = take.audio.samples.length / take.audio.sampleRate;
   return {
     id: beat.id, ...rate, spoken: beat.spoken, wordCount: script.length, plannedS: beat.plannedS, speechS: Math.round(speechS * 1000) / 1000,
-    durationS: trueDuration(beat.plannedS, speechS, padding), cached: take.cached, speed: take.speed, wpm: take.wpm,
+    durationS: trueDuration(beat.plannedS, speechS, padding, isHeld(beat, rate)), cached: take.cached, speed: take.speed, wpm: take.wpm,
     words: shiftWords(realign(script, take.words), padding.leadS), heard: shiftWords(take.words, padding.leadS), wav: padded(take.audio, padding.leadS),
   };
 }
@@ -168,7 +176,10 @@ export async function runTtsStage(input: TtsStageInput, speech: StageSpeech, dep
   const padding = deps.padding ?? DEFAULT_PADDING;
   const voicing: Voicing = { voice, engine, cache: new TakeCache(deps.takesDir), padding };
   const beats: VoicedBeat[] = [];
-  for (const beat of script.beats) beats.push(await voiceBeat(beat, rates.get(beat.id)!, voicing));
+  for (const beat of script.beats) {
+    const rate = rates.get(beat.id);
+    if (rate) beats.push(await voiceBeat(beat, rate, voicing));
+  }
   const audioDir = mkdtempSync(path.join(tmpdir(), "explainer-tts-"));
   try {
     for (const beat of beats) writeFileSync(path.join(audioDir, `${beat.id}.wav`), beat.wav);

@@ -1,5 +1,4 @@
 import { fakeSha } from "@titan-design/github";
-import type { SourceTextLocator } from "@titan-design/session-read";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +10,10 @@ import { FINDINGS_SEPARATOR, type ReviewerAgent, type ReviewerDispatch, type Rev
 import { BrokerUnavailableError, DispatchError, DispatchTimeoutError } from "@titan-design/agent-dispatch";
 import { ReviewerAskTimedOut, ReviewerBrokerBusy, ReviewerBrokerDown, reviewWait } from "./review-wait.js";
 import { transcriptReviewerReader } from "./reviewer-reader.js";
-import { DamagedTranscriptError, acceptExternalVerdict, awaitExternalVerdict, SEAT_REVIEWER, newestAtHead, seatFixFirst, seatVetoed, unlessSeatFixFirst } from "./external-review.js";
+import { DamagedTranscriptError } from "./seat-evidence.js";
+import { acceptExternalVerdict, awaitExternalVerdict, latestSession, SEAT_REVIEWER, newestAtHead, seatFixFirst, seatVetoed, unlessSeatFixFirst } from "./external-review.js";
+import { readPath } from "../narrow.js";
+import { fakeLocator } from "../test-support/fakes.js";
 
 const REPO = "octo/demo";
 const HEAD = fakeSha("seat-verdict-head");
@@ -19,7 +21,7 @@ const OLD_HEAD = fakeSha("seat-verdict-old-head");
 const target = { repo: REPO, pr: 4, head: HEAD };
 
 const agent = (name: string, session = `session-${name}`): ReviewerAgent => ({ name, agentId: `agent-${name}`, sessionId: session, presence: "exited", spawnedBy: "coord" });
-const locatorIn = (nativeId: string) => ({ source: { conversation: { nativeId } } }) as unknown as SourceTextLocator;
+const locatorIn = (nativeId: string) => fakeLocator({ source: { conversation: { nativeId } } });
 const verdictAt = (verdict: string, head = HEAD) => `Findings.\n\nVerdict: ${verdict}\nPR: ${REPO}#4\nHead: ${head}\n`;
 const said = (who: ReviewerAgent, text: string, writtenAt: number): ReviewerMessage => ({ agentId: who.agentId, sessionId: who.sessionId, writtenAt, text, locator: locatorIn(who.sessionId) });
 
@@ -89,6 +91,33 @@ describe("acceptExternalVerdict", () => {
     expect(plain).not.toHaveProperty("ciPolicy");
   });
 
+  it("an adopted seat reviewer's MERGE carries its Follow-ups items", () => {
+    const block = "Follow-ups:\n- Cache the head lookup | A second lookup at one head reads the cache | medium";
+    const text = `Findings.\n\n${block}\n\nVerdict: MERGE\nPR: ${REPO}#4\nHead: ${HEAD}\n`;
+
+    const accepted = acceptExternalVerdict({ ...target, external: SEAT.name }, SEAT, [said(SEAT, text, 2)]);
+
+    expect(accepted).toMatchObject({ verdict: "MERGE", followUps: [{ title: "Cache the head lookup", doneWhen: "A second lookup at one head reads the cache", severity: "medium" }] });
+  });
+
+  it("an adopted seat reviewer's malformed Follow-ups block carries its warning and the MERGE stands", () => {
+    const text = `Findings.\n\nFollow-ups:\n- Cache the head lookup | medium\n\nVerdict: MERGE\nPR: ${REPO}#4\nHead: ${HEAD}\n`;
+
+    const accepted = acceptExternalVerdict({ ...target, external: SEAT.name }, SEAT, [said(SEAT, text, 2)]);
+
+    expect(accepted).toMatchObject({ kind: "verdict", verdict: "MERGE", followUpsWarning: "bad_item" });
+    expect(accepted).not.toHaveProperty("followUps");
+  });
+
+  it("an external verdict carries its check candidates", () => {
+    const block = "Check-candidates:\n- Swallowed error | lint | A catch that drops the error reads as success";
+    const text = `Findings.\n\n${block}\n\nVerdict: FIX_FIRST\nPR: ${REPO}#4\nHead: ${HEAD}\n`;
+
+    const accepted = acceptExternalVerdict({ ...target, external: SEAT.name }, SEAT, [said(SEAT, text, 2)]);
+
+    expect(accepted).toMatchObject({ kind: "verdict", verdict: "FIX_FIRST", checkCandidates: [{ classKey: "swallowed-error", route: "lint", sketch: "A catch that drops the error reads as success" }] });
+  });
+
   it("is no verdict when a WAIT strictly follows a MERGE at the same head", () => {
     const messages = [said(SEAT, verdictAt("MERGE"), 2), said(SEAT, verdictAt("WAIT"), 3)];
 
@@ -147,8 +176,8 @@ describe("seatFixFirst", () => {
     const result = await seatFixFirst(rosterOf(SEAT), readerOf([said(SEAT, verdictAt("FIX_FIRST"), 5)]), target);
 
     expect(result).toMatchObject({ kind: "verdict", verdict: "FIX_FIRST", head: HEAD, reviewer: { agentId: SEAT.agentId, sessionId: SEAT.sessionId } });
-    expect((result as { text: string }).text).toContain("Seat reviewer seat-c-9-review said FIX_FIRST");
-    expect((result as { text: string }).text).toContain("Findings.");
+    expect(readPath(result, "text")).toContain("Seat reviewer seat-c-9-review said FIX_FIRST");
+    expect(readPath(result, "text")).toContain("Findings.");
   });
 
   it("clears when the same reviewer later writes a MERGE at the same head, in a later session under the same name", async () => {
@@ -325,7 +354,7 @@ describe("seatFixFirst", () => {
     });
 
     it("keeps no home path, URL or token from the error's text in the reason", async () => {
-      const leaky = new DispatchError(`profile at ${os.homedir()}/.agent-chat/x.json via https://db.example.invalid/x ghp_FAKE0000SECRET`);
+      const leaky = new DispatchError(`profile at /home/runner/.agent-chat/x.json via https://db.example.invalid/x ghp_FAKE0000SECRET`);
 
       const check = await seatFixFirst(async () => Promise.reject(leaky), readerOf([]), target);
 
@@ -338,7 +367,9 @@ describe("seatFixFirst", () => {
     const failing: ReviewerReader = { read: async () => Promise.reject(missing) };
     const owner = { implementer: "tc-tp-9-a", branch: "agent-chat/tc-tp-9-a" };
     const task = { ...target, owner, others: [{ implementer: "tc-tp-5-b", branch: "agent-chat/tc-tp-5-b", label: `${REPO}#5` }] };
-    const untied = (name: string, missing: string) => `seat check: the transcript of ${name} could not be read and nothing says whose reviewer it is (no record names a PR; ${missing}): Error`;
+    const NO_WRITE_TIME = "it never ages out, since the roster gives no write time";
+    const untied = (name: string, missing: string, hint = NO_WRITE_TIME) =>
+      `seat check: the transcript of ${name} could not be read and nothing says whose reviewer it is (no record names a PR; ${missing}): Error; run 'agent-chat agent retire ${name}' if it is no PR's reviewer, or ${hint}`;
 
     it("blocks the PR whose implementer the roster names as the reviewer's", async () => {
       const own = agent("tc-tp-9-a-review");
@@ -387,6 +418,59 @@ describe("seatFixFirst", () => {
       const result = await unlessSeatFixFirst(rosterOf(agent("tc-tp-7-c-review")), failing, task, shepherdMerge, vi.fn(), Date.now, seatWait);
 
       expect(result).toEqual({ kind: "none", reason: untied("tc-tp-7-c-review", 'no registration\'s implementer or branch is "tc-tp-7-c"'), seatHeld: shepherdMerge });
+    });
+
+    describe("a stuck reviewer no registration owns, beside two registered PRs", () => {
+      const HOUR_MS = 60 * 60_000;
+      const NOW = Date.UTC(2030, 0, 2, 12);
+      const stuck = (writtenAgoMs: number, presence: ReviewerAgent["presence"] = "exited") => ({ ...agent("tc-tp-7-c-review"), presence, lastWrittenAt: NOW - writtenAgoMs });
+      const pr5 = { ...target, pr: 5, owner: { implementer: "tc-tp-5-b", branch: "agent-chat/tc-tp-5-b" }, others: [{ ...owner, label: `${REPO}#4` }] };
+      const missing = 'no registration\'s implementer or branch is "tc-tp-7-c"';
+      const checkBoth = (rows: readonly ReviewerAgent[], warn = vi.fn()) => Promise.all([task, pr5].map((at) => seatFixFirst(async () => rows, failing, at, warn, () => NOW)));
+
+      it("clears both PRs, warning with the reviewer's name, once it has written nothing for 5h", async () => {
+        const warn = vi.fn();
+
+        expect(await checkBoth([stuck(5 * HOUR_MS)], warn)).toEqual([{ kind: "clear" }, { kind: "clear" }]);
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tc-tp-7-c-review is not the reviewer of ${REPO}#4`));
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tc-tp-7-c-review is not the reviewer of ${REPO}#5`));
+      });
+
+      it("holds both PRs with a retry after 1h, naming the retire command and the age-out time", async () => {
+        const hint = `it ages out at ${new Date(NOW + 3 * HOUR_MS).toISOString()}`;
+
+        const [four, five] = await checkBoth([stuck(HOUR_MS)]);
+
+        expect(four).toEqual({ kind: "none", reason: untied("tc-tp-7-c-review", missing, hint), retry: true });
+        expect(five).toEqual({ kind: "none", reason: untied("tc-tp-7-c-review", missing, hint), retry: true });
+      });
+
+      it("never ages out while any row of the name is not stopped, however old its last write", async () => {
+        const [four] = await checkBoth([stuck(5 * HOUR_MS, "detached"), { ...stuck(9 * HOUR_MS), sessionId: "session-old" }]);
+
+        expect(four).toEqual({ kind: "none", reason: untied("tc-tp-7-c-review", missing, "it never ages out while a row of it is detached"), retry: true });
+      });
+
+      it("ages out a deregistered reviewer by its newest write across rows", async () => {
+        const rows = [stuck(5 * HOUR_MS, "deregistered"), { ...stuck(HOUR_MS), sessionId: "session-new" }];
+
+        const [four] = await checkBoth(rows);
+
+        expect(four).toMatchObject({ kind: "none", retry: true, reason: expect.stringContaining(new Date(NOW + 3 * HOUR_MS).toISOString()) });
+      });
+
+      it("keeps blocking the PR whose implementer the roster ties it to, however old", async () => {
+        const own = { ...agent("tc-tp-9-a-review"), lastWrittenAt: NOW - 9 * HOUR_MS };
+
+        expect(await seatFixFirst(rosterOf(own), failing, task, vi.fn(), () => NOW)).toEqual({ kind: "none", reason: "seat check: the transcript of tc-tp-9-a-review could not be read and the roster ties it to this PR's implementer: Error" });
+      });
+
+      it("keeps a read that may clear blocking with a retry, however old", async () => {
+        const reader: ReviewerReader = { read: async () => Promise.reject(new ReviewerBrokerBusy("busy")) };
+
+        expect(await seatFixFirst(async () => [stuck(9 * HOUR_MS)], reader, task, vi.fn(), () => NOW)).toMatchObject({ kind: "none", retry: true });
+      });
     });
   });
 
@@ -793,7 +877,7 @@ describe("Shepherd's MERGE meeting a seat WAIT", () => {
 
 describe("seat and hold reviewers: the findings a FIX_FIRST hands over", () => {
   const POSTSCRIPT = `A background search timed out. The verdict stands.\n\nVerdict: FIX_FIRST\nPR: ${REPO}#4\nHead: ${HEAD}\n`;
-  const textOf = (result: unknown) => (result as { text: string }).text;
+  const textOf = (result: unknown) => String(readPath(result, "text"));
 
   it("keeps a hold reviewer's findings when a postscript restating the block follows them", () => {
     const result = acceptExternalVerdict({ ...target, external: SEAT.name }, SEAT, [said(SEAT, verdictAt("FIX_FIRST"), 2), said(SEAT, POSTSCRIPT, 3)]);
@@ -809,8 +893,8 @@ describe("seat and hold reviewers: the findings a FIX_FIRST hands over", () => {
 });
 
 describe("G10 disagreement between a seat reviewer and Shepherd", () => {
-  const wiring = (...rows: ReviewerAgent[]) => ({ dispatch: { roster: rosterOf(...rows), spawn: async () => undefined, resume: async () => undefined }, reader: readerOf([]) }) as unknown as Parameters<typeof seatVetoed>[0];
-  const withReader = (messages: ReviewerMessage[], ...rows: ReviewerAgent[]) => ({ ...wiring(...rows)!, reader: readerOf(messages) }) as Parameters<typeof seatVetoed>[0];
+  const wiring = (...rows: ReviewerAgent[]) => partialFake<NonNullable<Parameters<typeof seatVetoed>[0]>>({ dispatch: { roster: rosterOf(...rows), spawn: async () => undefined, resume: async () => undefined }, reader: readerOf([]) });
+  const withReader = (messages: ReviewerMessage[], ...rows: ReviewerAgent[]) => ({ ...wiring(...rows), reader: readerOf(messages) }) as Parameters<typeof seatVetoed>[0];
   const shepherdFixFirst: AwaitVerdictResult = { ...shepherdMerge, verdict: "FIX_FIRST", text: "rename" };
   const ownInput = { ...target, reviewerAgentId: SHEPHERD_RV.agentId, reviewerSessionId: SHEPHERD_RV.sessionId };
   const seatMerge: AwaitVerdictResult = { ...shepherdMerge, locator: locatorIn(SEAT.sessionId), reviewer: { agentId: SEAT.agentId, sessionId: SEAT.sessionId } };
@@ -837,7 +921,7 @@ describe("G10 disagreement between a seat reviewer and Shepherd", () => {
 
   it("ties or unties an unreadable seat reviewer by the PR's registered owner when seatVetoed is given one", async () => {
     const stale = elsewhere(agent("seat-z-1-review"));
-    const unreadable = { ...wiring(stale)!, reader: { read: async () => Promise.reject(new Error("ENOENT")) } } as Parameters<typeof seatVetoed>[0];
+    const unreadable = { ...wiring(stale), reader: { read: async () => Promise.reject(new Error("ENOENT")) } } as Parameters<typeof seatVetoed>[0];
     const ownersOf = vi.fn(() => ({ owner: owned.owner, others: owned.others }));
 
     const registered = await seatVetoed(unreadable, async () => shepherdMerge, Date.now, undefined, ownersOf)(ownInput, new AbortController().signal);
@@ -851,7 +935,7 @@ describe("G10 disagreement between a seat reviewer and Shepherd", () => {
   it("is waited out inside the verdict step when seatVetoed is given the timing", async () => {
     const seat = seatSaying("WAIT", "MERGE");
 
-    const step = seatVetoed({ ...wiring(SEAT)!, reader: seat.reader }, async () => shepherdMerge, Date.now, seat.seatWait.timing);
+    const step = seatVetoed({ ...wiring(SEAT), reader: seat.reader }, async () => shepherdMerge, Date.now, seat.seatWait.timing);
 
     expect(await step(ownInput, new AbortController().signal)).toMatchObject({ kind: "verdict", verdict: "MERGE", reviewer: { agentId: SHEPHERD_RV.agentId } });
     expect(seat.reads()).toBe(2);
@@ -938,6 +1022,34 @@ describe("awaitExternalVerdict over a real transcript", () => {
     const reader = transcriptReviewerReader({ roster: async () => [seat.row], namespace: "host-a" });
 
     expect(await seatFixFirst(rosterOf(seat.row), reader, target)).toMatchObject({ verdict: "FIX_FIRST" });
+  });
+});
+
+describe("latestSession", () => {
+  it("picks the first listed session of a name reused across sessions, as the roster lists newest first", () => {
+    const newest = agent("alpha-reviewer", "session-new");
+    const older = agent("alpha-reviewer", "session-old");
+
+    const row = latestSession("alpha-reviewer", [newest, older]);
+
+    expect(row).toBe(newest);
+  });
+
+  it("skips a row whose session has not started", () => {
+    const started = agent("alpha-reviewer", "session-started");
+    const pending = agent("alpha-reviewer", "");
+
+    const row = latestSession("alpha-reviewer", [pending, started]);
+
+    expect(row).toBe(started);
+  });
+
+  it("ignores rows under another name", () => {
+    const other = agent("beta-reviewer", "session-other");
+
+    const row = latestSession("alpha-reviewer", [other]);
+
+    expect(row).toBeUndefined();
   });
 });
 

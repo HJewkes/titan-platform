@@ -6,9 +6,11 @@ import { onCiFailed, rerunsFirst, type LandPrState } from "../workflows/land-pr.
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
 import type { UnsettledMerge } from "../workflows/land-settle.js";
 import { failureOf } from "./error-class.js";
-import { liveRoute, runSeat, toldDetail, type ExitNoticePorts } from "./exit-notice.js";
-import { awaitNewHead, sentBackGate, type GateRun } from "./gates.js";
+import { liveRoute, runSeat, toldDetail } from "./exit-notice.js";
+import { awaitNewHead, sentBackGate } from "./gates.js";
+import type { GateRun } from "./run-state.js";
 import { ownerSentBackPrompt } from "./owner-send-back.js";
+import type { ExitNoticePorts } from "./ports.js";
 
 /**
  * Only owner approvals open an owner gate: approve-merge under an owner-gate or visual policy, one-way items, and holds
@@ -21,10 +23,11 @@ const SEAT_GATES = ["ci-failed", "sh-sent-back", "stuck-behind"] as const;
 type SeatGate = (typeof SEAT_GATES)[number];
 /**
  * Seat work that is no gate's: a held run's fix round, a red head that only repeats its base's red, which waits on the
- * seat instead of waking a fixer, a mergeability GitHub left unsettled past the wait's bound, or a runaway whose
+ * seat instead of waking a fixer, a mergeability GitHub left unsettled past the wait's bound, a fix-task PR the freeze
+ * holds because no fix PR is marked, or a runaway whose
  * convergence review still said FIX_FIRST, which is the planner's to redesign or split.
  */
-const SEAT_NOTICES = [...SEAT_GATES, "held", "base-red", "merge-unsettled", "review-infra", "seat-held", "conflict", "fix-first-planner", "unreviewed"] as const;
+const SEAT_NOTICES = [...SEAT_GATES, "held", "base-red", "merge-unsettled", "fix-pr-unmarked", "review-infra", "seat-held", "conflict", "fix-first-planner", "unreviewed", "order-expired", "dead-end", "visual-empty"] as const;
 type SeatNotice = (typeof SEAT_NOTICES)[number];
 
 const SEAT_NOTICE_STEP = "sh-seat-notice";
@@ -37,12 +40,20 @@ const NEXT: Record<SeatNotice, string> = {
   "stuck-behind": "Shepherd runs update-branch again now, with no owner gate. If the PR keeps falling behind, land it in a quieter window or close it to end the run.",
   held: "Nothing pushes while the run is held. Push a fix to the PR and Shepherd runs CI and review at the new head while the hold stays; no release is needed. Release the hold to let Shepherd resume the fix round at this head itself, or close the PR to end the run.",
   "merge-unsettled": "Nothing waits on the owner: Shepherd reads mergeability again at this head every few minutes and merges once GitHub settles it. A new head starts the wait over. Push to the PR, or close it to end the run.",
+  "fix-pr-unmarked": "Nothing waits on the owner: Shepherd keeps waiting at this head and merges once the repo thaws or this PR is marked as the episode's fix. Mark it as above, or close it to end the run.",
   "fix-first-planner": `${WAITS} Shepherd wakes no further fixer: the task needs its planner. Redesign or split the task and push to the PR, or close the PR to end the run.`,
   "base-red": "Shepherd woke no fixer and spent no repair: the PR only repeats its base's red. The run waits for the base or the PR's head to move, then reads CI again. Fix the base, push a fix to the PR, or close the PR to end the run.",
   "review-infra": `This is a reviewer infrastructure defect, not a finding about the PR, and nothing waits on the owner. ${WAITS} Next: fix the reviewer account or broker, then push to the PR or register it again to review it on another account.`,
   "seat-held": `Nothing waits on the owner: the seat's hold on Shepherd's MERGE is the seat's to settle. ${WAITS} Next: release or answer the hold, push to the PR, or close it to end the run.`,
   conflict: `Nothing waits on the owner: two fixer attempts left the conflict in place. ${WAITS} Next: resolve the conflict on the PR's branch yourself or with a successor, split the PR, or close it to end the run.`,
   unreviewed: `Nothing waits on the owner: Shepherd asks the owner to merge only a head a reviewer said MERGE at. ${WAITS} Next: check why the reviewers gave no MERGE here, push to the PR, or register it again to review it afresh.`,
+  "dead-end": [
+    "Shepherd asks you, not the owner, at this head: answer its sh-dead-end gate (`titan-factory shepherd waiting` lists it).",
+    "After you resume or start the worker: `titan-factory gate resolve <run> sh-dead-end --json '{\"decision\":\"respawn\",\"headSha\":\"<head>\"}'`.",
+    "To have a planner redesign or split the task: the same with `replan`. To end the run: the same with `abandon`.",
+  ].join(" "),
+  "visual-empty": `Nothing waits on the owner: a visual gate asks only when the pr-visual run rendered something to look at. ${WAITS} Next: read the pr-visual run's log for why it failed or rendered nothing, then push a fix to the PR, or close it to end the run.`,
+  "order-expired": "Nothing waits on the owner, and Shepherd keeps landing the PR as before. An overlapping PR may now merge first and conflict it again. Next: see what keeps it from landing (titan-factory shepherd timeline), or close it to end the run.",
 };
 
 const SeatNoticeInput = z.object({ repo: z.string().min(1), pr: z.number().int().positive(), headSha: z.string().min(1), gate: z.enum(SEAT_NOTICES), why: z.string(), seat: z.string().min(1).optional() });

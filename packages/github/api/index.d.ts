@@ -13,6 +13,24 @@ interface CreateCheckRunRequest {
     externalId: string;
 }
 
+/**
+ * The open PRs, or `notModified` when they are unchanged since the read that answered `etag`. Rows carry no `behind`
+ * and an `unknown` mergeable state, like every list row, and a change to either does not change the ETag.
+ */
+type OpenPrList = {
+    notModified: true;
+} | {
+    notModified: false;
+    prs: PullRequest[];
+    etag: string | null;
+};
+interface OpenPrRequest {
+    head: string;
+    base: string;
+    title: string;
+    body: string;
+}
+
 /** Below this many remaining calls of a resource, every call waits its share of the time left until reset. */
 declare const RATE_FLOOR = 500;
 /** One budget per GitHub login: every wire that shares it paces against the same remaining count. */
@@ -35,6 +53,12 @@ declare function backoffMs(remaining: number | null, resetAtMs: number, floor: n
 /** The default for every `ghCliWire` in this process, because GitHub counts calls per login, not per wire. */
 declare const sharedRateBudget: RateBudget;
 
+/**
+ * How a failed GitHub call's transport gave out, set where the `GhError` is raised. `none` is an answer GitHub meant (a
+ * 4xx, a refusal) or a failure that is not the transport's, a timed-out write included: it may have landed.
+ */
+type GhTransport = "none" | "server-5xx" | "no-connection" | "empty-or-cut-body" | "read-timeout";
+
 interface GhResult {
     code: number;
     stdout: string;
@@ -54,7 +78,15 @@ declare class GhError extends Error {
     readonly args: readonly string[];
     readonly result: GhResult;
     private readonly httpStatus?;
-    constructor(args: readonly string[], result: GhResult, httpStatus?: number | undefined);
+    /** A `rateLimitMarker`, put first so a caller that bounds the text it keeps still has it. */
+    readonly rateLimit: string;
+    /** How the transport gave out, set by whoever raised this; a 5xx status alone already says `server-5xx`. */
+    readonly transport: GhTransport;
+    constructor(args: readonly string[], result: GhResult, httpStatus?: number | undefined,
+    /** A `rateLimitMarker`, put first so a caller that bounds the text it keeps still has it. */
+    rateLimit?: string,
+    /** How the transport gave out, set by whoever raised this; a 5xx status alone already says `server-5xx`. */
+    transport?: GhTransport);
     get status(): number | undefined;
 }
 /** Uses the caller's existing `gh` login; this module never sees a token. */
@@ -87,48 +119,6 @@ interface Rest {
     /** Unconditional, for bodies that are not JSON. Escape sequences pass through: `gh` otherwise refuses a coloured log after a 200. */
     text(path: string): Promise<string>;
     send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, fields?: Fields, input?: string): Promise<T>;
-}
-
-/** One force-push of a PR's head branch: the head it replaced, null once GitHub no longer has that commit, and the new head. */
-interface ForcePush {
-    before: string | null;
-    after: string | null;
-}
-/** What the wire read: the first `FORCE_PUSHES_CAP` pushes, oldest first, and whether more exist past them. */
-interface ForcePushPage {
-    pushes: ForcePush[];
-    more: boolean;
-}
-/** One GraphQL page; the port reads no further. */
-declare const FORCE_PUSHES_CAP = 100;
-/** Named so a caller that reports only an error's class still says the list was cut short. */
-declare class ForcePushesTruncated extends Error {
-    constructor();
-}
-
-/** The list came back shorter than the PR's own count, so a path may be missing. */
-declare class FileListTruncatedError extends Error {
-    readonly expected: number;
-    readonly received: number;
-    constructor(expected: number, received: number);
-}
-
-/**
- * The open PRs, or `notModified` when they are unchanged since the read that answered `etag`. Rows carry no `behind`
- * and an `unknown` mergeable state, like every list row, and a change to either does not change the ETag.
- */
-type OpenPrList = {
-    notModified: true;
-} | {
-    notModified: false;
-    prs: PullRequest[];
-    etag: string | null;
-};
-interface OpenPrRequest {
-    head: string;
-    base: string;
-    title: string;
-    body: string;
 }
 
 /** A branch tip, or `notModified` when it is unchanged since the read that answered `etag`; a missing branch reads as a null `sha`. */
@@ -169,12 +159,98 @@ interface ReviewComment {
     resolved: boolean;
 }
 
+/** One pull request review as GitHub records it. */
+interface PullReview {
+    id: number;
+    /** `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`. */
+    state: string;
+    /** The head the review was given at; null when GitHub no longer has that commit. */
+    commitId: string | null;
+    /** Login of the reviewer; empty for a deleted account. */
+    login: string;
+    /** `User` or `Bot`, so a caller can tell an App's review from a person's. */
+    userType: string;
+    body: string;
+}
+/**
+ * An APPROVE review given at `commitId`. The pin only records the head it was given at: GitHub still counts the approval
+ * after a later push unless branch protection dismisses stale approvals, so a caller that must not vouch for a newer
+ * head dismisses the review itself.
+ */
+interface CreateReviewRequest {
+    commitId: string;
+    body: string;
+}
+
 /**
  * Where `head` stands relative to `base`, as GitHub's compare `status` says: `ahead` means `base` is an ancestor of
  * `head`, `behind` the reverse. `missing` is a 404: GitHub does not have one of the commits, which right after a push
  * can mean it has not caught up yet, so it is not proof the commit never existed.
  */
 type Ancestry = "ahead" | "behind" | "identical" | "diverged" | "missing";
+
+/**
+ * What GitHub's Merges API did with `head`: 201 made a merge commit, 204 found `head` already in the branch, and 409
+ * found a conflict. A conflict is an answer, not an error, because a caller building a batch ejects one member and
+ * goes on; a contained head is no conflict, so it must never eject.
+ */
+type MergeIntoBranchResult = {
+    outcome: "merged";
+    sha: string;
+} | {
+    outcome: "already-contained";
+} | {
+    outcome: "conflict";
+};
+interface MergeIntoBranchRequest {
+    /** The branch the merge commit lands on. */
+    branch: string;
+    /** The commit merged in. */
+    head: string;
+    /** The merge commit's message; absent, GitHub writes its default. */
+    message?: string;
+}
+
+/** One force-push of a PR's head branch: the head it replaced, null once GitHub no longer has that commit, and the new head. */
+interface ForcePush {
+    before: string | null;
+    after: string | null;
+}
+/** What the wire read: the first `FORCE_PUSHES_CAP` pushes, oldest first, and whether more exist past them. */
+interface ForcePushPage {
+    pushes: ForcePush[];
+    more: boolean;
+}
+/** One GraphQL page; the port reads no further. */
+declare const FORCE_PUSHES_CAP = 100;
+/** Named so a caller that reports only an error's class still says the list was cut short. */
+declare class ForcePushesTruncated extends Error {
+    constructor();
+}
+
+/** One GraphQL page each for reviews and commits; `truncated` says a list was cut at it. */
+declare const PR_OUTCOME_CAP = 100;
+interface PrOutcomeReview {
+    /** `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`. */
+    state: string;
+    /** Null for a pending review, which has not been submitted. */
+    submittedAt: string | null;
+}
+/** How a PR ended, or that it has not: the dates a lead-time or review-latency reader needs, in one read. */
+interface PrOutcome {
+    state: "open" | "closed" | "merged";
+    mergedAt: string | null;
+    closedAt: string | null;
+    reviews: PrOutcomeReview[];
+    /** Each commit's committed date, oldest first; null when GitHub reports none. */
+    commitDates: (string | null)[];
+    /** True when the PR has more than `PR_OUTCOME_CAP` reviews or commits, so a list is short. */
+    truncated: boolean;
+}
+/** Named so a caller that reports only an error's class still says GitHub's answer had the wrong shape. */
+declare class PrOutcomeMalformed extends Error {
+    constructor(what: string);
+}
 
 interface Commit {
     sha: string;
@@ -186,6 +262,17 @@ interface Commit {
     /** The full commit message; absent when the wire does not report it. */
     message?: string;
 }
+/**
+ * One move of a branch from GitHub's repository activity list: who pushed `before` to `after`. Unlike a commit's author,
+ * which GitHub derives from an email anyone can write, `actor` is the account that made the push; null when GitHub names none.
+ */
+interface RefActivity {
+    before: string;
+    after: string;
+    ref: string;
+    activityType: string;
+    actor: string | null;
+}
 /** One step of an Actions job, in run order; `conclusion` is null until the step completes. */
 interface JobStep {
     name: string;
@@ -196,11 +283,36 @@ interface CommitStatus {
     context: string;
     /** `success`, `pending`, `failure` or `error`. */
     state: string;
+    /** The link `gh pr checks` prints; absent when the wire does not report it, null when the poster set none. */
+    targetUrl?: string | null;
+    description?: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
 }
 /** A commit on the default branch with its full message, subject line first. */
 interface LoggedCommit {
     sha: string;
     message: string;
+}
+/** One commit a branch holds past its merge base; a login is null when GitHub ties that git identity to no account. */
+interface BranchCommit {
+    sha: string;
+    authorLogin: string | null;
+    committerLogin: string | null;
+    message: string;
+}
+/** A branch's own commits, oldest first, and the paths they change together; check `truncated` before trusting either. */
+interface BranchCommits {
+    mergeBaseSha: string;
+    commits: BranchCommit[];
+    files: string[];
+    /** GitHub caps compare at 300 files and 250 commits without saying so. */
+    truncated: boolean;
+}
+/** A file in a directory listing: its repo path and blob sha, with no content read. */
+interface RepoEntry {
+    path: string;
+    blobSha: string;
 }
 interface RepoFile {
     path: string;
@@ -235,6 +347,10 @@ interface CheckRun {
     status: string;
     conclusion: string | null;
     startedAt: string | null;
+    /** Null until the run completes. */
+    completedAt: string | null;
+    /** The run's `output.title`, which `gh pr checks` prints as a check's description; null when the run set none. */
+    title: string | null;
     /** The commit the run checked; a run at any other sha says nothing about this head. */
     headSha: string;
     /** The GitHub App that posted the run; a required context counts only from an allowed app. */
@@ -248,28 +364,6 @@ interface CheckRun {
 interface CheckRunPr {
     number: number;
     baseRef: string;
-}
-
-/**
- * What GitHub's Merges API did with `head`: 201 made a merge commit, 204 found `head` already in the branch, and 409
- * found a conflict. A conflict is an answer, not an error, because a caller building a batch ejects one member and
- * goes on; a contained head is no conflict, so it must never eject.
- */
-type MergeIntoBranchResult = {
-    outcome: "merged";
-    sha: string;
-} | {
-    outcome: "already-contained";
-} | {
-    outcome: "conflict";
-};
-interface MergeIntoBranchRequest {
-    /** The branch the merge commit lands on. */
-    branch: string;
-    /** The commit merged in. */
-    head: string;
-    /** The merge commit's message; absent, GitHub writes its default. */
-    message?: string;
 }
 
 /** `owner/name`. */
@@ -307,6 +401,8 @@ interface RequiredChecks {
     strict: boolean;
     /** Apps a context is pinned to; a context absent here accepts a check from any app. */
     pins?: Record<string, number[]>;
+    /** Set only when GitHub's free plan refused the rules read, so a caller can tell that answer from a read that found none. */
+    planRefused?: true;
 }
 /** A PR's head as GitHub reports it, so a delete can tell a same-named branch in a fork from its own. */
 interface HeadRef {
@@ -362,6 +458,8 @@ interface GitHubWire {
     deleteRef(repo: RepoSlug, branch: string): Promise<void>;
     getDefaultBranch(repo: RepoSlug): Promise<string>;
     getContent(repo: RepoSlug, path: string, ref: string): Promise<RepoFile | null>;
+    getContentBytes(repo: RepoSlug, path: string, ref: string, maxBytes?: number): Promise<Uint8Array | null>;
+    listDirectory(repo: RepoSlug, path: string, ref: string): Promise<RepoEntry[] | null>;
     putContent(repo: RepoSlug, request: PutFileRequest): Promise<{
         blobSha: string;
     }>;
@@ -388,6 +486,8 @@ interface GitHubWire {
         id: number;
     }>;
     getCommit(repo: RepoSlug, sha: string): Promise<Commit>;
+    /** `GET activity?ref=refs/heads/{branch}`, the first page of 100, newest first. */
+    listRefActivity(repo: RepoSlug, branch: string): Promise<RefActivity[]>;
     /** Null when GitHub has no such commit (HTTP 422 or 404). */
     resolveCommit(repo: RepoSlug, sha: string): Promise<string | null>;
     listCommitStatuses(repo: RepoSlug, sha: string): Promise<CommitStatus[]>;
@@ -419,6 +519,8 @@ interface GitHubWire {
     /** Commits on the default branch committed at or after `since`, newest first, every page. */
     listCommits(repo: RepoSlug, since: string): Promise<LoggedCommit[]>;
     compareFiles(repo: RepoSlug, base: string, head: string): Promise<CompareResult>;
+    /** The compare API's commits and files for `base...head`, every page. */
+    compareCommits(repo: RepoSlug, base: string, head: string): Promise<BranchCommits>;
     /** The compare API's `status` for `base...head`; a 404 answers `missing`. */
     compareAncestry(repo: RepoSlug, base: string, head: string): Promise<Ancestry>;
     getAuthenticatedLogin(): Promise<string>;
@@ -427,8 +529,17 @@ interface GitHubWire {
         id: number;
     }>;
     listReviewComments(repo: RepoSlug, number: number): Promise<ReviewComment[]>;
+    listReviews(repo: RepoSlug, number: number): Promise<PullReview[]>;
+    /** `POST pulls/{n}/reviews` with `event: APPROVE` at `commit_id`, as the GitHub App; the wire refuses when it has no App token. */
+    createReview(repo: RepoSlug, number: number, request: CreateReviewRequest): Promise<{
+        id: number;
+    }>;
+    /** `PUT pulls/{n}/reviews/{id}/dismissals`, as the GitHub App; the wire refuses when it has no App token. */
+    dismissReview(repo: RepoSlug, number: number, reviewId: number, message: string): Promise<void>;
     /** The PR's first `FORCE_PUSHES_CAP` head force-pushes, oldest first, and whether more exist. */
     listForcePushes(repo: RepoSlug, number: number): Promise<ForcePushPage>;
+    /** One GraphQL read of the PR's state, mergedAt, closedAt, reviews' submit times and commits' committed dates. */
+    getPrOutcome(repo: RepoSlug, number: number): Promise<PrOutcome>;
 }
 type SkipReason = "exists" | "unchanged" | "merged" | "closed" | "head-moved" | "base-changed" | "up-to-date" | "in-progress" | "absent" | "default-branch" | "fork-head";
 /** A write either happened now or was skipped because its effect is already in place (or can no longer apply). */
@@ -447,6 +558,12 @@ interface GitHubPort {
     /** Refuses (skips) the default branch and a head that lives in another repo. */
     deleteRef(repo: RepoSlug, head: HeadRef): Promise<WriteResult>;
     getFile(repo: RepoSlug, path: string, ref: string): Promise<RepoFile | null>;
+    /** `getFile` for binary content such as a PNG, through `git/blobs` past 1 MB; over `maxBytes` by reported size throws `BlobTooLargeError` before that read. */
+    fileBytes(repo: RepoSlug, path: string, ref: string, opts?: {
+        maxBytes?: number;
+    }): Promise<Uint8Array | null>;
+    /** The files directly under directory `path` at `ref`, null when nothing is there; a file at `path`, or a listing at GitHub's 1,000-entry cap, throws. */
+    listFiles(repo: RepoSlug, path: string, ref: string): Promise<RepoEntry[] | null>;
     putFile(repo: RepoSlug, request: PutFileRequest): Promise<WriteResult<{
         blobSha: string;
     }>>;
@@ -483,6 +600,8 @@ interface GitHubPort {
         id: number;
     }>;
     getCommit(repo: RepoSlug, sha: string): Promise<Commit>;
+    /** The branch's latest 100 moves, newest first, each with the account that pushed it: an App reads as its `<slug>[bot]` login. A failed read throws. */
+    refActivity(repo: RepoSlug, branch: string): Promise<RefActivity[]>;
     /** Expands an abbreviated sha to the full one GitHub has; null when GitHub has no such commit, so a caller never polls a sha that cannot report. */
     resolveCommit(repo: RepoSlug, sha: string): Promise<string | null>;
     commitStatuses(repo: RepoSlug, sha: string): Promise<CommitStatus[]>;
@@ -522,6 +641,10 @@ interface GitHubPort {
     listDefaultBranchCommits(repo: RepoSlug, since: string): Promise<LoggedCommit[]>;
     /** The merge base of `base` and `head`, and the paths changed since it; check `truncated` before trusting the list. */
     compareFiles(repo: RepoSlug, base: string, head: string): Promise<CompareResult>;
+    /** The commits on `head` past its merge base with `base`, oldest first, with author and committer logins, and the paths they change; needs no PR. */
+    listBranchCommits(repo: RepoSlug, base: string, head: string): Promise<BranchCommits>;
+    /** The login this port writes as: `GitHubPortOptions.login` when set, else the authenticated user, read once. */
+    actorLogin(): Promise<string>;
     /** Whether `head` is ahead of, behind, identical to or diverged from `base`; `missing` when GitHub has not got one of them (HTTP 404). Any other failure throws. */
     compareAncestry(repo: RepoSlug, base: string, head: string): Promise<Ancestry>;
     /**
@@ -533,12 +656,21 @@ interface GitHubPort {
     }>>;
     /** Every inline review comment on the PR, resolved ones included; filter on `resolved`. */
     listReviewComments(repo: RepoSlug, number: number): Promise<ReviewComment[]>;
+    /** Every review on the PR, any author and state; a caller that acts on its own reviews filters on `login` or `userType` and its own marker in `body`. */
+    listReviews(repo: RepoSlug, number: number): Promise<PullReview[]>;
+    /**
+     * Approves the PR at `commitId` under the App identity the wire was configured with, so the approval names the head it
+     * covers. It posts unconditionally: a caller that may replay lists reviews first. A `commitId` that is not a full sha throws `GitHubInputError` before any call.
+     */
+    createReview(repo: RepoSlug, number: number, request: CreateReviewRequest): Promise<{
+        id: number;
+    }>;
+    /** Dismisses review `reviewId` under the App identity; GitHub answers 422 for a review that is not an approval or a change request. An empty message throws `GitHubInputError` before any call. */
+    dismissReview(repo: RepoSlug, number: number, reviewId: number, message: string): Promise<void>;
     /** The PR's head force-pushes, oldest first, each with the head it replaced and the new one. Throws `ForcePushesTruncated` rather than return a short list. */
     listForcePushes(repo: RepoSlug, number: number): Promise<ForcePush[]>;
-}
-/** A write whose precondition no longer holds, such as a blob that changed under an edit. */
-declare class GitHubConflictError extends Error {
-    constructor(message: string);
+    /** How the PR ended, or that it is still open: state, `mergedAt`, `closedAt`, each review's `submittedAt` and each commit's committed date, in one read. A malformed answer throws `PrOutcomeMalformed`; `truncated` is set past 100 reviews or commits. */
+    readPrOutcome(repo: RepoSlug, number: number): Promise<PrOutcome>;
 }
 interface GitHubPortOptions {
     /**
@@ -549,8 +681,21 @@ interface GitHubPortOptions {
     /** Waits between retries of a comment post, a merge or a rerun; tests inject one that does not wait. */
     sleep?: (ms: number) => Promise<void>;
 }
+
 /** Every argument is validated before any wire call, because each one becomes part of a `gh api` path. */
 declare function githubPort(wire: GitHubWire, options?: GitHubPortOptions): GitHubPort;
+
+/** The list came back shorter than the PR's own count, so a path may be missing. */
+declare class FileListTruncatedError extends Error {
+    readonly expected: number;
+    readonly received: number;
+    constructor(expected: number, received: number);
+}
+
+/** A write whose precondition no longer holds, such as a blob that changed under an edit. */
+declare class GitHubConflictError extends Error {
+    constructor(message: string);
+}
 
 /** A write that kept answering a 5xx or an unreadable answer; `status` is the last answer's, so callers still classify it. */
 declare class WriteRetriesExhaustedError extends Error {
@@ -558,6 +703,13 @@ declare class WriteRetriesExhaustedError extends Error {
     readonly last: unknown;
     readonly status: number | undefined;
     constructor(step: string, attempts: number, last: unknown);
+}
+
+/** A file whose reported size is over the caller's `maxBytes`, refused before its blob is downloaded. */
+declare class BlobTooLargeError extends Error {
+    readonly size: number;
+    readonly maxBytes: number;
+    constructor(size: number, maxBytes: number);
 }
 
 /** The branches Shepherd pushes candidate merges to; only the factory may write under it. */
@@ -681,6 +833,11 @@ interface BackstopSnapshot {
 declare function readBackstopSnapshot(api: Rest, request: BackstopRequest): Promise<BackstopSnapshot>;
 
 declare function isPassingConclusion(conclusion: string | null): boolean;
+/**
+ * GitHub sometimes leaves a job's status at `in_progress` after it has a conclusion and a completion time. Both set
+ * means it finished, so waiting on the status alone would never end.
+ */
+declare function isConcluded(run: CheckRun): boolean;
 declare function isPassing(run: CheckRun): boolean;
 declare function isSucceeded(run: CheckRun): boolean;
 /**
@@ -691,6 +848,12 @@ declare function isSucceeded(run: CheckRun): boolean;
  * start order is not transitive and would make the pick depend on the order the API lists runs in.
  */
 declare function latestPerName(runs: readonly CheckRun[]): CheckRun[];
+/**
+ * A newer push cancels the older run of the same check, so that cancel is not a verdict on the head. Only a cancel is
+ * dropped, and only when a newer run of the same name, head sha and app exists: a superseded failure still counts, and
+ * a lone cancel stays red.
+ */
+declare function withoutSupersededCancels(runs: readonly CheckRun[]): CheckRun[];
 
 interface CiVerdictInput {
     /** The base branch's required contexts; an empty list judges every run and status instead. */
@@ -733,7 +896,8 @@ interface CiWaitResult {
 }
 /**
  * Polls until the sha's CI is green or red, or the next poll would pass the deadline. The required contexts
- * are read once. A sha GitHub does not have ends at once, because its status would read pending forever.
+ * are re-read on every poll; a failed read, or one that comes back empty after a list was recorded, keeps the
+ * last list. A sha GitHub does not have ends at once, because its status would read pending forever.
  */
 declare function ciWait(port: GitHubPort, options: CiWaitOptions): Promise<CiWaitResult>;
 
@@ -819,9 +983,108 @@ type CheckFinding = {
 /**
  * Only runs from an allowed app at the head count, as in authority's MRG-AU-RV. Every counted run
  * must be green, superseded or not, and each required context needs a completed run concluding success.
+ * Callers that ignore concurrency cancels pre-filter the runs with `withoutSupersededCancels`.
  * An empty result means the head is green.
  */
 declare function headCheckFindings({ headSha, contexts, runs, requiredApps }: HeadChecksInput): CheckFinding[];
+
+/**
+ * Stands each named commit-status context in as a GitHub Actions check run at `headSha`, for a repo whose CI posts a
+ * status instead of running Actions, so the check-run judges count it like the Actions run it replaces. `success` is a
+ * passed run, `pending` a running one, and any other state a run that concluded red. A context with no status is a
+ * queued run, so it holds the head instead of letting other runs make it green. The run has no start time, because the
+ * newest status only says when it was posted, not when the work it reports began.
+ */
+declare function statusCheckRuns(statuses: readonly CommitStatus[], headSha: string, contexts: readonly string[]): CheckRun[];
+
+/**
+ * I2's diff pin (v9.1 §2.3, Q13). `full` hashes the whole serialisation and is the identity; `core` hashes only each
+ * file's path, mode lines and added and removed lines (or a binary's new blob id), and is read only by exclusion 2.
+ * An ambiguous or missing merge base gives a pin that matches nothing, itself included.
+ */
+type DiffPin = ExactDiffPin | AmbiguousDiffPin;
+interface ExactDiffPin {
+    readonly kind: "exact";
+    readonly head: string;
+    /** The single `merge-base --all` of the head and `main`. */
+    readonly base: string;
+    /** The fresh `main` tip the base was taken from. */
+    readonly main: string;
+    readonly full: string;
+    readonly core: string;
+}
+interface AmbiguousDiffPin {
+    readonly kind: "ambiguous";
+    readonly head: string;
+    readonly main: string;
+    /** Every merge base git reported: none, or more than one. */
+    readonly bases: readonly string[];
+}
+interface DiffSerialisation {
+    readonly full: string;
+    readonly core: string;
+}
+/** The §2.3 serialisation of `git diff` output made by the §2.3 command. */
+declare function serialiseDiff(raw: string): DiffSerialisation;
+declare function diffHashes(raw: string): DiffSerialisation;
+/** Exclusion 2's proof: a conflict-free merge of main reproduces `current.head`'s tree from the reviewed head. */
+type MergeUpProof = {
+    readonly ok: true;
+    readonly mainParent: string;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+/** Checks that `current.head` is a merge of main into `reviewedHead`, verified by `merge-tree --write-tree`. */
+type MergeUpCheck = (reviewedHead: string, current: ExactDiffPin) => Promise<MergeUpProof>;
+type DiffCarry = {
+    readonly carries: true;
+    readonly by: "equal-full";
+} | {
+    readonly carries: true;
+    readonly by: "merge-up";
+    readonly mainParent: string;
+} | {
+    readonly carries: false;
+    readonly reason: string;
+};
+/**
+ * Whether a diff-pinned fact made at `reviewed` holds at `current`: only Q13's two exclusions carry it. Exclusion 2
+ * runs the merge-up check only once core is equal, so a head move that changed the PR's own lines never pays for git.
+ */
+declare function diffCarry(reviewed: DiffPin, current: DiffPin, mergeUp: MergeUpCheck): Promise<DiffCarry>;
+
+/**
+ * No global or system config, and none a parent `git -c` or `GIT_CONFIG_COUNT` injected, so a hostile gitconfig cannot
+ * change the diff, the merge base or the merge. The clone's own config is the factory's, and the §2.3 command pins every
+ * diff option that config could set.
+ */
+declare const HARDENED_GIT_ENV: Readonly<Record<string, string>>;
+/** v9.1 §2.3's command, after `git -C <clone>` and before `<merge-base> <head>`. */
+declare const DIFF_HASH_ARGS: readonly string[];
+interface DiffPinOptions {
+    /** Defaults to `origin`. */
+    remote?: string;
+    /** Defaults to `main`. */
+    branch?: string;
+    /** The fetch's credential (as for `lsRemotePullHead`); it rides over `HARDENED_GIT_ENV` for the fetch alone. */
+    fetchEnv?: Readonly<Record<string, string>>;
+    /** Per git call; defaults to 60 s. */
+    timeoutMs?: number;
+}
+declare class DiffHashError extends Error {
+    constructor(message: string);
+}
+/**
+ * Fetches `main` fresh, takes `merge-base --all` of it and `head`, and hashes the §2.3 diff between them. More than one
+ * base, or none, gives an ambiguous pin. `head` must be a full sha, so no local branch or tag can shadow it.
+ */
+declare function gitDiffPin(exec: GitExec, clone: string, head: string, options?: DiffPinOptions): Promise<DiffPin>;
+/**
+ * Exclusion 2's check in a clone: `current.head` has exactly two parents, the reviewed head and one already in the main
+ * tip the pin was taken from, and a clean `merge-tree --write-tree` of the two reproduces its tree.
+ */
+declare function gitMergeUpCheck(exec: GitExec, clone: string, timeoutMs?: number): MergeUpCheck;
 
 type RateLane = "rest" | "graphql";
 /** GitHub's own count for one lane, as its last answer's `x-ratelimit-*` headers put it. */
@@ -872,7 +1135,11 @@ interface GitHubClient {
 declare class GitHubRequestError extends Error {
     readonly status: number;
     readonly headers: Readonly<Record<string, string>>;
-    constructor(message: string, status: number, headers: Readonly<Record<string, string>>);
+    /** False when no HTTP answer came: Octokit reports a failed connection as a 500 with no response. */
+    readonly answered: boolean;
+    constructor(message: string, status: number, headers: Readonly<Record<string, string>>,
+    /** False when no HTTP answer came: Octokit reports a failed connection as a 500 with no response. */
+    answered?: boolean);
 }
 declare function octokitClient(options?: OctokitClientOptions): GitHubClient;
 /** One client per process, so every service call in it shares one throttle; the token is read on the first request. */
@@ -924,8 +1191,8 @@ interface GhCliOptions {
     /** Most recent conditional GETs whose ETag and body are kept. */
     etagCacheSize?: number;
     /**
-     * Mints the GitHub App installation token that `createCheckRun` posts under. It is called per
-     * check run, so a cached provider should refresh itself; without it `createCheckRun` refuses.
+     * Mints the GitHub App installation token that `createCheckRun`, `createReview` and `dismissReview` write under. It
+     * is called per write, so a cached provider should refresh itself; without it those writes refuse.
      */
     appToken?: () => Promise<string>;
     /** Waits between attempts of a failed read; tests inject one so they do not sleep. */
@@ -939,7 +1206,7 @@ interface OctokitWireOptions {
     client?: GitHubClient;
     /** Most recent conditional GETs whose ETag and body are kept. */
     etagCacheSize?: number;
-    /** Mints the GitHub App installation token `createCheckRun` posts under, per check run; without it `createCheckRun` refuses. */
+    /** Mints the GitHub App installation token `createCheckRun`, `createReview` and `dismissReview` write under, per write; without it those writes refuse. */
     appToken?: () => Promise<string>;
     /** Options for the App identity's own client; its token is always the one `appToken` minted. */
     appClientOptions?: Omit<OctokitClientOptions, "token" | "reauthOn401">;
@@ -975,9 +1242,11 @@ interface FakeEffects {
     updateRef: number;
     merge: number;
     rerunFailedJobs: number;
+    createReview: number;
+    dismissReview: number;
 }
 /** Reads a test can make fail, for a caller that must treat a failed read as transient. */
-type FakeFaultyRead = "getDefaultBranch" | "getBranchRules" | "getClassicRequiredChecks" | "listCheckRuns" | "listCommitStatuses" | "resolveCommit" | "compareAncestry" | "lsRemote";
+type FakeFaultyRead = "getDefaultBranch" | "getBranchRules" | "getClassicRequiredChecks" | "listCheckRuns" | "listCommitStatuses" | "resolveCommit" | "compareAncestry" | "lsRemote" | "listRefActivity";
 interface FakeGitHub {
     wire: GitHubWire;
     /** A `GitExec` for `lsRemotePullHead`: `refs/pull/<n>/head` is the PR's current head, absent for a PR the fake lacks. A `lsRemote` read fault rejects the exec. */
@@ -1010,6 +1279,8 @@ interface FakeGitHub {
     setRuns(sha: string, runs: CheckRun[]): void;
     /** A foreign push: moves the PR head without this run doing it. */
     pushHead(number: number, sha: string): void;
+    /** The tree a clean merge of `baseParent` into `reviewed` has: the tree of the merge commit the fake's update-branch makes. */
+    cleanMergeTree: CleanMergeTree;
     /** When set, update-branch answers HTTP 422 "merge conflict between base and head", as GitHub does when the base cannot merge in. */
     updateBranchConflict?: boolean;
     /** Faults the next update-branch calls throw, one per call; `lands` means the update happened before the answer was lost. */
@@ -1019,6 +1290,16 @@ interface FakeGitHub {
     }[];
     /** Faults the next comment posts throw, one per call; `lands` means the comment was posted before the answer was lost. */
     createCommentFaults?: {
+        error: Error;
+        lands?: boolean;
+    }[];
+    /** Faults the next review posts throw, one per call; `lands` means the review was recorded before the answer was lost. */
+    createReviewFaults?: {
+        error: Error;
+        lands?: boolean;
+    }[];
+    /** Faults the next review dismissals throw, one per call; `lands` means the dismissal happened before the answer was lost. */
+    dismissReviewFaults?: {
         error: Error;
         lands?: boolean;
     }[];
@@ -1042,6 +1323,8 @@ interface FakeGitHub {
     }[];
     /** The synthetic history `compareAncestry` walks by parents; a sha that is no commit, parent, ref tip or PR head answers `missing`. */
     commits: Map<string, Commit>;
+    /** Branch to the moves `listRefActivity` answers, newest first; an unset branch reads as no activity. */
+    refActivity: Map<string, RefActivity[]>;
     /** Sha to its combined status, newest per context. */
     statuses: Map<string, CommitStatus[]>;
     /** Errors the next calls of a read throw, one per call, before it answers. */
@@ -1059,6 +1342,8 @@ interface FakeGitHub {
         content: string;
         blobSha: string;
     }>;
+    /** `ref:path` to a binary file's bytes for `getContentBytes`; a key absent here falls back to `files`, UTF-8 encoded. */
+    bytes: Map<string, Uint8Array>;
     /** The login `createComment` posts as and `getAuthenticatedLogin` answers with. */
     actor: string;
     /** PR number to its changed files. `listPrFiles` returns at most 3,000 of them, like GitHub. */
@@ -1091,24 +1376,34 @@ interface FakeGitHub {
     history: (LoggedCommit & {
         committedAt: string;
     })[];
-    /** `base...head` to the compare inputs; an unset pair compares as no change. Caps of 300 files and 250 commits apply. */
+    /** `base...head` to the compare inputs; an unset pair compares as no change. `renames` maps a new path to its previous one, which is listed too. Caps of 300 files and 250 commits apply; `totalCommits` defaults to the length of `commits`. */
     compares: Map<string, {
         mergeBaseSha: string;
         files: string[];
+        renames?: Record<string, string>;
         totalCommits?: number;
+        commits?: BranchCommit[];
     }>;
     /** PR number to its issue comments, in posting order. */
     comments: Map<number, IssueComment[]>;
     /** PR number to its inline review comments, resolved or not. */
     reviewComments: Map<number, ReviewComment[]>;
+    /** PR number to its reviews, in posting order; `createReview` appends the App's approval and `dismissReview` marks one `DISMISSED` in place. */
+    reviews: Map<number, PullReview[]>;
+    /** The login `createReview` posts as, the App's bot account, distinct from `actor`. */
+    appLogin: string;
     /** PR number to its head force-pushes, oldest first; unset means none. `listForcePushes` reads at most 100, like the GraphQL page. */
     forcePushes: Map<number, ForcePush[]>;
+    /** PR number to what `readPrOutcome` answers; unset reads the PR's own state with no reviews or commit dates, and a PR the fake lacks answers 404. */
+    outcomes: Map<number, PrOutcome>;
 }
 
+/** What the fake throws where GitHub answers an HTTP error; callers branch on `status`. */
 declare class FakeHttpError extends Error {
     readonly status: number;
     constructor(status: number, message: string);
 }
+
 /** A real-shaped commit sha, stable per tag, so tests can name heads. */
 declare function fakeSha(tag: string): string;
 declare function successRun(name: string, id: number, startedAt?: string, conclusion?: string, appId?: number, headSha?: string): CheckRun;
@@ -1137,6 +1432,8 @@ interface SquashMessage {
     readonly subject: string;
     readonly body: string;
 }
+/** Rewrites CI skip tokens and `skip-checks: true` to a form GitHub ignores; code is included, since GitHub reads raw text. */
+declare function defangCiSkip(text: string): string;
 /** Pure: the same input always yields byte-identical output, and re-formatting its own output changes nothing. */
 declare function formatSquashMessage(input: SquashInput): SquashMessage;
 
@@ -1178,6 +1475,20 @@ type GitHubFailure = {
 declare const RATE_LIMIT_PHRASES: readonly RegExp[];
 declare function nextResetAt(now: number, streak: number): number;
 declare function classifyGitHubFailure(input: GitHubFailureInput): GitHubFailure;
+
+/** What a marker hands a caller who sees only an error's text: enough to classify the failure again on its own clock. */
+interface RateLimitFacts {
+    status: number;
+    method: string;
+    headers: Readonly<Record<string, string>>;
+}
+/**
+ * A failed call's answer as a `[gh-rate-limit …]` text marker, or "" when `classifyGitHubFailure` does not call it a
+ * limit. Step errors reach their runner as strings, so the marker is what lets a caller tell a limit from a refusal.
+ */
+declare function rateLimitMarker(status: number | undefined, method: string, headers: ReadonlyMap<string, string>, message: string): string;
+/** The facts of the first marker in `text`, or undefined when it carries none. */
+declare function parseRateLimitMarker(text: string): RateLimitFacts | undefined;
 
 /**
  * Parse the text of a GitHub personal access token file: a classic `ghp_` token or a
@@ -1276,4 +1587,4 @@ declare function memoryPoolStateStore(): PoolStateStore;
 declare function isPoolUnavailable(value: unknown): value is PoolUnavailable;
 declare function githubApiPool<C, A extends PoolAnswer>(options: GithubApiPoolOptions<C, A>): GithubApiPool<C, A>;
 
-export { type Ancestry, type AppCredentials, type ApprovedHeadWalk, type ApprovedHeadWalkInput, BACKSTOP_CAPS, type BackstopCommit, type BackstopDonePr, type BackstopOpenPr, type BackstopRange, type BackstopRequest, type BackstopReview, type BackstopSnapshot, type BackstopTrain, BackstopTruncated, CHECK_CONCLUSIONS, COMPARE_COMMIT_CAP, COMPARE_FILE_CAP, type CallClass, type CheckConclusion, type CheckFinding, type CheckRun, type CheckRunPr, type CiVerdict, type CiVerdictInput, type CiWaitOptions, type CiWaitOutcome, type CiWaitResult, type CleanMergeTree, type Commit, type CommitStatus, type CompareResult, type Cooldown, type CreateCheckRunRequest, DONE_OVERLAP_MS, FAKE_APP_ID, FORCE_PUSHES_CAP, type FakeEffects, type FakeFaultyRead, type FakeGitHub, FakeHttpError, type Fields, FileListTruncatedError, type ForcePush, type ForcePushPage, ForcePushesTruncated, GITHUB_ACTIONS_APP_ID, type GatewayBudget, type GhCliOptions, GhError, type GhExec, type GhExecOptions, type GhResult, type GitExec, type GitHubClient, GitHubConflictError, type GitHubFailure, type GitHubFailureInput, GitHubInputError, type GitHubPort, type GitHubPortOptions, GitHubRequestError, type GitHubWire, type GithubApiPool, type GithubApiPoolOptions, type HeadChecksInput, type HeadRef, type InstallationToken, type IssueComment, type JobStep, type LoggedCommit, LsRemoteError, type LsRemoteOptions, MAX_BASE_MERGES, MUTATION_SPACING_MS, type MergeBlockReason, type MergeBlocker, type MergeIntoBranchRequest, type MergeIntoBranchResult, type MergeMessage, type MergeMethod, type MergeReadiness, type MergeReadinessInput, type OctokitClientOptions, type OctokitWireOptions, type OpenPrList, type OpenPrRequest, POOL_PRIORITY, PROBE_REARM_MS, PR_COMMITS_CAP, PR_FILES_CAP, type PoolAnswer, type PoolClock, type PoolPairState, type PoolPriority, type PoolStateStore, type PoolUnavailable, type PrFile, type ProbeVerdict, type PullRequest, type PutFileRequest, RATE_FLOOR, RATE_LIMIT_PHRASES, type RateBudget, type RateBudgetOptions, type RateLane, type RateLimit, type RateLimitProbeAnswer, type RateWindow, type RefRead, type RepoFile, type RepoSlug, type RequiredChecks, type ResetSource, type Rest, type ReviewComment, type RollupContext, type RulesetList, type SkipReason, type SquashCommit, type SquashInput, type SquashMessage, type SquashSource, TRAIN_PREFIX, type WriteResult, WriteRetriesExhaustedError, appInstallationToken, appInstallationTokenOverHttp, approvedHeadWalk, backoffMs, ciVerdict, ciWait, classifyGitHubFailure, execGh, execGit, fakeGitHub, fakeSha, formatSquashMessage, ghCliWire, githubApiPool, githubPort, graphqlPoints, headCheckFindings, isPassing, isPassingConclusion, isPoolUnavailable, isRepo, isSucceeded, latestPerName, loadRequiredContexts, lsRemoteBranchHead, lsRemotePullHead, memoryPoolStateStore, mergeReadiness, nextResetAt, octokitClient, octokitRest, octokitWire, parseGitHubToken, probeVerdict, probedBucket, rateBudget, readBackstopSnapshot, sharedOctokit, sharedRateBudget, signAppJwt, snapshotRequests, successRun };
+export { type AmbiguousDiffPin, type Ancestry, type AppCredentials, type ApprovedHeadWalk, type ApprovedHeadWalkInput, BACKSTOP_CAPS, type BackstopCommit, type BackstopDonePr, type BackstopOpenPr, type BackstopRange, type BackstopRequest, type BackstopReview, type BackstopSnapshot, type BackstopTrain, BackstopTruncated, BlobTooLargeError, type BranchCommit, type BranchCommits, CHECK_CONCLUSIONS, COMPARE_COMMIT_CAP, COMPARE_FILE_CAP, type CallClass, type CheckConclusion, type CheckFinding, type CheckRun, type CheckRunPr, type CiVerdict, type CiVerdictInput, type CiWaitOptions, type CiWaitOutcome, type CiWaitResult, type CleanMergeTree, type Commit, type CommitStatus, type CompareResult, type Cooldown, type CreateCheckRunRequest, type CreateReviewRequest, DIFF_HASH_ARGS, DONE_OVERLAP_MS, type DiffCarry, DiffHashError, type DiffPin, type DiffPinOptions, type DiffSerialisation, type ExactDiffPin, FAKE_APP_ID, FORCE_PUSHES_CAP, type FakeEffects, type FakeFaultyRead, type FakeGitHub, FakeHttpError, type Fields, FileListTruncatedError, type ForcePush, type ForcePushPage, ForcePushesTruncated, GITHUB_ACTIONS_APP_ID, type GatewayBudget, type GhCliOptions, GhError, type GhExec, type GhExecOptions, type GhResult, type GhTransport, type GitExec, type GitHubClient, GitHubConflictError, type GitHubFailure, type GitHubFailureInput, GitHubInputError, type GitHubPort, type GitHubPortOptions, GitHubRequestError, type GitHubWire, type GithubApiPool, type GithubApiPoolOptions, HARDENED_GIT_ENV, type HeadChecksInput, type HeadRef, type InstallationToken, type IssueComment, type JobStep, type LoggedCommit, LsRemoteError, type LsRemoteOptions, MAX_BASE_MERGES, MUTATION_SPACING_MS, type MergeBlockReason, type MergeBlocker, type MergeIntoBranchRequest, type MergeIntoBranchResult, type MergeMessage, type MergeMethod, type MergeReadiness, type MergeReadinessInput, type MergeUpCheck, type MergeUpProof, type OctokitClientOptions, type OctokitWireOptions, type OpenPrList, type OpenPrRequest, POOL_PRIORITY, PROBE_REARM_MS, PR_COMMITS_CAP, PR_FILES_CAP, PR_OUTCOME_CAP, type PoolAnswer, type PoolClock, type PoolPairState, type PoolPriority, type PoolStateStore, type PoolUnavailable, type PrFile, type PrOutcome, PrOutcomeMalformed, type PrOutcomeReview, type ProbeVerdict, type PullRequest, type PullReview, type PutFileRequest, RATE_FLOOR, RATE_LIMIT_PHRASES, type RateBudget, type RateBudgetOptions, type RateLane, type RateLimit, type RateLimitFacts, type RateLimitProbeAnswer, type RateWindow, type RefRead, type RepoEntry, type RepoFile, type RepoSlug, type RequiredChecks, type ResetSource, type Rest, type ReviewComment, type RollupContext, type RulesetList, type SkipReason, type SquashCommit, type SquashInput, type SquashMessage, type SquashSource, TRAIN_PREFIX, type WriteResult, WriteRetriesExhaustedError, appInstallationToken, appInstallationTokenOverHttp, approvedHeadWalk, backoffMs, ciVerdict, ciWait, classifyGitHubFailure, defangCiSkip, diffCarry, diffHashes, execGh, execGit, fakeGitHub, fakeSha, formatSquashMessage, ghCliWire, gitDiffPin, gitMergeUpCheck, githubApiPool, githubPort, graphqlPoints, headCheckFindings, isConcluded, isPassing, isPassingConclusion, isPoolUnavailable, isRepo, isSucceeded, latestPerName, loadRequiredContexts, lsRemoteBranchHead, lsRemotePullHead, memoryPoolStateStore, mergeReadiness, nextResetAt, octokitClient, octokitRest, octokitWire, parseGitHubToken, parseRateLimitMarker, probeVerdict, probedBucket, rateBudget, rateLimitMarker, readBackstopSnapshot, serialiseDiff, sharedOctokit, sharedRateBudget, signAppJwt, snapshotRequests, statusCheckRuns, successRun, withoutSupersededCancels };

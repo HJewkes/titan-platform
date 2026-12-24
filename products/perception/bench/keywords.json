@@ -1,0 +1,43 @@
+{
+  "$comment": "Wake phrase lists for the kws and text-keyword pipelines. For the text match, list order is match order, so longer phrases come first.",
+  "rows": [
+    {
+      "id": "all-four",
+      "label": "coach and claude, each with and without hey",
+      "phrases": [
+        "hey coach",
+        "hey claude",
+        "coach",
+        "claude"
+      ]
+    },
+    {
+      "id": "claude",
+      "label": "claude",
+      "phrases": [
+        "claude"
+      ]
+    },
+    {
+      "id": "coach",
+      "label": "coach",
+      "phrases": [
+        "coach"
+      ]
+    },
+    {
+      "id": "hey-claude",
+      "label": "hey claude",
+      "phrases": [
+        "hey claude"
+      ]
+    },
+    {
+      "id": "hey-coach",
+      "label": "hey coach (the baseline listener default)",
+      "phrases": [
+        "hey coach"
+      ]
+    }
+  ]
+}

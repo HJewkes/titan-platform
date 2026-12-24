@@ -6,6 +6,7 @@ import { createServer, request, type IncomingMessage, type Server } from "node:h
 import { request as httpsRequest } from "node:https";
 import { isIP, type AddressInfo } from "node:net";
 import path from "node:path";
+import { format } from "node:util";
 import { SESSION_COOKIE } from "@titan-design/daemon";
 import { EXIT, errorEnvelope, successEnvelope } from "@titan-design/registry";
 import { z } from "zod";
@@ -58,7 +59,7 @@ export async function closedPort(): Promise<number> {
   return daemon.port;
 }
 
-export interface FakeBrokerData {
+interface FakeBrokerData {
   token: string;
   sessions: unknown[];
   items: unknown[];
@@ -69,6 +70,8 @@ export interface FakeBrokerData {
 export interface FakeBroker extends FakeDaemon {
   /** Every request as `METHOD url`, so a test can prove a read never wrote. */
   requests: string[];
+  /** The length of each response body, in request order. */
+  responseBytes: number[];
 }
 
 function brokerBody(route: string | undefined, data: FakeBrokerData): unknown {
@@ -81,12 +84,15 @@ function brokerBody(route: string | undefined, data: FakeBrokerData): unknown {
 /** A loopback agent-chat broker: `/api/sessions`, `/api/history` and `/api/queue` behind the token header, 401 without it. */
 export async function startFakeBroker(data: FakeBrokerData): Promise<FakeBroker> {
   const requests: string[] = [];
+  const responseBytes: number[] = [];
   const server = createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     const authorized = req.headers["x-agent-chat-token"] === data.token;
     const body = brokerBody((req.url ?? "").split("?")[0], data);
     res.writeHead(!authorized ? 401 : body ? 200 : 404, { "content-type": "application/json" });
-    res.end(JSON.stringify(authorized && body ? body : { error: "nope" }));
+    const text = JSON.stringify(authorized && body ? body : { error: "nope" });
+    responseBytes.push(text.length);
+    res.end(text);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   // A request abandoned mid-Promise.all leaves a keep-alive socket that would hold close() open.
@@ -94,7 +100,7 @@ export async function startFakeBroker(data: FakeBrokerData): Promise<FakeBroker>
     server.closeAllConnections();
     return closeServer(server);
   };
-  return { port: (server.address() as AddressInfo).port, close, requests };
+  return { port: (server.address() as AddressInfo).port, close, requests, responseBytes };
 }
 
 export interface Reply {
@@ -255,4 +261,34 @@ export async function importStoryRound({ scratch, roundsDir, storybooksDir }: { 
   await writeFile(path.join(source, "storybook", "storybook.json"), JSON.stringify(sidecar));
   await importRound({ source, roundsDir, storybooksDir });
   return buildIdOf(files);
+}
+
+export interface CliRun {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+// Read through a call, so the reset to undefined before the verb runs does not narrow the read after it.
+const exitCodeNow = (): number => Number(process.exitCode ?? 0);
+
+/**
+ * Runs one titan-console verb handler in process and reports it the way the spawned bin would: console.log and
+ * console.error lines become stdout and stderr, and process.exitCode the exit code.
+ */
+export async function runConsoleCli(verb: () => Promise<void>): Promise<CliRun> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const { log, error } = console;
+  const exitCode = process.exitCode;
+  console.log = (...args: unknown[]) => void stdout.push(`${format(...args)}\n`);
+  console.error = (...args: unknown[]) => void stderr.push(`${format(...args)}\n`);
+  process.exitCode = undefined;
+  try {
+    await verb();
+    return { code: exitCodeNow(), stdout: stdout.join(""), stderr: stderr.join("") };
+  } finally {
+    Object.assign(console, { log, error });
+    process.exitCode = exitCode;
+  }
 }

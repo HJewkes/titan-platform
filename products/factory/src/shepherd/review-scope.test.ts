@@ -1,29 +1,21 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { partialFake } from "@titan-design/test-kit";
+import { gitIn, seedRepo, withHistory } from "@titan-design/test-kit/git";
 import type { DispatchOptions, StepResult, WorkflowContext } from "@titan-design/workflow";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { reviewScope, reviewScopeStep, scopeFromDiff, type ReviewScopeResult } from "./review-scope.js";
 
 const REPO = "acme/widgets";
-const TEST_GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Test",
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "Test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-};
 
 let root: string;
 let origin: string;
 let stateDir: string;
 
 function git(...args: string[]): string {
-  return execFileSync("git", ["-C", origin, ...args], { encoding: "utf8", env: TEST_GIT_ENV, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return gitIn(origin)(...args);
 }
 
 function commit(file: string, text: string): string {
@@ -39,9 +31,11 @@ const reviewedA = body(60, "a").replace("a 1\n", "a one\n");
 
 /** A reviewed head on `feature` that changed src/a.ts; main has not moved since the branch point. */
 function reviewed(): string {
-  commit("src/a.ts", body(60, "a"));
-  git("checkout", "-q", "-B", "feature", "HEAD");
-  return commit("src/a.ts", reviewedA);
+  const [, head = ""] = withHistory(origin, [
+    { files: { "src/a.ts": body(60, "a") }, message: "edit src/a.ts" },
+    { branch: "feature", from: "main", files: { "src/a.ts": reviewedA }, message: "edit src/a.ts" },
+  ]);
+  return head;
 }
 
 function mergeMain(file: string, text: string): void {
@@ -52,13 +46,13 @@ function mergeMain(file: string, text: string): void {
 }
 
 const scope = (sinceHead: string, head: string): Promise<ReviewScopeResult> =>
-  reviewScope({ repo: REPO, baseRef: "main", sinceHead, head }, { stateDir, remote: () => origin });
+  reviewScope({ repo: REPO, baseRef: "main", sinceHead, head }, { ports: hostCarryPorts, stateDir, remote: () => origin });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "review-scope-"));
   origin = join(root, "origin");
   stateDir = join(root, "state");
-  execFileSync("git", ["init", "-q", "-b", "main", origin], { env: TEST_GIT_ENV });
+  seedRepo(origin, {});
   git("config", "uploadpack.allowAnySHA1InWant", "true");
 });
 
@@ -149,13 +143,13 @@ describe("reviewScope", { timeout: 30_000 }, () => {
   });
 
   it("reads an unreadable repository as a full review with a fixed-vocabulary reason", async () => {
-    const result = await reviewScope({ repo: REPO, baseRef: "main", sinceHead: "a".repeat(40), head: "b".repeat(40) }, { stateDir, remote: () => join(root, "missing") });
+    const result = await reviewScope({ repo: REPO, baseRef: "main", sinceHead: "a".repeat(40), head: "b".repeat(40) }, { ports: hostCarryPorts, stateDir, remote: () => join(root, "missing") });
 
     expect(result).toEqual({ scoped: false, reason: expect.stringMatching(/^git fetch exited \d+$/) });
   });
 
   it("reads the reviewed head itself as invalid input, never a scope", async () => {
-    const result = await reviewScope({ repo: REPO, baseRef: "main", sinceHead: "a".repeat(40), head: "a".repeat(40) }, { stateDir });
+    const result = await reviewScope({ repo: REPO, baseRef: "main", sinceHead: "a".repeat(40), head: "a".repeat(40) }, { ports: hostCarryPorts, stateDir });
 
     expect(result).toEqual({ scoped: false, reason: expect.stringContaining("sinceHead must differ from head") });
   });

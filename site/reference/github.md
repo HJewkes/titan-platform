@@ -82,8 +82,15 @@ await port.upsertComment("o/r", pr.number, marker, `${marker}\nchecks green`); /
 fake.reviewComments.set(pr.number, [{ id: 1, author: "alice", authorAssociation: "MEMBER", path: "src/a.ts", line: 12, body: "nit", resolved: false }]);
 await port.listReviewComments("o/r", pr.number); // every inline comment, with its author's association and its thread's resolved state
 
+const { id } = await port.createReview("o/r", pr.number, { commitId: pr.headSha, body: `${marker}\napproved at head` }); // as the App
+await port.listReviews("o/r", pr.number);                    // [{ id, state: "APPROVED", commitId: pr.headSha, login: "fake-app[bot]", userType: "Bot", body }]
+await port.dismissReview("o/r", pr.number, id, "a newer head is not reviewed"); // state becomes "DISMISSED"
+
 fake.forcePushes.set(pr.number, [{ before: "<replaced head sha>", after: pr.headSha }]);
 await port.listForcePushes("o/r", pr.number); // [{ before, after }], oldest first; more than 100 throws ForcePushesTruncated
+
+fake.outcomes.set(pr.number, { state: "merged", mergedAt: "2026-03-02T10:00:00Z", closedAt: "2026-03-02T10:00:00Z", reviews: [{ state: "APPROVED", submittedAt: "2026-03-02T09:30:00Z" }], commitDates: ["2026-03-01T08:00:00Z"], truncated: false });
+await port.readPrOutcome("o/r", pr.number); // the same shape back, from one GraphQL call on a real wire
 ```
 
 Squash commit messages come from `formatSquashMessage`, or from the `titan-squash-message`
@@ -103,6 +110,9 @@ const { subject, body } = formatSquashMessage({
 // body: "## Summary\n\nAdds the widget.\n\n## Changes\n\n- **Add the widget core.** Holds no I/O, so tests need no fakes.\n\nRefs: TP-1, #42"
 ```
 
+CI skip tokens such as `[skip ci]` and a `skip-checks: true` trailer are defanged everywhere in
+the output, code included, so a squash never skips main CI; `defangCiSkip` exposes the rewrite.
+
 Waiting on CI for a pushed sha is `ciWait`, or the `titan-gh ci-wait` bin. The verdict itself
 is pure, so a caller with its own loop can call `ciVerdict` directly:
 
@@ -113,6 +123,11 @@ const rules = await loadRequiredContexts(port, "o/r", "main"); // rulesets, else
 const [runs, statuses] = await Promise.all([port.checkRuns("o/r", sha), port.commitStatuses("o/r", sha)]);
 ciVerdict({ rules, runs, statuses }); // { verdict: "red", reasons: ["lint=failure"] }
 ```
+
+For a repo whose CI posts a commit status instead of running Actions, `statusCheckRuns(statuses,
+sha, contexts)` stands each named context in as a GitHub Actions check run, so `headCheckFindings`
+and every judge built on check runs counts it: `success` passes, `pending` is still running, any
+other state is red, and a context with no status is a queued run that holds the head.
 
 ```
 $ titan-gh ci-wait o/r 1a2b3c4 --timeout 600
@@ -181,10 +196,11 @@ and exit 2.
 
 ## What it deliberately does not do
 
-- No `gh pr view`, and no GraphQL but for `listReviewComments`, `listForcePushes` and
-  `readBackstopSnapshot`. Every call is `gh api`; only those post to `graphql`, because GitHub
-  reports a review thread's resolved state and a force-push's replaced head nowhere in REST,
-  and the backstop needs many PRs' rollups in one request.
+- No `gh pr view`, and no GraphQL but for `listReviewComments`, `listForcePushes`,
+  `readPrOutcome` and `readBackstopSnapshot`. Every call is `gh api`; only those post to
+  `graphql`, because GitHub reports a review thread's resolved state and a force-push's replaced
+  head nowhere in REST, `readPrOutcome` takes a PR's close time, review times and commit dates
+  in one request where REST needs three, and the backstop needs many PRs' rollups in one request.
 - No token handling. It runs on the caller's existing `gh` login.
 - No polling, timeouts or retry policy outside `ciWait`. Every other read leaves when to read
   again to the caller. The rate budget only paces calls; it never drops one.
@@ -238,6 +254,10 @@ and exit 2.
 - `listForcePushes` reads one GraphQL page of `FORCE_PUSHES_CAP` (100) head force-pushes and
   throws `ForcePushesTruncated` when GitHub says there are more. Treat that as "cannot decide",
   never as the whole list. `before` is null when GitHub no longer has the replaced commit.
+- `readPrOutcome` reads the first 100 reviews and 100 commits and sets `truncated` when either
+  has more, so a lead-time reader that needs the last commit must check it. `submittedAt` is
+  null for a pending review and a commit date is null when GitHub reports none. An answer of the
+  wrong shape throws `PrOutcomeMalformed`; a PR GitHub cannot resolve throws GraphQL's message.
 - GitHub silently caps compare at 300 files and 250 commits. `compareFiles` sets `truncated`
   when `files` reaches 300 or fewer commits came back than `total_commits`. When `truncated`
   is true, `files` may be missing paths: read `listPrFiles` instead, or treat the result as
@@ -274,6 +294,27 @@ A token split across stdout and stderr is cut from both halves. A wire built
 without `appToken` refuses `createCheckRun`. `fakeGitHub({ appId })` records the run under that
 app id (default `FAKE_APP_ID`), so `latestCheckRuns` returns it; each posted run is also
 appended to `fake.createdCheckRuns` as `{ id, repo, request }`.
+
+### Pull request reviews under a GitHub App
+
+`createReview(repo, pr, { commitId, body })` posts an `APPROVE` review pinned to `commit_id`, so the
+approval names the head it covers. `dismissReview(repo, pr, reviewId, message)` sends `PUT
+pulls/{n}/reviews/{id}/dismissals`. Both are App-scoped writes like `createCheckRun`: they share one
+helper on each wire, so the token rides in the child env of that call (or on the App's own Octokit
+client), errors are redacted the same way, and a wire built without `appToken` refuses before any
+call. An App identity is needed because GitHub refuses an author's approval of their own PR.
+`listReviews(repo, pr)` reads every review, all pages, as the caller's own login, and returns `{ id,
+state, commitId, login, userType, body }`; a caller acting on its own reviews filters on `login` or
+`userType: "Bot"` and a marker in `body`. `createReview` posts unconditionally, so a caller that may
+replay lists first. A `commitId` that is not a full sha, a review id that is not a positive integer
+and an empty dismissal message throw `GitHubInputError` before any call.
+
+On `fakeGitHub()`, `fake.reviews` maps a PR to its reviews. `createReview` appends `{ state:
+"APPROVED", login: fake.appLogin, userType: "Bot" }` (`appLogin` defaults to `fake-app[bot]`), and
+`dismissReview` marks it `DISMISSED` in place. Like GitHub, an unknown review id answers 404 and
+a review that is neither an approval nor a change request answers 422. `createReviewFaults` and
+`dismissReviewFaults` queue one error per call; `lands: true` means the write happened before the
+answer was lost.
 
 ### Ancestry and pull-head reads
 

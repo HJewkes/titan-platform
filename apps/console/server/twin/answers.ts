@@ -3,6 +3,9 @@
 import type { ServedCommands } from "../../src/data/rpc.js";
 import { AR_RUN_FIXTURE, AR_RUN_PRE_S3A, AR_RUN_PRE_S3A_SUMMARY, AR_RUN_SUMMARY } from "./autoresearch.js";
 import { TWIN_NOW } from "./clock.js";
+import { PLAN_ITEMS } from "./plan-ops.js";
+import { TWIN_VIDEO_EDITS, TWIN_VIDEO_PROPS } from "./video-props.js";
+import { listPage, listRow, type TasksArgs } from "../task-list.js";
 
 type Served = ServedCommands;
 export type TwinCommand = keyof Served & string;
@@ -83,9 +86,26 @@ const SESSIONS = [
 
 type InboxItem = Served["inbox.list"]["result"]["items"][number];
 
+type Strip = Extract<Served["gates.strip"]["result"], { status: "ok" }>["strip"];
+
+/** A PR with CI green but a g10 review hold short of its MERGE: the case the strip exists to make visible. */
+function strip(repo: string, pr: number, head: string): Strip {
+  const reason = "g10-review: opus review at head";
+  return {
+    repo, pr, head, phase: "awaiting-merge", pendingGate: "approve-merge",
+    ci: { factory: { verdict: "green", headSha: head, atHead: true }, checks: [{ name: "build", state: "pass" }, { name: "test", state: "pass" }, { name: "preview", state: "fail" }] },
+    verdicts: [{ stepId: "sh-await-verdict:1", reviewer: "relay-reviewer", verdict: "MERGE", headSha: "4d2c9e7a1b3f5d6e8a0c2b4d6f8e0a1c3b5d7f90", atHead: false }],
+    holds: [{ key: "hold:g10-review", holdClass: "g10-review", reason, actor: "shepherd", merges: { present: 0, needed: 1 } }],
+    otherGates: [],
+    unmet: [{ key: "hold:g10-review", label: "held: g10-review (0/1 MERGE) by shepherd" }],
+  };
+}
+
+const TILES_HEAD = "89abcdef0123456789abcdef0123456789abcdef";
+
 function inboxItem(id: string, overrides: Partial<InboxItem> & Pick<InboxItem, "action">): InboxItem {
   return {
-    id, sources: [{ system: "hitl", ref: `run-${id}/approve-merge` }], kind: "approve", door: "one-way", summary: `Summary of ${id}`, context: "", keys: [],
+    id, sources: [{ system: "hitl", ref: `run-${id}/approve-merge` }], kind: "approve", door: "one-way", summary: `Summary of ${id}`, keys: [],
     personal: false, lens: "blocking-merge", unblocks: [], openedAt: at(HOUR), status: "open", section: "blocking", evidence: undefined,
     ...overrides,
   };
@@ -96,10 +116,13 @@ const INBOX_ITEMS = [
     summary: "Merge orbit/relay#12", openedAt: at(2 * HOUR), evidence: "#/shepherd/orbit%2Frelay%2312",
     options: [{ id: "merge", label: "merge" }, { id: "hold", label: "hold" }], recommended: { optionId: "merge", by: "relay-reviewer" },
     action: { kind: "resolve-gate", gateId: "run-12/approve-merge", runId: "run-12", stepId: "approve-merge", repo: "orbit/relay", pr: 12, headSha: HEAD, decision: "merge" },
+    gates: strip("orbit/relay", 12, HEAD),
+    lineage: { known: true, provenSha: HEAD, state: "open", merged: false, mergeSha: null, headSha: HEAD, baseRef: "main", baseSha: "1".repeat(40), behind: 3 },
   }),
   inboxItem("ask-6", { sources: [{ system: "agent-chat", ref: "msg-6" }], kind: "decide", lens: "blocking-agent", summary: "Which port should the depth probe listen on?", openedAt: at(40 * MINUTE), action: { kind: "answer-chat", msgId: "msg-6" } }),
   inboxItem("round-ship", { sources: [{ system: "round", ref: "ship-tile-r1" }], kind: "review", summary: "Ship tile frames", openedAt: at(5 * HOUR), evidence: "#/rounds/ship-tile-r1", action: { kind: "open-round", roundId: "ship-tile-r1" } }),
   inboxItem("task-or-9", { sources: [{ system: "active-work", ref: "orbit-relay/OR-9" }], kind: "decide", lens: "planning", section: "planning", summary: "Plan OR-9", evidence: "#/tasks/OR-9", action: { kind: "open", route: "#/tasks/OR-9" } }),
+  ...PLAN_ITEMS,
 ];
 
 type WatchRow = Served["shepherd.list"]["result"][number];
@@ -140,6 +163,11 @@ const INBOX_NUDGES: Served["inbox.list"]["result"]["nudges"] = [
   },
 ];
 
+/** The default read counts the planning items; the planning read lists them too. */
+const INBOX_VIEW = {
+  planningCount: INBOX_ITEMS.filter((item) => item.section === "planning").length, gaps: [], fyiCount: 3, readAt: new Date(TWIN_NOW).toISOString(), derived: INBOX_DERIVED, nudges: INBOX_NUDGES,
+};
+
 const TIMELINE_ENTRIES = [
   { kind: "step", stepId: "sh-ci", iteration: 1, startedAt: at(3 * HOUR), completedAt: at(3 * HOUR - 10 * MINUTE), signal: null, status: "done" },
   { kind: "verdict", stepId: "sh-review", verdict: "MERGE", headSha: HEAD.slice(0, 16), locator: null, reviewer: "relay-reviewer" },
@@ -168,7 +196,8 @@ The widget kit's layout engine is already covered; its theme tokens are worth a 
 
 const topic = (topic_id: string, priority: string, verdict: string, line: number) => ({ topic_id, tier: "core", title: `Topic ${topic_id}`, verdict, priority, titan_evidence: "", reason: `Why ${topic_id}`, line, extra: {} });
 
-type TaskRow = Served["work.tasks"]["result"]["tasks"][number];
+type TaskRow = Served["work.task"]["result"]["task"];
+type TasksResult = Served["work.tasks"]["result"];
 
 function task(id: string, title: string, overrides: Partial<TaskRow>): TaskRow {
   return {
@@ -181,17 +210,20 @@ function task(id: string, title: string, overrides: Partial<TaskRow>): TaskRow {
 const TASKS = [
   task("OR-12", "Retry a dropped handshake with backoff", { severity: "critical", estimate: 2, tags: ["transport"], stage: "review", stageRule: "open-pr", stageReason: "orbit/relay#12 is open", stageGuessed: false }),
   task("OR-14", "Report queue depth per station", { priority: 2, estimate: 1, stage: "in-progress", stageRule: "live-ref", stageReason: "Branch feat/or-14 is live", stageGuessed: false }),
-  task("OR-9", "Document the routing table format", { priority: 3, severity: "low", updated: "2031-02-20", stage: "blocked", stageRule: "dependency", stageReason: "Waits on OR-12", stageGuessed: false, dep: ["OR-12"] }),
+  task("OR-9", "Document the routing table format", { priority: 3, severity: "low", updated: "2031-02-20", stage: "blocked", stageRule: "dependency", stageReason: "Waits on OR-12", stageGuessed: false, dep: ["OR-12"], owner_steps: [{ kind: "release", note: "Publish the routing table" }] }),
   task("LD-3", "Merge the two battery chapters", { slug: "lantern-docs", severity: "medium", estimate: 3, updated: "2031-03-01" }),
 ];
 
 const EVIDENCE = { repos: ["orbit/relay"], degraded: [] };
 
+/** Cut by the server's own filter and pager, so a twin page reads exactly what the daemon would send for those args. */
+function tasksAnswer(args: TasksArgs): TasksResult {
+  return { fetchedAt: new Date(TWIN_NOW).toISOString(), ...listPage(TASKS.map(listRow), args), evidence: EVIDENCE };
+}
+
 const TASK_DETAIL: Served["work.task"]["result"] = {
   fetchedAt: new Date(TWIN_NOW).toISOString(),
   task: { ...TASKS[0]!, doneWhen: "A dropped handshake retries with capped backoff and a test drops it twice" },
-  mentions: [],
-  artifacts: { branches: [], worktrees: [] },
   refs: [],
   openPrs: [],
   sessions: [],
@@ -271,6 +303,7 @@ const CONFIG_HOSTS: Served["config.hosts"]["result"] = {
 /** The answers for every source the file fixtures do not cover. */
 export const HAND_ANSWERS: readonly TwinCall[] = [
   answer("console.build", {}, { build: { sha: HEAD, builtAt: at(3 * HOUR), dirty: false } }),
+  answer("blockers.banner", {}, { thresholdHours: 12, count: 0, items: [], gaps: [] }),
   answer("upstreams.health", {}, {
     checkedAt: new Date(TWIN_NOW).toISOString(),
     upstreams: [
@@ -287,10 +320,14 @@ export const HAND_ANSWERS: readonly TwinCall[] = [
   answer("sessions.list", { limit: 50 }, { sessions: SESSIONS, nextBefore: null, degraded: null }),
   answer("sessions.list", { agent: "relay-builder", limit: 50 }, { sessions: SESSIONS.slice(0, 1), nextBefore: null, degraded: null }),
   answer("sessions.timeline", { sessionId: "relay-retry" }, { status: "degraded", sessionId: "relay-retry", degraded: { reason: "transcript-missing", detail: "The twin carries no transcript" }, session: SESSIONS[0]! }),
-  answer("work.tasks", {}, { fetchedAt: new Date(TWIN_NOW).toISOString(), tasks: TASKS, evidence: EVIDENCE }),
+  ...[{}, { stage: "blocked" as const }, { initiative: "orbit-relay" }, { ownerOnly: true, limit: 200 }].map((args) => answer("work.tasks", args, tasksAnswer(args))),
   answer("work.task", { id: "OR-12" }, TASK_DETAIL),
-  answer("inbox.list", {}, { items: INBOX_ITEMS, gaps: [], fyiCount: 3, readAt: new Date(TWIN_NOW).toISOString(), derived: INBOX_DERIVED, nudges: INBOX_NUDGES }),
+  answer("work.taskMentions", { id: "OR-12" }, { mentions: [], degraded: null }),
+  answer("work.taskArtifacts", { id: "OR-12", slug: TASK_DETAIL.task.slug }, { branches: [], degraded: [] }),
+  answer("inbox.list", {}, { ...INBOX_VIEW, items: INBOX_ITEMS.filter((item) => item.section !== "planning") }),
+  answer("inbox.list", { planning: true }, { ...INBOX_VIEW, items: INBOX_ITEMS }),
   answer("shepherd.list", { state: "active" }, WATCHED),
+  answer("gates.strip", { repo: "example/tiles", pr: 1 }, { status: "ok", strip: strip("example/tiles", 1, TILES_HEAD) }),
   answer("shepherd.waiting", {}, { owner: [{ gateId: "run-12/approve-merge", stepId: "approve-merge", repo: "orbit/relay", pr: 12, task: "orbit-relay/OR-12", since: at(2 * HOUR), ageHours: 2 }], seat: [] }),
   answer("shepherd.timeline", { repo: "orbit/relay", pr: 12 }, { row: WATCHED[0]!, entries: TIMELINE_ENTRIES }),
   answer("autoresearch.runs", {}, [AR_RUN_SUMMARY, AR_RUN_PRE_S3A_SUMMARY]),
@@ -307,8 +344,11 @@ export const HAND_ANSWERS: readonly TwinCall[] = [
     gaps: [],
     readAt: new Date(TWIN_NOW).toISOString(),
   }),
+  answer("videos.resolve", { subject: new Date(TWIN_NOW).toISOString().slice(0, 10) }, { found: true, id: VIDEO.id }),
   answer("videos.list", {}, { videos: [...FEED_VIDEOS], truncated: false, gaps: [] }),
   answer("videos.notes", { videoId: VIDEO.id }, { video: VIDEO.id, notes: [VIDEO_NOTE], verdict: null, gaps: [] }),
+  answer("videos.props", { videoId: VIDEO.id }, TWIN_VIDEO_PROPS),
+  answer("videos.edits", { videoId: VIDEO.id }, TWIN_VIDEO_EDITS),
   answer("config.surfaces", {}, CONFIG_SURFACES),
   answer("config.drift", {}, CONFIG_DRIFT),
   answer("config.hosts", {}, CONFIG_HOSTS),

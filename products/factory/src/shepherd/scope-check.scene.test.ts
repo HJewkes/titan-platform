@@ -12,18 +12,19 @@ import { openFactoryHost, type FactoryHost } from "../host.js";
 import { REPO } from "../test-support/land.js";
 import { factoryRoutesFor } from "../workflows.js";
 import { sleep } from "../workflows/land.js";
-import type { ExitNoticePorts } from "./exit-notice.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import type { ShepherdPhases } from "./phases.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import type { Presence } from "./presence.js";
 import { reviewPhase } from "./review.js";
 import { DEFAULT_ADVERSARY_PROFILE } from "./review-panel-plan.js";
 import type { ScopedRereviewMode } from "./review-scope-round.js";
-import type { RosterReader } from "./roster.js";
 import type { ScopeCheckMode } from "./scope-check-round.js";
 import { shepherdStoreRef } from "./store.js";
 import type { Git } from "./tree-carry.js";
+import type { ExitNoticePorts, RosterReader } from "./ports.js";
 
 /** Synthetic scene: a held security PR, FIX_FIRST at H1, the seat's fix pushed as H2, then a scoped re-review of H2. */
 const H1 = fakeSha("scope-check-h1");
@@ -43,7 +44,7 @@ afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 const hosts: FactoryHost[] = [];
 afterEach(() => hosts.splice(0).forEach((host) => host.close()));
 
-const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
+const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nAuthority: unchanged\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
 const fixFirstText = (items: string, head: string) => `${items}\n\nDefect class: unnormalised command words.\n\n${block("FIX_FIRST", head)}`;
 
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -114,10 +115,10 @@ async function fixRoundRun(modes: Modes, script: Script) {
   };
   const resumes: string[] = [];
   const { roster, ...reviewers } = scriptedReviewers(script, resumes);
-  const carry = { stateDir: mkdtempSync(join(SCRATCH, "state-")), git: scriptedGit };
+  const carry = { stateDir: mkdtempSync(join(SCRATCH, "state-")) };
   const review = { ...reviewers, roles: ROLES, holdMember: { profile: DEFAULT_ADVERSARY_PROFILE }, twoMergeRelease: "on" as const, carry, ...modes };
   const ref = shepherdStoreRef();
-  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review, exitNotice });
+  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review, exitNotice, gitCache: { ...hostCarryPorts, git: scriptedGit } });
   const wake: ShepherdPhases["wake"] = async () => ({ kind: "unhandled", reason: "the seat runs this held run's fix rounds" });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow({ review: reviewPhase, wake })], routes, gatePollMs: 5 });
   hosts.push(host);
@@ -130,7 +131,7 @@ async function fixRoundRun(modes: Modes, script: Script) {
   const stepIds = () => results().map((result) => result.stepId);
   await vi.waitFor(() => expect(fake.pr(1).merged || stepIds().includes(`sh-review-panel:${H2}`) || resumes.length > 1).toBe(true), { timeout: 10_000 });
   const resultOf = (stepId: string): unknown => results().find((result) => result.stepId === stepId)?.data?.result;
-  return { resultOf, stepIds: stepIds(), resumes, merged: fake.pr(1).merged };
+  return { resultOf, stepIds: stepIds(), resumes, merged: () => fake.pr(1).merged };
 }
 
 const ON = { scopedRereview: "on", scopeCheck: "on" } as const;
@@ -145,7 +146,7 @@ describe("the scope check on a scoped fix round's FIX_FIRST", () => {
     expect(w.resumes).toHaveLength(1);
     expect(w.resumes[0]).toContain(REFUSAL_SENTENCES.scope_untagged);
     expect(w.resultOf(`sh-scope-check:${H2}`)).toMatchObject({ kind: "checked", mode: "on", untagged: 1, repeated: 0 });
-    expect(w.merged).toBe(true);
+    await vi.waitFor(() => expect(w.merged()).toBe(true), { timeout: 10_000 });
   });
 
   it("on: the same item tagged Important: with its Class: gets no correction", async () => {

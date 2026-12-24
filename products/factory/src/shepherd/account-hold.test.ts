@@ -1,4 +1,5 @@
 import { fakeGitHub, fakeSha, githubPort } from "@titan-design/github";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { openDatabase, runMigrations, type Db } from "@titan-design/store-sqlite";
 import { describe, expect, it } from "vitest";
 import { holdSlotsMigration, parkSettledMigration } from "./store-migrations.js";
@@ -9,6 +10,7 @@ import type { ShepherdDeps } from "./phases.js";
 import { shepherdEventMigration } from "./events.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
 import { ShepherdStore, holdReviewerMigration, holdSatisfiedMigration, lineageMigration, shepherdMigration, sliceMigration, type ShepherdStoreRef } from "./store.js";
+import { mergeBaseExceptionMigration } from "./merge-base-exception.js";
 
 const REPO = "octo/demo";
 const HEAD = fakeSha("account-hold-head");
@@ -19,7 +21,7 @@ const HELD = `account-exhausted: ${ACCOUNT} until 2026-10-11T00:00:00.000Z; TP-1
 
 function migrated(): Db {
   const db = openDatabase(":memory:");
-  runMigrations(db, [shepherdMigration(4), lineageMigration(5), sliceMigration(8), holdReviewerMigration(9), holdSatisfiedMigration(11), shepherdEventMigration(16), holdSlotsMigration(19), accountLimitMigration(17), parkSettledMigration(21)]);
+  runMigrations(db, [shepherdMigration(4), lineageMigration(5), sliceMigration(8), holdReviewerMigration(9), holdSatisfiedMigration(11), shepherdEventMigration(16), holdSlotsMigration(19), accountLimitMigration(17), parkSettledMigration(21), mergeBaseExceptionMigration(42)]);
   return db;
 }
 
@@ -32,7 +34,7 @@ function scene(options: { alert?: (text: string) => Promise<void>; dirs?: string
   const fake = fakeGitHub({ repo: REPO });
   fake.addPr({ headSha: HEAD });
   const limits: AccountLimitStoreRef = { get: () => new AccountLimitStore(db, () => clock.now), bind: () => () => undefined };
-  const deps: ShepherdDeps = { port: githubPort(fake.wire), store: ref, accountLimits: limits, now: () => clock.now, sleep: async (ms: number) => void (clock.now += ms), pollMs: 60_000, agentChatBin: "agent-chat" };
+  const deps: ShepherdDeps = { gitCache: hostCarryPorts, port: githubPort(fake.wire), store: ref, accountLimits: limits, now: () => clock.now, sleep: async (ms: number) => void (clock.now += ms), pollMs: 60_000, agentChatBin: "agent-chat" };
   const alerts: string[] = [];
   const accounts: AccountsView = { dirs: options.dirs ?? [ACCOUNT], alert: options.alert ?? (async (_repo, text) => void alerts.push(text)) };
   const routes = accountRoutes(deps, accounts);

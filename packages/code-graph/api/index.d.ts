@@ -1,11 +1,13 @@
-import { N as NodeKind, G as GraphNode, a as GraphEdge, b as GraphMetric, I as IdAlias, F as FileFingerprint, S as SnapshotRow, c as GraphFragment, d as NodeRole, E as EdgeKind, e as IdAliasReason, T as TestSourceLink, f as NodeMetrics, B as BlastRadiusEntry, R as ReferenceEdgeLite, g as SymbolConsumers, h as SymbolCouplingOptions, i as SymbolCouplingPair, C as CheckRule, j as CheckResult, k as CheckViolation, l as Severity, V as ViolationBuckets } from './browser.js';
+import { N as NodeKind, G as GraphNode, a as GraphEdge, b as GraphMetric, I as IdAlias, F as FileFingerprint, S as SnapshotRow, c as GraphFragment, d as NodeRole, e as IdAliasReason, T as TestSourceLink, f as Severity, C as CheckResult, E as EdgeKind, g as NodeMetrics, B as BlastRadiusEntry, R as ReferenceEdgeLite, h as SymbolConsumers, i as SymbolCouplingOptions, j as SymbolCouplingPair, k as CheckRule, l as CheckViolation, V as ViolationBuckets } from './browser.js';
 export { A as ArchEdge, m as ArchPackage, n as ArchResult, o as ArchSubNode, p as BucketableViolation, q as BusFactorChange, r as BusFactorRow, s as CallGraphMetrics, t as CallableComplexity, u as CentralRow, v as CheckRulesFile, w as ComplexityDistribution, x as ComplexityRollup, y as ComputeArchInput, z as ComputeDriftInput, D as CouplingClass, H as CouplingDelta, J as CouplingRow, K as CycleKind, L as DEFAULT_HEALTH_WEIGHTS, M as DEFAULT_MAX_PACKAGE_SIZE, O as DeadModuleConsumer, P as DeadModuleRow, Q as DeadModuleView, U as DeadModulesOptions, W as EXTERNAL_BUCKET, X as EXTREME_CC, Y as ExcessChange, Z as ForbidImportRule, _ as GraphReportResult, $ as GrowthRiskRow, a0 as HIGH_CC, a1 as HealthComponent, a2 as HealthComponentKey, a3 as HealthInput, a4 as HealthWeights, a5 as HotExport, a6 as HotspotDelta, a7 as HotspotRow, a8 as ImportCyclicMass, a9 as LayeredDepsRule, aa as LinkMethod, ab as LinkTestsOptions, ac as MetricMaxRule, ad as MetricMinRule, ae as MetricOutlierRule, af as MetricProductMaxRule, ag as NODE_KINDS, ah as NODE_ROLES, ai as NewHotspot, aj as NoImportCyclesRule, ak as NoInternalOnlyBarrelsRule, al as PackageComplexityRow, am as PackageDependencyRow, an as PackageFlag, ao as PackageLayer, ap as PackageRoot, aq as PackageStats, ar as PairCoupling, as as PairFlag, at as PartitionQualityInput, au as PartitionQualityResult, av as PenaltyWeight, aw as QualitySection, ax as ReportContext, ay as ReportContextInput, az as ReportDrift, aA as SnapshotContext, aB as SymbolConsumerGroup, aC as SymbolConsumerRow, aD as SymbolCouplingPayload, aE as SymbolCouplingRow, aF as SymbolUtil, aG as TestCoverageRow, aH as UnchangedViolation, aI as UntestedRiskRow, aJ as UnusedExportRow, aK as ViolationIdentity, aL as WeightedLink, aM as aggregateEdges, aN as bucketFilesByPackage, aO as bucketViolations, aP as buildBlastRadius, aQ as buildCentralFiles, aR as buildHotExports, aS as buildNodeMetrics, aT as buildReportContext, aU as buildSymbolCouplingPayload, aV as busFactorOf, aW as callGraphMetrics, aX as classifyCoupling, aY as collectNodeMetrics, aZ as collectSymbolUtil, a_ as compareExcess, a$ as complexityDistribution, b0 as computeArch, b1 as computeHealth, b2 as computePartitionQuality, b3 as computeReportDrift, b4 as computeSymbolConsumers, b5 as computeSymbolCoupling, b6 as dependencyGraphMetrics, b7 as filteredFileIds, b8 as groupTestsBySource, b9 as hotspotScoreOf, ba as importCyclicMass, bb as invertBuckets, bc as keepNode, bd as linkTestsToSources, be as lookupMetric, bf as packagesReferencedByEdges, bg as pairKey, bh as publicApiFiles, bi as qualitySection, bj as rebasedViolationKey, bk as referencedNodes, bl as summarizeComplexity, bm as testCoverageCountMetrics, bn as toSortedEdges, bo as topBusFactorRisks, bp as topCentralFiles, bq as topDeadModules, br as topGrowthRisks, bs as topHotspots, bt as topTestCoverageRisks, bu as topUntestedRisks, bv as topUnusedExports, bw as violationExcess, bx as violationKey } from './browser.js';
-import { Db, Migration } from '@titan-design/store-sqlite';
+import { Db, Migration, CacheModelRows } from '@titan-design/store-sqlite';
 import { FileSystemHost, Project } from 'ts-morph';
-import { Extractor, ParsedFile } from '@titan-design/code-parser';
+import { FilterLanguage, Extractor, ParsedFile } from '@titan-design/code-parser';
 export { Extractor, ParsedFile, getLanguageFromPath, getSupportedLanguages, parseFile, shouldIncludeFile } from '@titan-design/code-parser';
+import { Node } from 'web-tree-sitter';
 import { C as ChurnEntry, a as ChurnWindow } from './change-coupling.js';
 export { k as detectGitToplevel } from './change-coupling.js';
+import { HeadMutation, HeadMutantsReport, Exec } from '@titan-design/fix-proof';
 import { Embedder } from '@titan-design/embed';
 
 /** One metric's values over the nodes of one kind in one snapshot; `count` excludes null values. */
@@ -173,7 +175,7 @@ interface IndexSource {
      * Source files under `rootDirs` that pass the ingest filter for `languages`,
      * deduped and sorted, so float metrics summed in file order match across sources.
      */
-    listFiles(rootDirs: readonly string[], languages: readonly string[]): Promise<string[]>;
+    listFiles(rootDirs: readonly string[], languages: readonly FilterLanguage[]): Promise<string[]>;
     /** UTF-8 content of a file; throws when it does not exist. */
     readFile(abs: string): string;
     fileExists(abs: string): boolean;
@@ -196,7 +198,7 @@ declare function workingTreeSource(): IndexSource;
  * index version is never reused, so a change to node/edge shape or to a metric's
  * value for the same bytes can never be carried forward from an incompatible graph.
  */
-declare const INDEX_VERSION = "0.32.0";
+declare const INDEX_VERSION = "0.37.0";
 interface IndexOptions {
     /** Roots to walk. Node ids are still rooted at the git toplevel, so importers across roots share an id space. */
     paths: string[];
@@ -513,7 +515,7 @@ interface ReuseBasis {
  * directory branch — drops it well under budget and makes the walker unit-
  * testable in isolation.
  */
-declare function walkSourceFiles(rootDirs: readonly string[], languages: readonly string[]): Promise<string[]>;
+declare function walkSourceFiles(rootDirs: readonly string[], languages: readonly FilterLanguage[]): Promise<string[]>;
 
 /** 1-based inclusive line span of a declaration, for coverage range-attribution (C-63). */
 interface LineSpan {
@@ -626,13 +628,12 @@ declare function isGeneratedFile(id: string, patterns: readonly RegExp[]): boole
 declare function loadGeneratedPatterns(rootDir: string, source?: IndexSource): RegExp[];
 
 declare function canonicalMetricName(name: string): string;
-declare function canonicalRole(name: string): NodeRole;
-declare function canonicalEdgeKind(name: string): EdgeKind;
+declare function canonicalRole(name: string): string;
+declare function canonicalEdgeKind(name: string): string;
 
 interface RenamePair {
     oldPath: string;
     newPath: string;
-    similarity: number;
 }
 interface DetectRenamesOptions {
     repoRoot: string;
@@ -724,6 +725,41 @@ declare function priorSnapshotForRef(store: CodeGraphStore, ref: string, options
 declare function computeMetrics(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): GraphMetric[];
 
 /**
+ * Lack of Cohesion of Methods, LCOM4 variant: count connected components
+ * in the graph where each method is a node and two methods are linked when
+ * they share at least one `this.<x>` (or `self.<x>`) reference or one calls
+ * the other. LCOM4=1 → cohesive class; LCOM4>1 → the class could be split.
+ *
+ * Static methods and constructors are excluded (they don't bind to `this`).
+ * Files with no classes emit no metrics. Files with classes emit
+ * `lcom4_max` (max LCOM4 across classes in the file) and `class_count`.
+ */
+declare function computeLcomMetrics(file: ParsedFile, fileId: string): GraphMetric[];
+
+/**
+ * Cognitive complexity per Sonarsource ("Cognitive Complexity: A new way of
+ * measuring understandability"). Compared to cyclomatic, this:
+ *
+ * - Doesn't grow per `case` in a switch — the switch counts once.
+ * - Adds a nesting bonus: nested control structures cost more than flat ones.
+ * - Treats `else if` chains as one increment each, not as nested ifs.
+ *
+ * Returns the score for a function body. Caller drives the per-function loop.
+ */
+declare function cognitiveComplexityOf(body: Node, language: string): number;
+/**
+ * Splits the cognitive score into the share charged inside JSX (C-97 S2): an
+ * increment, nesting bonus included, counts as markup once the walk has entered
+ * a `jsx_expression` (`{a && <X/>}`, `onClick={() => ...}`). Hook callbacks
+ * outside JSX stay logic. `total` equals `cognitiveComplexityOf`; Python has
+ * no JSX, so its markup is always 0.
+ */
+declare function cognitiveSplitOf(body: Node, language: string): {
+    total: number;
+    markup: number;
+};
+
+/**
  * Names of every metric `computeSourceMetrics` can emit. These are pure
  * functions of a file's content, so the incremental indexer can carry them
  * forward unchanged for a byte-identical file instead of re-parsing it. If a
@@ -731,6 +767,10 @@ declare function computeMetrics(nodes: readonly GraphNode[], edges: readonly Gra
  * round-trip test will fail loudly if this set drifts out of sync.
  */
 declare const SOURCE_METRIC_NAMES: ReadonlySet<string>;
+interface SourceMetricOptions {
+    /** Body lines under which `symbol_comment_ratio` is 0 (TP-350); defaults to `COMMENT_RATIO_MIN_BODY_LINES`. */
+    commentRatioMinBodyLines?: number;
+}
 /**
  * Per-file source metrics. `symbolNamesByFile` maps a file id to the names of
  * the `symbol` nodes it declares; when supplied, per-function complexity is
@@ -738,7 +778,15 @@ declare const SOURCE_METRIC_NAMES: ReadonlySet<string>;
  * defaults to empty, so existing callers/tests that don't thread the symbol
  * layer keep emitting only file-level metrics.
  */
-declare function computeSourceMetrics(files: readonly ParsedFile[], fileIdOf: (filePath: string) => string, symbolNamesByFile?: ReadonlyMap<string, ReadonlySet<string>>): GraphMetric[];
+declare function computeSourceMetrics(files: readonly ParsedFile[], fileIdOf: (filePath: string) => string, symbolNamesByFile?: ReadonlyMap<string, ReadonlySet<string>>, options?: SourceMetricOptions): GraphMetric[];
+
+/**
+ * Body lines a function needs before its comment ratio is scored (TP-350). On a shorter
+ * body a single provenance note (a cited source, a reference command) outweighs the code
+ * and reads as narration, so the ratio is 0 there. Five rows still let a three-line
+ * citation over a test that wraps one call across rows score 0.6.
+ */
+declare const COMMENT_RATIO_MIN_BODY_LINES = 6;
 
 declare const SYMBOL_METRIC_NAMES: readonly string[];
 
@@ -877,6 +925,47 @@ declare const GROWTH_RISK_METRIC_NAMES: ReadonlySet<string>;
 declare function computeGrowthRiskMetrics(files: readonly ParsedFile[], fileIdOf: (filePath: string) => string): GraphMetric[];
 
 /**
+ * Mocks one test file may declare before its masking is turned off (TP-4910). A file that replaces this
+ * many modules is a harness standing in for its environment, and its walk runs on its own rather than in
+ * the shared one-pass flow, so the cap also bounds how much a single file can cost.
+ */
+declare const MOCK_MASK_CAP = 32;
+interface MockProfiles {
+    /** Per test id, the node ids its `vi.mock` / `jest.mock` calls replace. */
+    mocked: ReadonlyMap<string, readonly string[]>;
+    /** Per node id, the callees it loads through `require()`, which a mock never masks. */
+    requires?: ReadonlyMap<string, ReadonlySet<string>>;
+    /** Defaults to {@link MOCK_MASK_CAP}. */
+    cap?: number;
+}
+/** A test whose mocks were not masked, and why. */
+interface UnmaskedTest {
+    testId: string;
+    mocks: number;
+    reason: string;
+}
+interface MaskedReach {
+    /** As {@link testsReaching} returns, with each test's mocked hops left out. */
+    reaching: Map<string, Uint32Array>;
+    unmasked: UnmaskedTest[];
+}
+/**
+ * {@link testsReaching} for tests that mock modules (TP-4910): a test does not reach a module through
+ * a hop its own mock replaces, though another test's real import of it still counts, and a `require()`
+ * hop stays live. Each masked test is walked on its own; a test over the cap flows unmasked and is
+ * listed in `unmasked` with the reason.
+ */
+declare function testsReachingMasked(callees: ReadonlyMap<string, readonly string[]>, tests: readonly string[], profiles: MockProfiles): MaskedReach;
+/**
+ * Which test files reach each file through runtime `imports` and `re-exports`, each test's `mocks`
+ * masked as {@link testsReachingMasked} does (TP-4910). An `imports` edge marked `require` stays live
+ * under a mock (TP-4950). `tests` lists the test file ids in bit order.
+ */
+declare function fileTestReach(nodes: readonly GraphNode[], edges: readonly GraphEdge[], cap?: number): MaskedReach & {
+    tests: string[];
+};
+
+/**
  * Coverage is a whole-suite DYNAMIC artifact — a function of *which tests ran*,
  * not of any file's bytes — so it must NOT ride the content-hash reuse gate. It
  * is emitted as a `coverage_pct` metric that is deliberately absent from every
@@ -918,6 +1007,141 @@ interface SymbolSpan {
  * ratio. Files Istanbul reports but the graph doesn't know are skipped.
  */
 declare function attributeCoverage(coverage: IstanbulCoverage, fileIdOf: (absPath: string) => string | null, symbolsByFile: ReadonlyMap<string, readonly SymbolSpan[]>): GraphMetric[];
+/** Start lines of functions Istanbul saw run at least once, by repo path; files it does not map are absent. */
+declare function coveredFunctionStarts(coverage: IstanbulCoverage, fileIdOf: (absPath: string) => string | null): Map<string, Set<number>>;
+
+declare const MAX_BODY_DELETES = 10;
+interface BodyDeleteTarget {
+    nodeId: string;
+    file: string;
+    symbol: string;
+    lineStart: number;
+    lineEnd: number;
+    mutation: HeadMutation;
+}
+type BodyDeleteSkip = "uncovered" | "unchanged" | "expression-body" | "constructor" | "generator" | "overload-or-abstract" | "find-not-unique" | "find-over-cap" | "capped";
+interface BodyDeletePlan {
+    targets: BodyDeleteTarget[];
+    skipped: Array<{
+        nodeId: string;
+        reason: BodyDeleteSkip;
+    }>;
+}
+interface PlanBodyDeletesInput {
+    /** Repo-relative path → head text, TS/TSX source only. */
+    files: ReadonlyMap<string, string>;
+    /** Path → head-side inclusive line ranges from `-U0` hunks. */
+    changed: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+    /** Path → start lines of functions Istanbul saw run at least once. */
+    covered: ReadonlyMap<string, ReadonlySet<number>>;
+    max?: number;
+    /** The head sha, so a rerun at the same head samples the same targets. */
+    seed: string;
+}
+/**
+ * One early-return mutant per changed, covered, block-bodied function in `files`; every other function declaration, method,
+ * arrow or function expression is skipped with a reason. Accessors are not considered. Over `max`, a sample seeded by `seed` is kept and the rest are `capped`. Pure: nothing is read or written.
+ */
+declare function planBodyDeletes(input: PlanBodyDeletesInput): BodyDeletePlan;
+
+/** One tool-neutral audit finding; every finding cites a path so a citation checker can verify it. */
+interface Finding {
+    id: string;
+    path: string;
+    lineStart?: number;
+    lineEnd?: number;
+    symbol?: string;
+    signal: string;
+    value?: number;
+    baseline?: number;
+    threshold?: number;
+    severity: Severity;
+    evidence?: string;
+    tool: string;
+}
+/** A diagnostic from an outside linter, shaped structurally so no linter package is imported. */
+interface ExternalDiagnostic {
+    tool: string;
+    rule: string;
+    file: string;
+    line: number;
+    endLine?: number;
+    message: string;
+    severity: "error" | "warning";
+}
+declare function toFindings(result: CheckResult): Finding[];
+declare function externalToFinding(input: ExternalDiagnostic): Finding;
+
+declare const PSEUDO_TESTED_SIGNAL = "pseudo-tested";
+declare const DELETION_CANDIDATE_SIGNAL = "test-deletion-candidate";
+/**
+ * Counts only; no key is a score, rate, ratio or percentage. Every target is exactly one of survived, caught, caughtError,
+ * excluded (unrun, unapplied, unbuilt, load-error or timeout) and unverified (survived its own package's suite, but a test
+ * file outside that suite reaches it).
+ */
+interface ExtremeSummary {
+    head: string;
+    targets: number;
+    survived: number;
+    caught: number;
+    caughtError: number;
+    excluded: number;
+    unverified: number;
+    /** Runs whose failure list hit fix-proof's cap; tests in their suites are never deletion candidates. */
+    truncated: number;
+    skipped: Record<BodyDeleteSkip, number>;
+    deletionCandidates: number;
+    builds: number;
+    wallMs: number;
+}
+interface ExtremeFindingsInput {
+    plan: BodyDeletePlan;
+    report: HeadMutantsReport;
+    /** Source files a test file imports, transitively, less what its own mocks replace. */
+    reachedFiles: (testFile: string) => ReadonlySet<string>;
+    /** Every test file at head, so a target tested only from a suite that never ran is not read as survived. */
+    testFiles: readonly string[];
+}
+/**
+ * Reads a head-mode run of body-delete mutants as `pseudo-tested` findings (a covered function whose early return no test
+ * in its package noticed) and `test-deletion-candidate` findings (a test that noticed none of the mutants it reaches). Both
+ * are advisory warnings; nothing is scored and nothing is deleted.
+ */
+declare function extremeFindings(input: ExtremeFindingsInput): {
+    findings: Finding[];
+    summary: ExtremeSummary;
+};
+
+interface ExtremeMutationOptions {
+    /** The git toplevel. */
+    repo: string;
+    head: string;
+    /** Repo path → head-side inclusive line ranges from `-U0` hunks. */
+    changed: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+    /** A whole-suite Istanbul `coverage-final.json` and the commit it was measured at, which must be `head`. */
+    coverage: {
+        head: string;
+        data: IstanbulCoverage;
+    };
+    /** A snapshot at head, read only for its import and mocks edges. */
+    store: Pick<CodeGraphStore, "listEdges">;
+    snapshotId: number;
+    max?: number;
+    budgetMs?: number;
+    sandboxUser?: string;
+    exec?: Exec;
+}
+interface ExtremeMutationResult {
+    findings: Finding[];
+    summary: ExtremeSummary;
+    report: HeadMutantsReport;
+}
+/**
+ * Body-deletes each changed, covered function at head, runs its owning package's tests against it in fix-proof's throwaway
+ * worktree, and reads the outcomes as findings. Nothing outside that worktree is written. Throws only when the coverage was
+ * not measured at head or the head's fix-proof config does not parse.
+ */
+declare function runExtremeMutation(o: ExtremeMutationOptions): Promise<ExtremeMutationResult>;
 
 type MinifyLanguage = "typescript" | "tsx" | "python";
 /**
@@ -1336,6 +1560,16 @@ declare function snapshotSymbolConsumers(store: CodeGraphStore, snapshotId: numb
 /** Co-import symbol coupling pairs for one snapshot. */
 declare function snapshotSymbolCoupling(store: CodeGraphStore, snapshotId: number, options?: SymbolCouplingOptions): SymbolCouplingPair[];
 
+type ManifestSource = Pick<IndexSource, "fileExists" | "readFile">;
+/**
+ * Indexed file ids a workspace `package.json` declares as entries (`exports`,
+ * `imports`, `main`, `module`, `types`, `bin`), so dead-module reachability can
+ * seed from them. Every package dir that holds an indexed file is read; an
+ * emitted path maps back to source through the package tsconfig's
+ * `outDir`/`rootDir` (following relative `extends`).
+ */
+declare function packageEntryFileIds(repoRoot: string, fileIds: Iterable<string>, source?: ManifestSource): Set<string>;
+
 /**
  * The free-function reading surface named in the package API. Each delegates to
  * the store's method of the same name, so a caller that only reads a snapshot
@@ -1406,34 +1640,6 @@ declare function runChecks(store: CodeGraphStore, options: RunChecksOptions): Ch
 /** Every rule's violations in one snapshot with no baseline; needs only the three whole-snapshot reads. */
 declare function snapshotViolations(store: RuleStore, snapshotId: number, rules: readonly CheckRule[]): CheckViolation[];
 
-/** One tool-neutral audit finding; every finding cites a path so a citation checker can verify it. */
-interface Finding {
-    id: string;
-    path: string;
-    lineStart?: number;
-    lineEnd?: number;
-    symbol?: string;
-    signal: string;
-    value?: number;
-    baseline?: number;
-    threshold?: number;
-    severity: Severity;
-    evidence?: string;
-    tool: string;
-}
-/** A diagnostic from an outside linter, shaped structurally so no linter package is imported. */
-interface ExternalDiagnostic {
-    tool: string;
-    rule: string;
-    file: string;
-    line: number;
-    endLine?: number;
-    message: string;
-    severity: "error" | "warning";
-}
-declare function toFindings(result: CheckResult): Finding[];
-declare function externalToFinding(input: ExternalDiagnostic): Finding;
-
 type VerdictLabel = "confirmed" | "justified" | "unclear";
 interface VerdictCitation {
     path: string;
@@ -1485,6 +1691,7 @@ declare function findingKey(input: FindingKeyInput, ordinal?: number): string;
 declare function keyFindings(inputs: readonly FindingKeyInput[]): StoredFinding[];
 /** Insert or replace findings by key within one snapshot. */
 declare function saveFindings(store: CodeGraphStore, snapshotId: number, findings: readonly StoredFinding[]): void;
+/** A row whose attrs is not a `Finding` is skipped: `saveFindings` never writes one. */
 declare function listFindings(store: CodeGraphStore, snapshotId: number): StoredFinding[];
 /** Insert or replace verdicts by key within one snapshot. */
 declare function saveVerdicts(store: CodeGraphStore, snapshotId: number, verdicts: readonly StoredVerdict[]): void;
@@ -1725,6 +1932,8 @@ interface EmbedSnapshotResult extends EmbedCoverage {
     newlyEmbedded: number;
     /** Symbols whose vector was already stored (content-addressed cache hits). */
     reused: number;
+    /** Symbol vectors cached under other model identities; `pruneStaleSymbolVectors` deletes them. */
+    staleVectors: number;
 }
 /** Outcome of the non-fatal indexing pass: a down backend is reported, never thrown. */
 type EmbedAttempt = {
@@ -1778,6 +1987,18 @@ interface CachedEmbedResult {
  * persisted batch by batch so the next call (or a retry after a failure) is a cache hit.
  */
 declare function embedTextsCached(store: CodeGraphStore, embedder: Embedder, texts: readonly string[]): Promise<CachedEmbedResult>;
+interface PruneStaleResult {
+    /** Rows removed across every stale model. */
+    deleted: number;
+    /** The stale model identities and how many rows each held. */
+    models: CacheModelRows[];
+}
+/**
+ * Delete symbol vectors cached under every model identity except `currentModel`, such as
+ * rows left by a renamed model or a changed prefix table. Other namespaces are untouched.
+ * Not run by `embedSnapshot`, since a caller may alternate between two embedders on purpose.
+ */
+declare function pruneStaleSymbolVectors(store: CodeGraphStore, currentModel: string): PruneStaleResult;
 
 /**
  * Precompute capability embeddings for a snapshot. Only texts whose hash has no
@@ -1918,14 +2139,16 @@ declare function getConventionMap(store: CodeGraphStore, snapshotId: number, mod
  */
 declare function findConventions(store: CodeGraphStore, snapshotId: number, query: string, embedder: Embedder, model: string, opts?: FindConventionsOptions): Promise<ConventionQueryResult>;
 
-export { ALIAS_BASE_ATTR, ALL_ROLES, type AliasChain, type AliasChainInput, type AliasChainOptions, type AliasLoader, type AliasResolution, type AnnotateRolesOptions, type AssembledIndexerMetrics, BUNDLE_SCHEMA_VERSION, BlastRadiusEntry, type BundleBuildInput, type BundleEdge, type BundleEdges, COMMUNITY_SUMMARY_NAMESPACE, SCHEMA_VERSION as CONTEXT_SCHEMA_VERSION, COVERAGE_METRIC_NAME, type CachedEmbedResult, type CallPathOptions, type CheckDiff, CheckResult, CheckRule, type CheckSnapshotOptions, type CheckSnapshotResult, CheckViolation, CodeGraphStore, type Consumers, type ContextBuildInput, type ContextBundle, type ContextDossier, type ConventionArea, type ConventionCorpus, type ConventionCoverage, type ConventionMap, type ConventionMatch, type ConventionOptions, type ConventionQueryResult, type ConventionSymbol, type Coverage, DEAD_CODE_METRIC_NAMES, DEFAULT_ACCRETION_WINDOWS, DEFAULT_CHURN_WINDOWS, DEFAULT_MAX_LINE_CHARS, DEFAULT_OUTLIER_MIN_SAMPLE, DOMAIN_DDL, type DeepAst, type DeepAstInput, type DiffCheckResultsOptions, type DiffFootprintsOptions, type DiffSnapshotsOptions, ELISION_MARKER, EXCEPTION_METRIC_NAMES, EdgeKind, type EmbedAttempt, type EmbedCoverage, type EmbedSnapshotResult, type EmbeddableSymbol, type ExternalDiagnostic, FINDING_DDL, type FileDossier, FileFingerprint, type FileOwnership, type FindConventionsOptions, type FindSimilarOptions, type Finding, type FindingKeyInput, type FootprintChange, type FootprintChangeReason, type FootprintDiff, type FootprintGraph, type FootprintOptions, type FootprintParts, type FootprintUnit, GROWTH_RISK_METRIC_NAMES, type GateResult, type GateUnitsInput, type GraphDiff, type GraphDiffSummary, GraphEdge, GraphFragment, GraphMetric, GraphNode, type HistoryMetricsOptions, INDEX_VERSION, IdAlias, IdAliasReason, type IndexOptions, type IndexResult, type IndexSource, type IstanbulCoverage, KIT, LanguageExtractor, type LanguageExtractorOptions, type LevelEdge, type LineSpan, type Lineage, type LineageSnapshot, type LineageStep, type LoadedHistory, METRIC_CATALOGUE, MIGRATIONS, type MemberInfo, type MetricAbsence, type MetricAggregate, type MetricDelta, type MetricDescriptor, type MetricDirection, type MetricRollup, type MetricSource, type MetricUnit, type MinifiedSource, type MinifyLanguage, NO_PROTOCOL_SOURCE, NodeKind, NodeMetrics, type NodeRename, NodeRole, type PageRankOptions, type PageRankResult, type PageRankRow, type ParamInfo, type PriorSnapshotOptions, type ProjectedHop, type ProtocolDiagnostic, type ProtocolEdge, type ProtocolEdgeResult, type ProtocolEndpoint, type ProtocolKind, type ProtocolSourceFile, type Provenance, type PruneOptions, type PrunePlan, type PruneResult, PythonGraphExtractor, type ReadFile, ReferenceEdgeLite, type RegenerateReason, type RelevanceOptions, type ResolveAliasOptions, type ReuseBasis, type RoleGlobs, type RoleHints, type RuleStore, type RunChecksOptions, SCHEMA_VERSION$1 as SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES, SOURCE_METRIC_NAMES, SYMBOL_EMBEDDING_NAMESPACE, SYMBOL_ID_SEP, SYMBOL_METRIC_NAMES, Severity, type SignatureTreeOptions, type SimilarCandidate, type SimilarResult, type SnapshotInsert, SnapshotRow, type SnapshotSpec, type SourceChunk, type SourceLanguage, type StoredFinding, type StoredVerdict, type SummarizeConventionsResult, type Summarizer, SymbolConsumers, SymbolCouplingOptions, SymbolCouplingPair, type SymbolDossier, type SymbolFootprint, type SymbolLine, type SymbolSpan, TRUNCATION_SUFFIX, type TestCoverageOwnershipOptions, TestSourceLink, type TopMetricRow, TsMorphGraphExtractor, type TsMorphGraphExtractorOptions, UNIMPORTED_ROLES, type UnitProvenance, type UnitProvenanceInput, type UnitRegeneration, type ValidateRulesOptions, type VerdictCitation, type VerdictLabel, ViolationBuckets, aggregateMetrics, aliasChain, annotateRoles, assembleIndexerMetrics, attributeCoverage, buildAliases, buildContextBundle, buildContextDossier, buildConventionAreas, buildEmbedText, buildFileModuleNodes, buildIndexerMetrics, buildLineage, canonicalEdgeKind, canonicalMetricName, canonicalRole, carryForwardVerdicts, checkSnapshot, classifyRole, collectDeclaredNames, collectDeclaredSpans, compilePatterns, computeDeadCodeMetrics, computeDeepAst, computeFootprints, computeGrowthRiskMetrics, computeMetrics, computePageRank, computeRecencyWindows, computeRelevance, computeRoleHints, computeSourceMetrics, computeTestCoverageOwnership, createAliasChain, defaultTargetCount, describeMetric, describeMetrics, detectCommunities, detectGitHead, detectRenames, diffCheckResults, diffFootprints, diffSnapshots, edgeWeight, embedSnapshot, embedTextsCached, externalId, externalToFinding, extractProtocolEdges, fileId, findCallPath, findConventions, findSimilarCapability, findingKey, gateUnits, getConventionMap, getEdgeWeight, gitTreeSource, hashContent, hashEmbedText, hashText, importMarker, indexPaths, isGeneratedByHeuristic, isGeneratedFile, isInsideGitRepo, isMinifyLanguage, keyFindings, lineagePath, listEdges, listEdgesTouching, listEmbeddableSymbols, listFindings, listMetrics, listMetricsForNode, listNodes, listVerdicts, loadCheckRules, loadGeneratedPatterns, loadHistoryMetrics, loadLineage, loadRoleGlobs, matchesAny, minifySource, moduleId, normalizeFlaggedText, openCodeGraph, originalLine, packageId, parentModuleId, parseSymbolId, patternToRegex, percentileOf, planPrune, priorSnapshotForRef, projectCallPath, pruneDanglingReferences, readSourceFiles, renderBundleText, renderContextMarkdown, renderSignatureTree, resolveAlias, resolveBarrelEdges, resolveChurnWindows, resolveGitRef, resolveSnapshot, runChecks, runPrune, saveFindings, saveVerdicts, snapshotCallPath, snapshotPageRank, snapshotReferenceEdges, snapshotRelevance, snapshotSymbolConsumers, snapshotSymbolCoupling, snapshotViolations, structuralSignature, summarizeConventions, symbolId, symbolSetHash, toFindings, tryEmbedSnapshot, unitProvenance, validateRules, walkSourceFiles, windowSuffix, workingTreeSource };
+export { ALIAS_BASE_ATTR, ALL_ROLES, type AliasChain, type AliasChainInput, type AliasChainOptions, type AliasLoader, type AliasResolution, type AnnotateRolesOptions, type AssembledIndexerMetrics, BUNDLE_SCHEMA_VERSION, BlastRadiusEntry, type BodyDeletePlan, type BodyDeleteSkip, type BodyDeleteTarget, type BundleBuildInput, type BundleEdge, type BundleEdges, COMMENT_RATIO_MIN_BODY_LINES, COMMUNITY_SUMMARY_NAMESPACE, SCHEMA_VERSION as CONTEXT_SCHEMA_VERSION, COVERAGE_METRIC_NAME, type CachedEmbedResult, type CallPathOptions, type CheckDiff, CheckResult, CheckRule, type CheckSnapshotOptions, type CheckSnapshotResult, CheckViolation, CodeGraphStore, type Consumers, type ContextBuildInput, type ContextBundle, type ContextDossier, type ConventionArea, type ConventionCorpus, type ConventionCoverage, type ConventionMap, type ConventionMatch, type ConventionOptions, type ConventionQueryResult, type ConventionSymbol, type Coverage, DEAD_CODE_METRIC_NAMES, DEFAULT_ACCRETION_WINDOWS, DEFAULT_CHURN_WINDOWS, DEFAULT_MAX_LINE_CHARS, DEFAULT_OUTLIER_MIN_SAMPLE, DELETION_CANDIDATE_SIGNAL, DOMAIN_DDL, type DeepAst, type DeepAstInput, type DiffCheckResultsOptions, type DiffFootprintsOptions, type DiffSnapshotsOptions, ELISION_MARKER, EXCEPTION_METRIC_NAMES, EdgeKind, type EmbedAttempt, type EmbedCoverage, type EmbedSnapshotResult, type EmbeddableSymbol, type ExternalDiagnostic, type ExtremeFindingsInput, type ExtremeMutationOptions, type ExtremeMutationResult, type ExtremeSummary, FINDING_DDL, type FileDossier, FileFingerprint, type FileOwnership, type FindConventionsOptions, type FindSimilarOptions, type Finding, type FindingKeyInput, type FootprintChange, type FootprintChangeReason, type FootprintDiff, type FootprintGraph, type FootprintOptions, type FootprintParts, type FootprintUnit, GROWTH_RISK_METRIC_NAMES, type GateResult, type GateUnitsInput, type GraphDiff, type GraphDiffSummary, GraphEdge, GraphFragment, GraphMetric, GraphNode, type HistoryMetricsOptions, INDEX_VERSION, IdAlias, IdAliasReason, type IndexOptions, type IndexResult, type IndexSource, type IstanbulCoverage, KIT, LanguageExtractor, type LanguageExtractorOptions, type LevelEdge, type LineSpan, type Lineage, type LineageSnapshot, type LineageStep, type LoadedHistory, MAX_BODY_DELETES, METRIC_CATALOGUE, MIGRATIONS, MOCK_MASK_CAP, type MaskedReach, type MemberInfo, type MetricAbsence, type MetricAggregate, type MetricDelta, type MetricDescriptor, type MetricDirection, type MetricRollup, type MetricSource, type MetricUnit, type MinifiedSource, type MinifyLanguage, type MockProfiles, NO_PROTOCOL_SOURCE, NodeKind, NodeMetrics, type NodeRename, NodeRole, PSEUDO_TESTED_SIGNAL, type PageRankOptions, type PageRankResult, type PageRankRow, type ParamInfo, type PlanBodyDeletesInput, type PriorSnapshotOptions, type ProjectedHop, type ProtocolDiagnostic, type ProtocolEdge, type ProtocolEdgeResult, type ProtocolEndpoint, type ProtocolKind, type ProtocolSourceFile, type Provenance, type PruneOptions, type PrunePlan, type PruneResult, type PruneStaleResult, PythonGraphExtractor, type ReadFile, ReferenceEdgeLite, type RegenerateReason, type RelevanceOptions, type ResolveAliasOptions, type ReuseBasis, type RoleGlobs, type RoleHints, type RuleStore, type RunChecksOptions, SCHEMA_VERSION$1 as SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES, SOURCE_METRIC_NAMES, SYMBOL_EMBEDDING_NAMESPACE, SYMBOL_ID_SEP, SYMBOL_METRIC_NAMES, Severity, type SignatureTreeOptions, type SimilarCandidate, type SimilarResult, type SnapshotInsert, SnapshotRow, type SnapshotSpec, type SourceChunk, type SourceLanguage, type SourceMetricOptions, type StoredFinding, type StoredVerdict, type SummarizeConventionsResult, type Summarizer, SymbolConsumers, SymbolCouplingOptions, SymbolCouplingPair, type SymbolDossier, type SymbolFootprint, type SymbolLine, type SymbolSpan, TRUNCATION_SUFFIX, type TestCoverageOwnershipOptions, TestSourceLink, type TopMetricRow, TsMorphGraphExtractor, type TsMorphGraphExtractorOptions, UNIMPORTED_ROLES, type UnitProvenance, type UnitProvenanceInput, type UnitRegeneration, type UnmaskedTest, type ValidateRulesOptions, type VerdictCitation, type VerdictLabel, ViolationBuckets, aggregateMetrics, aliasChain, annotateRoles, assembleIndexerMetrics, attributeCoverage, buildAliases, buildContextBundle, buildContextDossier, buildConventionAreas, buildEmbedText, buildFileModuleNodes, buildIndexerMetrics, buildLineage, canonicalEdgeKind, canonicalMetricName, canonicalRole, carryForwardVerdicts, checkSnapshot, classifyRole, cognitiveComplexityOf, cognitiveSplitOf, collectDeclaredNames, collectDeclaredSpans, compilePatterns, computeDeadCodeMetrics, computeDeepAst, computeFootprints, computeGrowthRiskMetrics, computeLcomMetrics, computeMetrics, computePageRank, computeRecencyWindows, computeRelevance, computeRoleHints, computeSourceMetrics, computeTestCoverageOwnership, coveredFunctionStarts, createAliasChain, defaultTargetCount, describeMetric, describeMetrics, detectCommunities, detectGitHead, detectRenames, diffCheckResults, diffFootprints, diffSnapshots, edgeWeight, embedSnapshot, embedTextsCached, externalId, externalToFinding, extractProtocolEdges, extremeFindings, fileId, fileTestReach, findCallPath, findConventions, findSimilarCapability, findingKey, gateUnits, getConventionMap, getEdgeWeight, gitTreeSource, hashContent, hashEmbedText, hashText, importMarker, indexPaths, isGeneratedByHeuristic, isGeneratedFile, isInsideGitRepo, isMinifyLanguage, keyFindings, lineagePath, listEdges, listEdgesTouching, listEmbeddableSymbols, listFindings, listMetrics, listMetricsForNode, listNodes, listVerdicts, loadCheckRules, loadGeneratedPatterns, loadHistoryMetrics, loadLineage, loadRoleGlobs, matchesAny, minifySource, moduleId, normalizeFlaggedText, openCodeGraph, originalLine, packageEntryFileIds, packageId, parentModuleId, parseSymbolId, patternToRegex, percentileOf, planBodyDeletes, planPrune, priorSnapshotForRef, projectCallPath, pruneDanglingReferences, pruneStaleSymbolVectors, readSourceFiles, renderBundleText, renderContextMarkdown, renderSignatureTree, resolveAlias, resolveBarrelEdges, resolveChurnWindows, resolveGitRef, resolveSnapshot, runChecks, runExtremeMutation, runPrune, saveFindings, saveVerdicts, snapshotCallPath, snapshotPageRank, snapshotReferenceEdges, snapshotRelevance, snapshotSymbolConsumers, snapshotSymbolCoupling, snapshotViolations, structuralSignature, summarizeConventions, symbolId, symbolSetHash, testsReachingMasked, toFindings, tryEmbedSnapshot, unitProvenance, validateRules, walkSourceFiles, windowSuffix, workingTreeSource };
 
 // ./dist/browser.d.ts
 import { a as ChurnWindow, c as CoEditPair } from './change-coupling.js';
 
 declare const NODE_KINDS: readonly ["package", "module", "file", "symbol", "external"];
 type NodeKind = (typeof NODE_KINDS)[number];
-type EdgeKind = "imports" | "re-exports" | "calls" | "extends" | "implements" | "references" | "depends-on";
+type EdgeKind = "imports" | "re-exports" | "calls" | "extends" | "implements" | "references" | "depends-on"
+/** A test file to a module its `vi.mock` / `jest.mock` replaces: no dependency, so no walk follows it. */
+ | "mocks";
 /** `requalify` maps a bare-name symbol id from before index version 0.14.0 to its scope-qualified successor. */
 type IdAliasReason = "rename" | "move" | "merge" | "requalify";
 declare const NODE_ROLES: readonly ["test", "fixture", "story", "lab", "barrel", "types", "config", "script", "entry", "generated", "source"];
@@ -2224,6 +2447,12 @@ type DeadModuleView = "all-consumers" | "public";
 interface DeadModulesOptions {
     /** Defaults to `"all-consumers"`. */
     view?: DeadModuleView;
+    /**
+     * File ids that seed reachability whatever their role, in either view: the
+     * entries a package manifest declares (`packageEntryFileIds`), which a
+     * non-barrel subpath export or an `imports` alias would otherwise leave unseeded.
+     */
+    entryIds?: ReadonlySet<string>;
 }
 interface GrowthRiskRow {
     nodeId: string;
@@ -2334,9 +2563,10 @@ declare function topUnusedExports(symbolNodes: readonly GraphNode[], publicApi: 
  * Files unreachable from the entry roots by a forward BFS over `imports` /
  * `re-exports` edges — "no importer found given configured entry points" (C-65),
  * NOT proven dead. Catches transitively-dead chains, not just fan-in-0 files.
- * Blind spots (disclosed): a computed dynamic `import(variable)`, DI/registry
- * strings, and any package entry that isn't an index barrel escape the roots and
- * could make a live file look dead — so treat it as a lead, not a verdict.
+ * Package manifest entries seed it too when the caller passes `entryIds` (see
+ * `packageEntryFileIds`). Blind spots (disclosed): a computed dynamic
+ * `import(variable)` and DI/registry strings escape the roots and could make a
+ * live file look dead — so treat it as a lead, not a verdict.
  * Ranked by LOC (a large unreferenced file is the most worth removing).
  *
  * The `"public"` view (C-155) drops test, story and lab from the seeds and tags a
@@ -3042,7 +3272,7 @@ declare function testCoverageCountMetrics(links: readonly TestSourceLink[]): Gra
 /** Map each covered source to the set of test files that link to it. */
 declare function groupTestsBySource(links: readonly TestSourceLink[]): Map<string, Set<string>>;
 
-export { type GrowthRiskRow as $, type ArchEdge as A, type BlastRadiusEntry as B, type CheckRule as C, type CouplingClass as D, type EdgeKind as E, type FileFingerprint as F, type GraphNode as G, type CouplingDelta as H, type IdAlias as I, type CouplingRow as J, type CycleKind as K, DEFAULT_HEALTH_WEIGHTS as L, DEFAULT_MAX_PACKAGE_SIZE as M, type NodeKind as N, type DeadModuleConsumer as O, type DeadModuleRow as P, type DeadModuleView as Q, type ReferenceEdgeLite as R, type SnapshotRow as S, type TestSourceLink as T, type DeadModulesOptions as U, type ViolationBuckets as V, EXTERNAL_BUCKET as W, EXTREME_CC as X, type ExcessChange as Y, type ForbidImportRule as Z, type GraphReportResult as _, type GraphEdge as a, complexityDistribution as a$, HIGH_CC as a0, type HealthComponent as a1, type HealthComponentKey as a2, type HealthInput as a3, type HealthWeights as a4, type HotExport as a5, type HotspotDelta as a6, type HotspotRow as a7, type ImportCyclicMass as a8, type LayeredDepsRule as a9, type SnapshotContext as aA, type SymbolConsumerGroup as aB, type SymbolConsumerRow as aC, type SymbolCouplingPayload as aD, type SymbolCouplingRow as aE, type SymbolUtil as aF, type TestCoverageRow as aG, type UnchangedViolation as aH, type UntestedRiskRow as aI, type UnusedExportRow as aJ, type ViolationIdentity as aK, type WeightedLink as aL, aggregateEdges as aM, bucketFilesByPackage as aN, bucketViolations as aO, buildBlastRadius as aP, buildCentralFiles as aQ, buildHotExports as aR, buildNodeMetrics as aS, buildReportContext as aT, buildSymbolCouplingPayload as aU, busFactorOf as aV, callGraphMetrics as aW, classifyCoupling as aX, collectNodeMetrics as aY, collectSymbolUtil as aZ, compareExcess as a_, type LinkMethod as aa, type LinkTestsOptions as ab, type MetricMaxRule as ac, type MetricMinRule as ad, type MetricOutlierRule as ae, type MetricProductMaxRule as af, NODE_KINDS as ag, NODE_ROLES as ah, type NewHotspot as ai, type NoImportCyclesRule as aj, type NoInternalOnlyBarrelsRule as ak, type PackageComplexityRow as al, type PackageDependencyRow as am, type PackageFlag as an, type PackageLayer as ao, type PackageRoot as ap, type PackageStats as aq, type PairCoupling as ar, type PairFlag as as, type PartitionQualityInput as at, type PartitionQualityResult as au, type PenaltyWeight as av, type QualitySection as aw, type ReportContext as ax, type ReportContextInput as ay, type ReportDrift as az, type GraphMetric as b, computeArch as b0, computeHealth as b1, computePartitionQuality as b2, computeReportDrift as b3, computeSymbolConsumers as b4, computeSymbolCoupling as b5, dependencyGraphMetrics as b6, filteredFileIds as b7, groupTestsBySource as b8, hotspotScoreOf as b9, importCyclicMass as ba, invertBuckets as bb, keepNode as bc, linkTestsToSources as bd, lookupMetric as be, packagesReferencedByEdges as bf, pairKey as bg, publicApiFiles as bh, qualitySection as bi, rebasedViolationKey as bj, referencedNodes as bk, summarizeComplexity as bl, testCoverageCountMetrics as bm, toSortedEdges as bn, topBusFactorRisks as bo, topCentralFiles as bp, topDeadModules as bq, topGrowthRisks as br, topHotspots as bs, topTestCoverageRisks as bt, topUntestedRisks as bu, topUnusedExports as bv, violationExcess as bw, violationKey as bx, hotspotComplexityOf as by, type GraphFragment as c, type NodeRole as d, type IdAliasReason as e, type NodeMetrics as f, type SymbolConsumers as g, type SymbolCouplingOptions as h, type SymbolCouplingPair as i, type CheckResult as j, type CheckViolation as k, type Severity as l, type ArchPackage as m, type ArchResult as n, type ArchSubNode as o, type BucketableViolation as p, type BusFactorChange as q, type BusFactorRow as r, type CallGraphMetrics as s, type CallableComplexity as t, type CentralRow as u, type CheckRulesFile as v, type ComplexityDistribution as w, type ComplexityRollup as x, type ComputeArchInput as y, type ComputeDriftInput as z };
+export { type GrowthRiskRow as $, type ArchEdge as A, type BlastRadiusEntry as B, type CheckResult as C, type CouplingClass as D, type EdgeKind as E, type FileFingerprint as F, type GraphNode as G, type CouplingDelta as H, type IdAlias as I, type CouplingRow as J, type CycleKind as K, DEFAULT_HEALTH_WEIGHTS as L, DEFAULT_MAX_PACKAGE_SIZE as M, type NodeKind as N, type DeadModuleConsumer as O, type DeadModuleRow as P, type DeadModuleView as Q, type ReferenceEdgeLite as R, type SnapshotRow as S, type TestSourceLink as T, type DeadModulesOptions as U, type ViolationBuckets as V, EXTERNAL_BUCKET as W, EXTREME_CC as X, type ExcessChange as Y, type ForbidImportRule as Z, type GraphReportResult as _, type GraphEdge as a, complexityDistribution as a$, HIGH_CC as a0, type HealthComponent as a1, type HealthComponentKey as a2, type HealthInput as a3, type HealthWeights as a4, type HotExport as a5, type HotspotDelta as a6, type HotspotRow as a7, type ImportCyclicMass as a8, type LayeredDepsRule as a9, type SnapshotContext as aA, type SymbolConsumerGroup as aB, type SymbolConsumerRow as aC, type SymbolCouplingPayload as aD, type SymbolCouplingRow as aE, type SymbolUtil as aF, type TestCoverageRow as aG, type UnchangedViolation as aH, type UntestedRiskRow as aI, type UnusedExportRow as aJ, type ViolationIdentity as aK, type WeightedLink as aL, aggregateEdges as aM, bucketFilesByPackage as aN, bucketViolations as aO, buildBlastRadius as aP, buildCentralFiles as aQ, buildHotExports as aR, buildNodeMetrics as aS, buildReportContext as aT, buildSymbolCouplingPayload as aU, busFactorOf as aV, callGraphMetrics as aW, classifyCoupling as aX, collectNodeMetrics as aY, collectSymbolUtil as aZ, compareExcess as a_, type LinkMethod as aa, type LinkTestsOptions as ab, type MetricMaxRule as ac, type MetricMinRule as ad, type MetricOutlierRule as ae, type MetricProductMaxRule as af, NODE_KINDS as ag, NODE_ROLES as ah, type NewHotspot as ai, type NoImportCyclesRule as aj, type NoInternalOnlyBarrelsRule as ak, type PackageComplexityRow as al, type PackageDependencyRow as am, type PackageFlag as an, type PackageLayer as ao, type PackageRoot as ap, type PackageStats as aq, type PairCoupling as ar, type PairFlag as as, type PartitionQualityInput as at, type PartitionQualityResult as au, type PenaltyWeight as av, type QualitySection as aw, type ReportContext as ax, type ReportContextInput as ay, type ReportDrift as az, type GraphMetric as b, computeArch as b0, computeHealth as b1, computePartitionQuality as b2, computeReportDrift as b3, computeSymbolConsumers as b4, computeSymbolCoupling as b5, dependencyGraphMetrics as b6, filteredFileIds as b7, groupTestsBySource as b8, hotspotScoreOf as b9, importCyclicMass as ba, invertBuckets as bb, keepNode as bc, linkTestsToSources as bd, lookupMetric as be, packagesReferencedByEdges as bf, pairKey as bg, publicApiFiles as bh, qualitySection as bi, rebasedViolationKey as bj, referencedNodes as bk, summarizeComplexity as bl, testCoverageCountMetrics as bm, toSortedEdges as bn, topBusFactorRisks as bo, topCentralFiles as bp, topDeadModules as bq, topGrowthRisks as br, topHotspots as bs, topTestCoverageRisks as bt, topUntestedRisks as bu, topUnusedExports as bv, violationExcess as bw, violationKey as bx, hotspotComplexityOf as by, type GraphFragment as c, type NodeRole as d, type IdAliasReason as e, type Severity as f, type NodeMetrics as g, type SymbolConsumers as h, type SymbolCouplingOptions as i, type SymbolCouplingPair as j, type CheckRule as k, type CheckViolation as l, type ArchPackage as m, type ArchResult as n, type ArchSubNode as o, type BucketableViolation as p, type BusFactorChange as q, type BusFactorRow as r, type CallGraphMetrics as s, type CallableComplexity as t, type CentralRow as u, type CheckRulesFile as v, type ComplexityDistribution as w, type ComplexityRollup as x, type ComputeArchInput as y, type ComputeDriftInput as z };
 
 // ./dist/change-coupling.d.ts
 /**

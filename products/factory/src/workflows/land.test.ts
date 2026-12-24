@@ -10,6 +10,7 @@ import { H1, approveUntilSettled, gateId, gateOpened, landScenario, swallowUpdat
 import { MAX_UPDATE_CYCLES, MAX_UPDATE_RETRIES, landRoutes, readCi } from "./land.js";
 import type { StepRoute } from "@titan-design/workflow";
 import { OWNER } from "../test-support/resolver.js";
+import { readPath } from "../narrow.js";
 
 const FOREIGN = fakeSha("foreign1");
 const hosts: FactoryHost[] = [];
@@ -49,6 +50,28 @@ describe("land core", () => {
     expect(scenario.fake.commits.get(pr.headSha)?.parents[0]).toBe(H1);
     expect(scenario.outcomes.at(-1)).toEqual({ kind: "merged", headSha: pr.headSha, mergeSha: pr.mergeSha, landed: { baseRef: pr.baseRef, headRef: pr.headRef, headRepo: pr.headRepo, headSha: pr.headSha }, own: true });
     expect(host.gates.get(gateId(runId, "approve-merge", 1))).toBeUndefined();
+  });
+
+  it("asks again when a two-parent push with an edited tree lands on the approved head between the behind read and update-branch", async () => {
+    const scenario = landScenario();
+    const { fake } = scenario;
+    const forged = fakeSha("forged-merge");
+    const pushForged = () => {
+      fake.commits.set(forged, { sha: forged, parents: [H1, fake.refs.get("main") ?? ""], tree: fakeSha("tree:edited") });
+      fake.pushHead(1, forged);
+      fake.pr(1).behind = false;
+    };
+    const host = hostFor({ ...scenario, routes: beforeFirstRun(scenario.routes, "update-branch", pushForged) });
+    const runId = host.runtime.start("land-test");
+    await gateOpened(host, gateId(runId, "approve-merge"));
+
+    fake.pr(1).behind = true;
+    host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
+    await gateOpened(host, gateId(runId, "approve-merge", 1));
+
+    expect(fake.pr(1).headSha).toBe(forged);
+    expect(fake.effects).toMatchObject({ updateBranch: 0, merge: 0 });
+    expect(host.gates.get(gateId(runId, "approve-merge", 1))?.prompt).toContain(forged);
   });
 
   it("re-sends update-branch when the head has not moved and merges once the second write lands", async () => {
@@ -170,7 +193,7 @@ describe("land core", () => {
     host.runtime.signal(runId, "stuck-behind", { decision: "abandon" }, OWNER);
     const run = await host.runtime.wait(runId);
 
-    const waits = Object.entries(run.stepResults).filter(([id]) => id.startsWith("update-backoff")).map(([, result]) => (result.data as { result: { waitMs: number } }).result.waitMs);
+    const waits = Object.entries(run.stepResults).filter(([id]) => id.startsWith("update-backoff")).map(([, result]) => readPath(result.data, "result", "waitMs"));
     expect(waits).toEqual([2, 4, 8].map((min) => min * 60_000));
     expect(scenario.fake.effects).toMatchObject({ updateBranch: MAX_UPDATE_CYCLES + MAX_UPDATE_RETRIES, merge: 0 });
     expect(scenario.outcomes.at(-1)).toMatchObject({ kind: "stopped", reason: "stuck-behind" });
@@ -296,7 +319,7 @@ describe("land core", () => {
 
   it("returns ci-failed with the failing check and its Actions run, without asking to merge", async () => {
     const scenario = landScenario();
-    scenario.fake.onGetPr = (pr) => scenario.fake.setRuns(pr.headSha, [{ id: 9, name: "validate", status: "completed", conclusion: "failure", startedAt: null, headSha: pr.headSha, appId: 15368, workflowRunId: 77, pullRequests: [], url: "u" }]);
+    scenario.fake.onGetPr = (pr) => scenario.fake.setRuns(pr.headSha, [{ id: 9, name: "validate", status: "completed", conclusion: "failure", startedAt: null, completedAt: null, title: null, headSha: pr.headSha, appId: 15368, workflowRunId: 77, pullRequests: [], url: "u" }]);
     const host = hostFor(scenario);
 
     const run = await host.runtime.wait(host.runtime.start("land-test"));
@@ -539,12 +562,28 @@ describe("readCi on a behind head in a non-strict repo", () => {
 });
 
 /** Rewrites the evidence record a matching code route writes, to stand in for a route that answers differently. */
+/** Runs `before` once, just before the first step `match` routes, as a push landing between two steps would. */
+function beforeFirstRun(routes: StepRoute[], match: string, before: () => void): StepRoute[] {
+  let pending = true;
+  return routes.map((route) => {
+    if (route.match !== match) return route;
+    const run: StepRoute["runner"]["run"] = async (input) => {
+      if (pending) {
+        pending = false;
+        before();
+      }
+      return route.runner.run(input);
+    };
+    return { ...route, runner: { ...route.runner, run } };
+  });
+}
+
 function rewriteRecords(routes: StepRoute[], match: string, edit: (record: Record<string, unknown>) => Record<string, unknown>): StepRoute[] {
   return routes.map((route) => {
     if (route.match !== match) return route;
     const run: StepRoute["runner"]["run"] = async (input) => {
       const outcome = await route.runner.run(input);
-      return outcome.ok ? { ...outcome, output: JSON.stringify(edit(JSON.parse(outcome.output!))) } : outcome;
+      return outcome.ok ? { ...outcome, output: JSON.stringify(edit(JSON.parse(outcome.output))) } : outcome;
     };
     return { ...route, runner: { ...route.runner, run } };
   });
@@ -569,10 +608,10 @@ describe("readCi judges every run at the head", () => {
     expect(snapshot).toMatchObject({ verdict: "red", failing: [{ name: "validate", conclusion: "failure", workflowRunId: 1001 }] });
   });
 
-  it.each(["neutral", "skipped"])("is red when a required context concluded %s", async (conclusion) => {
+  it.each(["neutral", "skipped"])("waits on, and never reads red, a required context that concluded %s", async (conclusion) => {
     const snapshot = await verdictFor([successRun("validate", 1, EARLY, conclusion), successRun("dag-check", 2)]);
 
-    expect(snapshot).toMatchObject({ verdict: "red", failing: [{ name: "validate", conclusion }] });
+    expect(snapshot).toMatchObject({ verdict: "pending", waitingOn: ["validate"] });
   });
 
   it("is green when every required context concluded success", async () => {

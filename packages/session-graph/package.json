@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/session-graph",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Fold session events into the activity graph on store-sqlite",
   "type": "module",
   "main": "./dist/index.js",
@@ -35,9 +35,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@titan-design/cluster": "workspace:^",
     "@titan-design/locator": "workspace:^",
     "@titan-design/session-read": "workspace:^",
     "@titan-design/store-sqlite": "workspace:^",
     "@titan-design/agent-protocol": "workspace:^"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "zod": "^4.4.3"
   }
 }

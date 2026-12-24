@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "checkCandidates defaults to off when absent",
+      "file": "products/factory/src/config.ts",
+      "find": "config.shepherd?.checkCandidates ?? \"record\"",
+      "replace": "config.shepherd?.checkCandidates ?? \"off\"",
+      "kills": [
+        "loadConfig checkCandidates defaults to record"
+      ]
+    },
+    {
+      "name": "the config accepts seat-waives before its resolver path exists",
+      "file": "products/factory/src/config.ts",
+      "find": "nonSourceNoRepro: z.enum([\"keep-owner\", \"record-fact\"]).optional(),",
+      "replace": "nonSourceNoRepro: z.enum([\"keep-owner\", \"record-fact\", \"seat-waives\"]).optional(),",
+      "kills": [
+        "loadConfig reads the non-source NO_REPRO key, and rejects seat-waives until its resolver path exists"
+      ]
+    },
+    {
+      "name": "the visual threshold refuses mode on, so nothing can decide on it",
+      "file": "products/factory/src/shepherd/visual-threshold-config.ts",
+      "find": "z.strictObject({\n  mode: z.enum([\"off\", \"shadow\", \"on\"]),",
+      "replace": "z.strictObject({\n  mode: z.enum([\"off\", \"shadow\"]),",
+      "kills": [
+        "loadConfig keeps a visual threshold mode of on, refuses an unknown mode, and caps the measuring work config can ask for"
+      ]
+    },
+    {
+      "name": "the review-check login takes any string",
+      "file": "products/factory/src/config.ts",
+      "find": "  login: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*\\[bot\\]$/, \"a GitHub App's bot login, for example my-app[bot]\").optional(),",
+      "replace": "  login: z.string().min(1).optional(),",
+      "kills": [
+        "loadConfig rejects \"my-app\" as the review-check App's login, which must be a bot login"
+      ]
+    },
+    {
+      "name": "the release App login takes a bare slug a user could register",
+      "file": "products/factory/src/config.ts",
+      "find": "releaseAppLogin: z.string().regex(/^[^\\s[\\]]+\\[bot\\]$/, \"must be an App's <app-slug>[bot] login\").optional(),",
+      "replace": "releaseAppLogin: z.string().min(1).optional(),",
+      "kills": [
+        "loadConfig reads an App's [bot] login as shepherd.releaseAppLogin and refuses a bare slug, which a user could register"
+      ]
+    }
+  ]
+}

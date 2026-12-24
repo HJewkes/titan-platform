@@ -56,8 +56,10 @@ const list = rank(mergeByKeys([gate, ask]));
 Any agent can put an item in front of the owner by filing a deposit. `ownerItemDepositSchema`
 holds only the fields an agent may set: `kind`, `door`, `summary`, `context`, `options`,
 `recommended` (never hidden), `command`, `evidenceRef`, `keys`, `asker`, `seat`, `initiative`,
-`personal`, `unblocks`, `expiresAt`, `audience`, plus `depositId`. `asker` and `depositId` are
-required; `keys` and `unblocks` default to empty and `personal` to false.
+`personal`, `unblocks`, `unblocksNow`, `expiresAt`, `audience`, plus `depositId`. `asker` and
+`depositId` are required; `keys` and `unblocks` default to empty and `personal` to false.
+`unblocksNow` is optional: one trimmed line of at most 200 characters on what the answer
+unblocks right now. The console lists a deposit without it as planning, never blocking.
 
 `audience` is `"owner"` or `"operator"` and says which reader the item is for; an item with
 none is the owner's. It selects a view and grants no authority. `forAudience(items, audience)`
@@ -190,6 +192,29 @@ await withdrawMatching(dir, { asker: "agent-a", actor: "agent-b", keys: ["my-ala
   malformed one. A marker written before actors were recorded has no `actor`.
 - `WithdrawnItem` carries an optional `actor`, so a read model can show who withdrew an item.
 
+### Sittings
+
+A sitting is one `do` deposit holding ordered owner steps, so a multi-step terminal session
+counts once against an asker's cap. Each step is `{ title, command, op?, verify? }`, 1 to 20 of
+them; a sitting refuses `options` and an item-level `op`.
+
+```ts
+import { recordStep, withStepOutcomes } from "@titan-design/owner-queue/sitting";
+
+await recordStep(dir, "deposit:<32 hex>", 1, { outcome: "done", as: "agent-a", actor: "agent-a" });
+// { id, step: 1, outcome: "done", result: "recorded", closed: false }
+const item = await withStepOutcomes(dir, filed); // each step carries its outcome, if recorded
+```
+
+- `recordStep` writes `<id>.step-<n>` beside the deposit once; a second record of the step keeps
+  the first outcome and returns `already-recorded`. Only the asker records, and a withdrawn or
+  answered sitting is refused with `StepRefusedError`.
+- Each record appends `{ op: "step", id, step, outcome, by, actor, at }` to `sittings.jsonl`
+  (`SITTING_LOG`).
+- The last outcome writes the answer `sitting complete: <n> done, <n> skipped`, by class `asker`
+  on channel `inbox-step` (`SITTING_CLOSE_CHANNEL`), so every reader that treats an answered
+  deposit as closed treats a finished sitting the same way.
+
 `collapseRepeats(items)` in the root export folds open items that one asker filed with the same
 `alarm:<source>` key (`alarmKey(source)`) into the newest, which carries `repeats`, the count.
 
@@ -321,6 +346,43 @@ const { rounds, skipped } = buildOwnerRounds(rank(open), {
 - **Bindings.** `bindings[i]` is `{ questionId, itemIds, principleId?, options }`, where
   `options` maps each shown label to the item's option id (`yes` or `no` for a principle), so
   feedback can be routed back to each item.
+
+## Plan rounds
+
+`buildPlanRound(input)` drafts the round that asks the owner a merge gate's WHAT question at
+plan time. Each ask is one gate a planned PR would hit at merge, with the exact scope the
+owner approves. The result is the whole round.json: the round@2 manifest plus the console's
+own `planApprovals` field, and `supersedes` when given.
+
+```ts
+import { buildPlanRound } from "@titan-design/owner-queue";
+
+const round = buildPlanRound({
+  unit: "plan-example-tp-1",
+  round: 1,
+  task: "example/TP-1",
+  repo: "example-org/example-repo",
+  asks: [{ gate: "skill", scope: { paths: [".claude/skills/example/SKILL.md"] }, title: "The skill file", context: "One new skill." }],
+});
+// JSON.stringify(round) is what `titan-console decisions file -` reads
+```
+
+- **One question per ask.** Each ask is a pick-one in its own section. Its options are
+  `Approve this <gate> change for <task> as pinned below` and
+  `Revise: send the plan back for <task>`. The labels name the gate and the task, and pass
+  the same normaliser as review rounds, so no label is shared or reads as a blanket sign-off.
+- **Bindings.** `planApprovals[i]` is `{ questionId, approve, task, repo, gate, scope }`, with
+  `approve` the question's first option and `scope` a copy of the ask's. The console records
+  exactly that entry when the owner picks `approve`; a Revise pick records nothing.
+- **Scopes.** `ci-policy` takes `{ ciPolicyKeys, files: [{ path, blob }] }`, with `blob` the
+  40-hex git blob sha at head or `null` for an absent file. `skill` and `visual` take
+  `{ paths }`. The builder does not validate scopes; the console and the factory each parse
+  them strictly.
+- **No recommendation.** The planner does not recommend its own approval, so the round is
+  `recommendations: "shown"` with none to show.
+- **Errors.** An empty `asks` list or a non-loopback `storybookUrl` (default
+  `http://127.0.0.1:6006/`) throws, and the manifest is parsed with `RoundSchema` before it is
+  returned.
 
 ## Relation keys
 
@@ -487,6 +549,10 @@ the item `recheck` saw, which may be a non-primary item that step 3 merged away.
   the answer. Put the source that should receive answers first.
 - `rank` returns a new array and never filters; drop closed items before ranking if you
   only want open ones.
+- Clean any author- or agent-written text with `promptLine` before it reaches an owner
+  prompt, terminal or decisions file. It strips escape sequences, C0 and C1 controls, bidi
+  and other format characters, and flattens every line break (U+2028 and U+2029 included).
+  To keep the text's own lines, split on `PROMPT_LINE_BREAK` and clean each line.
 
 ## Where it came from
 

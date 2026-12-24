@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { codexSourceFromPath } from "./codex-discover.js";
+import { defined, objectAt } from "./fixture.js";
 import {
   CODEX_ROOT_TURN,
   CODEX_THREAD,
@@ -72,6 +73,20 @@ describe("readCodexObservations", () => {
     ]);
   });
 
+  it("emits one canonical message when the canonical message precedes its projection", async () => {
+    const projectionIndex = records.findIndex((record) => objectAt(record, "payload").type === "agent_message" && objectAt(record, "payload").message === "Working.");
+    const swapped = records.splice(projectionIndex, 2);
+    records.splice(projectionIndex, 0, defined(swapped[1]), defined(swapped[0]));
+    writeFileSync(filePath, renderCodexRollout(records), "utf8");
+
+    const { observations } = await collect(source);
+    const working = observations.filter(
+      (observation) => observation.kind === "message" && observation.content.map((part) => part.text).join("\n") === "Working.",
+    );
+
+    expect(working.map((message) => message.kind === "message" && message.representation)).toEqual(["canonical"]);
+  });
+
   it("links interleaved tool results by conversation-scoped call IDs", async () => {
     const { observations } = await collect(source);
     const calls = observations.filter((observation) => observation.kind === "tool_call");
@@ -128,9 +143,9 @@ describe("readCodexObservations", () => {
   });
 
   it("attributes late usage by its exact turn context after the turn closes", async () => {
-    const late = structuredClone(records[15]!) as { ordinal: number; payload: Record<string, unknown> };
+    const late = structuredClone(objectAt(records, 15));
     late.ordinal = 18;
-    late.payload.response_id = "response-late";
+    objectAt(late, "payload").response_id = "response-late";
     records.splice(18, 0, late);
     writeFileSync(filePath, renderCodexRollout(records), "utf8");
 
@@ -165,6 +180,21 @@ describe("readCodexObservations", () => {
     expect(sortedById([...first.observations, ...second.observations])).toEqual(sortedById(full.observations));
   });
 
+  it("converges across a chunk ending between a canonical message and its later projection", async () => {
+    const projectionIndex = records.findIndex((record) => objectAt(record, "payload").type === "agent_message" && objectAt(record, "payload").message === "Working.");
+    const swapped = records.splice(projectionIndex, 2);
+    records.splice(projectionIndex, 0, defined(swapped[1]), defined(swapped[0]));
+    writeFileSync(filePath, renderCodexRollout(records), "utf8");
+    const split = codexOffsetAfter(records, projectionIndex + 1);
+
+    const full = await collect(source);
+    const first = await collect(source, { untilByteOffset: split });
+    const second = await collect(source, { from: first.done.resumeBoundary });
+
+    expect(second.done.restartedFromZero).toBe(false);
+    expect(sortedById([...first.observations, ...second.observations])).toEqual(sortedById(full.observations));
+  });
+
   it("withholds an incomplete final record and reads it after completion", async () => {
     const future = records.at(-1)!;
     writeFileSync(filePath, `${renderCodexRollout(records.slice(0, -1))}${JSON.stringify(future)}`, "utf8");
@@ -178,8 +208,7 @@ describe("readCodexObservations", () => {
 
   it("restarts from zero when bytes before the boundary are rewritten", async () => {
     const first = await collect(source, { untilByteOffset: codexOffsetAfter(records, 8) });
-    const metadata = records[0] as { payload: Record<string, unknown> };
-    metadata.payload.cwd = "/tmp/demo-b";
+    objectAt(records, 0, "payload").cwd = "/tmp/demo-b";
     writeFileSync(filePath, renderCodexRollout(records), "utf8");
 
     const resumed = await collect(source, { from: first.done.resumeBoundary });
@@ -221,7 +250,7 @@ describe("readCodexText", () => {
 
     expect(await readCodexText(message!.content[0]!.locator)).toBe("héllo 🌍");
     expect(await new CodexRolloutDecoder().readText(message!.content[0]!.locator)).toBe("héllo 🌍");
-    expect(await readCodexText(call!.inputLocator!)).toBe("/tmp/é.txt");
+    expect(await readCodexText(defined(call?.inputLocator))).toBe("/tmp/é.txt");
     expect(message!.evidence.line.byteLength).toBe(Buffer.byteLength(JSON.stringify(records[4]), "utf8"));
     expect(message!.evidence.line.byteLength).toBeGreaterThan(JSON.stringify(records[4]).length);
   });
@@ -246,8 +275,7 @@ describe("readCodexText", () => {
     const message = observations.find(
       (observation): observation is NormalizedMessageObservation => observation.kind === "message" && observation.role === "user",
     );
-    const response = (records[4] as { payload: { content: { text: string }[] } }).payload;
-    response.content[0]!.text = "héllo 🌎";
+    objectAt(records, 4, "payload", "content", 0).text = "héllo 🌎";
     writeFileSync(filePath, renderCodexRollout(records), "utf8");
 
     await expect(readCodexText(message!.content[0]!.locator)).resolves.toBeNull();

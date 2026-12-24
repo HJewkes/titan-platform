@@ -10,7 +10,8 @@ import { sleep } from "../workflows/land.js";
 import type { MachineStopWatch } from "./machine-stop.js";
 import type { ReviewAsk } from "./review-request.js";
 import type { ShepherdPhases } from "./phases.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import { VERSION_PACKAGES_BRANCH } from "./release.js";
 import type { ReviewerAgent, ReviewerDispatch, ReviewerReader } from "@titan-design/review-panel";
@@ -99,7 +100,7 @@ function heldRun(hold: string, reviewer?: string, { seatSilent = false, say, sta
   const ref = shepherdStoreRef();
   const waits = say ? { timeoutMs: 20, lateVerdictMs: 5, exitGraceMs: 1, sessionStartTimeoutMs: 20 } : {};
   const review = { dispatch: reviewers.dispatch, reader: reviewers.reader, roles: { g10: "bd-reviewer", standard: "bd-reviewer" }, ...waits, ...(machineStop && { machineStop }) };
-  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: say ? Date.now : () => 0, sleep: async (_ms, signal) => sleep(1, signal), holdPollMs: 1, review });
+  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: say ? Date.now : () => 0, sleep: async (_ms, signal) => sleep(1, signal), holdPollMs: 1, review, ownerTier: "off" });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow({ review: reviewPhase, wake })], routes, gatePollMs: 5 });
   hosts.push(host);
   const store = ref.get();

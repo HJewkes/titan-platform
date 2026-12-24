@@ -87,7 +87,7 @@ describe("the G10 hold Shepherd places at registration", () => {
   it("names only the path touch of a security kind on a policy path", async () => {
     const r = rig([file("products/factory/src/shepherd/g10-release.ts", 10)], "security");
 
-    expect(await applyRegistrationHold(r.port, r.store, "run-1")).toBe("g10-adversary: policy touch");
+    expect(await applyRegistrationHold(r.port, r.store, "run-1")).toBe("g10-adversary: policy touch (kept: high: owner gate file products/factory/src/shepherd/g10-release.ts)");
   });
 
   it("leaves a test-only change to a Shepherd policy file unheld", async () => {
@@ -111,10 +111,49 @@ describe("the G10 hold Shepherd places at registration", () => {
     expect(await holdOf(r)).toBeUndefined();
   });
 
-  it.each(["store-migrations.ts", "store.ts", "events.ts", "train.ts", "account-store.ts"])("leaves a factory store migration in %s unheld", async (name) => {
+  it.each(["store-migrations.ts", "store.ts", "events.ts", "train.ts", "account-store.ts"])("holds a factory store migration in %s g10-adversary, since the hold rows live there", async (name) => {
     const r = rig([file(`products/factory/src/shepherd/${name}`, 30)]);
 
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
+  });
+
+  it.each([
+    ...["signoffs.ts", "merge-standing.ts", "reviewer-lineage.ts", "auto-pass.ts", "fix-proof.ts", "take-verdict.ts", "store.ts", "events.ts"],
+    ...["registration-of.ts", "proof-waiver.ts", "proof-waiver-table.ts", "seat-recheck.ts", "carry-merge.ts", "merge-up-carry.ts", "approved-set-carry.ts", "no-reviewer-hold.ts"],
+  ])("holds Shepherd's sign-off or merge-standing module %s g10-adversary", async (name) => {
+    const r = rig([file(`products/factory/src/shepherd/${name}`, 10)]);
+
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
+  });
+
+  it.each(["packages/fix-proof/src/gate.ts", "packages/fix-proof/src/deep/x.ts", "packages/review-panel/src/classify.ts", "packages/review-panel/src/deep/x.ts"])("holds the fix-proof or panel source %s g10-adversary", async (path) => {
+    const r = rig([file(path, 10)]);
+
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
+  });
+
+  it.each(["tree-carry.ts", "git-pr-files.ts", "review.ts"])("holds %s, which a listed policy module imports, g10-adversary", async (name) => {
+    const r = rig([file(`products/factory/src/shepherd/${name}`, 10)]);
+
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
+  });
+
+  it.each(["packages/fix-proof/src/gate.test.ts", "products/factory/src/shepherd/signoffs.test.ts"])("leaves a test file %s of a sign-off policy path unheld", async (path) => {
+    const r = rig([file(path, 10)]);
+
     expect(await holdOf(r)).toBeUndefined();
+  });
+
+  it.each(["hold-table-coverage.test.ts", "hold-table-coverage.test.mutations.json"])("holds the hold table's importer check %s g10-adversary, test file or not", async (name) => {
+    const r = rig([file(`products/factory/src/shepherd/${name}`, 2)]);
+
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
+  });
+
+  it.each(["g10-hold-closure.test.ts", "g10-hold-closure.test.mutations.json", "g10-hold-closure.test-helpers.ts", "g10-hold-closure.json"])("holds the hold-closure check's %s g10-adversary, test file or not", async (name) => {
+    const r = rig([file(`products/factory/src/shepherd/${name}`, 2)]);
+
+    expect(await holdOf(r)).toBe("g10-adversary: policy touch");
   });
 
   it.each([
@@ -318,6 +357,7 @@ describe("the G10 hold Shepherd places at registration", () => {
     ["products/factory/src/shepherd/commands.ts", "products/factory/src/shepherd/cmds.ts", "policy"],
     ["products/factory/src/shepherd/g10-release.ts", "products/factory/src/shepherd/release-gate.ts", "policy"],
     ["packages/authority/src/x.ts", "packages/other/src/x.ts", "authority"],
+    ["packages/tool-guard/src/x.ts", "src/x.ts", "security"],
   ])("holds a 20-line rename of %s to %s g10-adversary by its old path", async (from, to, touch) => {
     const r = rig([renamed(from, to)]);
 
@@ -439,7 +479,7 @@ describe("an unread-files hold re-classed by Shepherd", () => {
     r.store.reclassIfHeld("run-1", UNREAD, () => undefined, { actor: "shepherd" });
 
     expect(reclassedUnread(r.store.eventsOf("run-1")).size).toBe(2);
-    expect(await applyRegistrationHold(r.port, r.store, "run-1")).toBe("g10-adversary: policy touch");
+    expect(await applyRegistrationHold(r.port, r.store, "run-1")).toBe("g10-adversary: policy touch (kept: high: owner gate file products/factory/src/shepherd/g10-x.ts)");
   });
 
   it("still counts a re-classed unread hold when picking the run's reviewer", () => {

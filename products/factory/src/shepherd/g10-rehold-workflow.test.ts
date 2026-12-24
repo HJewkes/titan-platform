@@ -7,8 +7,9 @@ import { factoryRoutesFor } from "../workflows.js";
 import { sleep } from "../workflows/land.js";
 import { G10_REHOLD_STEP } from "./g10-rehold.js";
 import type { ShepherdPhases } from "./phases.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
-import { shepherdPrWorkflow } from "./pr.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
+import { shepherdPrWorkflow, shepherdRoutes } from "./pr.js";
 import type { ReviewerAgent, ReviewerDispatch, ReviewerReader } from "@titan-design/review-panel";
 import { reviewPhase } from "./review.js";
 import { shepherdStoreRef, type ShepherdStore } from "./store.js";
@@ -72,8 +73,12 @@ function releasedThenMoved(shape: "clean-merge-up" | "fix-push"): World {
   fake.onGetPr = (pr) => fake.setRuns(pr.headSha, [successRun("validate", 1), successRun("dag-check", 2)]);
   const wake: ShepherdPhases["wake"] = async () => ({ kind: "unhandled", reason: "no fixer in this test" });
   const ref = shepherdStoreRef();
-  const review = { ...mergingReviewers(), roles: { g10: "bd-reviewer", standard: "reviewer" }, carry: { git: scriptedGit(shape) } };
-  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), review });
+  const roles = { g10: "bd-reviewer", standard: "reviewer" };
+  const sleeping = async (_ms: number, signal: AbortSignal) => sleep(1, signal);
+  const gitCache = { git: scriptedGit(shape), fs: { exists: () => true, mkdirp: () => undefined }, stateDir: () => "/synthetic/state" };
+  const base = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: sleeping, review: { ...mergingReviewers(), roles }, ownerTier: "off" });
+  const rehold = shepherdRoutes({ gitCache, port: githubPort(fake.wire), store: ref, now: () => 0, sleep: sleeping, agentChatBin: "agent-chat" }, { review: { ...mergingReviewers(), roles } }).find((route) => route.match === G10_REHOLD_STEP)!;
+  const routes = Object.assign(base.map((route) => (route.match === G10_REHOLD_STEP ? rehold : route)), { database: base.database, shepherd: base.shepherd });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow({ review: reviewPhase, wake })], routes, gatePollMs: 5 });
   hosts.push(host);
   fake.addPr({ headSha: MOVED, mergeSha: fakeSha("test-merge") });
@@ -96,7 +101,7 @@ describe("a g10-adversary hold the seat released at one head, with the PR now at
     await vi.waitFor(() => expect(w.host.runtime.status(w.runId)?.currentStep).toBe("merge:0"), { timeout: 5_000 });
 
     expect(w.store.byRun(w.runId)?.holdReason).toContain(`from ${H1} to ${MOVED}`);
-    expect(w.store.eventsOf(w.runId).at(-1)).toMatchObject({ kind: "hold", actor: "shepherd", headSha: MOVED });
+    expect(w.store.eventsOf(w.runId).filter((event) => event.kind !== "merge-wait").at(-1)).toMatchObject({ kind: "hold", actor: "shepherd", headSha: MOVED });
     expect(stepIds(w)).toContain(G10_REHOLD_STEP);
     expect(w.fake.pr(1).merged).toBe(false);
   });
@@ -119,6 +124,6 @@ describe("a g10-adversary hold the seat released at one head, with the PR now at
     await vi.waitFor(() => expect(w.fake.pr(1).merged).toBe(true), { timeout: 5_000 });
 
     expect(w.store.byRun(w.runId)?.held).toBe(false);
-    expect(w.store.eventsOf(w.runId).map((event) => event.kind)).toEqual(["hold", "release"]);
+    expect(w.store.eventsOf(w.runId).map((event) => event.kind).filter((kind) => kind !== "merge-wait")).toEqual(["hold", "release"]);
   });
 });

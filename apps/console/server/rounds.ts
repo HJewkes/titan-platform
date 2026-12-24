@@ -12,7 +12,7 @@
  * `round-withdraw.ts` put a `withdrawn.json` there instead; an answer outranks a withdrawal.
  */
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type Dirent } from "node:fs";
 import { lstat, open, readdir, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -20,14 +20,14 @@ import { isLoopbackUrl } from "@titan-design/review-schema";
 import { EXIT } from "@titan-design/registry";
 import { failure } from "./active-work.js";
 import { FeedbackSchema, ROUND_ID, RoundSchema, type Feedback, type Manifest, type Question } from "./round-schema.js";
-import { gateAnswer, readAnswer, type GateAnswer } from "./round-answer.js";
+import { readAnswer, type GateAnswer } from "./round-answer.js";
 import { hasUnboundMergeOffer } from "./round-merge-binding.js";
-import { priorFeedbackList, readPriorFeedback } from "./prior-feedback.js";
+import { readPriorFeedback } from "./prior-feedback.js";
 import { readFollowUps } from "./round-follow-ups.js";
-import { ADDRESSED_FILE, MAX_ADDRESSED_BYTES, addressedOf, notesOf, roundNotes, type RoundNotes } from "./round-notes.js";
-import { UNWIRED_LINEAGE, shipLineage, type LineageReader, type ShipLineage } from "./ship-lineage.js";
+import { ADDRESSED_FILE, MAX_ADDRESSED_BYTES, addressedOf, notesOf, type RoundNotes } from "./round-notes.js";
+import { UNWIRED_LINEAGE, type LineageReader, type ShipLineage } from "./ship-lineage.js";
 import type { LiveReader } from "./round-live.js";
-import { roundLive } from "./storybook-build.js";
+import type { RoundDetail, RoundStatus, RoundSummary } from "./round-summary.js";
 
 export interface RoundsSource {
   dir: string;
@@ -35,6 +35,8 @@ export interface RoundsSource {
   lineage?: LineageReader;
   /** Absent, no round carries a `live` field; the daemon wires the console's Storybook store. */
   live?: LiveReader;
+  /** Tests lower the cap; the daemon leaves it at the default. */
+  maxRounds?: number;
 }
 
 export const MAX_ROUND_BYTES = 1024 * 1024;
@@ -49,64 +51,8 @@ const MAX_WITHDRAWN_BYTES = 4096;
 const MAX_REASON_ISSUES = 5;
 export const OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-const roundStatus = z.enum(["open", "sent", "withdrawn"]);
-type RoundStatus = z.infer<typeof roundStatus>;
-
-const roundHead = { id: z.string(), status: roundStatus, updatedAt: z.string().nullable() };
-
-const invalidRound = z.object({ ...roundHead, valid: z.literal(false), reason: z.string() });
-
-export const roundSummary = z.discriminatedUnion("valid", [
-  z.object({
-    ...roundHead,
-    valid: z.literal(true),
-    unit: z.string(),
-    round: z.number(),
-    questions: z.number(),
-    design: z.boolean(),
-    ship: z.boolean(),
-    /** Present when a pick-one offers a merge with no binding: it is answerable, but its answer taps no merge. */
-    unbound: z.literal(true).optional(),
-    recommendations: z.enum(["after-answer", "shown"]),
-  }),
-  invalidRound,
-]);
-
-export const roundDetail = z.discriminatedUnion("valid", [
-  z.object({
-    ...roundHead,
-    valid: z.literal(true),
-    /** A round with frames and no merge-bound question is a design round, answered in the harness. */
-    design: z.boolean(),
-    /** A round with a merge-bound pick-one: the console shows its frames and answers it with Ship or Send back. */
-    ship: z.boolean(),
-    /** The sha256 of the round.json shown, which `rounds.submit` binds an answer to. */
-    manifestSha256: z.string(),
-    /** True while an after-answer round is unsent: every question's recommendation is stripped. */
-    recommendationsWithheld: z.boolean(),
-    /** While withheld, the questions that have a recommendation `rounds.reveal` can hand back; empty otherwise. */
-    revealable: z.array(z.string()),
-    /** Null unless the manifest's Storybook host is loopback. */
-    storybookUrl: z.string().nullable(),
-    manifest: z.custom<Manifest>(),
-    answer: gateAnswer.optional(),
-    /** A Ship round's proven head against its PR base now; absent on any other round. */
-    lineage: shipLineage.optional(),
-    /** A sent round's free text from its feedback.json; absent while unsent or when that file does not parse. */
-    notes: roundNotes.optional(),
-    /** An open or sent Ship round's earlier feedback on its unit, each to be ticked Addressed before Ship; absent when there is none. */
-    priorFeedback: priorFeedbackList.optional(),
-    /** A sent Ship round's side questions filed as follow-ups (TP-3346); absent when there are none. */
-    followUps: z.array(z.string()).optional(),
-    /** A round that carries a Storybook build: each story variant's url on the story origin, or why it shows its PNG (TP-3793). */
-    live: roundLive.optional(),
-  }),
-  invalidRound,
-]);
-
+export { roundDetail, roundSummary, type RoundDetail, type RoundSummary } from "./round-summary.js";
 export type { RoundNotes, SentAnswer } from "./round-notes.js";
-export type RoundSummary = z.infer<typeof roundSummary>;
-export type RoundDetail = z.infer<typeof roundDetail>;
 
 type Parsed = { ok: true; manifest: Manifest; sha256: string } | { ok: false; reason: string };
 
@@ -209,6 +155,7 @@ function summaryOf({ id, status, updatedAt, parsed }: LoadedRound): RoundSummary
     id, status, updatedAt, valid: true, unit: manifest.unit, round: manifest.round,
     questions: manifest.questions.length, design: isDesign(manifest), ship: isShip(manifest), recommendations: manifest.recommendations,
     ...(hasUnboundMergeOffer(manifest.questions) && { unbound: true as const }),
+    ...(manifest.kind === "feedback" && { feedback: true as const }),
   };
 }
 
@@ -259,20 +206,49 @@ async function lineageOf(source: RoundsSource, parsed: Parsed): Promise<ShipLine
   return source.lineage ? source.lineage(binding) : UNWIRED_LINEAGE;
 }
 
-const newestFirst = (a: RoundSummary, b: RoundSummary): number => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.id.localeCompare(b.id);
+/** The list names why a withdrawn round left the queue, so the page can show it beside the round. */
+async function listedRound(dir: string, id: string): Promise<RoundSummary> {
+  const round = await loadRound(dir, id);
+  const summary = summaryOf(round);
+  if (round.status !== "withdrawn") return summary;
+  const withdrawal = await readWithdrawal(path.join(dir, id));
+  return withdrawal === null ? summary : { ...summary, withdrawnReason: withdrawal.reason };
+}
+
+const roundIds = (entries: readonly Dirent[]): string[] => entries.filter((entry) => entry.isDirectory() && ROUND_ID.test(entry.name)).map((entry) => entry.name).sort();
+
+const dirAge = async (dir: string, id: string): Promise<number> => (await lstat(path.join(dir, id)).catch(() => null))?.mtimeMs ?? 0;
+
+/**
+ * Status comes before the cap so an open round, which someone waits on, is never cut; only sent and
+ * withdrawn rounds are, oldest directory first. The open rounds alone may exceed the cap.
+ */
+async function idsWithinCap(dir: string, ids: string[], cap: number): Promise<{ ids: string[]; cut: number }> {
+  if (ids.length <= cap) return { ids, cut: 0 };
+  const statuses = await Promise.all(ids.map((id) => statusOf(path.join(dir, id))));
+  const open = ids.filter((_, index) => statuses[index] === "open");
+  const closed = ids.filter((_, index) => statuses[index] !== "open");
+  const room = Math.max(0, cap - open.length);
+  if (closed.length <= room) return { ids, cut: 0 };
+  const aged = await Promise.all(closed.map(async (id) => ({ id, age: await dirAge(dir, id) })));
+  const kept = aged.sort((a, b) => b.age - a.age || a.id.localeCompare(b.id)).slice(0, room).map(({ id }) => id);
+  return { ids: [...open, ...kept].sort(), cut: closed.length - room };
+}
+
+const newestFirst =(a: RoundSummary, b: RoundSummary): number => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.id.localeCompare(b.id);
 
 /**
  * A missing rounds dir is no rounds yet; a symlinked round directory is skipped, as `isDirectory` is false for it.
  * The dir is returned so an empty page can say where rounds are read from.
  */
-export async function listRounds({ dir }: RoundsSource): Promise<{ rounds: RoundSummary[]; truncated: boolean; dir: string }> {
+export async function listRounds({ dir, maxRounds = MAX_ROUNDS }: RoundsSource): Promise<{ rounds: RoundSummary[]; truncated: boolean; dir: string }> {
   const entries = await readdir(dir, { withFileTypes: true }).catch((error: unknown) => {
     if (errnoOf(error) === "ENOENT") return [];
     throw failure("the rounds dir could not be read", EXIT.UNAVAILABLE);
   });
-  const ids = entries.filter((entry) => entry.isDirectory() && ROUND_ID.test(entry.name)).map((entry) => entry.name).sort();
-  const loaded = await Promise.all(ids.slice(0, MAX_ROUNDS).map((id) => loadRound(dir, id)));
-  return { rounds: loaded.map(summaryOf).sort(newestFirst), truncated: ids.length > MAX_ROUNDS, dir };
+  const { ids, cut } = await idsWithinCap(dir, roundIds(entries), maxRounds);
+  const rounds = await Promise.all(ids.map((id) => listedRound(dir, id)));
+  return { rounds: rounds.sort(newestFirst), truncated: cut > 0, dir };
 }
 
 export async function getRound(source: RoundsSource, id: string, { remote = false }: { remote?: boolean } = {}): Promise<RoundDetail> {
@@ -378,16 +354,16 @@ async function queueRound(dir: string, id: string): Promise<{ round?: QueueRound
  * Every valid round with its feedback, for the owner queue. Nothing here throws: an invalid round, an
  * unreadable feedback file or the dir itself becomes a gap line. A missing dir is no rounds and no gap.
  */
-export async function readQueueRounds({ dir }: RoundsSource): Promise<{ rounds: QueueRound[]; gaps: string[] }> {
+export async function readQueueRounds({ dir, maxRounds = MAX_ROUNDS }: RoundsSource): Promise<{ rounds: QueueRound[]; gaps: string[] }> {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {
     return { rounds: [], gaps: errnoOf(error) === "ENOENT" ? [] : ["the rounds dir could not be read"] };
   }
-  const ids = entries.filter((entry) => entry.isDirectory() && ROUND_ID.test(entry.name)).map((entry) => entry.name).sort();
-  const read = await Promise.all(ids.slice(0, MAX_ROUNDS).map((id) => queueRound(dir, id)));
+  const { ids, cut } = await idsWithinCap(dir, roundIds(entries), maxRounds);
+  const read = await Promise.all(ids.map((id) => queueRound(dir, id)));
   const gaps = read.flatMap(({ gap }) => (gap === undefined ? [] : [gap]));
-  if (ids.length > MAX_ROUNDS) gaps.push(`only the first ${MAX_ROUNDS} of ${ids.length} rounds were read`);
+  if (cut > 0) gaps.push(`${cut} sent or withdrawn rounds were not read; only ${maxRounds} rounds are read unless more are open`);
   return { rounds: read.flatMap(({ round }) => (round === undefined ? [] : [round])), gaps };
 }

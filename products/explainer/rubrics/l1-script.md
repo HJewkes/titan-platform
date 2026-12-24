@@ -19,14 +19,22 @@ does not count.
 
 Be strict: a script that narrates its own review process scores at most 2 on J1.
 
-## Reported rows: the cold-viewer dimensions (J8 to J12)
+Specificity: every beat names a concrete thing, such as a file, a command, a person or a worked example. A beat that
+says "some", "many", "things" or "various parts" where the facts name the thing is vague. Two or more vague beats cap
+J6 at 3; quote them as its evidence.
 
-These five rows are scored on every audition candidate and every run, and reported only. They never fail a run, gate a
+Endings: a beat ends when its point is made. A beat that closes on a moral, a lesson or a summing-up button ("That is
+the whole point.", "And that changes everything.") restates instead of moving on, and the script ends on its last
+point, not a recap. Two or more such closers cap J7 at 3; quote them as its evidence.
+
+## Reported rows: the cold-viewer dimensions (J8 to J13)
+
+These six rows are scored on every audition candidate and every run, and reported only. They never fail a run, gate a
 stage or serve as a climb target until they are calibrated against owner labels. Judge A's call scores only the seven
 rows above; a cold-viewer call of its own scores these.
 
 You watch each video below once, as a first viewer who knows nothing about the project. Each beat shows its spoken words
-and what is on screen. Score every video on all five rows from 1 to 5 against the anchors; 2 and 4 sit between them.
+and what is on screen. Score every video on all six rows from 1 to 5 against the anchors; 2 and 4 sit between them.
 
 For every score, give the evidence first: one or more quotes copied exactly from that video's beats, each with its beat
 id, at least two words long. Then give the score. A score without a verbatim quote is void and does not count.
@@ -38,3 +46,4 @@ id, at least two words long. Then give the score. A score without a verbatim quo
 | J10 Novelty | What a search or the project's own README gives, or a repeat of an earlier video in the series | A fresh angle in places; other stretches a search or an earlier video already gives | An experience no search gives, and unlike every earlier video in the series listed below | 3b1b criterion: novelty; series history |
 | J11 Memorability | Nothing specific would stick a month from now | One image or fact might stick | A viewer would recall a specific picture, example or claim in a month | 3b1b criterion: memorability |
 | J12 Visual consistency | The screen jumps between unrelated looks; text cards stand in for pictures | One look, with stretches of plain cards | One consistent, attractive visual language carries the explanation from start to end | Code2Video's two weakest dimensions |
+| J13 Sounds spoken | Abstract nouns stand where an example should be, every beat ends on a moral, every chapter has the same shape, and there is no aside or opinion | Mostly concrete, with some beats that end on a moral or chapters that repeat one shape | Concrete examples throughout, beats that end where the point lands, chapters shaped by their content, and an aside or opinion that sounds like a person talking | TP-3765 synthesis, item 9 |

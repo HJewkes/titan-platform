@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/coordinator",
-  "version": "0.5.3",
+  "version": "0.7.3",
   "description": "Seat config and charter policy schemas for the autonomy coordinator (pure code: zod schemas and inferred types).",
   "type": "module",
   "main": "./dist/index.js",
@@ -36,7 +36,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@titan-design/agent-dispatch": "workspace:^"
+    "@titan-design/agent-dispatch": "workspace:^",
+    "@titan-design/rpc-protocol": "workspace:^"
   },
   "peerDependencies": {
     "zod": "^4.0.0"

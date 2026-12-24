@@ -1,14 +1,18 @@
 import { execFile, type ExecFileException } from "node:child_process";
-import { cpSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import { isProcessAlive } from "@titan-design/daemon";
 import { gitChildEnv, setupEnv } from "@titan-design/worktree";
+import { openDatabase } from "@titan-design/store-sqlite";
+import { resolveDbPath } from "./config.js";
+import { systemLockPorts } from "./deploy-lock.js";
 import { deployRecordPath, parseDeployRecord, type DeployPorts, type DeployRecord } from "./deploy.js";
 import { z } from "zod";
 import { deployWindowPath } from "./deploy-output.js";
-import type { CommandResult } from "./service-control.js";
+import type { CommandResult } from "./run-command.js";
 import { UNAVAILABLE, type Probe, type WatchIntent } from "./deploy-watch-window.js";
 import { nodeMorningHoldPorts } from "./morning-deploy-hold.js";
+import { openIntentsIn } from "./registry/intent-readers.js";
+import type { PauseClearPorts } from "./owner-ops/pause-clear.js";
 import { systemServicePorts } from "./service-ports.js";
 
 const GIT_TIMEOUT_MS = 120_000;
@@ -44,26 +48,6 @@ function listDirs(dir: string): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? [entry.name] : []));
   } catch {
     return [];
-  }
-}
-
-function createExclusive(path: string, text: string): boolean {
-  try {
-    writeFileSync(path, text, { flag: "wx" });
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
-    throw err;
-  }
-}
-
-function rename(from: string, to: string): boolean {
-  try {
-    renameSync(from, to);
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw err;
   }
 }
 
@@ -105,8 +89,19 @@ async function probeServe(port: number, timeoutMs: number): Promise<Probe> {
   }
 }
 
-export function systemDeployPorts(checkout: string): DeployPorts {
+/** Read-only, so a running serve is never disturbed; a missing db or table throws and the deploy refuses. */
+function openIntentsAt(dbPath: string, steps: readonly string[]): Record<string, number> {
+  const db = openDatabase(dbPath, { readonly: true });
+  try {
+    return openIntentsIn(db, steps);
+  } finally {
+    db.close();
+  }
+}
+
+export function systemDeployPorts(checkout: string, env: NodeJS.ProcessEnv = process.env): DeployPorts {
   const gitEnv = gitChildEnv(process.env);
+  const lock = systemLockPorts();
   return {
     ...systemServicePorts(),
     pid: process.pid,
@@ -118,10 +113,16 @@ export function systemDeployPorts(checkout: string): DeployPorts {
     listFiles: nodeMorningHoldPorts.listFiles,
     copyTree: (from, to) => cpSync(from, to, { recursive: true }),
     removeTree: (path) => rmSync(path, { recursive: true, force: true }),
-    createExclusive,
-    rename,
-    isAlive: isProcessAlive,
+    createExclusive: lock.createExclusive,
+    rename: lock.rename,
+    isAlive: lock.isAlive,
+    openIntents: (steps) => openIntentsAt(resolveDbPath({ env }), steps),
   };
+}
+
+/** Only the deploy lock and the pause files: serve's console clear needs no checkout, git or pnpm. */
+export function systemPauseClearPorts(): PauseClearPorts {
+  return { ...systemLockPorts(), exists: existsSync };
 }
 
 /** The origin URL of `checkout`, the canonical remote a deploy clone defaults to; undefined when it has none. */

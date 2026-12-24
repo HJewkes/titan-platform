@@ -20,7 +20,7 @@ delta.sessions, delta.requests, delta.edges, delta.lastByteOffset, delta.prefixH
 
 ## The event model
 
-`SessionEvent` is a discriminated union on `kind`: `fact` (one per line, typed by event),
+`SessionEvent` is a discriminated union on `kind`: `fact` (one per line, typed by event, except the echo lines below),
 `span` (search text for prompt / assistant_response / tool_input / tool_result), `session`
 (descriptive fields and turn/commit/push deltas), `turn`, `phase`, `human_edit`,
 `file_checkpoint`, `pr`, `pr_merge`, `pr_create`, `review_verdict`, `branch`, `file`, `task`,
@@ -35,6 +35,29 @@ with a backward lookback from the start offset. With that, reading incrementally
 watermark and rebuilding the whole file produce the same events, so an index can resume
 without ever re-deriving history.
 
+## Emit policy and echo lines
+
+Two `ReadOptions` flags gate the bulk classes. Both default to true, so a direct reader sees
+every event. `toolSpans` covers the `tool_input` and `tool_result` spans; off, their text is
+never built. `contextBlocks` covers the `context_block` audit rows from user, assistant and
+attachment lines alike. `LineReader` takes the same `EmitPolicy` as an optional last
+constructor argument.
+
+Some lines echo state that the host rewrites whether or not it changed. Their `fact` carries
+`state: { key, value }`, and a store keeps the fact only when the value differs from the last
+one it stored under that key:
+
+| line | fact `eventType`, also the state key | value from |
+|---|---|---|
+| `ai-title` | `ai_title` | `aiTitle` |
+| `custom-title`, `agent-name` | the line type | `customTitle`, `agentName` |
+| `mode`, `permission-mode` | `mode`, `permission_mode` | `mode`, `permissionMode` |
+| `cost-state` | `cost-state` | `totalCostUSD`, as written |
+
+A line missing its value carries no state, so every copy of it is kept. `atis-latch`,
+`bridge-session` and `last-prompt` emit no fact; `last-prompt` still sets the session's
+`seedPrompt`. `pr-link` is unchanged.
+
 ## Verdict block
 
 `parseVerdictBlock(text)` reads a reviewer's three-line `Verdict: MERGE|FIX_FIRST`, `PR: owner/name#n`,
@@ -47,8 +70,8 @@ any short, upper-case or over-long head are refused. A `FIX_FIRST` block may add
 ## Review verdicts and assigned tasks
 
 `parseReviewVerdicts(text)` reads a `chat_send` message for approve / changes-requested
-verdicts. `assignedTaskIds({ agentName, brief, isKnown, briefingChars? })` reads which task a spawned
-session was given, and `orientationEnd(brief, briefingChars?)` returns where the assignment
+verdicts. `assignedTaskIds({ agentName, brief, isKnown, briefingChars?, spawnTask? })` reads which task a spawned
+session was given (a known recorded `spawnTask`, the spawn's `meta.task`, wins as source `spawn-meta`), and `orientationEnd(brief, briefingChars?)` returns where the assignment
 starts in the brief. Pass `briefingChars` (agent-chat's `agent_spawned` meta `briefing_chars`)
 when it was recorded: it locates the end of the orientation block without relying on heading text. Signatures and examples are in the
 [reference page](https://hjewkes.github.io/titan-platform/reference/session-read.html).
@@ -57,10 +80,11 @@ when it was recorded: it locates the end of the orientation block without relyin
 
 Eight more kinds feed cost and context audits. Each extends the event base with
 `blockIndex`: the position of the block within the line's content, or 0 for a whole-line
-event. They fold into their own `TranscriptDelta` lists. `EXTRACT_VERSION` (now 8) is bumped
+event. They fold into their own `TranscriptDelta` lists. `EXTRACT_VERSION` (now 9) is bumped
 whenever a classification rule changes, so a store can tell stale rows apart and re-index.
 Version 8 added the channel tag's `broadcast` flag to `inbound`; session-graph's `backfillFacets`
-re-extracts the inbound rows of every transcript indexed under 7 or earlier.
+re-extracts the inbound rows of every transcript indexed under 7 or earlier. Version 9 added the
+`contextBlocks` emit policy, so a store that turns `context_block` rows off drops them on re-extraction.
 
 | kind | list | emitted for |
 |---|---|---|
@@ -78,7 +102,9 @@ re-extracts the inbound rows of every transcript indexed under 7 or earlier.
 - `chat_send` is an agent-chat `chat_send`, with the recipient as `detail`.
 - `status_report` is a `chat_send` whose text has `Status: DONE`, `DONE_WITH_CONCERNS`, `BLOCKED` or `NEEDS_*`, with the status word as `detail`.
 - `commit`, `push` and `pr_merge` come from a Bash command, via `parseGitIntent`. `pr_merge` carries the PR number.
-- `pr_create` is a Bash simple command that matches `gh pr create`, not a `parseGitIntent` result.
+- `pr_create` is a Bash simple command that matches `gh pr create`, not a `parseGitIntent` result. The
+  `pr_create` event's command half carries `headRef` (from `--head`/`-H`, else the checked-out branch) and `base`; the result
+  half carries the PR number, and a consumer joins them on `toolUseId`.
 - `task_wrap` is `active-work wrap` or `record` in Bash, or a `Skill` call whose skill is `active-work`.
 - `task_done` is `active-work task done`, with the task id as `detail`.
 - `doc_written` is a `Write` to a `.md` path.

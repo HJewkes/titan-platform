@@ -4,7 +4,7 @@ import { REPO } from "../test-support/land.js";
 import { REPO_SEAT, digestSweep, liveRow, redRun, retiredRow, type RedWorld } from "../test-support/registrant-routing.js";
 import type { NoticeFallbacks } from "./exit-notice.js";
 import { digestReads, sendSeatDigests, type DigestInput, type SeatDigestMemory, type SeatDigestPorts, type SeatState } from "./seat-digest.js";
-import type { WatchRow } from "./view.js";
+import type { WatchRow } from "./view-schema.js";
 
 const NOW = new Date("2026-10-20T12:00:00.000Z");
 const HOURS_AGO = (h: number): string => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -62,7 +62,7 @@ describe("a digest rerouted from a dead seat carries only what is recent and unh
     await sendSeatDigests([gated(1), finished(2, 72)], out, memory, { seatOf: () => DEAD }, NOW);
 
     expect(out.sent).toEqual([
-      { seat: DEAD, text: ["Shepherd digest for old-coord: 1 open, 1 newly finished.", "Open:", "- acme/widgets#1 waits on approve-merge: `titan-factory gate resolve run-1 approve-merge --json '<payload>'`", "Finished:", "- acme/widgets#2 merged"].join("\n") },
+      { seat: DEAD, text: ["Shepherd digest for old-coord: 1 open, 1 newly finished.", "New:","- acme/widgets#1 waits on approve-merge: `titan-factory gate resolve run-1 approve-merge --json '<payload>'`", "Finished:", "- acme/widgets#2 merged"].join("\n") },
     ]);
   });
 

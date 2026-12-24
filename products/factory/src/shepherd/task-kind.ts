@@ -1,6 +1,15 @@
 import type { TestOnlyDiff } from "./test-only-diff.js";
 
-export const TASK_KINDS = ["correctness", "security", "feature", "refactor", "test-only", "unknown"] as const;
+type KindGuard = typeof kindMoveRefusal;
+
+/** The guard a register applies, and the PR's diff facts it reads them with. */
+export interface KindMove {
+  guard: KindGuard;
+  diff: TestOnlyDiff | undefined;
+}
+
+/** `revert` undoes a merged PR and must name it (`register --reverts`); it never carries a reviewed MERGE (`CARRYING_KINDS`), so each new head gets a fresh review. */
+export const TASK_KINDS = ["correctness", "security", "feature", "refactor", "test-only", "revert", "unknown"] as const;
 
 export type TaskKind = (typeof TASK_KINDS)[number];
 

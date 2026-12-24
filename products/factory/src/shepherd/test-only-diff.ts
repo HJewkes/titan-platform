@@ -1,4 +1,4 @@
-import { CONFIG_PATH, planFixProof, SPEC_SUFFIX, testOnlyReading, type TestOnlyReading } from "@titan-design/fix-proof";
+import { compileGlobs, CONFIG_PATH, planFixProof, SPEC_SUFFIX, testOnlyReading, type TestOnlyReading } from "@titan-design/fix-proof";
 import { PR_FILES_CAP, type GitHubPort, type PrFile, type RepoSlug } from "@titan-design/github";
 import { failureOf } from "./error-class.js";
 
@@ -176,11 +176,11 @@ async function unreadBlob(port: GitHubPort, repo: RepoSlug, files: readonly PrFi
   return undefined;
 }
 
-/**
- * Classifies the PR's diff at `expectedHead`, the immutable head under judgement: a PR whose head has moved is unread, since a gate decided
- * from a moving ref could be replayed against a head it never classified. Undefined pins nothing and is for a caller that holds no head.
- * Every read error, a list at the file cap, a harness path, an unparseable entry or a blob not read inline fails closed. */
-export async function testOnlyDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, expectedHead: string | undefined): Promise<TestOnlyDiff> {
+type Unread = Extract<TestOnlyDiff, { kind: "unread" }>;
+type PlannedDiff = { kind: "planned"; diff: TestOnlyDiff; files: readonly PrFile[]; refs: TrustedRefs };
+
+/** The PR's diff planned under the trusted configs, with the file list and refs its blob probes need. */
+async function planDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, expectedHead: string | undefined): Promise<PlannedDiff | Unread> {
   if (pr === null) return { kind: "unread", reason: "the registration names no PR, so its changed files are unknown" };
   const files = await readFiles(port, repo, pr);
   if ("unread" in files) return { kind: "unread", reason: files.unread };
@@ -191,8 +191,56 @@ export async function testOnlyDiff(port: GitHubPort, repo: RepoSlug, pr: number 
   if ("unread" in configs) return { kind: "unread", reason: configs.unread };
   const siblings = await specSiblingsAtHead(port, repo, files, configs.refs.headSha);
   if ("unread" in siblings) return { kind: "unread", reason: siblings.unread };
-  const diff = classify(nameStatus.text, configs.texts, siblings);
-  if (diff.kind !== "test-only") return diff;
-  const unread = await unreadBlob(port, repo, files, configs.refs);
-  return unread === undefined ? diff : { kind: "unread", reason: unread };
+  return { kind: "planned", diff: classify(nameStatus.text, configs.texts, siblings), files, refs: configs.refs };
+}
+
+/**
+ * Classifies the PR's diff at `expectedHead`, the immutable head under judgement: a PR whose head has moved is unread, since a gate decided
+ * from a moving ref could be replayed against a head it never classified. Undefined pins nothing and is for a caller that holds no head.
+ * Every read error, a list at the file cap, a harness path, an unparseable entry or a blob not read inline fails closed. */
+export async function testOnlyDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, expectedHead: string | undefined): Promise<TestOnlyDiff> {
+  const planned = await planDiff(port, repo, pr, expectedHead);
+  if (planned.kind === "unread") return planned;
+  if (planned.diff.kind !== "test-only") return planned.diff;
+  const unread = await unreadBlob(port, repo, planned.files, planned.refs);
+  return unread === undefined ? planned.diff : { kind: "unread", reason: unread };
+}
+
+/**
+ * TP-4275: true when the plan finds no source path in the diff at `head` under either trusted config, so the PR changes only tests,
+ * carried files, mutation specs and changesets, a deleted test or none planned included. It fails closed as `testOnlyDiff` does,
+ * blob probes included, so it never reads a path as non-source that the CI plan reads as source.
+ */
+export async function sourceFreeDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, head: string): Promise<boolean> {
+  const planned = await planDiff(port, repo, pr, head);
+  if (planned.kind === "unread" || planned.diff.kind === "source" || planned.diff.kind === "unread") return false;
+  return (await unreadBlob(port, repo, planned.files, planned.refs)) === undefined;
+}
+
+/**
+ * The paths a code-free diff may touch: an allowlist, never "not matched by some source glob", since code lives in far more places
+ * (`scripts/*.mjs`, server routes, configs) than any one source list names, and a path missed there would skip its proof.
+ */
+const isNonCode = compileGlobs(["**/*.md"]);
+const nonCodeFile = (file: PrFile): boolean => isNonCode(file.path) && (file.previousPath === undefined || isNonCode(file.previousPath));
+
+/**
+ * TP-5399: true when every path the diff at `head` touches, a rename's old path included, is on the non-code allowlist (docs and
+ * changesets), and the fix-proof plan finds no test in it either. It fails closed as `testOnlyDiff` does, blob probes included.
+ */
+export async function codeFreeDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, head: string): Promise<boolean> {
+  const planned = await planDiff(port, repo, pr, head);
+  if (planned.kind === "unread" || planned.diff.kind === "unread" || planned.diff.kind === "test-only") return false;
+  if ((planned.diff.kind === "flagged" && planned.diff.paths.length > 0) || !planned.files.every(nonCodeFile)) return false;
+  return (await unreadBlob(port, repo, planned.files, planned.refs)) === undefined;
+}
+
+/**
+ * TP-4573: true when the diff at `head` changes no source, deletes no test and plans no test, as a refactor of test support does, so
+ * no proof can run on it. A flagged diff names paths only for a deleted test. It fails closed as `testOnlyDiff` does, blob probes included.
+ */
+export async function supportOnlyDiff(port: GitHubPort, repo: RepoSlug, pr: number | null, head: string): Promise<boolean> {
+  const planned = await planDiff(port, repo, pr, head);
+  if (planned.kind === "unread" || planned.diff.kind !== "flagged" || planned.diff.paths.length > 0) return false;
+  return (await unreadBlob(port, repo, planned.files, planned.refs)) === undefined;
 }

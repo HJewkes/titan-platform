@@ -23,6 +23,22 @@ function fixProof(overrides: Partial<FixProofResult> = {}): string {
 }
 
 describe("shape briefs", () => {
+  it.each([
+    ["no-repro-test-only", "This head changes only tests"],
+    ["no-repro-non-source", "for each workflow edit, say whether it weakens, skips or renames a check"],
+  ] as const)("asks the tests member of a head proceeding as %s the question for what it changes", (why, question) => {
+    const brief = shapeBrief("tests", { ...target, fixProof: fixProof({ verdict: "vacuous" }), fixProofUnverified: why });
+
+    expect(brief).toContain(question);
+  });
+
+  it("asks the tests member no proceed question for an unverified proof that does not proceed on a NO_REPRO", () => {
+    const brief = shapeBrief("tests", { ...target, fixProof: fixProof({ verdict: "error" }), fixProofUnverified: "error" });
+
+    expect(brief).not.toContain("so nothing can fail on the base");
+    expect(brief).not.toContain("This head changes only tests");
+  });
+
   it("gives every overlay shape a stable id and a sha256 content hash", () => {
     const ids = OVERLAY_SHAPES.map((shape) => SHAPE_BRIEFS[shape].id);
 
@@ -202,5 +218,46 @@ describe("the adversary brief and its hold", () => {
   it("adds nothing when the hold says nothing, and only the adversary reads it", () => {
     expect(shapeBrief("adversary", { ...target, holdContext: {} })).toBe(shapeBrief("adversary", target));
     expect(shapeBrief("perf", { ...target, holdContext })).toBe(shapeBrief("perf", target));
+  });
+});
+
+describe("the adversary brief on a fix round", () => {
+  const sinceHead = "a".repeat(40);
+  const scope = { sinceHead, paths: ["src/guard.ts"], hunks: [{ path: "src/guard.ts", start: 10, end: 14 }], mergedBase: false };
+  const earlierFindings = [{ head: sinceHead, text: "1. An empty grant list reads as allowed." }];
+  const fixRound = { ...target, scope, earlierFindings };
+
+  it("adds a focus on the open findings and the changed ranges since the reviewed head", () => {
+    const brief = shapeBrief("adversary", fixRound);
+
+    expect(brief).toContain(`Look first at the change since head ${sinceHead.slice(0, 12)}`);
+    expect(brief).toContain("whether it closes the 1 open finding listed between EARLIER-FINDINGS and END-EARLIER-FINDINGS below");
+    expect(brief).toContain("- src/guard.ts: 10-14");
+    expect(brief).toContain("An empty grant list reads as allowed.");
+  });
+
+  it("keeps the full-diff instruction and carries no unchanged-line rule", () => {
+    const brief = shapeBrief("adversary", fixRound);
+
+    expect(brief).toContain("Review the whole PR's diff");
+    expect(brief).toContain(`gh pr diff ${target.pr} --repo ${target.repo}`);
+    expect(brief).not.toContain(`git diff ${sinceHead}`);
+    expect(brief).not.toContain("Important:");
+    expect(brief).not.toContain("This is a fix-round re-review");
+  });
+
+  it("adds no focus without a scope, and leaves the other members' briefs unscoped", () => {
+    const unscoped = { ...target, earlierFindings };
+
+    expect(shapeBrief("adversary", unscoped)).not.toContain("Look first at");
+    expect(shapeBrief("adversary", unscoped)).not.toContain("This is a fix round.");
+    expect(shapeBrief("perf", fixRound)).toBe(shapeBrief("perf", unscoped));
+    expect(shapeBrief("tests", fixRound)).toBe(shapeBrief("tests", unscoped));
+  });
+
+  it("adds no focus for a scope the brief's checks refuse", () => {
+    const refused = { ...fixRound, scope: { ...scope, sinceHead: "not-a-sha" } };
+
+    expect(shapeBrief("adversary", refused)).toBe(shapeBrief("adversary", { ...target, earlierFindings }));
   });
 });

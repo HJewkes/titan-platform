@@ -1,12 +1,6 @@
-import { readParamShape, type CallEdgeAttrs, type CallSite, type ParamShape } from "../extractors/call-sites.js";
+import { readCallSites, readParamShape, type CallSite, type ParamShape } from "../extractors/call-sites.js";
 import { parseSymbolId } from "../extractors/ids.js";
 import type { GraphEdge, GraphMetric, GraphNode } from "../types.js";
-
-export const CALL_METRIC_NAMES: ReadonlySet<string> = new Set([
-  "symbol_caller_count",
-  "symbol_single_caller_helper",
-  "symbol_constant_params",
-]);
 
 /** Placeholder for a parameter a site does not pass; no literal's source text can equal it. */
 const ABSENT = "<absent>";
@@ -50,7 +44,7 @@ function collectInbound(edges: Iterable<GraphEdge>): Map<string, Inbound> {
     let entry = inbound.get(edge.dstId);
     if (!entry) inbound.set(edge.dstId, (entry = { callers: new Set(), sites: [] }));
     if (edge.srcId !== edge.dstId) entry.callers.add(edge.srcId);
-    entry.sites.push(...((edge.attrs as CallEdgeAttrs | undefined)?.sites ?? []));
+    entry.sites.push(...readCallSites(edge.attrs));
   }
   return inbound;
 }

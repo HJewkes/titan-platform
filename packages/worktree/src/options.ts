@@ -6,6 +6,7 @@ export const DEFAULT_BASE_PATH = ".worktrees";
 /** Ownership marker: the sweep treats only branches carrying this prefix as its own. */
 export const BRANCH_PREFIX = "agent-chat/";
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+export const DEFAULT_GH_TIMEOUT_MS = 3_000;
 
 /**
  * Grace window between an agent exiting and its worktree becoming reclaimable.
@@ -31,13 +32,15 @@ export interface WorktreeOptions {
   budget?: number | ((name: string) => number);
   /** Partition capacity by sanitized agent/directory name; the host owns group names and policy. */
   allocationGroup?: (name: string) => string;
-  /** Preserve the host error class and wording when its capacity is exhausted. */
-  budgetError?: (allocated: number, budget: number, name: string) => Error;
+  /** Preserve the host error class and wording when its capacity is exhausted; `trees` are the paths counted in `allocated`. */
+  budgetError?: (allocated: number, budget: number, name: string, trees: readonly string[]) => Error;
   /** Leave setup orchestration to the caller. Default behavior still runs the trusted declaration. */
   skipSetup?: boolean;
   branchPrefix?: string;
   /** Bound on fetching origin's default branch before cutting a new one. */
   fetchTimeoutMs?: number;
+  /** Bound on each `gh pr view` a release makes; a `gh` that outlives it supplies no landing proof. */
+  ghTimeoutMs?: number;
   /** Bound on one `git worktree add`; the add is killed and the repo's queue moves on when it passes. */
   addTimeoutMs?: number;
   /** Runs each `git worktree add`; tests inject one to observe how adds interleave. */

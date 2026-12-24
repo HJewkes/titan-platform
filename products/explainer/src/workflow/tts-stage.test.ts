@@ -6,6 +6,7 @@ import type { Lexicon } from "@titan-design/speech-vet";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { toVtt } from "../render/captions.js";
 import { choppy } from "../rewrite-fixtures.test-helpers.js";
 import type { SpeechBand } from "../beat-schema.js";
 import type { ScriptV1 } from "../script-schema.js";
@@ -102,6 +103,19 @@ describe("tts stage: duration truing and absolute words", () => {
     ]);
   });
 
+  it("times a declared heteronym as its plain word, so words.json and the captions carry no markup", async () => {
+    // Catches: realigning the raw spoken line, which put "[minutes](=time)." into words.json and captions.vtt.
+    const script = twoBeats();
+    const declared = { ...script, beats: script.beats.map((b) => (b.id === B2 ? { ...b, spoken: "about eighteen [minutes](=time)." } : b)) };
+    const { store, input, takesDir } = harness(declared);
+
+    const outcome = await runTtsStage(input, SPEECH, { engine: scriptedVoice().engine, takesDir });
+
+    const words = WordsSchema(store.readText(outcome.outputs.words!)).absolute.filter((w) => w.beat === B2);
+    expect(words.map((w) => w.word)).toEqual(["about", "eighteen", "minutes."]);
+    expect(toVtt(words.map((w) => ({ text: w.word, startS: w.start, endS: w.end })))).toContain("about eighteen minutes.");
+  });
+
   it("keeps the planned length when the voice fits inside it, and rounds a longer one up to a whole frame", () => {
     expect(trueDuration(5, 2)).toBe(5);
     expect(trueDuration(5, 6.1)).toBe(7);
@@ -145,6 +159,22 @@ describe("tts stage: per-beat rate and take cache", () => {
 
     await expect(runTtsStage(next, SPEECH, { engine: voice.engine, takesDir })).rejects.toThrow(`beat ${B2} has no band`);
     expect(voice.calls).toEqual([]);
+  });
+
+  it("voices no beat that resolve cut, and still voices the rest", async () => {
+    const { store, input, takesDir } = harness();
+    const voice = scriptedVoice();
+    const partial = JSON.parse(resolvedFor(twoBeats()));
+    partial.beats = partial.beats.filter((b: { id: string }) => b.id !== B2);
+    partial.cut = [{ id: B2, chapter: "ch1", code: "E-SIM-MISS", detail: "synthetic miss" }];
+    const next = { ...input, artifacts: { ...input.artifacts, resolved: store.putText(JSON.stringify(partial), "resolved", input.from) } };
+
+    const outcome = await runTtsStage(next, SPEECH, { engine: voice.engine, takesDir });
+
+    const voiced = WordsSchema(store.readText(outcome.outputs.words!)).beats.map((b) => b.id);
+    expect(voiced).toContain(B1);
+    expect(voiced).not.toContain(B2);
+    expect(textsOf(voice.calls).has("seven eight")).toBe(false);
   });
 
   it("re-voices only the beat whose text changed, and keeps the untouched beat's audio byte for byte", async () => {

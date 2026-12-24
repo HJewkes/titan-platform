@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { indexPaths, openCodeGraph, type CodeGraphStore } from "@titan-design/code-graph";
 
 /** A throwaway git repository indexed into its own code-graph store, for tests that need real snapshots. */
@@ -19,7 +20,10 @@ export interface FixtureRepo {
 // Real commit times, so the default churn windows see the fixture's history.
 const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull };
 
-export const FIXTURE_FILES: Record<string, string> = {
+// Without it every fixture index type-checks the default libs, about half a second per repo.
+const NO_LIB_TSCONFIG = fileURLToPath(new URL("./test-fixtures.tsconfig.json", import.meta.url));
+
+const FIXTURE_FILES: Record<string, string> = {
   "src/math.ts": "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
   "src/index.ts": 'import { add } from "./math.js";\n\nexport const total = add(1, 2);\n',
   "src/util/strings.ts": "export function shout(s: string): string {\n  if (!s) return s;\n  return s.toUpperCase();\n}\n",
@@ -41,7 +45,7 @@ export async function makeFixtureRepo(): Promise<FixtureRepo> {
     git(["-c", "user.name=alice", "-c", "user.email=alice@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message], dated);
     return git(["rev-parse", "HEAD"]).trim();
   };
-  const index = async (ref: string): Promise<number> => (await indexPaths(store, { paths: [dir], ref })).snapshotId;
+  const index = async (ref: string): Promise<number> => (await indexPaths(store, { paths: [dir], ref, tsConfig: NO_LIB_TSCONFIG })).snapshotId;
   const cleanup = async (): Promise<void> => {
     store.close();
     await fs.rm(dir, { recursive: true, force: true });
@@ -50,7 +54,7 @@ export async function makeFixtureRepo(): Promise<FixtureRepo> {
 }
 
 /** Nested directories, two `run` methods in different classes, an empty file, and a test file, for hierarchy tests. */
-export const HIERARCHY_FILES: Record<string, string> = {
+const HIERARCHY_FILES: Record<string, string> = {
   "src/jobs/runner.ts": [
     "export class Job {",
     "  run(n: number): number {",

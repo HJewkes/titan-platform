@@ -21,11 +21,22 @@ export function workflowRunTableDdl(name: string = DEFAULT_RUN_TABLE): string {
       owner_generation    INTEGER NOT NULL DEFAULT 0,
       owner_runtime_id    TEXT,
       owner_lease_until   TEXT,
-      definition_version  TEXT
+      definition_version  TEXT,
+      error_class         TEXT
     );
     CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_status`)} ON ${t}(status);
     CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_owner_lease`)} ON ${t}(owner_lease_until);
+    ${workflowNameIndexDdl(name)}
   `;
+}
+
+function workflowNameIndexDdl(name: string): string {
+  return `CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_workflow_status`)} ON ${quoteIdent(name)}(workflow_name, status);`;
+}
+
+/** Adds the (workflow_name, status) index when an earlier workflowMigration already created the table. */
+export function workflowNameIndexMigration(version: number, name: string = DEFAULT_RUN_TABLE): Migration {
+  return { version, name: `workflow-name-index:${name}`, up: (db) => db.exec(workflowNameIndexDdl(name)) };
 }
 
 /** Creates a fresh table. Existing deployments also add workflowOwnershipMigration once. */
@@ -55,6 +66,15 @@ export function workflowDefinitionVersionMigration(version: number, name: string
     version,
     name: `workflow-definition-version:${name}`,
     up: (db) => addColumn(db, name, "definition_version", `${quoteIdent(name)} ADD COLUMN definition_version TEXT`),
+  };
+}
+
+/** Adds a failed run's structured class when an earlier workflowMigration already created the table. */
+export function workflowErrorClassMigration(version: number, name: string = DEFAULT_RUN_TABLE): Migration {
+  return {
+    version,
+    name: `workflow-error-class:${name}`,
+    up: (db) => addColumn(db, name, "error_class", `${quoteIdent(name)} ADD COLUMN error_class TEXT`),
   };
 }
 
@@ -89,6 +109,7 @@ interface RawRunRow {
   owner_runtime_id: string | null;
   owner_lease_until: string | null;
   definition_version?: string | null;
+  error_class?: string | null;
 }
 
 const STATUSES: ReadonlySet<string> = new Set<WorkflowStatus>(["running", "paused", "cancelling", "recovery_required", "completed", "failed", "cancelled"]);
@@ -100,6 +121,7 @@ export const ACTIVE_STATUSES: readonly WorkflowStatus[] = ["running", "paused", 
 /** Durable workflow rows with independent runtime ownership and revision fencing. */
 export class WorkflowRunStore {
   private readonly table: string;
+  private classed = false;
 
   constructor(private readonly db: Db, private readonly name: string = DEFAULT_RUN_TABLE) {
     this.table = quoteIdent(name);
@@ -118,14 +140,21 @@ export class WorkflowRunStore {
   }
 
   get(id: string): WorkflowRun | undefined {
-    const raw = this.db.prepare(`SELECT * FROM ${this.table} WHERE id = ?`).get(id) as RawRunRow | undefined;
+    const raw = this.db.prepare<[string], RawRunRow>(`SELECT * FROM ${this.table} WHERE id = ?`).get(id);
     return raw ? toRun(raw) : undefined;
   }
 
   listByStatus(statuses: readonly WorkflowStatus[]): WorkflowRun[] {
-    const rows = this.db.prepare(
-      `SELECT * FROM ${this.table} WHERE status IN (SELECT value FROM json_each(?)) ORDER BY started_at`,
-    ).all(JSON.stringify(statuses)) as RawRunRow[];
+    return this.runsWhere("status IN (SELECT value FROM json_each(?))", JSON.stringify(statuses));
+  }
+
+  /** One workflow's runs of `statuses`, so a caller that reads a single workflow never loads or parses another's step results. */
+  listByWorkflow(workflowName: string, statuses: readonly WorkflowStatus[]): WorkflowRun[] {
+    return this.runsWhere("workflow_name = ? AND status IN (SELECT value FROM json_each(?))", workflowName, JSON.stringify(statuses));
+  }
+
+  private runsWhere(condition: string, ...params: string[]): WorkflowRun[] {
+    const rows = this.db.prepare<string[], RawRunRow>(`SELECT * FROM ${this.table} WHERE ${condition} ORDER BY started_at`).all(...params);
     return rows.map(toRun);
   }
 
@@ -150,17 +179,24 @@ export class WorkflowRunStore {
   save(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void {
     const timestamps = leaseTimestamps(leaseUntil, at);
     const nextRevision = run.revision + 1;
+    const classed = this.hasErrorClass();
     const result = this.db.prepare(
       `UPDATE ${this.table}
        SET params = @params, status = @status, current_step = @currentStep, step_results = @stepResults,
-           active_steps = @activeSteps, completed_at = @completedAt, error = @error,
+           active_steps = @activeSteps, completed_at = @completedAt, error = @error${classed ? ", error_class = @errorClass" : ""},
            revision = @nextRevision, owner_lease_until = @leaseUntil
        WHERE id = @id AND revision = @revision AND owner_runtime_id = @runtimeId
          AND owner_generation = @generation AND owner_lease_until > @at`,
-    ).run({ ...columns(run), ...fence, nextRevision, ...timestamps });
+    ).run({ ...columns(run), ...fence, nextRevision, ...timestamps, ...(classed ? { errorClass: run.errorClass ?? null } : {}) });
     if (result.changes !== 1) throw new WorkflowOwnershipLostError(run.id);
     run.revision = nextRevision;
     run.owner = { ...fence, leaseUntil: timestamps.leaseUntil };
+  }
+
+  /** A table that predates `workflowErrorClassMigration` keeps working; only a seen column is cached, so a later migration is picked up. */
+  private hasErrorClass(): boolean {
+    this.classed ||= hasColumn(this.db, this.name, "error_class");
+    return this.classed;
   }
 
   renew(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void {
@@ -239,15 +275,17 @@ export function newRun(id: string, workflowName: string, params: Record<string, 
 }
 
 function toRun(raw: RawRunRow): WorkflowRun {
-  const active = JSON.parse(raw.active_steps) as Record<string, Partial<ActiveStep> & Pick<ActiveStep, "stepId" | "iterKey" | "startedAt">>;
+  const active: Record<string, Partial<ActiveStep> & Pick<ActiveStep, "stepId" | "iterKey" | "startedAt">> = JSON.parse(raw.active_steps);
+  const params: Record<string, string> = JSON.parse(raw.params);
+  const stepResults: Record<string, StepResult> = JSON.parse(raw.step_results);
   return {
     id: raw.id,
     workflowName: raw.workflow_name,
     ...(raw.definition_version == null ? {} : { definitionVersion: raw.definition_version }),
-    params: JSON.parse(raw.params) as Record<string, string>,
+    params,
     status: raw.status,
     currentStep: raw.current_step,
-    stepResults: JSON.parse(raw.step_results) as Record<string, StepResult>,
+    stepResults,
     activeSteps: Object.fromEntries(Object.entries(active).map(([key, step]) => [key, normalizeActiveStep(step)])),
     revision: raw.revision,
     ownerGeneration: raw.owner_generation,
@@ -257,6 +295,7 @@ function toRun(raw: RawRunRow): WorkflowRun {
     startedAt: raw.started_at,
     completedAt: raw.completed_at,
     error: raw.error,
+    ...(raw.error_class == null ? {} : { errorClass: raw.error_class }),
   };
 }
 

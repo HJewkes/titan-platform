@@ -4,9 +4,11 @@
 
 ```
 packages/     the shared tiers, published to npm as @titan-design/<name>
-products/     apps composed from the tiers (private)
+products/     products composed from the tiers (private)
+apps/         workspace apps: codewatch and console (private)
+deploy/       deployable stacks: deploy/hub, the Matrix hub
 templates/    the uniform per-package scaffold that scripts/new-package.mjs stamps
-scripts/      new-package.mjs, dag-check.sh, gen-docs-reference.mjs
+scripts/      new-package.mjs, dag-check-self.mjs, gen-docs-reference.mjs
 site/         this documentation site (VitePress)
 .codewatch/   check.json: the DAG and fitness rules codewatch enforces
 ```
@@ -36,11 +38,27 @@ the `repo` project, which `test:affected` runs only when their package changed. 
 
 CI also runs `pnpm lint:types` as a step of the `dag-check` job. It applies the type-aware rules
 `no-unsafe-type-assertion`, `no-unnecessary-type-assertion` and `no-unnecessary-condition`
-(`eslint.typed.config.js`) to source and tests. It needs `pnpm build` first. It runs one
-eslint process per chunk of workspace `src` dirs, in sequence, so no process nears the V8
-heap cap; it takes about a minute and names any chunk that runs out of heap. Existing hits live in `eslint-suppressions.typed.json` and are fixed when the
-file is next touched. Fix a new hit with a type guard or a parse, not a disable comment:
-`pnpm lint` does not run these rules, so it reports such a comment as unused.
+(`eslint.typed.config.js`) to source and tests. It needs `pnpm build` first. It runs up to
+four eslint processes at once, one per package that has a baseline and one per chunk of the
+rest, so no process nears the V8 heap cap; it takes about a minute and names any chunk that
+runs out of heap. Existing hits live in each package's own `eslint-suppressions.typed.json`
+and are fixed when the file is next touched. Fix a new hit with a type guard or a parse, not
+a disable comment: `pnpm lint` does not run these rules, so it reports such a comment as unused.
+
+The baselines are per package so two PRs clearing different packages touch no file in common.
+`pnpm lint` keeps its entries in `<package>/eslint-suppressions.json`. Entry keys stay
+relative to the repo root, and a package with no baseline has no file. To drop entries you
+fixed, run `pnpm lint:types --only=<package dir> --prune-suppressions`, or
+`pnpm lint --prune-suppressions` for the untyped baselines. A baseline that empties is deleted.
+Both commands refuse to run while a baseline sits at the repo root.
+
+## Measuring what tests cost the machine
+
+`node scripts/test-footprint.mjs run --out <dir> [-- <vitest args>]` is one vitest run with a row per test file: CPU
+with children, child processes, paths created and left under `TMPDIR` and `/tmp`, peak fds and peak memory. It keeps
+the project's pool settings and writes `footprint.md` (totals and rankings) and `files.tsv` (every file) to `<dir>`.
+`node scripts/test-footprint.mjs report <dir>` redoes the report from the records. Linux only, since it reads `/proc`.
+The header of `scripts/test-footprint.mjs` says which figures are exact and which are estimates.
 
 ## The egress scan
 
@@ -128,19 +146,19 @@ fails wherever CI's `dag-check` job would. `pnpm dag:check:graph` is the DAG che
 and the one to call with `--json` or `--report <file>`, since the dead-export report
 follows on stdout. Set `BASE_REF=origin/main` to report only violations that are new
 relative to main, which is what CI does; with `BASE_REF` unset, `dag:check` still passes
-`origin/main`, when it exists, to the dead-export step for its baseline-growth check. `scripts/dag-check.sh` remains for one release as a fallback that needs
-`CODEWATCH_CLI` pointed at a built codewatch checkout.
-
+`origin/main`, when it exists, to the dead-export step for its baseline-growth check.
 ## Checking for dead exports
 
 `pnpm dead:check` lists exports that no other module imports, and CI fails the pull
 request on a new one. That includes an export used only inside its own file: drop the
-`export` keyword. `pnpm dag:check` already runs it; run it alone with `pnpm dead:check`,
-which indexes the tree itself. Like `dag:check`, it needs the built
+`export` keyword. `pnpm dag:check` runs it on a graph seeded from the machine graph, which takes about
+30 s. Use `pnpm dag:check`; bare `dead:check` is for `--update` and `--db`. A bare
+`pnpm dead:check` indexes the whole tree cold and runs past 10 minutes locally. Exit 75
+means the dag-check lock stayed busy: retry once. Both need the built
 `@titan-design/code-graph`:
 
 ```sh
-pnpm build && pnpm dead:check
+pnpm build && pnpm dag:check
 ```
 
 Exports that predate the check sit in `.codewatch/dead-exports.json`. The baseline only

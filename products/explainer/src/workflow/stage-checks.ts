@@ -1,23 +1,34 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { loadBeatSpecs } from "../beat-load.js";
+import { parseWritingCheck } from "../writing-calibrate.js";
+import { scoreWriting } from "../writing-check.js";
+import { cuedTargets, loadBeatSpecs } from "../beat-load.js";
 import { claimFacts, withClaimFacts } from "../claim-facts.js";
 import { parseCoverage, withCoverage } from "../lint-coverage.js";
 import { cueResolverFromWords } from "../cues.js";
 import type { JudgeConfig, JudgeHarness } from "../eval-harness.js";
 import { failedChecks, runL0, type L0Check, type L0Result } from "../eval-l0.js";
 import { emphasisGateVerdict } from "../emphasis-gate.js";
+import { heteronymPlaces } from "../lint-heteronyms.js";
 import { paceRows } from "../lint-pace.js";
 import { fromScriptV1 } from "../pace-items.js";
 import { beatCues, ScriptSchema, type ScriptV1 } from "../script-schema.js";
 import { spellScript } from "../rewrite-pass.js";
-import { readEmphasisInput, wordBudgetVerdict } from "../resolve-stage.js";
+import { keptBeats, readEmphasisInput, ResolvedSchema, simCheckVerdict, simCutOrphanVerdict, slotOverridesVerdict, templateFillVerdict, wordBudgetVerdict } from "../resolve-stage.js";
 import { draftBeatLengths, draftRuntime, draftWordBudget } from "../script-budget.js";
+import { draftTemplateFill } from "../script-fill.js";
 import { parseSpine } from "../spine-schema.js";
 import { labelConventionsVerdict } from "../label-conventions.js";
+import { chartIntegrityVerdict, colourOnlySeriesVerdict } from "../chart-integrity.js";
 import { leadBeats, uncuedTargets } from "../lead-beats.js";
 import { listenerQuestionsCheck } from "../listener-check.js";
 import { readTiming } from "../timing.js";
+import { resolvedVarietyVerdict } from "../resolve-variety.js";
 import { unknownWords } from "../unknown-words.js";
+import { CONTRAST_GATE } from "../qa/gate-profile.js";
+import { QA_GATE_ROWS } from "../qa/qa-gates.js";
+import { assertDurationAgreement } from "../render/duration-check.js";
+import { RenderManifestSchema } from "../render/render-manifest.js";
 import { doctrineG2p } from "./voice-g2p.js";
 import type { ArtifactStore } from "./artifacts.js";
 import { addUsage, NO_USAGE, type CachedStage, type Check, type StageUsage } from "./records.js";
@@ -63,6 +74,14 @@ function l0With(input: CheckInput): readonly L0Check[] {
 const l0Draft = (input: CheckInput): L0Result[] =>
   runL0(script(input, "draft"), undefined, l0With(input), undefined, parseSpine(text(input, "spine")));
 
+/** The l0 gate, whose detail names each undeclared heteronym and its place, since the beat alone does not say which word. */
+function l0Gate(input: CheckInput): Verdict {
+  const rows = errorRows(l0Draft(input));
+  const verdict = rowsVerdict(rows);
+  if (!rows.some((row) => row.check_id === "Q-V10" && !row.pass)) return verdict;
+  return { ...verdict, detail: `${verdict.detail}; Q-V10: ${heteronymPlaces(script(input, "draft").beats).join("; ")}` };
+}
+
 const paceVerdict = (name: string) => (input: CheckInput): Verdict => {
   const draft = script(input, name);
   return rowsVerdict(errorRows(paceRows(fromScriptV1(draft), draft.video.invariants ?? [])));
@@ -85,6 +104,36 @@ function rewriteTargetRows(input: CheckInput): Verdict {
   return { pass: red.length === 0, detail: `${red.length} of ${report.after.length} target rows red${red.length ? `: ${red.join(", ")}` : ""}` };
 }
 
+const SHIPPED_WRITING_TABLE = new URL("../../doctrine/writing-check.json", import.meta.url);
+
+/** The eval writing verdict on the script as it stands, reported so a run's final script carries it without anyone running `eval writing`. */
+function writingVerdict(input: CheckInput): Verdict {
+  const report = scoreWriting(script(input, "script").beats, parseWritingCheck(readFileSync(SHIPPED_WRITING_TABLE, "utf8")));
+  const failing = [
+    ...report.gate.filter((row) => !row.pass).map((row) => row.id),
+    ...report.rows.filter((row) => row.verdict === "fail").map((row) => `writing:${row.metric}`),
+  ];
+  const { gateFails, warnings } = report.verdict;
+  return {
+    pass: report.verdict.pass,
+    detail: `${report.words} words; bucket ${report.bucket ?? "none"}; ${gateFails} gate fails; ${warnings} warnings; failing rows: ${failing.join(", ") || "none"}`,
+  };
+}
+
+/**
+ * The render manifest's page and mix lengths agree. renderVideo refuses a disagreeing render before it writes a
+ * manifest; this re-asserts it over whatever manifest the stage stored, so no other path past it goes unchecked.
+ */
+function durationAgreement(input: CheckInput): Verdict {
+  const { pageDurationS, durationS } = RenderManifestSchema.parse(JSON.parse(text(input, "render-manifest")));
+  try {
+    assertDurationAgreement(pageDurationS, durationS);
+    return { pass: true, detail: `page and mix both ${durationS} s` };
+  } catch (error) {
+    return { pass: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 const shownList = (items: readonly string[]): string => items.slice(0, 5).join(", ") + (items.length > 5 ? ` and ${items.length - 5} more` : "");
 
 /** Every emphasis target the draft's beat specs declare has a cue to land on, so the render never holds a static frame. */
@@ -104,20 +153,29 @@ function knownWords(input: CheckInput): Verdict {
   return { pass: unknown.length === 0, detail: unknown.length === 0 ? "every spoken word has phonemes" : `no phonemes for: ${shownList(named)}` };
 }
 
-/** Beats whose beat spec declares emphasis targets: with any, a script of no cues has nothing to resolve and fails. */
+/** Beats whose beat spec has target lists to cue: with any, a script of no cues has nothing to resolve and fails. */
 function cuedBeats(beats: ScriptV1["beats"]): number {
   const specs = loadBeatSpecs();
-  return beats.filter(({ visual }) => (specs.get(visual.beat ?? "")?.emphasis?.targets.length ?? 0) > 0).length;
+  return beats.filter(({ visual }) => {
+    const spec = specs.get(visual.beat ?? "");
+    return spec !== undefined && cuedTargets(spec).length > 0;
+  }).length;
 }
 
 /** Every cue the script names lands on a word the voice actually spoke, so no visual fires on a guess. */
+/** The script beats tts voiced: those resolve kept, once the run has a `resolved` artifact. */
+function voicedScriptBeats(input: CheckInput): ScriptV1["beats"] {
+  const { beats } = script(input, "script");
+  return input.artifacts.resolved === undefined ? beats : keptBeats(beats, ResolvedSchema.parse(JSON.parse(text(input, "resolved"))));
+}
+
 function cueResolution(input: CheckInput): Verdict {
   const timing = readTiming(JSON.parse(text(input, "words")));
   const words = Object.fromEntries([...timing].map(([id, beat]) => [id, beat.words ?? []]));
   const resolve = cueResolverFromWords(words);
   const missed: string[] = [];
   let total = 0;
-  const { beats } = script(input, "script");
+  const beats = voicedScriptBeats(input);
   for (const beat of beats) {
     for (const cue of beatCues(beat.visual)) {
       total++;
@@ -135,14 +193,21 @@ function cueResolution(input: CheckInput): Verdict {
 
 /**
  * Each in-process stage's §5.1 deterministic checks, run as the `checks:<stage>` step after its body. The eval stage
- * gates inside its body, before the reported-only judge spends; a bridged stage's other §5.1 checks are the
- * `check` commands of its `bridge.json` block until its TypeScript port lands.
+ * gates inside its body, before the reported-only judge spends; render reports its two-run check from its body,
+ * which is the step that rendered twice.
  */
+/** The checks a stage's body emits itself, outside STAGE_CHECKS: what the eval suites may read besides the table. */
+export const STAGE_BODY_CHECKS: Partial<Record<CachedStage, readonly string[]>> = {
+  script: ["script-schema", "l0-repair"],
+  eval: ["l0", "pace"],
+  render: ["two-run"],
+};
+
 export const STAGE_CHECKS: Record<CachedStage, readonly StageCheck[]> = {
   gather: [],
   audition: [],
   script: [
-    { name: "l0", gate: true, reads: ["draft", "spine"], run: (input) => rowsVerdict(errorRows(l0Draft(input))) },
+    { name: "l0", gate: true, reads: ["draft", "spine"], run: l0Gate },
     { name: "l0-warnings", gate: false, reads: ["draft", "spine"], run: (input) => rowsVerdict(warningRows(l0Draft(input))) },
     { name: "pace", gate: true, reads: ["draft"], run: paceVerdict("draft") },
     { name: "cues-present", gate: true, reads: ["draft", "spine"], run: cuesPresent },
@@ -150,20 +215,35 @@ export const STAGE_CHECKS: Record<CachedStage, readonly StageCheck[]> = {
     { name: "word-budget", gate: true, reads: ["draft"], run: (input) => draftWordBudget(script(input, "draft")) },
     { name: "runtime", gate: true, reads: ["draft"], run: (input) => draftRuntime(script(input, "draft")) },
     { name: "beat-length", gate: true, reads: ["draft"], run: (input) => draftBeatLengths(script(input, "draft")) },
+    { name: "template-fill", gate: true, reads: ["draft"], run: (input) => draftTemplateFill(script(input, "draft")) },
     { name: "label-conventions", gate: false, reads: ["draft"], run: (input) => labelConventionsVerdict(script(input, "draft")) },
   ],
   rewrite: [
     { name: "no-new-l0-error", gate: true, reads: ["draft", "script"], run: noNewL0Error },
+    { name: "word-budget", gate: true, reads: ["script"], run: (input) => draftWordBudget(script(input, "script")) },
     { name: "rewrite-rows", gate: false, reads: ["rewrite-report"], run: rewriteTargetRows },
+    { name: "writing", gate: false, reads: ["script"], run: writingVerdict },
   ],
   eval: [],
   resolve: [
-    { name: "emphasis-target", gate: true, reads: ["script", "resolved", "slots"], run: (input) => emphasisGateVerdict(readEmphasisInput(input)) },
+    { name: "variety-top-component", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:top-component") },
+    { name: "variety-component-run", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:component-run") },
+    { name: "variety-template-share", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:template-share") },
+    { name: "variety-framing-run", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:framing-run") },
+    { name: "variety-min-framings", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:min-framings") },
+    { name: "variety-cast-in-motion", gate: false, reads: ["resolved"], run: resolvedVarietyVerdict("variety:cast-in-motion") },
+    { name: "emphasis-target", gate: true, reads: ["script", "resolved"], run: (input) => emphasisGateVerdict(readEmphasisInput(input)) },
     { name: "word-budget", gate: true, reads: ["resolved"], run: wordBudgetVerdict },
+    { name: "slot-overrides", gate: true, reads: ["script", "resolved"], run: slotOverridesVerdict },
+    { name: "template-fill", gate: true, reads: ["script", "resolved"], run: templateFillVerdict },
+    { name: "chart-integrity", gate: true, reads: ["script", "resolved"], run: chartIntegrityVerdict },
+    { name: "colour-only-series", gate: CONTRAST_GATE, reads: ["script", "resolved"], run: colourOnlySeriesVerdict },
+    { name: "sim-check", gate: false, reads: ["sim-traces"], run: simCheckVerdict },
+    { name: "sim-cut-orphan", gate: true, reads: ["script", "resolved"], run: simCutOrphanVerdict },
   ],
   tts: [{ name: "cue-resolution", gate: true, reads: ["script", "words"], run: cueResolution }],
-  render: [],
-  qa: [],
+  render: [{ name: "duration-agreement", gate: true, reads: ["render-manifest"], run: durationAgreement }],
+  qa: QA_GATE_ROWS,
   sheets: [],
 };
 

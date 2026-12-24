@@ -52,11 +52,30 @@ import { captureFrames, mixAudio, startEncoder } from "@titan-design/frame-captu
 await mixAudio([{ id: "intro", durationS: 4 }], (id) => `audio/${id}.wav`, "mix.wav");
 const encoder = startEncoder("out.mp4", 30, "mix.wav");
 const result = await captureFrames(
-  { url: "http://127.0.0.1:4173/", fps: 30, width: 1920, height: 1080, workers: 8 },
+  { url: "http://127.0.0.1:4173/", fps: 30, width: 1920, height: 1080, workers: 8, spillDir: "out" },
   (_, png) => encoder.write(png),
 );
 await encoder.finish();
 console.log(result.frames, result.pageDurationS);
+```
+
+## Checking a capture for pops
+
+`checkPops` seeks a grid of `t` with step `h`. Where a step's change, measured by your `delta`,
+reaches `threshold`, it re-measures that step at h/2, h/4 and h/8 and reports a pop only when
+the change does not halve: each finer measure keeps more than 0.6 of the coarser one and the
+eighth still changes by at least 2. Fast smooth motion halves its change as the step halves; a
+mount, a colour cut or a camera jump does not. `changedPixels` is a `delta` for raw RGBA frames.
+The halving test is adapted from anatomy (MIT); see the package NOTICE.
+
+```ts
+import { changedPixels, checkPops } from "@titan-design/frame-capture";
+
+const { findings } = await checkPops({
+  seek: (t) => renderRgbaAt(t),
+  delta: (a, b) => changedPixels(a, b, 8),
+  start: 0, end: 4, step: 1 / 30, threshold: 64,
+});
 ```
 
 ## What it deliberately does not do
@@ -74,6 +93,9 @@ console.log(result.frames, result.pageDurationS);
   fixture a 16-worker render then differs from a sequential one on 0 frames (real-render
   confirmation pending). Without it, a chunk can start mid-beat and its first frames can
   differ by a few levels of anti-aliasing.
+- `FramesOptions.spillDir` is required with `workers` above 1. Chunks are contiguous, so frames
+  after the head chunk wait in one append-only file per chunk, not in memory. Give it real disk:
+  a tmpfs `/tmp` would hold the video in RAM.
 - `openCapturePage` listens for page errors before it navigates, so a page that throws while it
   loads fails the open instead of answering every seek with a blank frame. The same list,
   `CapturePage.errors`, fails a later frame. A `duration` that is missing, NaN or not positive

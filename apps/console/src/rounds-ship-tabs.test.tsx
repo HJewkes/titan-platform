@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { RpcProvider, embedSnapshot, pageDataSource } from "@titan-design/react-app";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { embedSnapshot, pageDataSource } from "@titan-design/react-app";
 import { successEnvelope } from "@titan-design/registry";
 import { SNAPSHOT_FORMAT, snapshotKey, type DataSource } from "@titan-design/rpc-client";
 import { FIXTURE_ROUNDS, stagedRound, twoPrRound, type StagedRound } from "../server/round-fixtures.js";
 import type { Manifest } from "../server/round-schema.js";
 import { getRound, type RoundDetail, type RoundsSource } from "../server/rounds.js";
-import { App } from "./App.js";
-import { AnswerSourceProvider } from "./data/submit.js";
 import { getButton, getByRoleFast, queryAllByRoleFast } from "./pages/get-button.test-helpers.js";
+import { renderPage } from "./render-page.test-helpers.js";
 
 // Each test renders the whole App and presses through it; see rounds-ship.test.tsx (TP-3866).
 const RENDER_TIMEOUT_MS = 30_000;
@@ -50,18 +49,11 @@ async function detailOf(source: RoundsSource, id: string, change: (manifest: Man
 }
 
 /** Renders a round over a recorded snapshot; rounds.submit is never reached by these tests. */
-async function renderRound(id: string, detail: RoundDetail): Promise<void> {
+async function renderRound(id: string, detail: RoundDetail, { inApp = false } = {}): Promise<void> {
   const calls = { [snapshotKey("rounds.get", { id })]: successEnvelope(detail), [snapshotKey("rounds.frames", { id })]: successEnvelope({ frames: FRAMES }) };
   const page = new DOMParser().parseFromString(embedSnapshot("<html><head></head><body></body></html>", { format: SNAPSHOT_FORMAT, createdAt: "2031-03-05T00:00:00.000Z", calls }), "text/html");
   const source: DataSource = pageDataSource({ doc: page });
-  window.location.hash = `#/rounds/${id}`;
-  render(
-    <RpcProvider source={source}>
-      <AnswerSourceProvider value={source}>
-        <App />
-      </AnswerSourceProvider>
-    </RpcProvider>,
-  );
+  renderPage(source, `#/rounds/${id}`, { answers: source, inApp });
   await screen.findAllByTestId("montage-tile-light");
 }
 
@@ -76,7 +68,7 @@ const shown = (element: HTMLElement): boolean => !element.hidden;
 
 describe("Review, Diff and Context tabs on a Ship round (decision 167)", { timeout: RENDER_TIMEOUT_MS }, () => {
   it("opens on Review with the questions, puts the montages in Diff, and keeps the Ship bar under every tab", async () => {
-    await renderOnePr();
+    await renderRound(ONE_PR, await detailOf(FIXTURE_ROUNDS, ONE_PR), { inApp: true });
 
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent).slice(-3)).toEqual(["Review", "Diff", "Context"]);
     expect(shown(panel("review"))).toBe(true);
@@ -92,6 +84,7 @@ describe("Review, Diff and Context tabs on a Ship round (decision 167)", { timeo
 
   it("gives each PR of a two-PR round its own tabs and Ship bar", async () => {
     await renderTwoPr();
+    openTab("Review", "example/tiles#1");
 
     openTab("Diff", "example/panels#2");
 
@@ -100,6 +93,19 @@ describe("Review, Diff and Context tabs on a Ship round (decision 167)", { timeo
     expect(within(panel("review", "example/tiles#1")).getByText("Keep the stripe colour?")).toBeTruthy();
     expect(getButton("Ship example/panels#2", prRoot("example/panels#2"))).toBeTruthy();
     expect(getButton("Ship example/tiles#1", prRoot("example/tiles#1"))).toBeTruthy();
+  });
+});
+
+describe("which tab a PR opens on (TP-6759)", { timeout: RENDER_TIMEOUT_MS }, () => {
+  const unchangedPanels = (manifest: Manifest): Manifest => ({ ...manifest, variants: manifest.variants.map((each) => (each.key.startsWith("panel") || each.key.startsWith("badge") ? { ...each, change: "unchanged" as const } : each)) });
+
+  it("opens a PR with changed images on Diff, and one with only unchanged images on Review", async () => {
+    await renderTwoPr(unchangedPanels);
+
+    expect(shown(panel("diff", "example/tiles#1"))).toBe(true);
+    expect(shown(panel("review", "example/tiles#1"))).toBe(false);
+    expect(shown(panel("review", "example/panels#2"))).toBe(true);
+    expect(shown(panel("diff", "example/panels#2"))).toBe(false);
   });
 });
 
@@ -207,6 +213,7 @@ describe("Ship bar blockers link to what they name (harness PrTabs ShipBar)", { 
       ],
     });
     const cards = (pr: string) => queryAllByRoleFast("checkbox", "Round 1 feedback addressed", panel("review", pr));
+    for (const pr of ["example/tiles#1", "example/panels#2"]) openTab("Review", pr);
 
     expect(cards("example/tiles#1")).toHaveLength(1);
     expect(cards("example/panels#2")).toHaveLength(1);
@@ -224,7 +231,9 @@ describe("Ship bar blockers link to what they name (harness PrTabs ShipBar)", { 
     ];
     const card = (pr: string) => getByRoleFast("checkbox", "Round 1 feedback addressed", panel("review", pr));
     const shipOff = (pr: string) => getButton(`Ship ${pr}`, prRoot(pr)).getAttribute("aria-disabled") === "true";
+    const reviewFirst = (): void => ["example/tiles#1", "example/panels#2"].forEach((pr) => openTab("Review", pr));
     await renderTwoPr(undefined, { priorFeedback });
+    reviewFirst();
 
     fireEvent.click(card("example/tiles#1"));
 
@@ -232,6 +241,7 @@ describe("Ship bar blockers link to what they name (harness PrTabs ShipBar)", { 
     expect([shipOff("example/tiles#1"), shipOff("example/panels#2")]).toEqual([false, true]);
     cleanup();
     await renderTwoPr(undefined, { priorFeedback });
+    reviewFirst();
     expect([card("example/tiles#1"), card("example/panels#2")].map((each) => each.getAttribute("aria-checked"))).toEqual(["true", "false"]);
   });
 

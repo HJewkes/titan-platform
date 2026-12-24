@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { isIPv6 } from "node:net";
 import path from "node:path";
+import type { CommandRegistry } from "@titan-design/registry";
 import {
   LOGIN_PATH,
   consoleLogger,
@@ -14,13 +15,19 @@ import {
   type Logger,
   type RemoteListenerOptions,
 } from "@titan-design/daemon";
+import { PERF_REPORT, PERF_REPORT_BODY_LIMIT, perfCommands } from "./perf/commands.js";
+import { createPerfRecorder, type PerfRecorder } from "./perf/recorder.js";
 import { readBuildInfo } from "./build-info.js";
 import { LAN_NEEDS_TLS, type ConsoleConfig } from "./config.js";
-import { relayUpstreams, startEventsRelay } from "./events-relay.js";
+import { announceRefreshed, relayUpstreams, startEventsRelay, type EventsRelay } from "./events-relay.js";
 import { INBOX_DEPOSIT, INBOX_DEPOSIT_BODY_LIMIT } from "./inbox.js";
+import { inboxReadCache } from "./inbox-rows.js";
+import { warmShownRows } from "./inbox-view.js";
+import { keepWarm } from "./keep-warm.js";
+import { linkHost } from "./lan-cert.js";
 import { APP_VERSION } from "./paths.js";
-import type { ConsoleSources } from "./commands.js";
-import type { ClassedCommand } from "./owner-guard.js";
+import { warmCards, type ConsoleSources } from "./commands.js";
+import type { ClassedCommand, ConsoleContext } from "./owner-guard.js";
 import { consoleContextFor, createConsoleRegistry } from "./registry.js";
 import { mountRoundMedia } from "./round-clip.js";
 import type { LiveReader } from "./round-live.js";
@@ -28,7 +35,7 @@ import { mountStoryRoutes } from "./story-origin.js";
 import { createSources } from "./upstreams.js";
 import { mountVideoMedia } from "./videos.js";
 
-export interface ConsoleDaemonOptions {
+interface ConsoleDaemonOptions {
   config: ConsoleConfig;
   /** A built app to serve at `/`; the dev server serves the app itself and leaves this out. */
   staticRoot?: string;
@@ -47,18 +54,21 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
   const remote = lanListener(config);
   const logger = options.logger ?? consoleLogger;
   const ports = { console: config.port, story: config.storyPort ?? null };
-  const sources = withStoryOrigin(createSources(config, logger), config, ports);
+  const perf = createPerfRecorder({ dir: path.join(config.stateDir, "perf") });
+  const sources = withKeptInbox(withStoryOrigin(createSources(config, logger, perf), config, ports));
   const { upstreams } = sources;
   const build = readBuildInfo();
+  const registry: CommandRegistry<ConsoleContext> = createConsoleRegistry(sources, [...(options.extraCommands ?? []), ...perfCommandList(perf, () => registry.list().map(({ name }) => name))]);
   const handle = await startDaemon({
-    registry: createConsoleRegistry(sources, options.extraCommands),
+    registry,
     createContext: consoleContextFor(config.ownerWrites),
     version: APP_VERSION,
     port: config.port,
     stateDir: config.stateDir,
     ...(remote ? { remote } : {}),
     ...storyContentOrigin(config, ports),
-    rpcBodyLimit: { perCommand: { [INBOX_DEPOSIT]: INBOX_DEPOSIT_BODY_LIMIT } },
+    onRpc: (sample) => perf.record(sample),
+    rpcBodyLimit: { perCommand: { [INBOX_DEPOSIT]: INBOX_DEPOSIT_BODY_LIMIT, [PERF_REPORT]: PERF_REPORT_BODY_LIMIT } },
     // Targets only: /health must answer without waiting on an upstream. `build` is what the self-updater checks after a restart.
     health: () => ({ upstreams: upstreams.map(({ id, target }) => ({ id, target })), build }),
     mountRoutes: (app) => mountRoutes(app, sources, staticRoot),
@@ -66,11 +76,43 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
   });
   Object.assign(ports, { console: handle.port, story: handle.contentPort ?? null });
   void sources.listeners?.sweep();
-  const relay = startEventsRelay({ hub: handle.hub, upstreams: relayUpstreams(config), logger });
-  const close = async (): Promise<void> => {
-    await Promise.all([relay.close(), handle.close()]);
-  };
-  return { ...handle, close };
+  const relay = relayEvents(handle.hub, sources, config, logger);
+  return { ...handle, close: async () => closeAll([relay.close(), handle.close()], perf) };
+}
+
+async function closeAll(closing: Promise<unknown>[], perf: PerfRecorder): Promise<void> {
+  await Promise.all(closing);
+  await perf.close();
+}
+
+function perfCommandList(perf: PerfRecorder, commandNames: () => readonly string[]): ClassedCommand[] {
+  return Object.values(perfCommands(perf, commandNames));
+}
+
+type KeptSources = ConsoleSources & Required<Pick<ConsoleSources, "inboxCache">>;
+
+/** The inbox's kept reads, built here rather than in the registry so the keep-warm primer reads the same ones (TP-6703). */
+function withKeptInbox(sources: ConsoleSources): KeptSources {
+  return { ...sources, inboxCache: inboxReadCache(sources) };
+}
+
+/**
+ * Upstream frames reach the browser and mark the caches stale; a cache that has caught up says so to the browser too.
+ * The kept reads are primed now, and a reopened stream may mean a restarted upstream, so its kept reads are read again.
+ */
+function relayEvents(hub: DaemonHandle["hub"], sources: KeptSources, config: ConsoleConfig, logger: Logger): EventsRelay {
+  const inbox = { ...sources.inboxCache, shown: () => warmShownRows(sources, sources.inboxCache) };
+  const evidence = sources.evidence === undefined ? {} : { evidence: sources.evidence };
+  const warm = keepWarm({ activeWork: sources.activeWork, inbox, shepherd: sources.shepherd, ...evidence, cards: () => warmCards(sources), logger });
+  void warm.prime();
+  sources.invalidation?.onRefreshed("active-work", () => announceRefreshed(hub, "active-work"));
+  return startEventsRelay({
+    hub,
+    upstreams: relayUpstreams(config),
+    logger,
+    onFrame: (source) => sources.invalidation?.emit(source),
+    onReconnected: (source) => void warm.reconnected(source),
+  });
 }
 
 /** Media routes go ahead of the static app, whose `/*` would answer them with the page. */
@@ -132,15 +174,6 @@ function lanListener(config: ConsoleConfig): RemoteListenerOptions | null {
   return { host: config.lanHost, tokenFile: config.lanTokenPath, allowedHosts: config.lanNames, tls: config.lanTls, signInHint: SIGN_IN_HINT };
 }
 
-/** Closes on SIGINT or SIGTERM, then runs `onClose` so a caller can stop what it started beside the daemon. */
-export function closeOnSignal(handle: DaemonHandle, onClose: () => Promise<void> = async () => {}): void {
-  const stop = (): void => {
-    void onClose().finally(() => handle.close());
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-}
-
 /** The HTTPS address a browser dials: the first LAN name, which the certificate covers, else the bound IP. */
 export function lanOrigin(config: ConsoleConfig, port: number): string {
   const name = config.lanNames[0] ?? (config.lanHost && isIPv6(config.lanHost) ? `[${config.lanHost}]` : config.lanHost);
@@ -149,13 +182,13 @@ export function lanOrigin(config: ConsoleConfig, port: number): string {
 }
 
 /**
- * A one-time, ten-minute login link. Minting needs only the token file, never the running daemon,
- * so run it with the same TITAN_CONSOLE_* settings as the service. A daemon that restarts after
- * minting refuses the link.
+ * A one-time, ten-minute login link. Minting needs only the token file and the certificate, never
+ * the running daemon, so run it with the same TITAN_CONSOLE_* settings as the service. A daemon
+ * that restarts after minting refuses the link.
  */
 export function createLoginLink(config: ConsoleConfig, now: number = Date.now()): string {
   if (config.port === 0) throw new Error("TITAN_CONSOLE_PORT is 0, so there is no fixed port to put in a login link");
-  const origin = lanOrigin(config, config.port);
+  const origin = `https://${linkHost(config)}:${config.port}`;
   const code = mintLoginCode(ensureLanToken(config), now);
   return `${origin}${LOGIN_PATH}?code=${encodeURIComponent(code)}`;
 }

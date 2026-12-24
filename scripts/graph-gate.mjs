@@ -16,12 +16,12 @@ const ROOT = path.resolve(path.dirname(SCRIPT), "..");
 const DEFAULT_BASE_REF = "origin/main";
 const FAILED_TO_RUN = new Set([2, 75]);
 
-export function gateArgs(argv, tmpDb) {
+function gateArgs(argv, tmpDb) {
   const kept = keptDbPath(argv);
   return kept ? { dagArgs: argv, dbPath: kept } : { dagArgs: [...argv, "--db", tmpDb], dbPath: tmpDb };
 }
 
-export function deadEnv(env, baseRefExists) {
+function deadEnv(env, baseRefExists) {
   if (env.BASE_REF !== undefined || !baseRefExists) return env;
   return { ...env, BASE_REF: DEFAULT_BASE_REF };
 }
@@ -46,13 +46,16 @@ function runNode(script, args, env, cwd) {
   return r.status ?? 2;
 }
 
+// The dag step's queue ticket passes to dead:check (dag-check-lock's grace), so only the dag step sees DAG_CHECK_HANDOFF.
 export function runGate({ dagScript, deadScript, argv, env, cwd = ROOT }) {
   const tmpDir = mkdtempSync(path.join(tmpdir(), "graph-gate-"));
   try {
     const { dagArgs, dbPath } = gateArgs(argv, path.join(tmpDir, "graph.db"));
-    const dag = runNode(dagScript, dagArgs, env, cwd);
+    const dag = runNode(dagScript, dagArgs, { ...env, DAG_CHECK_HANDOFF: "1" }, cwd);
     if (FAILED_TO_RUN.has(dag)) return dag;
-    const dead = runNode(deadScript, ["--db", dbPath], deadEnv(env, refExists(DEFAULT_BASE_REF, cwd)), cwd);
+    const deadOnlyEnv = { ...deadEnv(env, refExists(DEFAULT_BASE_REF, cwd)) };
+    delete deadOnlyEnv.DAG_CHECK_HANDOFF;
+    const dead = runNode(deadScript, ["--db", dbPath], deadOnlyEnv, cwd);
     return combineExits(dag, dead);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

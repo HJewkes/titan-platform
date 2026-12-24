@@ -17,7 +17,6 @@ export { CHECK_ROLES, DETERMINISTIC_CHECK_TYPES, EFFICIENCY_METRICS } from "./sp
 export { CASE_SPLITS } from "./spec/case-suite.js";
 export { EFFORT_LEVELS } from "./spec/variant.js";
 export {
-  canonicalJson,
   caseHash,
   hashCanonical,
   HASH_EXCLUDED_FIELDS,
@@ -80,3 +79,8 @@ export type {
   ReviewCost,
   TranscriptRef,
 } from "./corpus/index.js";
+export { FAILURE_FIXTURES, SEED_CASES } from "./review-workflow/cases.js";
+export { replayCase, replaySuite, type ReplayResult, type ReplayVariant, type ReplayWorld } from "./review-workflow/replay.js";
+export type { ReplayExpected, ReplayInput } from "./review-workflow/scenario.js";
+export { scoreReplay, type ReplayScore } from "./review-workflow/score.js";
+export { compare, reviewScorecard, type AcceptTrack, type Comparison, type ReviewScorecard, type ScorecardCase } from "./review-workflow/scorecard.js";

@@ -17,7 +17,7 @@ import { initiativeRef } from './refs.js';
  * write nothing here.
  */
 
-export const RELATIONS = {
+const RELATIONS = {
   HOLDS: 'holds',
   MENTIONS: 'mentions',
   SHARES_TAG: 'shares_tag',
@@ -35,12 +35,19 @@ export const RELATIONS = {
  * live corpus — about 70% of the edge table, the same share brain's cosine
  * edges held. Both filters bring it to 369.
  */
-export const SHARES_TAG_MAX_NOTES = 10;
+const SHARES_TAG_MAX_NOTES = 10;
 
 export interface NoteFacts {
   ref: string;
   initiative: string;
   tags: string[];
+  body: string;
+}
+
+/** Prose owned by a source or a task, scanned for mentions but never tagged. */
+export interface MentionText {
+  ref: string;
+  initiative: string;
   body: string;
 }
 
@@ -55,26 +62,86 @@ interface Owned {
   initiative: string;
 }
 
+type Relation = (typeof RELATIONS)[keyof typeof RELATIONS];
+
+interface DerivedEdge {
+  sourceRef: string;
+  relation: Relation;
+  targetRef: string;
+}
+
+interface CurrentEdge extends DerivedEdge {
+  edgeId: number;
+}
+
 /**
- * Derived edges are deleted and rewritten, not expired.
+ * Derived edges are diffed against the table, and the vanished ones deleted, not expired.
  *
  * Finding F5's rule is that an asserted edge is expired rather than deleted,
  * and never by a writer that did not create it. These three relations have
  * exactly one writer — this function — and they are a pure function of the
  * files, so their history is the files' history. Expiring instead would grow an
  * audit trail of nothing on a pass the daemon runs every sixty seconds.
+ *
+ * The wanted set is still recomputed in full (see `wantedMentions`); only the
+ * write is a diff. Deleting and re-asserting every row each pass grew
+ * `edge_id` with no workspace change, so an unchanged corpus now writes no row.
  */
-export function rebuildEdges(graph: WorkspaceGraph, notes: readonly NoteFacts[]): EdgeCounts {
+export function rebuildEdges(
+  graph: WorkspaceGraph,
+  notes: readonly NoteFacts[],
+  otherTexts: readonly MentionText[] = [],
+): EdgeCounts {
+  return graph.db.transaction(() => {
+    const wanted = new Map<string, DerivedEdge>();
+    for (const edge of [
+      ...wantedHolds(graph),
+      ...wantedMentions(graph, [...notes, ...otherTexts]),
+      ...wantedSharesTag(notes),
+    ]) {
+      wanted.set(edgeKey(edge), edge);
+    }
+    applyDiff(graph, wanted);
+    return countByRelation(wanted.values());
+  })();
+}
+
+function edgeKey(edge: DerivedEdge): string {
+  return JSON.stringify([edge.sourceRef, edge.relation, edge.targetRef]);
+}
+
+function applyDiff(graph: WorkspaceGraph, wanted: Map<string, DerivedEdge>): void {
+  const remove = graph.db.prepare('DELETE FROM edge WHERE edge_id = ?');
+  const present = new Set<string>();
+  for (const edge of currentEdges(graph)) {
+    const key = edgeKey(edge);
+    if (wanted.has(key)) present.add(key);
+    else remove.run(edge.edgeId);
+  }
+  for (const [key, edge] of wanted) {
+    if (!present.has(key)) graph.edges.assert(edge);
+  }
+}
+
+function currentEdges(graph: WorkspaceGraph): CurrentEdge[] {
   const relations = Object.values(RELATIONS);
   const placeholders = relations.map(() => '?').join(', ');
-  return graph.db.transaction(() => {
-    graph.db.prepare(`DELETE FROM edge WHERE relation IN (${placeholders})`).run(...relations);
-    return {
-      holds: assertHolds(graph),
-      mentions: assertMentions(graph, notes),
-      sharesTag: assertSharesTag(graph, notes),
-    };
-  })();
+  return graph.db
+    .prepare<string[], CurrentEdge>(
+      `SELECT edge_id AS edgeId, source_ref AS sourceRef, relation, target_ref AS targetRef
+         FROM edge WHERE relation IN (${placeholders}) AND t_expired IS NULL`,
+    )
+    .all(...relations);
+}
+
+function countByRelation(edges: Iterable<DerivedEdge>): EdgeCounts {
+  const counts: EdgeCounts = { holds: 0, mentions: 0, sharesTag: 0 };
+  for (const edge of edges) {
+    if (edge.relation === RELATIONS.HOLDS) counts.holds++;
+    else if (edge.relation === RELATIONS.MENTIONS) counts.mentions++;
+    else counts.sharesTag++;
+  }
+  return counts;
 }
 
 const OWNED_REFS = `
@@ -85,18 +152,13 @@ const OWNED_REFS = `
 `;
 
 /** `initiative:<slug> holds <ref>` — free, from the path, and it makes "which initiatives touch this" answerable. */
-function assertHolds(graph: WorkspaceGraph): number {
-  const rows = graph.db.prepare(OWNED_REFS).all() as Owned[];
-  let written = 0;
-  for (const row of rows) {
-    const inserted = graph.edges.assert({
-      sourceRef: initiativeRef(row.initiative),
-      relation: RELATIONS.HOLDS,
-      targetRef: row.ref,
-    });
-    if (inserted) written++;
-  }
-  return written;
+function wantedHolds(graph: WorkspaceGraph): DerivedEdge[] {
+  const rows = graph.db.prepare<[], Owned>(OWNED_REFS).all();
+  return rows.map((row) => ({
+    sourceRef: initiativeRef(row.initiative),
+    relation: RELATIONS.HOLDS,
+    targetRef: row.ref,
+  }));
 }
 
 /**
@@ -106,26 +168,28 @@ function assertHolds(graph: WorkspaceGraph): number {
  * this incrementally would let a full rebuild and an incremental sequence
  * disagree, which is the one property this index has to guarantee.
  */
-function assertMentions(graph: WorkspaceGraph, notes: readonly NoteFacts[]): number {
+function wantedMentions(graph: WorkspaceGraph, notes: readonly MentionText[]): DerivedEdge[] {
   const index = buildRefIndex(graph);
-  let written = 0;
+  const edges: DerivedEdge[] = [];
   for (const note of notes) {
     for (const target of extractMentions(note.body, note.initiative, index)) {
       if (target === note.ref) continue;
-      const inserted = graph.edges.assert({
+      edges.push({
         sourceRef: note.ref,
         relation: RELATIONS.MENTIONS,
         targetRef: target,
       });
-      if (inserted) written++;
     }
   }
-  return written;
+  return edges;
 }
 
 function buildRefIndex(graph: WorkspaceGraph): RefIndex {
   const column = (sql: string): string[] =>
-    (graph.db.prepare(sql).all() as { value: string }[]).map((row) => row.value);
+    graph.db
+      .prepare<[], { value: string }>(sql)
+      .all()
+      .map((row) => row.value);
   return {
     taskIds: new Set(column('SELECT DISTINCT task_id AS value FROM workspace_task')),
     sessionIds: new Set(column('SELECT DISTINCT session_id AS value FROM session_record')),
@@ -136,19 +200,17 @@ function buildRefIndex(graph: WorkspaceGraph): RefIndex {
 }
 
 /** Both directions, because a symmetric relation stored once is a half-answer to whoever expands from the other end. */
-function assertSharesTag(graph: WorkspaceGraph, notes: readonly NoteFacts[]): number {
-  let written = 0;
+function wantedSharesTag(notes: readonly NoteFacts[]): DerivedEdge[] {
+  const edges: DerivedEdge[] = [];
   for (const group of qualifyingTagGroups(notes)) {
     for (const [a, b] of crossInitiativePairs(group)) {
-      for (const edge of [
-        { sourceRef: a.ref, targetRef: b.ref },
-        { sourceRef: b.ref, targetRef: a.ref },
-      ]) {
-        if (graph.edges.assert({ ...edge, relation: RELATIONS.SHARES_TAG })) written++;
-      }
+      edges.push(
+        { sourceRef: a.ref, relation: RELATIONS.SHARES_TAG, targetRef: b.ref },
+        { sourceRef: b.ref, relation: RELATIONS.SHARES_TAG, targetRef: a.ref },
+      );
     }
   }
-  return written;
+  return edges;
 }
 
 /** Tags used in more than one initiative and carried by at most `SHARES_TAG_MAX_NOTES` notes. */
@@ -171,9 +233,9 @@ function qualifyingTagGroups(notes: readonly NoteFacts[]): NoteFacts[][] {
 function crossInitiativePairs(group: NoteFacts[]): [NoteFacts, NoteFacts][] {
   const sorted = [...group].sort((a, b) => a.ref.localeCompare(b.ref));
   const pairs: [NoteFacts, NoteFacts][] = [];
-  for (let i = 0; i < sorted.length; i++) {
-    for (let j = i + 1; j < sorted.length; j++) {
-      if (sorted[i].initiative !== sorted[j].initiative) pairs.push([sorted[i], sorted[j]]);
+  for (const [i, first] of sorted.entries()) {
+    for (const second of sorted.slice(i + 1)) {
+      if (first.initiative !== second.initiative) pairs.push([first, second]);
     }
   }
   return pairs;

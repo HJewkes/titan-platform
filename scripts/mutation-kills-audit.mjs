@@ -2,7 +2,14 @@
 // vitest full name (describe titles, then the test title), so a bare title matches nothing. Read-only: it runs each
 // sidecar's test file once with the JSON reporter and compares names; it never edits a sidecar. With --base it also
 // lists each sidecar whose kills name no test the diff from that base touches, so its proof is not about the change.
+// Each sidecar also goes through fix-proof's own parser, so a spec CI would refuse (a name over its length cap, too many
+// mutants) fails here first (TP-4165).
 //
+// It also checks each mutation's `find` against its target file at head with fix-proof's own `checkMutation`, so a change
+// that drifts a target out from under a sidecar fails on that PR instead of on a later unrelated one (TP-4439).
+// `--finds` runs only that check and the spec parse: no test runs, so it is fast enough for every PR.
+//
+//   node scripts/mutation-kills-audit.mjs --finds [sidecar...]       only the find check
 //   node scripts/mutation-kills-audit.mjs [sidecar...]               default: every tracked *.test.mutations.json
 //   node scripts/mutation-kills-audit.mjs --base <ref> [sidecar...]  default: the sidecars of test files changed since <ref>
 
@@ -11,6 +18,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkMutation, CONFIG_PATH, parseFixProofConfig, parseMutationSpec } from "../packages/fix-proof/dist/index.js";
 import { changedLines, missedChange, touchedTests } from "./mutation-kills-touched.mjs";
 
 const SUFFIX = ".mutations.json";
@@ -61,32 +69,86 @@ function missedChangeOf(path, testFile, sidecar, base) {
   return problem === null ? [] : [`${path}: ${problem}`];
 }
 
-function audit(path, base) {
+/** fix-proof's refusal of a sidecar's text as one problem line, or null when fix-proof would accept it. */
+export function specProblem(path, text) {
+  const parsed = parseMutationSpec(text);
+  return parsed.ok ? null : `${path}: ${parsed.error}`;
+}
+
+/** One line per mutation whose target is refused or whose `find` does not occur exactly once, as fix-proof would judge it. */
+export function findProblems(path, text, readTarget, config) {
+  const parsed = parseMutationSpec(text);
+  if (!parsed.ok) return [];
+  return parsed.spec.mutations.flatMap((mutation) => {
+    const checked = checkMutation(mutation, readTarget(mutation.file), config, "head");
+    return checked.ok ? [] : [`${path}: ${checked.error}`];
+  });
+}
+
+function readTextOrNull(file) {
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
+function configAtHead() {
+  const parsed = parseFixProofConfig(readTextOrNull(CONFIG_PATH));
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.config;
+}
+
+function jsonOrNull(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function killProblems(path, sidecar, base) {
   const testFile = testFileOf(path, existsSync);
   if (testFile === null) return [`${path}: no single test file beside it`];
   const names = namesOfRun(testFile);
   if (names === null) return [`${path}: ${testFile} collected no tests`];
-  const sidecar = JSON.parse(readFileSync(path, "utf8"));
   const unmatched = unmatchedKills(sidecar, names).map(({ mutation, kill }) => `${path}: mutation ${JSON.stringify(mutation)} kills ${JSON.stringify(kill)}, which names no test`);
   return [...unmatched, ...missedChangeOf(path, testFile, sidecar, base)];
+}
+
+function audit(path, base, findsOnly, config) {
+  const text = readFileSync(path, "utf8");
+  const finds = findProblems(path, text, readTextOrNull, config);
+  const refused = specProblem(path, text);
+  // The spec parse is cheap and holds fix-proof's mutation cap, so the fast mode runs it too (TP-4968).
+  if (findsOnly) return [...(refused === null ? [] : [refused]), ...finds];
+  const sidecar = jsonOrNull(text);
+  const kills = sidecar === null ? [] : killProblems(path, sidecar, base);
+  return [...(refused === null ? [] : [refused]), ...finds, ...kills];
 }
 
 function trackedSidecars() {
   return git("ls-files", "*.test.mutations.json").split("\n").filter(Boolean);
 }
 
-/** The sidecar path beside each test file changed since `base`, whether or not it exists yet. */
+/** The sidecar beside each changed test file that has one; a test file without a sidecar is not audited, as fix-proof treats it. */
+export function sidecarsOfChanged(changed, exists) {
+  return changed
+    .filter((path) => /\.test\.(ts|tsx|mjs)$/.test(path))
+    .map((path) => `${path.replace(/\.(ts|tsx|mjs)$/, "")}${SUFFIX}`)
+    .filter(exists);
+}
+
+/** Renames count, so a renamed and edited test file is audited under its new name. */
 function changedSidecars(base) {
-  const changed = git("diff", "--name-only", "--diff-filter=AM", `${base}...HEAD`).split("\n");
-  return changed.filter((path) => /\.test\.(ts|tsx|mjs)$/.test(path)).map((path) => `${path.replace(/\.(ts|tsx|mjs)$/, "")}${SUFFIX}`);
+  return sidecarsOfChanged(git("diff", "--name-only", "--diff-filter=AMR", `${base}...HEAD`).split("\n"), existsSync);
 }
 
 function main(argv) {
-  const at = argv.indexOf("--base");
-  const base = at === -1 ? null : argv[at + 1];
-  const args = at === -1 ? argv : argv.filter((_, index) => index !== at && index !== at + 1);
+  const findsOnly = argv.includes("--finds");
+  const rest = argv.filter((arg) => arg !== "--finds");
+  const at = rest.indexOf("--base");
+  const base = at === -1 ? null : rest[at + 1];
+  const args = at === -1 ? rest : rest.filter((_, index) => index !== at && index !== at + 1);
+  const config = configAtHead();
   const sidecars = args.length > 0 ? args : base === null ? trackedSidecars() : changedSidecars(base);
-  const problems = sidecars.flatMap((path) => (existsSync(path) ? audit(path, base) : [`${path}: no sidecar beside a changed test file`]));
+  const problems = sidecars.flatMap((path) => (existsSync(path) ? audit(path, base, findsOnly, config) : [`${path}: no sidecar beside a changed test file`]));
   for (const problem of problems) console.log(problem);
   console.log(`${sidecars.length} sidecars, ${problems.length} problems`);
   process.exitCode = problems.length > 0 ? 1 : 0;

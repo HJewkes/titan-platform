@@ -18,7 +18,8 @@
  * - An optional fourth line `CI-policy: unchanged` or `CI-policy: weakened <key>(, <key>)*` (TP-2407) is read only
  *   directly after Head and only on MERGE. Keys come from a closed set, each at most once. Unlike every other rule here,
  *   the label is looked for on every raw line, fenced, indented, commented out or not, and a line is labelled when it
- *   folds to `cipolicy...` (see `foldCiPolicyLine`: NFKC, lower case, every non-alphanumeric and any list number gone).
+ *   folds to `cipolicy...` (see `foldLabelledLine`: NFKC, lower case, every non-alphanumeric and any list number gone)
+ *   and the label is not glued to an identifier character, as in `ci-policy-changes.ts` (see `labelledLineRest`).
  *   With no labelled line `ciPolicy` is undefined. A labelled line whose rest folds to `weakened` and known keys reads
  *   weakened wherever it sits; the canonical unchanged line counts only as the one labelled line, exact and visible at
  *   Head+1; any other labelled line reads `{ kind: "malformed" }`. Across lines the strictest reading wins: weakened
@@ -26,6 +27,8 @@
  * - Any visible line starting `Verdict:` is a block start, so a second one is refused, even
  *   when identical or malformed. A `Status:` line is ignored.
  */
+
+import { foldLabelledLine, labelledLineRest } from "./labelled-line.js";
 
 export type VerdictBlockVerdict = "MERGE" | "FIX_FIRST";
 
@@ -57,8 +60,6 @@ const CLOSER_LINE = /^Closer: (yes|no)$/;
 const CI_POLICY_UNCHANGED_LINE = "CI-policy: unchanged";
 const CI_POLICY_LABEL = "cipolicy";
 const CI_POLICY_WEAKENED = "weakened";
-const NOT_ALPHANUMERIC = /[^a-z0-9]/g;
-const LIST_NUMBER = /^[0-9]+/;
 const FENCE = /^(`{3,}|~{3,})/;
 const TRIMMED_SPACE = /[\s\uFEFF]/;
 const CONTAINER = /^(?:>\s*|[-*+]\s+|\d{1,9}[.)]\s+)/;
@@ -138,7 +139,7 @@ function readBlock(text: string, lines: (string | null)[], at: number): VerdictB
   const named = { repo: `${pr[1]}/${pr[2]}`, pr: number, head: head[1]!, lineOffset: at };
   if (verdict === "Verdict: WAIT") return { ok: false, reason: "wait", ...named };
   if (verdict === "Verdict: MERGE") {
-    const ciPolicy = readCiPolicy(text, lines[at + 3] === CI_POLICY_UNCHANGED_LINE ? at + 3 : -1);
+    const ciPolicy = readCiPolicy(text, canonicalAt(lines, at));
     return { ok: true, verdict: "MERGE", ...named, ...(ciPolicy && { ciPolicy }) };
   }
   const closer = readCloser(lines, at + 3);
@@ -159,17 +160,40 @@ function readCloser(lines: (string | null)[], at: number): VerdictBlockCloser | 
  * line, else -1.
  */
 function readCiPolicy(text: string, canonicalAt: number): CiPolicy | undefined {
-  const readings = text.split("\n").flatMap((raw, index) => {
-    const folded = foldCiPolicyLine(raw);
-    if (!folded.startsWith(CI_POLICY_LABEL)) return [];
-    return [readCiPolicyLabel(folded.slice(CI_POLICY_LABEL.length), index === canonicalAt)];
-  });
+  const readings = labelledLines(text, canonicalAt).map((line) => line.reading);
   return readings.length === 0 ? undefined : strictestCiPolicy(readings);
 }
 
-/** Folds rather than matching a list of decorations, so a decoration no one listed still reads as labelled. */
-function foldCiPolicyLine(raw: string): string {
-  return raw.normalize("NFKC").toLowerCase().replace(NOT_ALPHANUMERIC, "").replace(LIST_NUMBER, "");
+/** The Head+1 index when it holds the exact unchanged line, else -1. */
+const canonicalAt = (lines: (string | null)[], verdictAt: number): number => (lines[verdictAt + 3] === CI_POLICY_UNCHANGED_LINE ? verdictAt + 3 : -1);
+
+export interface CiPolicyLabelledLine {
+  /** The line as written, untrimmed. */
+  raw: string;
+  /** What this one line reads as before the strictest reading folds them. */
+  reading: CiPolicy;
+}
+
+function labelledLines(text: string, canonicalAt: number): CiPolicyLabelledLine[] {
+  return text.split("\n").flatMap((raw, index) => {
+    const rest = ciPolicyLabelRest(raw);
+    return rest === undefined ? [] : [{ raw, reading: readCiPolicyLabel(rest, index === canonicalAt) }];
+  });
+}
+
+/**
+ * Every labelled line a MERGE block's `ciPolicy` folds, in text order, each with its own reading; empty for any text that
+ * is not one MERGE block. A card showing why the reading is what it is reads the lines here, never through its own match.
+ */
+export function ciPolicyLabelledLines(text: string): CiPolicyLabelledLine[] {
+  const block = parseVerdictBlock(text);
+  if (!block.ok || block.verdict !== "MERGE") return [];
+  return labelledLines(text, canonicalAt(visibleLines(text), block.lineOffset));
+}
+
+/** The folded text after the label, or undefined for an unlabelled line; a weakening is never dropped, however it is spelt. */
+function ciPolicyLabelRest(raw: string): string | undefined {
+  return labelledLineRest(raw, CI_POLICY_LABEL, CI_POLICY_WEAKENED);
 }
 
 function readCiPolicyLabel(rest: string, canonicalUnchanged: boolean): CiPolicy {
@@ -184,10 +208,10 @@ function readCiPolicyLabel(rest: string, canonicalUnchanged: boolean): CiPolicy 
 function foldedCiPolicyKeys(rest: string): CiPolicyKey[] | undefined {
   const keys: CiPolicyKey[] = [];
   for (let remaining = rest; remaining.length > 0; ) {
-    const key = CI_POLICY_KEYS.find((candidate) => remaining.startsWith(foldCiPolicyLine(candidate)));
+    const key = CI_POLICY_KEYS.find((candidate) => remaining.startsWith(foldLabelledLine(candidate)));
     if (key === undefined || keys.includes(key)) return undefined;
     keys.push(key);
-    remaining = remaining.slice(foldCiPolicyLine(key).length);
+    remaining = remaining.slice(foldLabelledLine(key).length);
   }
   return keys.length > 0 ? keys : undefined;
 }
@@ -211,7 +235,7 @@ export function refusedLines(text: string, refusal: VerdictBlockRefusal | "ci_po
   const block = parseVerdictBlock(text);
   const canonicalAt = "lineOffset" in block ? block.lineOffset + 3 : -1;
   const labelled = text.split("\n").flatMap((raw, index) => {
-    if (!foldCiPolicyLine(raw).startsWith(CI_POLICY_LABEL)) return [];
+    if (ciPolicyLabelRest(raw) === undefined) return [];
     return [{ line: raw.trim(), canonical: index === canonicalAt && raw.trim() === CI_POLICY_UNCHANGED_LINE }];
   });
   return blamed(labelled, (entry) => entry.canonical).map((entry) => entry.line);

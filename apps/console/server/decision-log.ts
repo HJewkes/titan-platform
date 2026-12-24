@@ -12,7 +12,7 @@ import { mkdir, open, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { LedgerRowSchema, isExcluded, type LedgerRowWire } from "@titan-design/decider";
-import type { OwnerAnswer, OwnerItem } from "@titan-design/owner-queue";
+import { promptLine, type OwnerAnswer, type OwnerItem } from "@titan-design/owner-queue";
 
 export const ANSWERS_FILE = "answers.jsonl";
 /** Kept out of `answers.jsonl`, whose rows are all decider ledger rows. */
@@ -30,7 +30,8 @@ export type DecisionItem = Pick<
 > & { openedAt?: string };
 export type DecisionAnswer = Pick<OwnerAnswer, "optionId" | "optionIds" | "text" | "changeRequested" | "by" | "at">;
 type DecisionsClass = "one-way" | "a-b" | "policy";
-export type HumanOnly = { known: false } | { known: true; initiatives: ReadonlySet<string> };
+/** `initiatives` are the withheld slugs. `shown`, when given, is the allow list: a tagged initiative outside it is withheld too, so a slug the daemon never listed fails closed. */
+export type HumanOnly = { known: false } | { known: true; initiatives: ReadonlySet<string>; shown?: ReadonlySet<string> };
 
 const REASONS = ["personal", "human-only unknown", "human-only-initiative", "ledger write failed", "decisions write failed", "decisions file missing"] as const;
 type Reason = (typeof REASONS)[number];
@@ -93,18 +94,18 @@ function pickedLabels(item: DecisionItem, answer: DecisionAnswer): string[] {
   return ids.map((id) => item.options?.find((option) => option.id === id)?.label ?? id);
 }
 
-// eslint-disable-next-line no-control-regex -- control characters are exactly what is being removed
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-const oneLine = (text: string): string => text.replace(CONTROL, " ");
-
-/** One unnumbered bullet, so it never collides with the numbered items written by hand. */
+/**
+ * One unnumbered bullet, so it never collides with the numbered items written by hand. Each field is cleaned on its
+ * own: cleaning the joined line would let an escape opened in the summary swallow the owner's pick and note.
+ */
 export function decisionLine(item: DecisionItem, answer: DecisionAnswer): string {
-  const picks = pickedLabels(item, answer);
-  const pick = picks.length > 0 ? picks.join(", ") : (answer.text ?? "(no pick)");
-  const note = picks.length > 0 && answer.text !== undefined ? `; "${answer.text}"` : "";
+  const text = answer.text === undefined ? undefined : promptLine(answer.text);
+  const picks = pickedLabels(item, answer).map((label) => promptLine(label));
+  const pick = picks.length > 0 ? picks.join(", ") : (text ?? "(no pick)");
+  const note = picks.length > 0 && text !== undefined ? `; "${text}"` : "";
   const time = new Date(answer.at).toISOString().slice(11, 16);
-  const raw = `- ${time}Z ${decisionsClass(item, answer) ?? "answer"}: ${item.summary} → ${pick}${note} (item ${item.id}, by ${answer.by.id} via ${answer.by.channel})`;
-  const line = oneLine(raw);
+  const [summary, id, by, channel] = [item.summary, item.id, answer.by.id, answer.by.channel].map((field) => promptLine(field));
+  const line = `- ${time}Z ${decisionsClass(item, answer) ?? "answer"}: ${summary} → ${pick}${note} (item ${id}, by ${by} via ${channel})`;
   return line.length <= MAX_LINE_CHARS ? line : `${line.slice(0, MAX_LINE_CHARS - 1)}…`;
 }
 
@@ -152,6 +153,7 @@ async function exclusionReason(item: DecisionItem, answer: DecisionAnswer, human
   if (!known.known) return "human-only unknown";
   const options = (item.options ?? []).map(({ label }) => ({ label }));
   const subject = { initiative: item.initiative ?? null, header: item.category ?? null, question: item.summary, options, answer: ledgerAnswer(item, answer) };
+  if (known.shown && subject.initiative !== null && !known.shown.has(subject.initiative)) return "human-only-initiative";
   const verdict = isExcluded(subject, { humanOnlyInitiatives: [...known.initiatives], projectInitiatives: [], personalDataPatterns: [] });
   if (!verdict.excluded) return null;
   return verdict.reason === "human-only-initiative" ? "human-only-initiative" : "personal";

@@ -1,17 +1,16 @@
-import Database from 'better-sqlite3';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { DiscoveredTranscript } from '@titan-design/session-read';
-import type { SessionGraph } from '@titan-design/session-graph';
+import { EXTRACT_VERSION, type DiscoveredTranscript } from '@titan-design/session-read';
+import { AUDIT_FACET, FACET_TABLE, type SessionGraph } from '@titan-design/session-graph';
 import type { WatermarkRow } from '@titan-design/store-sqlite';
 
 import {
   agentChatHome,
   eventsDbSource,
   type LifecycleEvent,
-  type OpenDatabase,
+  openBriefly,
   type SpawnSource,
-} from './origin-agent-chat.js';
+} from './origin-agent-chat-read.js';
 
 /**
  * Retired agents stop writing, so once the index has read a retired session's
@@ -20,12 +19,6 @@ import {
  */
 
 export const SEAL_GRACE_MS = 10 * 60_000;
-
-/** Skipping is only a saving, so a locked `events.db` is not worth better-sqlite3's 5 s busy wait. */
-const EVENTS_BUSY_TIMEOUT_MS = 100;
-
-const openBriefly: OpenDatabase = (file, options) =>
-  new Database(file, { ...options, timeout: EVENTS_BUSY_TIMEOUT_MS });
 
 /**
  * Session id to retire time in epoch ms, from agent-chat's `events.db`. Any
@@ -87,13 +80,29 @@ async function isSealed(
 }
 
 /**
+ * Transcripts whose audit facet has reached `EXTRACT_VERSION`. The facet
+ * backfill only sees the transcripts a pass walks, so a sealed one with an
+ * older facet would never be upgraded nor counted in the backlog (TP-877).
+ */
+function currentFacets(graph: Pick<SessionGraph, 'db'>): Set<number> {
+  const rows = graph.db
+    .prepare<
+      [string, number],
+      { transcript_id: number }
+    >(`SELECT transcript_id FROM ${FACET_TABLE} WHERE facet = ? AND version >= ?`)
+    .all(AUDIT_FACET, EXTRACT_VERSION);
+  return new Set(rows.map((row) => row.transcript_id));
+}
+
+/**
  * `discovered` without the transcripts of sessions retired more than `graceMs`
  * ago that the index has fully read. A retired transcript with unread bytes
  * stays in, and so does a transcript whose path the watcher reported since the
- * last pass (`dirtyPaths`), so it is indexed once more before it seals.
+ * last pass (`dirtyPaths`), so it is indexed once more before it seals, and one
+ * whose audit facet is behind, so the backfill reaches it.
  */
 export async function sealedFilter(
-  graph: Pick<SessionGraph, 'transcripts'>,
+  graph: Pick<SessionGraph, 'transcripts' | 'db'>,
   discovered: DiscoveredTranscript[],
   retired: Map<string, number>,
   graceMs: number = SEAL_GRACE_MS,
@@ -102,6 +111,7 @@ export async function sealedFilter(
   if (retired.size === 0) return discovered;
   const now = Date.now();
   const rows = new Map(graph.transcripts.list().map((row) => [row.sourceKey, row]));
+  const current = currentFacets(graph);
   const kept: DiscoveredTranscript[] = [];
   for (const transcript of discovered) {
     const retiredAt = retired.get(sessionOf(transcript));
@@ -111,43 +121,9 @@ export async function sealedFilter(
       !dirtyPaths.has(transcript.absolutePath) &&
       now - retiredAt > graceMs &&
       row !== undefined &&
+      current.has(row.sourceId) &&
       (await isSealed(graph, row, retiredAt, transcript.absolutePath));
     if (!sealed) kept.push(transcript);
   }
   return kept;
-}
-
-/**
- * Discovered transcripts this pass left out of the corpus walk that the graph held as `ok`.
- * `markMissing` stats an absent row by its `~/` display path, which never resolves,
- * so it flags these `missing` while their files exist (TP-878).
- */
-export function unvisitedOk(
-  graph: Pick<SessionGraph, 'transcripts'>,
-  discovered: DiscoveredTranscript[],
-  visiting: DiscoveredTranscript[],
-): string[] {
-  const visited = new Set(visiting.map((transcript) => transcript.displayPath));
-  const ok = new Set(
-    graph.transcripts
-      .list()
-      .filter((row) => row.status === 'ok')
-      .map((row) => row.sourceKey),
-  );
-  return discovered
-    .map((transcript) => transcript.displayPath)
-    .filter((key) => !visited.has(key) && ok.has(key));
-}
-
-/** Undo the `missing` mark `markMissing` put on rows whose files were never checked. */
-export function restoreUnvisited(graph: Pick<SessionGraph, 'transcripts'>, keys: string[]): number {
-  const missing = new Set(
-    graph.transcripts
-      .list()
-      .filter((row) => row.status === 'missing')
-      .map((row) => row.sourceKey),
-  );
-  const restored = keys.filter((key) => missing.has(key));
-  for (const key of restored) graph.transcripts.markStatus(key, 'ok', null);
-  return restored.length;
 }

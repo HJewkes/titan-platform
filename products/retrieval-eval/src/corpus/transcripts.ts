@@ -1,7 +1,8 @@
-import { createReadStream, existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { createReadStream } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
+import { claudeTranscriptRoots, discoverAllTranscripts } from "@titan-design/session-read";
 
 /**
  * Raw Claude Code transcripts, read as lines rather than through the session
@@ -18,33 +19,13 @@ export interface ToolUse {
   cwd?: string;
 }
 
-/** `~/.claude/projects` plus every profile's, since spawned agents run under profiles. */
-export function defaultTranscriptRoots(home = homedir()): string[] {
-  const roots = [path.join(home, ".claude", "projects")];
-  const profiles = path.join(home, ".claude-profiles");
-  if (!existsSync(profiles)) return roots;
-  for (const entry of readdirSync(profiles, { withFileTypes: true })) {
-    if (entry.isDirectory()) roots.push(path.join(profiles, entry.name, "projects"));
-  }
-  return roots;
-}
-
-export function discoverTranscripts(roots: string[]): string[] {
-  const files: string[] = [];
-  for (const root of roots) {
-    if (!existsSync(root)) continue;
-    for (const project of readdirSync(root)) {
-      const dir = path.join(root, project);
-      let entries: string[];
-      try {
-        entries = readdirSync(dir);
-      } catch {
-        continue;
-      }
-      for (const file of entries) if (file.endsWith(".jsonl")) files.push(path.join(dir, file));
-    }
-  }
-  return files.sort();
+/**
+ * Every transcript session-read discovers (each config root, `CLAUDE_CONFIG_DIRS`,
+ * subagent sidechains), as sorted absolute paths so a mine is reproducible.
+ */
+export async function transcriptFiles(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const found = await discoverAllTranscripts(claudeTranscriptRoots(env));
+  return found.map((transcript) => transcript.absolutePath).sort();
 }
 
 /** The uuid a transcript is named for, which is also the session id a record can cite. */
@@ -86,11 +67,11 @@ export async function* streamRecords(file: string): AsyncGenerator<Record<string
 
 /** The `tool_use` blocks one record carries, stamped with that record's metadata. */
 export function toolUsesIn(record: Record<string, unknown>): ToolUse[] {
-  const content = (record.message as { content?: unknown })?.content;
+  const content = contentOf(record.message);
   if (!Array.isArray(content)) return [];
   return content.filter(isToolUse).map((item) => ({
     name: item.name,
-    input: (item.input ?? {}) as Record<string, unknown>,
+    input: isObjectLike(item.input) ? item.input : {},
     timestamp: typeof record.timestamp === "string" ? record.timestamp : undefined,
     sessionId: typeof record.sessionId === "string" ? record.sessionId : undefined,
     cwd: typeof record.cwd === "string" ? record.cwd : undefined,
@@ -100,15 +81,14 @@ export function toolUsesIn(record: Record<string, unknown>): ToolUse[] {
 function parseLine(line: string): Record<string, unknown> | undefined {
   try {
     const record: unknown = JSON.parse(line);
-    return typeof record === "object" && record !== null ? (record as Record<string, unknown>) : undefined;
+    return isObjectLike(record) ? record : undefined;
   } catch {
     return undefined;
   }
 }
 
 function isToolUse(item: unknown): item is { type: string; name: string; input?: unknown } {
-  const candidate = item as { type?: unknown; name?: unknown };
-  return candidate?.type === "tool_use" && typeof candidate.name === "string";
+  return isObjectLike(item) && item.type === "tool_use" && typeof item.name === "string";
 }
 
 export interface TranscriptHead {
@@ -147,10 +127,14 @@ export async function readHead(file: string, headLines = 60): Promise<Transcript
 
 /** A turn's content is a string or a list of blocks; only the text of it matters here. */
 export function textOf(message: unknown): string {
-  const content = (message as { content?: unknown })?.content;
+  const content = contentOf(message);
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((item) => (typeof item === "string" ? item : ((item as { text?: string })?.text ?? "")))
+    .map((item: unknown) => (typeof item === "string" ? item : isObjectLike(item) ? (item.text ?? "") : ""))
     .join("\n");
+}
+
+function contentOf(message: unknown): unknown {
+  return isObjectLike(message) ? message.content : undefined;
 }

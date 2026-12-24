@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a ci-policy-weakened gate reads as an ordinary land gate",
+      "file": "products/factory/src/shepherd/approval-carry.ts",
+      "find": "holdsOwnerAtHeadRow(prompt, \"ci-policy-weakened\");",
+      "replace": "holdsOwnerAtHeadRow(prompt, \"skill-path\");",
+      "kills": [
+        "an owner merge approval meeting a CI-policy-weakened gate asks the owner again at a ci-policy-weakened gate, even when the head is an empty-remerge merge-up",
+        "an owner merge approval meeting a CI-policy-weakened gate does not follow an approval given at a ci-policy-weakened gate to a later head's gate"
+      ]
+    },
+    {
+      "name": "the follow drops the equal-finding check",
+      "file": "products/factory/src/shepherd/approval-carry.ts",
+      "find": " && approved.ciPolicy === gate.ciPolicy ? approved",
+      "replace": " ? approved",
+      "kills": [
+        "an owner merge at a ci-policy-weakened gate following clean merge-ups (556(3)) asks again when the weakened keys at the new head differ from those the owner approved"
+      ]
+    },
+    {
+      "name": "a D21 approval follows the ordinary remerge and fix-carry proofs",
+      "file": "products/factory/src/shepherd/approval-carry.ts",
+      "find": "  if (from.ciPolicy !== undefined) return ciPolicyProof(ctx, carry.target, bases.carrying ?? bases.ownMergeUp, from.head, head);\n",
+      "replace": "",
+      "kills": [
+        "an owner merge at a ci-policy-weakened gate following clean merge-ups (556(3)) asks again when the head carries a fix commit after the merge-up",
+        "an owner merge at a ci-policy-weakened gate following clean merge-ups (556(3)) asks again when the merge-up brings a carry-fenced path from main",
+        "an owner merge at a ci-policy-weakened gate following clean merge-ups (556(3)) asks again when the merge-up brings a repo skill path from main"
+      ]
+    },
+    {
+      "name": "the approve-merge ask never reads the D21 row",
+      "file": "products/factory/src/workflows/land-approval.ts",
+      "find": "const ciPolicyWeakened = rows.includes(\"ci-policy-weakened\");",
+      "replace": "const ciPolicyWeakened = false;",
+      "kills": [
+        "the approve-merge brief at a CI-policy-weakened gate recommends nothing on a reviewer's MERGE and sends the owner to the card and the diff"
+      ]
+    },
+    {
+      "name": "the merge option stays recommended at a D21 gate",
+      "file": "products/factory/src/gate-brief.ts",
+      "find": "skills.length === 0 && !target.ciPolicyWeakened },",
+      "replace": "skills.length === 0 },",
+      "kills": [
+        "the approve-merge brief at a CI-policy-weakened gate recommends nothing on a reviewer's MERGE and sends the owner to the card and the diff"
+      ]
+    }
+  ]
+}

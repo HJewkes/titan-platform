@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentRow } from "@titan-design/agent-dispatch";
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
-import type { SourceTextLocator } from "@titan-design/session-read";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -15,14 +14,16 @@ import { G10_RELEASE_STEP, TWO_MERGE_RULE, type TwoMergeMode } from "./g10-relea
 import { DEFAULT_ADVERSARY_PROFILE } from "./review-panel-plan.js";
 import { supersedeMovedGates } from "./head-moved.js";
 import type { ShepherdPhases } from "./phases.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import type { Presence } from "./presence.js";
 import type { ReviewerAgent, ReviewerDispatch, ReviewerMessage, ReviewerReader } from "@titan-design/review-panel";
 import { reviewPhase } from "./review.js";
 import type { ReviewerRoles } from "./reviewer-roles.js";
-import type { RosterReader } from "./roster.js";
 import { shepherdStoreRef, type ShepherdStore, type ShepherdStoreRef } from "./store.js";
+import { fakeLocator } from "../test-support/fakes.js";
+import type { RosterReader } from "./ports.js";
 
 const hosts: FactoryHost[] = [];
 afterEach(() => hosts.splice(0).forEach((host) => host.close()));
@@ -33,7 +34,7 @@ const G10_HOLD = "g10-review: auth change; TP-1";
 const row = (name: string, presence: Presence = "exited"): ReviewerAgent => ({ name, agentId: `agent-${name}`, sessionId: `session-${name}`, presence, spawnedBy: "coord", predecessor: null });
 const said = (who: ReviewerAgent, text: string): ReviewerMessage => ({
   ...{ agentId: who.agentId, sessionId: who.sessionId, writtenAt: 1, text },
-  locator: { source: { conversation: { nativeId: who.sessionId } } } as unknown as SourceTextLocator,
+  locator: fakeLocator({ source: { conversation: { nativeId: who.sessionId } } }),
 });
 
 const STANDING = "rv-standing";
@@ -50,7 +51,7 @@ function mergingReviewers(): { dispatch: ReviewerDispatch; reader: ReviewerReade
   const resume = async (name: string) => agents.forEach((agent, i) => agent.name === name && (agents[i] = { ...agent, presence: "live" }));
   const dispatch: ReviewerDispatch = { roster: async () => [...agents], spawn: async (name) => void agents.push({ ...row(name), spawnedBy: "human" }), resume };
   const reader: ReviewerReader = {
-    read: async (input) => agents.filter((who) => who.agentId === input.reviewerAgentId).map((who) => said(who, `Read it all.\n\nProbes: an empty list -> refused\nVerdict: MERGE\nPR: ${REPO}#1\nHead: ${input.head}\n`)),
+    read: async (input) => agents.filter((who) => who.agentId === input.reviewerAgentId).map((who) => said(who, `Read it all.\n\nProbes: an empty list -> refused\nAuthority: unchanged\nVerdict: MERGE\nPR: ${REPO}#1\nHead: ${input.head}\n`)),
   };
   return { dispatch, reader, roster: rosterOver(agents) };
 }
@@ -76,8 +77,6 @@ interface Scene {
   /** A head whose review ends with the PR conflicting, so the round leaves through the conflict route. */
   conflictsAfter?: string;
   dbPath?: string;
-  /** The lineage roster cannot be read, so a two-MERGE release answers no. */
-  rosterDown?: boolean;
   /** The reviewers a later deploy's host shares with the first, so the agents the first spawned stay on its roster. */
   reviewers?: ReturnType<typeof mergingReviewers>;
 }
@@ -88,12 +87,11 @@ function heldSecurityRun(roles: ReviewerRoles, policy: EffectivePolicy = AUTO_PO
 }
 
 /** One deploy's host over `fake` and `ref`; a second one on the same `dbPath` adopts what the first left in flight. */
-function sceneHost(fake: FakeGitHub, ref: ShepherdStoreRef, roles: ReviewerRoles, { silentAt, twoMerge, conflictsAfter, dbPath = ":memory:", rosterDown, reviewers: shared = mergingReviewers() }: Scene) {
+function sceneHost(fake: FakeGitHub, ref: ShepherdStoreRef, roles: ReviewerRoles, { silentAt, twoMerge, conflictsAfter, dbPath = ":memory:", reviewers: shared = mergingReviewers() }: Scene) {
   const wake: ShepherdPhases["wake"] = async () => ({ kind: "unhandled", reason: "no fixer in this test" });
   const adversary = twoMerge && { holdMember: { profile: DEFAULT_ADVERSARY_PROFILE }, twoMergeRelease: twoMerge };
-  const { roster: up, ...reviewers } = shared;
-  const roster: RosterReader = rosterDown ? { ...up, read: async () => ({ kind: "unknown", error: new Error("roster down") }) } : up;
-  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review: { ...reviewers, roles, ...adversary } });
+  const { roster, ...reviewers } = shared;
+  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review: { ...reviewers, roles, ...adversary }, ownerTier: "off" });
   const reviewed: ShepherdPhases["review"] = async (ctx, request) => (request.headSha === silentAt ? { kind: "none", cause: "no-verdict", reason: "no_block" } : reviewPhase(ctx, request));
   const review: ShepherdPhases["review"] = async (ctx, request) => {
     const verdict = await reviewed(ctx, request);
@@ -184,22 +182,22 @@ describe("a g10-adversary hold under gateReset.twoMergeRelease (decision 422(1))
   const opus = { g10: "bd-reviewer", standard: "reviewer" } as const;
   const releaseResult = (w: World): unknown => Object.values(w.host.runtime.status(w.runId)!.stepResults).find((result) => result.stepId.startsWith(G10_RELEASE_STEP))?.data?.["result"];
 
-  it("releases on Shepherd's correctness and adversary MERGEs at a green head, with no seat, and the PR merges", async () => {
+  it("releases on the adversary member's clean MERGE at a green head, with no seat, and the PR merges", async () => {
     const w = heldRun(opus, { hold: ADVERSARY_HOLD, twoMerge: "on" });
 
     await vi.waitFor(() => expect(w.fake.pr(1).merged).toBe(true), { timeout: 5_000 });
 
     expect(stepIds(w)).toContain(`sh-await-verdict:${H1}:adversary`);
-    expect(releaseResult(w)).toMatchObject({ released: true, rule: TWO_MERGE_RULE, correctness: { profile: "bd-reviewer" }, adversary: { profile: DEFAULT_ADVERSARY_PROFILE } });
-    expect(w.store.eventsOf(w.runId).at(-1)).toMatchObject({ kind: "release", actor: "shepherd", headSha: H1 });
+    expect(releaseResult(w)).toMatchObject({ released: true, rule: TWO_MERGE_RULE, adversary: { profile: DEFAULT_ADVERSARY_PROFILE } });
+    expect(w.store.eventsOf(w.runId).at(-1)).toMatchObject({ kind: "release", actor: expect.stringMatching(/^shepherd:verdict:/), headSha: H1 });
   });
 
-  it("releases on both MERGEs before a conflict read after the review leaves the round (TP-3198 cause E)", async () => {
+  it("releases on the adversary's MERGE before a conflict read after the review leaves the round (TP-3198 cause E)", async () => {
     const w = heldRun(opus, { hold: ADVERSARY_HOLD, twoMerge: "on", conflictsAfter: H1 });
 
     await vi.waitFor(() => expect(w.store.byRun(w.runId)?.held).toBe(false), { timeout: 5_000 });
 
-    expect(releaseResult(w)).toMatchObject({ released: true, rule: TWO_MERGE_RULE, correctness: { profile: "bd-reviewer" }, adversary: { profile: DEFAULT_ADVERSARY_PROFILE } });
+    expect(releaseResult(w)).toMatchObject({ released: true, rule: TWO_MERGE_RULE, adversary: { profile: DEFAULT_ADVERSARY_PROFILE } });
     expect(w.fake.pr(1).merged).toBe(false);
   });
 
@@ -330,10 +328,12 @@ describe("a g10-adversary run whose release step answered no before a deploy, wa
   const releaseResults = (host: FactoryHost, runId: string): unknown[] =>
     Object.entries(host.runtime.status(runId)!.stepResults).filter(([key]) => isReleaseKey(key)).map(([, result]) => result.data?.["result"]);
 
-  /** A run whose two-MERGE release answered no, waiting held at merge:0 when its host closes as a deploy closes it. */
+  const OWNER_RULE_FILE = "packages/authority/src/table.json";
+
+  /** A run whose adversary release answered no, as the diff then held the owner's rule file, waiting held at merge:0 when its host closes as a deploy closes it. */
   async function refusedAtMerge(): Promise<World & { dbPath: string; refusals: unknown[] }> {
     const dbPath = join(mkdtempSync(join(tmpdir(), "tp-g10-recheck-")), "factory.db");
-    const w = heldRun(OPUS, { hold: ADVERSARY_HOLD, twoMerge: "on", rosterDown: true, dbPath });
+    const w = heldRun(OPUS, { hold: ADVERSARY_HOLD, twoMerge: "on", files: ["src/a.ts", OWNER_RULE_FILE], dbPath });
     await vi.waitFor(() => expect(w.host.runtime.status(w.runId)?.currentStep).toBe("merge:0"), { timeout: 5_000 });
     const refusals = releaseResults(w.host, w.runId);
     expect(refusals).toContainEqual(expect.objectContaining({ released: false }));
@@ -344,18 +344,19 @@ describe("a g10-adversary run whose release step answered no before a deploy, wa
 
   it("asks the release again under the next build, which releases the hold, and the PR merges", async () => {
     const w = await refusedAtMerge();
+    w.fake.prFiles.set(1, [{ path: "src/a.ts", status: "modified" }]);
     const { host } = sceneHost(w.fake, w.ref, OPUS, { twoMerge: "on", dbPath: w.dbPath, reviewers: w.reviewers });
 
     await host.adopt();
 
     await vi.waitFor(() => expect(w.fake.pr(1).merged).toBe(true), { timeout: 5_000 });
     expect(releaseResults(host, w.runId)).toEqual([...w.refusals, expect.objectContaining({ released: true, rule: TWO_MERGE_RULE })]);
-    expect(w.ref.get().eventsOf(w.runId).filter((event) => event.kind === "release")).toEqual([expect.objectContaining({ actor: "shepherd", headSha: H1 })]);
+    expect(w.ref.get().eventsOf(w.runId).filter((event) => event.kind === "release")).toEqual([expect.objectContaining({ actor: expect.stringMatching(/^shepherd:verdict:/), headSha: H1 })]);
   });
 
   it("asks once more when the next build still answers no, then waits held at merge without asking again", async () => {
     const w = await refusedAtMerge();
-    const { host } = sceneHost(w.fake, w.ref, OPUS, { twoMerge: "on", rosterDown: true, dbPath: w.dbPath, reviewers: w.reviewers });
+    const { host } = sceneHost(w.fake, w.ref, OPUS, { twoMerge: "on", dbPath: w.dbPath, reviewers: w.reviewers });
 
     await host.adopt();
 

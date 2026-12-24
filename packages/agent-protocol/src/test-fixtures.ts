@@ -1,3 +1,4 @@
+import { partialFake } from "@titan-design/test-kit";
 import { expect } from "vitest";
 import {
   reduceExecutionTransition,
@@ -6,7 +7,7 @@ import {
   type ExecutionTransitionError,
 } from "./index.js";
 
-export const T0 = "2026-09-11T12:00:00.000Z";
+const T0 = "2026-09-11T12:00:00.000Z";
 export const T1 = "2026-09-11T12:01:00.000Z";
 export const T2 = "2026-09-11T12:02:00.000Z";
 export const T3 = "2026-09-11T12:03:00.000Z";
@@ -14,7 +15,7 @@ export const T4 = "2026-09-11T12:04:00.000Z";
 export const LEASE = "2026-09-11T13:00:00.000Z";
 export const fence = { supervisorId: "supervisor-a", generation: 1 };
 
-export type PrepareTransition = Extract<ExecutionTransition<string>, { kind: "prepare" }>;
+type PrepareTransition = Extract<ExecutionTransition<string>, { kind: "prepare" }>;
 
 export function prepare(overrides: Partial<PrepareTransition> = {}): PrepareTransition {
   return {
@@ -30,7 +31,7 @@ export function prepare(overrides: Partial<PrepareTransition> = {}): PrepareTran
     target: { kind: "fresh", namespace: "local" },
     owner: { ...fence, leaseUntil: LEASE },
     ...overrides,
-  } as PrepareTransition;
+  };
 }
 
 export function apply(current: ExecutionRecord<string> | undefined, transition: ExecutionTransition<string>): ExecutionRecord<string> {
@@ -50,7 +51,7 @@ export function event<K extends EventKind>(
   fields: EventFields<K>,
 ): Extract<ExecutionTransition<string>, { kind: K }> {
   const envelope = { kind, executionId: "execution-1", eventId: `execution-1:${kind}:${expectedRevision}`, expectedRevision, occurredAt };
-  return { ...envelope, ...fields } as Extract<ExecutionTransition<string>, { kind: K }>;
+  return Object.assign(partialFake<Extract<ExecutionTransition<string>, { kind: K }>>(), envelope, fields);
 }
 
 export function dispatching(): ExecutionRecord<string> {

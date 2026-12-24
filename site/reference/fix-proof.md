@@ -28,11 +28,18 @@ This package is the pure core of that gate. It adds three primitives:
 - `classifyReports` compares the base and head vitest JSON reports per test and returns a
   verdict: `reproduced`, `unproven`, `vacuous`, `no-tests` or `error`.
 - `formatResultLine` and `parseResultLine` encode that verdict as one `fix-proof/v1 <json>`
-  log line of at most 4 KB, for a CI job to print and Shepherd to read.
+  log line of at most 4 KB, for a CI job to print and Shepherd to read. A line may name the
+  `base` branch it judged. `fix-proof-run.sh` prints a `refused` line, with `base`,
+  `defaultBranch` and no count or test, for a PR whose base is not the default branch.
 - `provedByMutants(result)` is true when a `vacuous` result's `mutants` verdict is `killed`,
   its `uncovered` list is present and empty, `deletedTests` is empty, and every selected test ran and passed at head (a test head
   skips on purpose is not counted; see [Classification](#classification)). Shepherd's gate and the reviewer brief read
   a test-only diff's proof with it.
+- `proofStanding(read, head)` is the one reading of a fix-proof read at a head that Shepherd's gate,
+  the owner's waiver and the review panel's aggregate all derive from: `proved`, `no-repro`,
+  `unverified`, `unproven` or `none`. `endsReview` says whether a NO_REPRO stops the review before
+  any reviewer starts; `needsTestsSeat` says whether the tests seat is blocking. An `unproven` line
+  answers no to the first and yes to the second.
 
 ## When to reach for it
 
@@ -48,7 +55,7 @@ runs in the job that prints the verdict.
 ```sh
 fix-proof exec --side base|head|mutants --out <dir> [--sandbox-user <name>] --base <mergeBase> --head <sha> [--repo <dir>] [--budget-ms <n>]
 fix-proof judge --base-report <file> --head-report <file> [--base-rerun-report <file>] [--mutants-report <file>] --base <mergeBase> --head <sha> [--repo <dir>] [--budget-ms <n>]
-fix-proof run --base <mergeBase> --head <sha> [--repo <dir>] [--budget-ms <n>]
+fix-proof run [--sandbox-user <name>] --base <mergeBase> --head <sha> [--repo <dir>] [--budget-ms <n>]
 ```
 
 **`exec`** builds and tests one side and writes encoded reports to `<dir>`. It prints nothing
@@ -73,13 +80,14 @@ when it succeeds.
    `fix-proof/v1 ` log line. A failed git call, install or build, a missing vitest report or the
    `--budget-ms` deadline (default 18 minutes) writes an error marker in place of each report.
 
-**The base-side sandbox.** The base side runs head test code on the runner. Without a sandbox, a
-`setsid` child of a head test outlives vitest under the job's own uid and can rewrite the base
-reports before they are passed on. `--sandbox-user <name>` closes that:
+**The sandbox.** Both sides run head code on the runner: the base side runs head tests, and the
+head side runs the head's install, build and tests. Without a sandbox, a `setsid` child of a head
+test outlives vitest under the job's own uid and can rewrite the base reports before they are
+passed on. `--sandbox-user <name>` closes that:
 
 - The tree's directories and a fresh output directory per run are handed to that user. Files
   stay runner-owned, because pnpm hardlinks `node_modules` files to its store.
-- Each vitest run is `sudo -n -- timeout -k 5 <budget> unshare --pid --fork --kill-child
+- Each base-side vitest run, and each head-side install, build and vitest run, is `sudo -n -- timeout -k 5 <budget> unshare --pid --fork --kill-child
   --mount-proc -- setpriv --reuid <name> --regid <name> --init-groups --no-new-privs
   --bounding-set=-all -- env -i PATH=… HOME=<tree> CI=1 sh -c <command>`. Every process the
   tests start dies when the namespace's init exits, and none can regain root.
@@ -87,9 +95,11 @@ reports before they are passed on. `--sandbox-user <name>` closes that:
 - The vitest output is read only as a regular file of at most 16 MiB, never through a symlink.
 - Everything is handed back to the runner afterwards so cleanup can remove it.
 
-A failed `sudo` setup writes an error marker for both base reports; vitest never falls back to an
-unsandboxed run. The head side ignores the flag. The caller creates the user, which must not be
-able to `sudo`. Code running inside the sandbox during the
+A failed `sudo` setup writes an error marker for each of that side's reports (`base: sandbox setup
+failed …` or `head: sandbox setup failed …`); nothing falls back to an unsandboxed run. The caller
+creates the user, which must not be able to `sudo` and needs a group of the same name, since
+`--regid` takes the user's name. The head's install and build run with `HOME=<tree>`, so the
+toolchain must sit on a path that user can read. Code running inside the sandbox during the
 run can still rewrite that run's own vitest output, as the test itself could by failing on
 purpose; the sandbox removes the survivors, not the test code's own reach.
 
@@ -129,7 +139,10 @@ The deadline defaults to 13 minutes; an overrun is an error marker, never a kill
   presence in a merge-base build tells the CI script that the base supports the split.
 
 **`run`** runs both sides and then the judge in one process: the local mode, with the same
-base-vs-head verdict as the CI jobs. It does not run the mutants side.
+base-vs-head verdict as the CI jobs. It does not run the mutants side. `--sandbox-user` sandboxes
+both sides as `exec` does. The base, head and judge snapshots sit in one runner-owned 0700 temp dir
+that is never handed to the sandbox user, so sandboxed head code cannot read or write `judge.git`.
+Without `--sandbox-user`, the head side runs as the caller and could reach that dir on purpose.
 
 Every subcommand exits 0. Bad arguments or any failure give an `error` line instead; the
 deadline's error is `timeout`. Worktrees are removed either way.
@@ -319,6 +332,65 @@ judge adds `mutants: { verdict, results: [{ spec, name, outcome, failed? }], err
 
 Carried files count as test material on path alone. A fix placed in a carried file that
 production code imports would pass as test-only.
+
+## Head mode (generated mutants)
+
+Mutation specs prove a named test. Head mode answers a different question for generated
+mutants: did any test notice the change at all? A function whose body can return at once with
+no test failing is covered but not tested. The library entry point is `execHeadMutants`; there
+is no CLI subcommand, and nothing in it computes a score.
+
+```ts
+import { execHeadMutants, type HeadMutation } from "@titan-design/fix-proof";
+
+const mutations: HeadMutation[] = [
+  { name: "body-delete:add", file: "packages/a/src/lib.ts",
+    find: "export function add(a: number, b: number): number {",
+    replace: "export function add(a: number, b: number): number { if (true as boolean) return undefined as never;" },
+];
+const report = await execHeadMutants({ repo: ".", head: "HEAD", mutations });
+// report.runs[0].outcome === "caught" when a test asserts on add's result
+```
+
+- **`HeadMutation`** is `Omit<Mutation, "kills">`. `checkMutation` takes it, so a generated
+  mutation keeps the spec format's 400-character caps and target refusals, checked against head.
+- **The run.** A detached worktree at head is installed and built once. Mutations are grouped by
+  owning package, and each package's suite is every file under it matching the head config's
+  `tests` globs. One baseline runs the union of suites; a test that does not pass there is
+  ignored in every run. Each mutation is written, its package rebuilt, its suite run and its
+  text restored. Each package is rebuilt once more after its last mutation: M + P rebuilds for
+  M mutations over P packages. Each vitest report is cut to the failing baseline-passing tests
+  at once (at most 50 listed per run).
+- **Outcomes** (`classifyHeadRun`):
+  - `survived`: built and loaded, and no baseline-passing test failed.
+  - `caught`: some baseline-passing test failed on an `AssertionError`.
+  - `caught-error`: tests failed, none on an `AssertionError` (a `TypeError` on `undefined`).
+    The change was noticed, but it is not kill credit.
+  - `load-error`: a suite file with a baseline-passing test failed to load, ran no test, or is
+    missing from the report, or a failure reads as a new API.
+  - `timeout`: some failure is vitest's test timeout. vitest 4's JSON report words it as the
+    runner's `Error: STACK_TRACE_ERROR` placeholder stack, which is read as a timeout too.
+- **Budget.** `budgetMs` defaults to 13 minutes. Mutations not run when it passes are listed in
+  `unrun` and never classified. A mutation whose `find` is not exactly once at head, or whose
+  package has no test file, is a run with `error` and no outcome; the others still run.
+- **Safety.** The call never throws: a failure is `report.error`. The caller's checkout is never
+  written, and the worktree and temp dir are removed afterwards. `sandboxUser` runs every build
+  and vitest call after the install inside the same sandbox as the mutants side.
+
+## Linear globs
+
+`compileGlobs` matches in time linear in the path. For a package with its own glob dialect,
+`LinearRegExp` (also `@titan-design/fix-proof/linear-regexp`, which imports nothing) is a RegExp
+whose `test` simulates its source as an NFA: build the regex source as before and construct a
+`LinearRegExp` in place of `new RegExp`. It accepts literals, escapes, `.`, classes, groups, `|`,
+`*`, `+`, `?`, `^` and `$` under the `i` and `s` flags, and throws a SyntaxError on anything else
+(lookaround, backreferences, `{n,m}`, `\b`) and on the `g` and `y` flags. `exec` reports the whole
+input as the match, which is what an anchored glob matches. review-panel, autoresearch, code-graph,
+tool-guard, factory and the console build their globs this way (TP-4223).
+
+`linearRegExpSteps()` is the running count of NFA steps every `LinearRegExp` has simulated in the
+process. Pass it as test-kit `linearWork`'s `meter` to assert a matcher's work grows linearly
+without timing it; a matcher that falls back to a native RegExp counts no steps and fails (TP-4262).
 
 ## What it deliberately does not do
 

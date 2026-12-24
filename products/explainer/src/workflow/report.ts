@@ -1,6 +1,6 @@
 import type { WorkflowRun } from "@titan-design/workflow";
 import { z } from "zod";
-import { isBridgeStage, STAGES, StageRecordSchema, type Check, type StageName, type StageRecord, type Stop } from "./records.js";
+import { STAGES, StageRecordSchema, type Check, type StageName, type StageRecord, type Stop } from "./records.js";
 
 /** `reused`: before `--from`, taken from the base run; `cached`: a stage-key hit on a finished child run. */
 export type StageStatus = "ran" | "cached" | "reused" | "failed" | "not run";
@@ -54,6 +54,8 @@ export interface RunReport {
   videoId: string;
   linked: LinkedRun[];
   videoUsd: number;
+  /** The owner edit this run carries, over the run it was drafted on. */
+  edit?: { editId: string; beats: number; baseRunId: string };
   rows: ReportRow[];
 }
 
@@ -81,7 +83,7 @@ function row(stage: StageName, record: StageRecord | undefined, failed: boolean)
   const status: StageStatus = !record ? "not run" : failed ? "failed" : record.reusedFrom ? "reused" : record.cached ? "cached" : "ran";
   const usage = record?.usage;
   return {
-    stage, status, bridged: isBridgeStage(stage),
+    stage, status, bridged: record?.bridged === true,
     wallMs: record?.wallMs ?? 0, usd: usage?.usd ?? 0, inputTokens: usage?.inputTokens ?? 0, outputTokens: usage?.outputTokens ?? 0,
     cacheReadTokens: usage?.cacheReadTokens ?? 0, cacheWriteTokens: usage?.cacheWriteTokens ?? 0, calls: usage?.calls ?? 0, retries: record?.retries ?? 0,
     cacheHit: status === "reused" || status === "cached", costUnknown: usage?.costUnknown === true,
@@ -100,7 +102,7 @@ function totals(rows: readonly ReportRow[]): RunReport["totals"] {
   };
 }
 
-export interface ReportInput {
+interface ReportInput {
   run: WorkflowRun;
   from: StageName;
   to: StageName;
@@ -110,6 +112,7 @@ export interface ReportInput {
   stop?: Stop;
   videoId: string;
   linked: readonly LinkedRun[];
+  edit?: RunReport["edit"];
 }
 
 export function buildReport(input: ReportInput): RunReport {
@@ -122,7 +125,8 @@ export function buildReport(input: ReportInput): RunReport {
     ...(input.run.error ? { error: input.run.error } : {}),
     from: input.from, to: input.to, budgetUsd: input.budgetUsd, ...(input.stop ? { stop: input.stop } : {}),
     runWallMs: end - Date.parse(input.run.startedAt), totals: sums,
-    videoId: input.videoId, linked: [...input.linked], videoUsd: sums.usd + input.linked.reduce((acc, run) => acc + run.usd, 0), rows,
+    videoId: input.videoId, linked: [...input.linked], videoUsd: sums.usd + input.linked.reduce((acc, run) => acc + run.usd, 0),
+    ...(input.edit ? { edit: input.edit } : {}), rows,
   };
 }
 
@@ -145,8 +149,15 @@ function header(report: RunReport): string[] {
     `- Cache hits: ${t.cacheHits} stages reused from a base run or the stage cache`,
     `- Video ${report.videoId}: ${report.linked.length + 1} runs, total ${usd(report.videoUsd)}`,
     ...report.linked.map((r) => `  - linked run ${r.runId}: ${usd(r.usd)}`),
-    `- Bridged stages (today's template commands through the host's bridge file, not yet ported): ${report.rows.filter((r) => r.bridged).map((r) => r.stage).join(", ")}`,
+    ...(report.edit ? [`- Edit \`${report.edit.editId}\` (${report.edit.beats} beats) over run \`${report.edit.baseRunId}\``] : []),
+    ...bridgedLine(report),
   ];
+}
+
+/** Every stage runs in-process now; only a record reused from a run made before its port was bridged. */
+function bridgedLine(report: RunReport): string[] {
+  const bridged = report.rows.filter((r) => r.bridged).map((r) => r.stage);
+  return bridged.length === 0 ? [] : [`- Bridged stages (records from before their TypeScript port, through the host's bridge file): ${bridged.join(", ")}`];
 }
 
 function table(report: RunReport): string[] {
@@ -191,6 +202,31 @@ export interface CompareRow {
   wallMsDelta: number;
   /** Output names whose sha differs between the two runs, or that only one run made. */
   changed: string[];
+  checks: CheckChanges;
+}
+
+/** How a stage's checks differ between two runs: verdicts that flipped, and names only one run has. */
+export interface CheckChanges {
+  flipped: { name: string; from: "pass" | "fail"; to: "pass" | "fail" }[];
+  added: string[];
+  removed: string[];
+}
+
+const verdict = (check: Check): "pass" | "fail" => (check.pass ? "pass" : "fail");
+
+function compareChecks(left: readonly Check[], right: readonly Check[]): CheckChanges {
+  const before = new Map(left.map((c) => [c.name, c]));
+  const after = new Map(right.map((c) => [c.name, c]));
+  return {
+    flipped: right.filter((c) => before.has(c.name) && before.get(c.name)!.pass !== c.pass).map((c) => ({ name: c.name, from: verdict(before.get(c.name)!), to: verdict(c) })),
+    added: right.filter((c) => !before.has(c.name)).map((c) => c.name),
+    removed: left.filter((c) => !after.has(c.name)).map((c) => c.name),
+  };
+}
+
+function checksChangedText({ flipped, added, removed }: CheckChanges): string {
+  const parts = [...flipped.map((f) => `${f.name} ${f.from} to ${f.to}`), ...added.map((n) => `${n} added`), ...removed.map((n) => `${n} removed`)];
+  return parts.join("; ") || "—";
 }
 
 /** Per stage, the second run against the first: spend and wall time deltas, cache hits and changed output shas. */
@@ -201,6 +237,7 @@ export function compareReports(a: RunReport, b: RunReport): CompareRow[] {
     return {
       stage: left.stage, status: [left.status, right.status], usdDelta: right.usd - left.usd, wallMsDelta: right.wallMs - left.wallMs,
       changed: names.filter((name) => left.outputs[name] !== right.outputs[name]),
+      checks: compareChecks(left.checkRows, right.checkRows),
     };
   });
 }
@@ -214,9 +251,12 @@ export function renderCompare(a: RunReport, b: RunReport): string {
     `- Model spend ${usd(a.totals.usd)} → ${usd(b.totals.usd)}; wall in stages ${secs(a.totals.wallMs)} s → ${secs(b.totals.wallMs)} s`,
     `- Cache hits in ${b.runId}: ${rows.filter((r) => r.status[1] === "cached" || r.status[1] === "reused").map((r) => r.stage).join(", ") || "none"}`,
     "",
-    "| Stage | Status | Δ USD | Δ wall s | Changed outputs |",
-    "|---|---|---|---|---|",
-    ...rows.map((r) => `| ${r.stage} | ${r.status[0]} → ${r.status[1]} | ${signed(r.usdDelta, usd(r.usdDelta))} | ${signed(r.wallMsDelta, secs(r.wallMsDelta))} | ${r.changed.join(", ") || "—"} |`),
+    "| Stage | Status | Δ USD | Δ wall s | Changed outputs | Checks changed |",
+    "|---|---|---|---|---|---|",
+    ...rows.map((r) => {
+      const cost = `${signed(r.usdDelta, usd(r.usdDelta))} | ${signed(r.wallMsDelta, secs(r.wallMsDelta))}`;
+      return `| ${r.stage} | ${r.status[0]} → ${r.status[1]} | ${cost} | ${r.changed.join(", ") || "—"} | ${checksChangedText(r.checks)} |`;
+    }),
     "",
   ].join("\n");
 }

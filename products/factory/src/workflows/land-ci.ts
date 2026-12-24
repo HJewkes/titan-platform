@@ -1,10 +1,12 @@
 import type { z } from "zod";
-import { GITHUB_ACTIONS_APP_ID, headCheckFindings, isPassingConclusion, latestPerName, type CheckFinding, type CheckRun, type GitHubPort, type PullRequest } from "@titan-design/github";
+import { GITHUB_ACTIONS_APP_ID, headCheckFindings, isConcluded, isPassingConclusion, latestPerName, withoutSupersededCancels, type CheckFinding, type CheckRun, type GitHubPort, type PullRequest } from "@titan-design/github";
 import type { CiSnapshotResult } from "./land-steps.js";
 import { openRepoFindings, openRunsSettled, type OpenSeen } from "./land-open-checks.js";
 import type { HeadObserver } from "../head-guard/head-regression.js";
 import type { OrphanedCheck } from "./land-orphan.js";
 import { portReads, type PrReads } from "./pr-snapshot.js";
+import { newestRanPerCheck, SKIPS } from "./skip-hidden.js";
+import { fixProofSkippedAt, isFixProofExempt, isSkippedFixProofJob } from "../shepherd/fix-proof-jobs.js";
 
 /** mergeable_state values that let a merge through; `unknown` means GitHub has not settled, and `blocked` is judged apart. */
 const MERGEABLE = new Set(["clean", "unstable", "has_hooks"]);
@@ -39,7 +41,12 @@ export interface CiSnapshot {
   contexts?: string[];
   /** On a `pending` read: jobs still open under a completed workflow run past the grace, which land reruns once per head. */
   orphaned?: OrphanedCheck[];
+  /** On a `pending` read: the window ran out on a wait only GitHub ends, so land may wait again; `reason` is the last observation. */
+  timedOut?: { afterMs: number; reason: string };
 }
+
+/** What an open repo's first or changed run set waits on: a second poll that sees the same runs. */
+export const SECOND_READ = "a second read that sees the same check-runs";
 
 export interface CiInput {
   repo: string;
@@ -95,20 +102,49 @@ async function judgedInput(input: CiInput, baseRef: string, options: CiReadOptio
   return { ...input, contexts: await liveOrRecorded(input.contexts, () => liveContexts(baseRef)) };
 }
 
-/** The runs a verdict is judged on. The snapshot settles a head on this same set: once every finding left is a failure, nothing is still running. */
-function findingsAt(input: Pick<CiInput, "contexts">, headSha: string, allRuns: readonly CheckRun[]): CheckFinding[] {
-  const runs = withoutSupersededCancels(withoutCancelledWorkflowRuns(allRuns));
-  if (input.contexts.length === 0) return openRepoFindings(headSha, runs);
-  return headCheckFindings({ headSha, contexts: input.contexts, runs, requiredApps: [GITHUB_ACTIONS_APP_ID] });
+interface Judged {
+  findings: CheckFinding[];
+  /** The failed findings red stands on; every other finding is waited on. */
+  red: CheckRun[];
 }
 
 /**
- * A newer push cancels the older run of the same check, so that cancel is not a verdict on the head. Only a cancel is
- * dropped, and only when a newer run of that name exists: a superseded failure still counts, and a lone cancel stays red.
+ * The runs a verdict is judged on. The snapshot settles a head on this same set: once every finding left is red, nothing is still running.
+ * `proofExempt` marks the one head fix-proof.yml exempts itself from; see `withoutExemptProofSkips`.
  */
-function withoutSupersededCancels(runs: readonly CheckRun[]): CheckRun[] {
-  const supersededBy = (run: CheckRun) => runs.some((other) => other !== run && other.name === run.name && other.headSha === run.headSha && other.appId === run.appId && latestPerName([run, other])[0] === other);
-  return runs.filter((run) => run.conclusion !== "cancelled" || !supersededBy(run));
+function findingsAt(input: Pick<CiInput, "contexts">, headSha: string, allRuns: readonly CheckRun[], proofExempt: boolean): Judged {
+  const runs = withoutSupersededCancels(withoutCancelledWorkflowRuns(allRuns));
+  const all = input.contexts.length === 0 ? openRepoFindings(headSha, runs) : headCheckFindings({ headSha, contexts: input.contexts, runs, requiredApps: [GITHUB_ACTIONS_APP_ID] });
+  const findings = proofExempt && fixProofSkippedAt(allRuns, headSha) ? withoutExemptProofSkips(all) : all;
+  return { findings, red: redRuns(findings, runs.filter((run) => run.headSha === headSha && run.appId === GITHUB_ACTIONS_APP_ID)) };
+}
+
+/**
+ * On the release head every fix-proof job skips by design, so a required one is settled, as GitHub's merge gate reads it (TP-5470).
+ * The skip test runs on the unfiltered runs: a cancelled or timed-out proof job means the workflow applied there.
+ */
+const withoutExemptProofSkips = (findings: readonly CheckFinding[]): CheckFinding[] => findings.filter((finding) => !(finding.kind === "failed" && isSkippedFixProofJob(finding.run)));
+
+/** A run that has not concluded, or concluded without running its job. A lone cancel is still red, so land reruns it. */
+const ranNothing = (run: CheckRun): boolean => !isConcluded(run) || SKIPS.has(run.conclusion ?? "") || run.conclusion === "cancelled";
+
+/**
+ * Red needs a concluded failure the fixer can find, judged against its check's newest run that ran, past any newer skip
+ * (tp#3329): the failure is that run, or an older run beside a newer one that ran and passed, as TP-497 judges. A skip is
+ * never red, nor a pass of a required check. A failure whose newer run is still going or was cancelled (tp#2576, a rerun
+ * in flight) is waited on, not green either.
+ */
+function redRuns(findings: readonly CheckFinding[], counted: readonly CheckRun[]): CheckRun[] {
+  const newest = new Map(newestRanPerCheck(counted).map((run) => [run.name, run]));
+  const replacedBy = (run: CheckRun) => {
+    const latest = newest.get(run.name);
+    return latest !== undefined && latest.id !== run.id ? latest : undefined;
+  };
+  const red = (run: CheckRun) => {
+    const latest = replacedBy(run);
+    return !SKIPS.has(run.conclusion ?? "") && (latest === undefined || !ranNothing(latest));
+  };
+  return findings.flatMap((finding) => (finding.kind === "failed" && red(finding.run) ? [finding.run] : []));
 }
 
 /**
@@ -119,16 +155,16 @@ function withoutSupersededCancels(runs: readonly CheckRun[]): CheckRun[] {
 function withoutCancelledWorkflowRuns(runs: readonly CheckRun[]): CheckRun[] {
   const jobs = new Map<number, CheckRun[]>();
   for (const run of runs) if (run.workflowRunId !== null) jobs.set(run.workflowRunId, [...(jobs.get(run.workflowRunId) ?? []), run]);
-  const standing = (own: readonly CheckRun[]) => own.every((job) => job.status !== "completed" || isPassingConclusion(job.conclusion));
+  const standing = (own: readonly CheckRun[]) => own.every((job) => !isConcluded(job) || isPassingConclusion(job.conclusion));
   const sibling = (id: number, own: readonly CheckRun[]) => [...jobs].some(([other, theirs]) => other !== id && standing(theirs) && theirs.some((job) => own.some((mine) => mine.name === job.name)));
   const cancelled = new Set([...jobs].filter(([id, own]) => own.some((job) => job.conclusion === "cancelled") && sibling(id, own)).map(([id]) => id));
   return runs.filter((run) => run.workflowRunId === null || !cancelled.has(run.workflowRunId));
 }
 
-/** True when every required check at `headSha` has passed, as ci-wait judges them when the base names required contexts; mergeability is not read. */
-export async function requiredChecksPass(input: Pick<CiInput, "repo" | "contexts">, headSha: string, reads: PrReads): Promise<boolean> {
-  const runs = await reads.checkRuns(input.repo, headSha, () => true);
-  return findingsAt(input, headSha, runs).length === 0;
+/** True when every required check at the PR's head has passed, as ci-wait judges them when the base names required contexts; mergeability is not read. */
+export async function requiredChecksPass(input: Pick<CiInput, "repo" | "contexts">, pr: Pick<PullRequest, "headSha" | "headRef" | "headRepo">, reads: PrReads): Promise<boolean> {
+  const runs = await reads.checkRuns(input.repo, pr.headSha, () => true);
+  return findingsAt(input, pr.headSha, runs, isFixProofExempt(pr, input.repo)).findings.length === 0;
 }
 
 async function readCiFrom(port: GitHubPort, recorded: CiInput, snapshotReads: PrReads, options: CiReadOptions): Promise<CiSnapshot> {
@@ -142,12 +178,15 @@ async function readCiFrom(port: GitHubPort, recorded: CiInput, snapshotReads: Pr
 
 async function judgeOpenPr(port: GitHubPort, input: CiInput, pr: PullRequest, reads: PrReads, options: CiReadOptions): Promise<CiSnapshot> {
   const base = { headSha: pr.headSha, mergeableState: pr.mergeableState, baseRef: pr.baseRef };
-  const runs = await reads.checkRuns(input.repo, pr.headSha, (all) => findingsAt(input, pr.headSha, all).every((finding) => finding.kind === "failed"));
-  const findings = findingsAt(input, pr.headSha, runs);
-  if (findings.length === 0 && awaitsSecondRead(input, options, pr.headSha, runs)) return { ...base, verdict: "pending", waitingOn: ["a second read that sees the same check-runs"] };
+  const proofExempt = isFixProofExempt(pr, input.repo);
+  const runs = await reads.checkRuns(input.repo, pr.headSha, (all) => {
+    const judged = findingsAt(input, pr.headSha, all, proofExempt);
+    return judged.red.length === judged.findings.length;
+  });
+  const { findings, red } = findingsAt(input, pr.headSha, runs, proofExempt);
+  if (findings.length === 0 && awaitsSecondRead(input, options, pr.headSha, runs)) return { ...base, verdict: "pending", waitingOn: [SECOND_READ] };
   if ((input.strict && pr.behind) || pr.mergeableState === "behind") return behindVerdict(base, findings, pr.draft, options.missingSettled?.(pr.headSha) ?? false);
-  const failing = findings.flatMap((finding) => (finding.kind === "failed" ? [failingCheck(finding.run)] : []));
-  if (failing.length > 0) return { ...base, verdict: "red", failing };
+  if (red.length > 0) return { ...base, verdict: "red", failing: red.map(failingCheck) };
   if (findings.length > 0) return { ...base, verdict: "pending", waitingOn: findings.map(findingName), ...backlogFlag(findings) };
   const verdict = await settledVerdict(port, input, pr);
   if (verdict === "green" && pr.behind && (await baseMovedSinceGreen(port, input, pr, runs))) return { ...base, verdict: "behind", checksGreen: true, baseMoved: true };

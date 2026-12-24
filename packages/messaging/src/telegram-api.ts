@@ -1,3 +1,4 @@
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
 import type { SendError } from "./contract.js";
 import { attemptFetch, describeCause, redactSecret, unreadableSuccess } from "./send-failure.js";
 
@@ -58,8 +59,7 @@ function validRetryAfter(value: unknown): number | undefined {
 }
 
 function readParameters(raw: unknown): TelegramEnvelope["parameters"] {
-  const { retry_after: retry, migrate_to_chat_id: migrate } =
-    (raw as { retry_after?: unknown; migrate_to_chat_id?: unknown } | null) ?? {};
+  const { retry_after: retry, migrate_to_chat_id: migrate } = isObjectLike(raw) ? raw : {};
   const retryAfterSeconds = validRetryAfter(retry);
   const parameters = {
     ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
@@ -73,13 +73,10 @@ async function tryReadEnvelope(
   response: Response,
 ): Promise<TelegramEnvelope | undefined> {
   try {
-    const body = (await response.json()) as {
-      ok?: unknown;
-      result?: unknown;
-      description?: unknown;
-      error_code?: unknown;
-      parameters?: unknown;
-    };
+    const json: unknown = await response.json();
+    // A null body is unreadable, where any other non-object body is an envelope with no fields.
+    if (json === null) return undefined;
+    const body = isObjectLike(json) ? json : {};
     const parameters = readParameters(body.parameters);
     return {
       ok: body.ok === true,
@@ -127,14 +124,20 @@ export type BotApiCall =
   | { ok: true; result: unknown }
   | { ok: false; error: SendError };
 
-/** Parsing the URL here, not inside fetch, is what lets a malformed base URL count as never sent. */
+/**
+ * Parsing the URL here, not inside fetch, is what lets a malformed base URL
+ * count as never sent. A `FormData` body sets no content type, so fetch writes
+ * the multipart boundary itself.
+ */
 function methodRequest(
   config: TelegramConfig,
   method: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | FormData,
 ): Parameters<typeof fetch> {
+  const url = new URL(methodUrl(config, method));
+  if (body instanceof FormData) return [url, { method: "POST", body }];
   return [
-    new URL(methodUrl(config, method)),
+    url,
     {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -152,7 +155,7 @@ function methodRequest(
 export async function callBotApi(
   config: TelegramConfig,
   method: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | FormData,
   handle = "",
 ): Promise<BotApiCall> {
   const redact = (value: string): string => redactToken(value, config.token);

@@ -52,15 +52,17 @@ its upstreams uses, and on a port value that is not a number.
 | `TITAN_CONSOLE_AGENT_CHAT_TOKEN` | `$AGENT_CHAT_HOME/ui.token`, else `~/.agent-chat/ui.token` | The broker's 0600 token file, read on every agents call and refused (exit 78) if group or others have any access |
 | `TITAN_CONSOLE_EVENTS_DB` | `$AGENT_CHAT_HOME/events.db`, else `~/.agent-chat/events.db` | agent-chat's event log, opened read-only by `agents.messages`; when it will not open, that command falls back to the broker's history window |
 | `TITAN_CONSOLE_AGENT_CHAT_BIN` | `agent-chat` on the service's `PATH` | the agent-chat CLI that tells a seat its decision round was answered (`agent-chat debug send`); a send that fails is retried when the console next starts |
+| `TITAN_CONSOLE_EXPLAINER_BIN` | `explainer` on the service's `PATH` | the explainer CLI the theater's beat editor reads through (`explainer props`, `explainer edit check`); not found, the editor shows a gap line instead; a relative path gets its own "must be an absolute path" gap |
 | `TITAN_CONSOLE_SEATS` | none | `seat=prefix` pairs, comma separated; an agent named `<prefix>-...` belongs to that seat |
 | `TITAN_CONSOLE_SESSION_GRAPH` | `<active-work root>/.miner/graph.sqlite3` | Path of the session graph file |
 | `TITAN_CONSOLE_HOST` | none | Turns LAN mode on: one IP address on this machine's interfaces, such as its tailscale address, served over HTTPS behind auth. Loopback, a wildcard, a name or an address the machine does not have is refused |
-| `TITAN_CONSOLE_LAN_NAMES` | the hostname and `<hostname>.local` | Comma list of DNS names the LAN listener answers to; the first goes into login links. Set it to the tailnet name: the certificate must cover every name, so the defaults fail start. A port, an IP or a loopback name is refused |
+| `TITAN_CONSOLE_LAN_NAMES` | the hostname and `<hostname>.local` | Comma list of DNS names the LAN listener answers to; login links name the first one the certificate covers. Set it to the tailnet name: the certificate must cover every name, so the defaults fail start. A port, an IP or a loopback name is refused |
 | `TITAN_CONSOLE_TLS_CERT` | none | PEM certificate the LAN listener serves, such as the `.crt` from `tailscale cert`. Required with `TITAN_CONSOLE_HOST`; set with `_KEY` or not at all |
 | `TITAN_CONSOLE_TLS_KEY` | none | Its PEM key; refused unless it is this user's and mode 0600. Both files are re-read within a minute of a change |
 | `TITAN_CONSOLE_TOKEN` | `$TITAN_CONSOLE_STATE/lan.token` | The LAN secret, created at 0600 on first use; refused if it is group- or world-readable, a symlink, short or someone else's |
 | `TITAN_CONSOLE_OWNER_WRITES` | `0` | `1` lets owner-write commands run on the LAN (see "Who may run a command"). Turning it on is an owner step. Any value but `0` or `1` is refused |
 | `TITAN_CONSOLE_INBOX_DIR` | `$TITAN_CONSOLE_STATE/inbox/deposits` | The owner-inbox spool `inbox.deposit` files into, created 0700 on the first deposit |
+| `TITAN_CONSOLE_CAP_EXEMPT_ASKERS` | `titan-factory` | Comma list of exact automation asker names the five-open-asks cap skips (see "Owner inbox deposits"); empty exempts nobody |
 | `TITAN_CONSOLE_ROUNDS_DIR` | `$TITAN_CONSOLE_STATE/rounds` | Review rounds, one `<round-id>/round.json` each, read by `rounds.list`, `rounds.get` and `approvals.flow`. `fixtures/rounds` holds synthetic ones for a browser check |
 | `TITAN_CONSOLE_AUTONOMY_DIR` | none | The autonomy tree `config.surfaces` reads `charter.md` and `seats/*.md` from, and the tree `config.compareTree` imports; unset, `config.surfaces` answers a gap for them and `config.compareTree` answers `not-configured`. It must be an absolute or `~/` path. `burndown.config.json` and `seat-watchdog.json` are read from `$AGENT_CHAT_HOME`, else `~/.agent-chat`. Only fields each surface's allowlist in `server/config-surfaces/catalog.ts` names carry a value |
 | `TITAN_CONSOLE_VIDEO_ROOTS` | none | Directories the theater lists `.mp4` and `.webm` renders from, joined with `:` (`;` on Windows), such as `$HOME/<data-dir>`. Walked to depth 8, skipping dot-dirs, `node_modules`, `archive` and symlinks, capped at 2000 videos. `videos.list` returns them by opaque id; `GET /media/videos/<id>` serves one with byte ranges and `/media/videos/<id>/captions` its `<name>.vtt`. A relative entry is refused; unset, the list is empty with one gap line |
@@ -87,6 +89,24 @@ swap it writes a `titan-console` shim to `~/.local/bin`, so seats run the servin
 step, the alarm and the optional owner install commands are in [docs/self-update.md](docs/self-update.md);
 the bootstrap and units are in `deploy/`.
 
+## What shipped digest
+
+The coordinator view's "what shipped" section reads a digest that `titan-console shipped build` writes once a day
+(`--date <YYYY-MM-DD>` picks the day window; the day starts at 07:00 local). The only model call in the build runs on
+the Claude login named by `CLAUDE_CONFIG_DIR`. The agents account is the intended one.
+
+The units are `deploy/systemd/titan-console-shipped.{service,timer}`. The timer fires at 07:10 local and builds the
+window that just closed, so the service passes yesterday's date. The service ships a placeholder
+`CLAUDE_CONFIG_DIR`; put the agents account's config dir in a drop-in. They are **not installed or enabled** by
+anything in this repo; the owner installs them by hand:
+
+```sh
+mkdir -p ~/.config/systemd/user/titan-console-shipped.service.d
+cp deploy/systemd/titan-console-shipped.{service,timer} ~/.config/systemd/user/
+printf '[Service]\nEnvironment=CLAUDE_CONFIG_DIR=<agents account config dir>\n' > ~/.config/systemd/user/titan-console-shipped.service.d/20-account.conf
+systemctl --user daemon-reload && systemctl --user enable --now titan-console-shipped.timer
+```
+
 ## LAN mode
 
 With `TITAN_CONSOLE_HOST` unset the console is exactly the loopback daemon above. With it set,
@@ -103,13 +123,15 @@ Then every route, the page and `/health` included, needs a session cookie or
 `Authorization: Bearer <secret>`, and answers 401 without one. `/mcp` is never served there.
 
 ```sh
-titan-console login-link     # prints https://<first LAN name>:7500/auth/login?code=...
+titan-console login-link     # prints https://<first name the cert covers>:7500/auth/login?code=...
 titan-console token rotate   # rewrites lan.token at 0600; every session and link ends
 ```
 
 - **`login-link`** mints a code from the token file, so it needs no running daemon. It works
   once and for ten minutes, and a daemon that restarts after minting refuses it. Run it with
-  the same `TITAN_CONSOLE_PORT`, `_STATE`, `_TOKEN` and `_LAN_NAMES` as the service. The link
+  the same `TITAN_CONSOLE_PORT`, `_STATE` and `_TOKEN` as the service. It reads the certificate
+  (`TITAN_CONSOLE_TLS_CERT`, else the one `.crt` under `<state>/tls`) and names the first of
+  `_LAN_NAMES` it covers, else the certificate's own name, never a name it does not cover. The link
   is printed to your terminal and nowhere else. Opening it shows a sign-in page that does
   nothing on its own, so a chat app's link preview cannot spend the code. Its button posts the
   code as JSON, and that sets a Secure, HttpOnly, SameSite=Strict cookie that lasts 30 days.
@@ -147,6 +169,9 @@ commands are in [docs/lan.md](docs/lan.md).
 | `POST /rpc/work.tasks` | Open tasks across initiatives, each with a `stage` from titan-design's task-stage vocabulary, the `stageRule` and `stageReason` behind it, `stageGuessed` when no evidence was found, and `parent`, `dep` and `deliverables` read with `@titan-design/pm`'s `readEdges` (the field, else the edge tags) |
 | `POST /rpc/work.task` | `{ id }` in; that task with its stage, notes, done_when, mentions, `artifacts.yml` rows with PR state, live refs and open PRs, the sessions whose `session_origin.task_ids` name it, its `children`, and each deliverable id joined to its `deliverable.list` record (`null` when unknown; `deliverablesDegraded` when the registry is unread). An unknown id is not found (66) |
 | `POST /rpc/work.initiative` | `{ slug }` in; that initiative's brief, the 200 most urgent open tasks with the full count, 20 most recent sessions, open loops, notes, top-level sources and a count of nested ones out |
+| `POST /rpc/work.loops` | `{ fetchedAt, board, unavailable, tierWritesOff }`: active-work's `loop.board` (the contract is `server/loop-board.ts`), every open loop with its advisory tier and rank, status, seat, motion, emphasis, tasks, PRs and blockers, plus the tech tree. A daemon with no `loop.board` (older than active-work 0.25) answers `board: null` with `unavailable: "active-work ≥ 0.25 needed"`, never an empty board; any other failure is an error envelope. `tierWritesOff` is the owner guard's refusal for this caller, or null when it may re-tier |
+| `POST /rpc/work.loop-tier` | `{ id, tier, before? }` in, `tier` one of `S`, `A`, `B`, `C`, `parked` or `unsorted`; `{ id, tier, tierRank }` out. An `owner-write` that calls active-work's `loop.tier`, kept in `WRITES` apart from `READS` |
+| `POST /rpc/work.task-done` | `{ slug, id, undo? }` in; `{ id, status }` out. An `owner-write` that calls active-work's `task.done`, or with `undo` its `task.edit` on `status` to `open`; also kept in `WRITES`. The task page's Mark done and Undo buttons send it |
 | `POST /rpc/work.notes` | Notes and top-level sources across every initiative, newest change first, each with its `note:<slug>/<file>` or `source:<slug>/<path>` ref |
 | `POST /rpc/work.record` | `{ ref }` in; that note or source with its markdown body and `truncated` when active-work's read cap cut it. A ref with a `..` segment is refused (65) and a missing file is not found (66) |
 | `POST /rpc/work.search` | `{ q }` in; active-work's `search` hits by ref, and the retrievers that failed under `degraded` |
@@ -159,7 +184,7 @@ commands are in [docs/lan.md](docs/lan.md).
 | `GET /media/rounds/<id>/audio/<key>` | `rounds.audio`: the `.wav`, `.mp3`, `.ogg` or `.m4a` sound the round's variant `<key>` declares as `audio`, with byte ranges, refused exactly as `rounds.clip` refuses. A blind-ab round never parses, so none of its takes is served |
 | `POST /rpc/rounds.reveal` | `{ id, manifestSha256, questionId }` in; `{ recommendation, recorded }` out: one question's withheld recommendation in an open `after-answer` round, so the owner can see it before answering (decision 513). An `owner-write`: the reveal is appended to the round's `revealed.json` sidecar (`recorded` is false when it was already there), and `rounds.get` keeps stripping. Refused (65) when `manifestSha256` is not the sha256 of `round.json` on disk, for a sent, withdrawn or `shown` round, an unknown question or one with no recommendation |
 | `POST /rpc/rounds.submit` | `{ id, manifestSha256, headSha?, answers, general?, addressed?, followUps?, variants? }` in; an answer may carry `recommendationSeen: true` when it was given while a revealed recommendation showed, refused (65) unless `revealed.json` records that question's reveal; `{ status: "submitted", path, sha256, headSha, addressed?, followUps?, superseded? }` or `{ status: "already-submitted" }` out; `superseded` lists what became of each round the manifest's `supersedes` names (see "Withdrawing rounds"). `followUps` names side questions the owner marked follow-up: they never block Ship, their ids go to a `follow-ups.json` sidecar, and each answered one is filed into the inbox spool as a `review` item keyed `round-follow-up` with the answer text and the round and PR (`followUps.filed[].item` is null where none was written); a later round of the unit does not ask for them to be addressed. `variants` carries the owner's feedback per frame, `{ key, verdict?, comment?, annotations? }`: a verdict of `chosen`, `rejected`, `maybe` or null, a comment of at most 2000 characters, and at most 12 pins in review-schema 0.3's `Annotation` shape, each id `<key>-<n>` and each note at most 500 characters. The server adds each frame's source and related questions, and a frame not sent is written undecided. An `owner-write`: writes the round's `feedback.json` in the `feedback@1` shape once (`wx`, mode 0600), never overwriting. Refused (65) when `manifestSha256` is not the sha256 of `round.json` on disk, when a Ship pick on a merge-bound question lacks the head sha it names, for an unknown question id, an option the question does not offer, an unknown or repeated frame key, a pin not numbered on its own frame or placed outside it, a design round (a round with frames and no merge-bound question) without a valid `frames/frames.json`, or feedback over 256 KiB. A Ship is refused while a frame of that PR holds a comment, a pin or a Rejected verdict, and a Send back takes a comment or pin on one of its own PR's frames as its note. An unknown or unsafe id, symlinks included, is not found (66). It resolves no gate |
-| `POST /rpc/rounds.answer-rec` | `{ id, manifestSha256 }` in; `rounds.submit`'s result out: the round nudge's one tap (TP-4044) answers every question of an open round with its recommendation. An `owner-write` that never writes `feedback.json` itself: it hands the answers, each tagged `recommendationSeen`, to `rounds.submit`'s own pipeline, so the decision log, the listeners and the seat notice hear it as a phone answer, and the feedback's `general` reads `answered-by-rec: ...`. In an `after-answer` round each question is first recorded in `revealed.json`, as the nudge stated it. Refused (65) for a sent or withdrawn round, a `round.json` whose sha256 differs, a question with no recommendation that answers it (a text question has none), or a Ship question, which is answered on the round page |
+| `POST /rpc/rounds.answer-rec` | `{ id, manifestSha256 }` in; `rounds.submit`'s result out: the round nudge's one tap (TP-4044) answers every question of an open round with its recommendation. An `owner-write` that never writes `feedback.json` itself: it hands the answers, each tagged `recommendationSeen`, to `rounds.submit`'s own pipeline, so the decision log, the listeners and the seat notice hear it as a phone answer, and the feedback's `general` reads `answered-by-rec: ...`. In an `after-answer` round each question is first recorded in `revealed.json`, as the nudge stated it. Refused (65) for a sent or withdrawn round, a `round.json` whose sha256 differs, a question with no recommendation that answers it (a text question has none), a Ship question, or a question `planApprovals` binds; both are answered on the round page, where the Ship's blockers and the approval's scope show |
 | `POST /rpc/autoresearch.runs` | Every autoresearch run titan-factory holds: `[{ runId, target, phase, round, rounds, status, startedAt, completedAt, best, spend }]`, where `round` is the current round (0 before the first) and `rounds` the planned count, read from the factory on `TITAN_CONSOLE_FACTORY_PORT`. A factory that is down or refuses answers an error envelope, never an empty list. The factory side is provisional until its read model lands |
 | `POST /rpc/autoresearch.run` | `{ runId }` in; that run's `ArRunView` (`server/autoresearch-view.ts`): target and metric config, settings, baseline, best, rounds with their ladders, registries and cells. Each round carries `exempt: { bold?, followup? }`, the planner's `[EXEMPT]` reasons, read as `{}` when absent. A round may carry `planner?: { agent, sessionId?, mode?: "spawn" | "resume", usage?: { usd, cacheReadTokens?, cacheWrite5mTokens?, cacheWrite1hTokens?, retries } }`, the agent that planned it (C-256 S3e, TP-3954). The run may carry `stopReason?`, the engine's `ar-end` code or a thrown run's error code, and each idea `lineageDepth?`, its parent-chain length (C-256 S4c). Each ladder carries `implementer: { agent, sessionId?, resumedFrom?, mode?, account? }` (design gap G2), read as `null` when absent, and `l0.checks?: [{ name, ok, code?, ms? }]` (G6). Each outcome may carry `against: { sigma, pairs, locked?, case?, head?, bandWidth? }` (G7), `lane?`, `fork?: "exploit" | "explore"` (G3) and `usage?: { implementUsd, evalUsd, microUsd }` (G4); dead-end and bug rows may carry `ideaId?` and `round?` (TP-3867). These C-256 S3a fields are all optional, so a run recorded before S3a still parses. `target` may carry the adapter's `repo` (`owner/name`) and `ratchetPrefix`; with `repo` a kept idea's ratchet move links to its GitHub commits. `validator: { maxLooks, looks: [{ look, at, sha, aggregate: { metrics, gates }, provenance }] }` (design gap G17) is optional, and only the held-out validator panel reads it. Fields the console does not pin are stripped |
 | `POST /rpc/autoresearch.diff` | `{ runId, ideaId }` in; `{ stat: { files, insertions, deletions }, patch, truncated }`, the idea's diff with the patch capped by the factory |
@@ -375,10 +400,24 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
 - **Caps.** A request body over 192 KB answers 413 before the daemon buffers it. A deposit over
   64 KB, measured as the spool stores it, answers 400. The body cap is three times the stored
   one because a client that writes non-ASCII as `\uXXXX` escapes sends six bytes for each
-  two-byte character (U+0080 to U+07FF) and twelve for each four-byte astral one. An
-  asker with 200 open deposits, those with no answer or withdrawal beside them, gets 429
-  (`EXIT.TEMPFAIL`) until one is answered, and so does every asker once the spool holds 2000
-  open deposits. Deposits run one at a time, so racing calls cannot pass a cap together.
+  two-byte character (U+0080 to U+07FF) and twelve for each four-byte astral one. Every
+  asker gets 429 (`EXIT.TEMPFAIL`) once the spool holds 2000 open deposits, those with no
+  answer or withdrawal beside them. Deposits run one at a time, so racing calls cannot pass a
+  cap together.
+- **Five open asks per seat.** An asker's sixth open deposit gets 429, so `inbox file` exits 1.
+  The message lists that asker's five open ids; merge two asks into one or withdraw one
+  (`titan-console inbox withdraw <id> --reason ... --as <asker> --actor <seat>`), then file
+  again. Answered and withdrawn deposits do not count, and a repeat `depositId` still answers
+  its id. The owner, asker `hjewkes` or `owner`, is never capped. Nor is an automation asker
+  named in `TITAN_CONSOLE_CAP_EXEMPT_ASKERS`, a comma list of exact names (no patterns). Unset,
+  it is `titan-factory`, which files the deploy and planner alarms; set it empty to exempt
+  nobody. An exempt asker still dedupes: a repeat `depositId` answers its existing id, and open
+  deposits sharing an `alarm:` key fold into one item (see "Repeat alarms").
+- **`unblocksNow`.** One line, trimmed, at most 200 characters, saying what the answer
+  unblocks right now (`"unblocksNow":"merging example/repo#7"`). A deposit without it lists
+  under Planning, never Blocking, whatever its asker or op: an ask with nothing waiting on it
+  is planning. Deposits filed before the field existed are planning too. The older `unblocks`
+  array of task keys only ranks items and never makes one blocking.
 - **Trust limit.** `asker` comes from the body and is self-declared: loopback carries no
   identity, and a LAN credential names no agent. One agent can file under another's name, and
   can spread past the per-asker cap across invented names, up to the spool-wide 2000. A
@@ -387,10 +426,47 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
 - **Typed ops.** A deposit may carry an `op` (owner-queue's `OwnerOp`) naming what a tap does
   instead of a shell `command`. The op is a pointer, not authority. A `resolve-gate` or
   `release-hold` op maps onto the live Shepherd row's own gate or hold action, at the row's head,
-  and a hold of another class offers nothing. A kind on `CONSOLE_OPS` (today `merge-at-head` and
-  `close-pr`) becomes an `owner-op` tap whose read-back comes from the factory. Any other kind stays
-  on the terminal until its factory effect lands. A `close-pr` tap closes the PR only at the head
-  the owner was shown and keeps its branch, so reopening it is one click on GitHub.
+  and a hold of another class offers nothing. A kind on `CONSOLE_OPS` (today `merge-at-head`,
+  `retire-agent`, `close-pr`, `deploy-pause-clear` and the planning ops) becomes an `owner-op` tap whose
+  read-back comes from the factory. Any other kind stays on the terminal until its factory effect lands. A
+  `retire-agent` op is offered only as a plain retire. The agent must still hold the name under the
+  op's `agentId`, its session must have exited, and it must work on no live Shepherd run. A
+  `force: true` op always stays on the terminal. A `close-pr` tap
+  closes the PR only at the head the owner was shown and keeps its branch, so reopening it is one
+  click on GitHub. A `deploy-pause-clear` tap ("Clear deploy pause") reads back the failure pause a
+  rolled-back deploy left: when, over which target, and why. Clearing it lets the deploy pacer resume,
+  and it may deploy within about a minute. The tap is offered only while the pause is the exact one
+  the deposit names (`pausedAt` and `target`) and no deployer is running. The op is posted as
+  deposited and never re-pinned to a newer pause. A manual hold (`service pause --set`) is never
+  cleared by this tap; the read-back says when one will keep deploys held.
+- **Planning ops (TP-5453).** Only the owner selects bets, edits an outcome or sets an owner freeze,
+  and only through these taps. The factory reads every fact from active-work's plan store. A
+  `plan-bet-select` tap ("Select bets") reads back, for each bet, its rank, the outcome it serves,
+  its prediction (metric, direction, baseline, expected value, read-by date) and its tasks or
+  selector. It is offered only while every bet named is of the op's week and proposed or already
+  selected. A `plan-outcome-edit` tap shows each changed field before and after. The record posts
+  the before, so the factory refuses the tap if the outcome changed since. A `plan-freeze-set` tap
+  shows what the freeze stops, why, and when it ends. Setting one writes `set_by: owner`, and ending
+  one writes `ended_on`. active-work's own `plan freeze add` records `decider` and refuses
+  `--set-by owner`.
+- **Retire from the agent page.** An agent page offers Retire for an exited agent that agent-chat
+  spawned (`taps.prepare` and `taps.act`, keyed by `{kind: "retire-agent", name}`, behind the same
+  `TITAN_CONSOLE_INBOX_ACTIONS` switch and owner-write guard). It needs no deposit: the console
+  takes the agent id from its own roster and reads the rest back from the factory's preview, as the
+  inbox's `retire-agent` op does. A live agent and a seat get a line saying why there is no tap.
+  The record names only the `op`, so the factory treats it like any other `retire-agent` op. The
+  record and outcome files are the audit; the decision log gets nothing. There is never a forced
+  retire. The Agents roster has a "Finished, not retired" filter.
+
+  A `merge-at-head` on a PR whose live Shepherd row holds a g10 hold offers two taps (TP-4003).
+  "Merge without both MERGEs" (or "without a MERGE" for `g10-review`) is the forced merge past the
+  hold. "Approve; merge when the loop closes" prepares and acts with `waitFor: "adversary-loop"`:
+  the owner's approval stands at the head and g10 hold shown, the run stays held, and once the
+  adversary loop closes MERGE at that head the factory lifts the hold as the owner and answers the
+  run's approve-merge, so Shepherd merges by itself. Only a g10 release Shepherd writes after the tap
+  counts, and for a `g10-adversary` hold only one under the two-MERGE rule. A new head, a hold
+  escalated to another g10 class, a non-MERGE close or 24 hours voids the approval, and the factory
+  files an inbox item, "Merge approval voided", saying why.
 
   ```sh
   titan-console inbox file '{"depositId":"merge-7","asker":"my-agent","kind":"do","door":"one-way","summary":"Hand-merge example/repo#7","context":"","keys":[],"op":{"kind":"merge-at-head","repo":"example/repo","pr":7,"headSha":"<40-hex head>"}}'
@@ -398,6 +474,31 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
 - **Repeat alarms.** A deposit may carry one `alarm:<source>` key (owner-queue's `alarmKey`).
   Open deposits from one asker with the same alarm key show as one item, the newest, with
   `repeats` set to how many there are. The rest stay in the spool, untouched.
+
+### Sittings: several owner steps as one deposit
+
+A sitting is a `do` deposit with `steps`: 1 to 20 ordered owner steps, each with a `title`, the
+`command` to paste, an optional typed `op` and an optional one-line `verify` hint. It counts once
+against the 5-per-asker cap, however many steps it holds, so a multi-step terminal session goes
+in the inbox, not in a script or ledger.
+
+```sh
+titan-console inbox file '{"depositId":"sitting-1","asker":"my-agent","kind":"do","door":"two-way","summary":"Reinstall two tools","context":"Run in order.","steps":[{"title":"Reinstall the CLI","command":"example-cli install --global","verify":"example-cli --version prints 1.2.3"},{"title":"Restart the daemon","command":"example-daemon restart"}]}'
+titan-console inbox step deposit:<32 hex> 1 --done --as my-agent --actor my-agent
+titan-console inbox step deposit:<32 hex> 2 --skipped --as my-agent --actor my-agent
+```
+
+- **The page.** The inbox lists the steps in order, each with its status and a copy button for its
+  command. A sitting refuses `options` and an item-level `op`.
+- **Taps.** The item's tap is the current step's: the first step with no outcome. When that step
+  carries an `op` the console taps (a merge-at-head, say), the tap is the same one a deposit with
+  that `op` gets. Otherwise the owner can answer the sitting in a word, which closes it.
+- **Outcomes.** Only the asker records a step, once: `<id>.step-<n>` beside the deposit, and a line
+  in `sittings.jsonl`. A second record of the same step keeps the first outcome. When every step is
+  done or skipped, the sitting is answered `sitting complete: <n> done, <n> skipped`, by class
+  `asker` on channel `inbox-step`, and it stops counting against the cap.
+- **No auto-resolve.** A sitting is a `do` item with nothing to pick, so it never resolves by
+  recommendation.
 
 ### Withdrawing a deposit
 
@@ -493,9 +594,9 @@ no message and no record, and the console's start-up sweep retries it.
 
 The message is fixed text: the round id, the `feedback.json` path, why this seat is told, and
 whether the answer carries free text (a question comment, an option note, a written answer, or
-general text). Nothing the filing seat wrote is relayed. Notices still carry human provenance:
-`round-notice-transport.ts` sends them through `agent-chat debug send`, which delivers from the
-human seat, until an agent-chat console wake source (CC-1507) replaces that one seam.
+general text). Nothing the filing seat wrote is relayed. `round-notice-transport.ts` sends notices through
+`agent-chat debug send --source console` (CC-1507): they arrive from the human seat, labelled
+`wake_source="console"`, without `human-endorsed` provenance.
 
 ```sh
 titan-console rounds subscribe <round-id|unit-glob|owner/repo#N>... [--seat <name>] [--json]
@@ -617,6 +718,33 @@ never a side. Ship rounds keep their own layout.
 
 ![A/B question at 1440](docs/question-ab-1440.png)
 
+### Plan approvals
+
+A plan round's question can record a TP-4284 plan approval, so a planned CI-policy, skill or visual
+change needs no owner gate at merge. The round lists `planApprovals` in its `round.json`: the
+console's own field, lifted off before review-schema's strict parse, as `supersedes` is. Each entry
+names a pick-one (`questionId`), the option that approves (`approve`), and the factory's entry
+verbatim: `task`, `repo`, `gate`, and `scope`. For `ci-policy` the scope is
+`{ciPolicyKeys, files: [{path, blob}]}`, where `blob` is `git hash-object` of the intended file, or
+null for a file absent at head. For `skill` or `visual` it is `{paths}`. A round whose entry names no
+pick-one, or an option the question lacks, is refused. `titan-factory shepherd plan-round` drafts
+such a round from a plan's file list; the Shepherd guide's "Asking at plan time" covers it.
+
+- **Shown before it is approved.** The round page draws each binding beside its question: the
+  approve option, the gate, task and repo, then the CI-policy keys and each pinned file (its blob
+  prefix, or "absent at head"), or the skill or visual paths. The approve pick records exactly
+  what the page showed.
+
+- **The owner's submit only.** Once `rounds.submit` writes the answer, each question answered with
+  its `approve` option writes one `plan-approval` action record (`round` is the round id) into the
+  inbox actions dir. It is posted to the factory's `/owner/console-action`, which writes the row as
+  the console's owner-remote, keyed by the record's sha256. Only a feedback.json bound to the
+  round.json bytes on disk counts. Needs `TITAN_CONSOLE_INBOX_ACTIONS=1`.
+- **Once.** A record is named for its round and question and written once, so a second submit
+  (refused as `already-submitted`) and a repost both read back `already`. The start-up sweep
+  reposts only a record the submit wrote while the factory was unreachable. It never writes one
+  from a feedback.json that no submit wrote, such as a relayed or decided answer.
+
 ## Withdrawing rounds
 
 A withdrawn round has a `withdrawn.json` beside its `round.json`, written once; the rounds page
@@ -628,7 +756,7 @@ round is never withdrawn. Every path below goes through `server/round-withdraw.t
 titan-console rounds withdraw <id> --reason <new-head[:<sha>]|closed|answered-elsewhere|superseded-by:<id>> [--json]
 titan-console rounds sweep                       # dry run: what would be withdrawn, and why; writes nothing
 titan-console rounds sweep --apply               # withdraws everything the dry run lists
-titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE)
+titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE, else <active-work root>/claude-channels/sources/autonomy/decisions.md if present)
 titan-console rounds sweep --json                # one line: {applied, superseded, decisions, gaps}
 ```
 
@@ -709,7 +837,7 @@ video shows) or about the video itself (how the system made it: what works, what
 
 The notice is fixed text naming the video id, the time and the note id, sent through the same
 `agent-chat` transport as round notices (`round-notice-transport.ts`), which delivers it from the
-human seat. Agents write video file names, folders and sidecars, so the notice carries none of
+human seat labelled `wake_source="console"`. Agents write video file names, folders and sidecars, so the notice carries none of
 them and never the comment's text; the seat reads the note with `videos.notes <videoId>`. Delivery is best effort: the note is stored
 either way, `routedTo: { seat, delivered }` says whether the send went through, and nothing retries
 a failed send. Verdicts are not routed (`routedTo: null`).
@@ -724,6 +852,47 @@ about the content written after its latest `ship` verdict, in file order (a comm
 is video-coord's, never open): `openNotes(notes, currentSha)` in
 `server/video-notes.ts`. A Ship on an earlier render closes nothing. Re-rendering the video makes
 every earlier note an earlier-render note: it stays in the file as history and is never open again.
+
+### Beat editor
+
+On a paused explainer render, **Edit this beat** opens the template beat under the playhead (the
+beat whose `[startS, endS)` holds it) with a form generated from its slot JSON Schema, and seeks the
+player to the beat's `stillS`, so the still is the render itself. Beat starts are ticks on the strip
+under the video. All four commands run the installed explainer CLI with a fixed argv, no shell and a 20 s
+timeout; the console never imports explainer. The child gets only `PATH`, `HOME`, `USER`, the
+locale, `TMPDIR`, the `XDG_*` dirs and `EXPLAINER_*` variables, never the daemon's `TITAN_CONSOLE_*`
+settings. A props answer is kept per render sha for 10 minutes, so reopening a video does not run
+the CLI again; a failed read is not kept.
+
+- **`videos.props`** (read) `{ videoId }` runs `explainer props --mp4-sha <the render's sha256> --json`
+  and returns `{ mp4Sha, props, gaps }`. `props` is null with one gap line when the CLI is missing,
+  the render was not made by `explainer run`, or the CLI fails (its exit code and first stderr line).
+- **`videos.edit-check`** (read) `{ videoId, runId, scriptSha, beats }` builds an
+  `explainer.slot-edit/v1` over the current render and pipes it to `explainer edit check -`, a dry run
+  that writes nothing. It returns `{ verdict: { ok, problems, diff }, gaps }`; a draft over 64 KB is
+  refused. The form shows each problem at the field it names and the diff as before and after.
+
+- **`videos.edit`** (owner-write) `{ videoId, runId, scriptSha, beats, fromNote? }` builds the same
+  slot-edit over the current render and pipes it to `explainer edit apply - --start --json`, which
+  stores the edited script, writes the edit's ledger row and launches the linked run from resolve,
+  detached, so the request never waits on a render. It returns `{ saved: { editId, scriptSha, started },
+  problems, gaps }`; `saved` is null with explainer's problems when it refuses the edit, such as a
+  second save of a started edit. `fromNote` is the id of a note on this video, refused (65) otherwise.
+  It is refused like `videos.note` on loopback, with a bearer and while `TITAN_CONSOLE_OWNER_WRITES`
+  is off.
+- **`videos.edits`** (read) `{ videoId }` runs `explainer edit list --mp4-sha <the render's sha256>
+  --json` and returns `{ edits, gaps }`: each saved edit's beats, the note it cites and its run status.
+
+Save stays visible but disabled with `saveBack.reason` until explainer reports that the render reads
+edits (TP-2992 S3). Once it does, Save is on while the draft changes a field and the latest check
+found no problem. The draft is one per video (TP-4021 Q-O1): edits to several beats collect until one
+"Save and render" sends them as one edit, one script and one run. "Turn into edit" on a comment made
+on the current render opens the beat under the note's time with the note cited in the draft; the
+note itself is not changed. The editor lists the video's saved edits with their run status and reads
+them again every 5 s while a run is going. Export replaces the mp4 in place when the run finishes,
+so the theater then plays the new render, its earlier notes read as on an earlier render, and the
+pre-edit render stays only in explainer's artifact store. An explainer that does not report the
+run's script sha gets a gap line and no draft check or save (TP-4263).
 
 ### Video metadata
 
@@ -839,10 +1008,45 @@ blocks. hitl gates carry no `pr:` key yet (TP-2053), so a gate sits in a topic g
 with the one action a tap takes, or the terminal command and why the console offers none. Beside them, `nudges`
 lists the rounds waiting over six hours (see "The round age nudge"). A write action's target
 comes only from a system of record: a hitl gate joined to a live Shepherd row, or a deposit's typed `op` (see "Owner
-inbox deposits"). A deposit with no `op` never gets one. While TP-3918 is open (a gate on a replay-diverged run is
-consumed with no merge), a gate whose row's stall reason reads "replay diverged" is read-only with "resolve from
-Morning (TP-3918)". So is every gate with no Shepherd row: a land run's gate and one a replaced diverged run left
-behind look the same in the item.
+inbox deposits"). A deposit with no `op` never gets one. A gate whose row's stall reason reads "replay diverged" gets
+the same tap as a healthy row's, pinned to that row's PR and head: the diverged sweep merges the parked run on the
+owner's merge answer at the gated head, and restarts it to ask again if the head moved (TP-3918). A gate with no
+Shepherd row is read-only with its command and "no live Shepherd row pins this gate's PR and head".
+
+The **Blocking** section holds only items whose answer unblocks running work, as one rule per source
+(`server/inbox-blocking.ts`, TP-4352). A hitl gate blocks when its live Shepherd row is pending on that gate at a PR head
+and is not replay-diverged. A deposit without an `unblocksNow` line never blocks (TP-4353). One with it and a `resolve-gate`, `merge-at-head` or `release-hold` op blocks when that live
+row sits at the op's head; a `close-pr` or `retire-agent` op never blocks; any other deposit, and an agent-chat ask,
+blocks while its asker is live in the broker's roster (an unread roster makes none of them live). An open round
+blocks. Morning (frozen, decision 530) and active-work tasks never block. Everything else is listed under Planning. A
+round of several questions is one row with id `round:<round id>` and a `questionCount`; its round page holds the
+questions.
+
+Four more rules trim what still blocks. A PR keeps one blocking row: an item asking about a PR (its live row's, its
+op's, or its `pr:` key's; a round pins none) yields to any newer blocking item about the same PR, so a Planning item
+never demotes a live blocker. An sh-sent-back gate clears on the implementer's next head, so it blocks only when a
+deposit whose op itself blocks asks the owner to act on its PR. A `personal`
+deposit and an agent-chat `approve` over a day old never block. A blocking item open past four days carries
+`aged: true`; the page lists it under "Older than 4 days" inside Blocking, after the fresh ones, never hidden.
+
+### Linking to one item
+
+`#/inbox/<encodeURIComponent(item id)>` opens the inbox on one item (TP-4389), with the id exactly as `inbox.list`
+returns it: `gate:<run>/<step>`, `deposit:<hex>`, `round:<round id>`. The row is scrolled to the middle of the screen,
+drawn as an accent card with a Linked badge, and keeps its own tap. Planning opens by itself when the item is listed
+there. An id no longer in the list, answered, withdrawn or never real, shows "This item is no longer open" with the id,
+above the whole inbox, and adds that its source may be unreadable when the list has a gap.
+
+```sh
+titan-console inbox link 'gate:<run>/approve-merge'
+# https://<first LAN name>:7500/#/inbox/gate%3A<run>%2Fapprove-merge
+```
+
+`inbox link` reads config alone, never the daemon, so run it with the service's `TITAN_CONSOLE_PORT`, `_HOST` and
+`_LAN_NAMES`. With a LAN listener it prints `https://` on the first of `TITAN_CONSOLE_LAN_NAMES` (this machine's
+hostname when unset, the bound address when there is none); with no `TITAN_CONSOLE_HOST` it prints the loopback
+`http://127.0.0.1:<port>` link, since no other device can reach the console then. A phone needs a session first:
+open a `login-link` once and the cookie lasts 30 days.
 
 A tap is two calls (`server/inbox-actions.ts`). Both answer "inbox actions are off" until
 `TITAN_CONSOLE_INBOX_ACTIONS=1`. They act on `resolve-gate` (an approve-merge gate, or an sh-sent-back gate),
@@ -850,17 +1054,21 @@ A tap is two calls (`server/inbox-actions.ts`). Both answer "inbox actions are o
 `hold-release` of a `g10-review` or `g10-adversary` hold; any other item, a hold of another class included, answers
 `no-action` with its reason.
 
-Each gate step's tap gives one decision, held as data in `inbox-view.ts` and mirrored by the factory's
-`CONSOLE_STEPS`: `merge` on approve-merge, and `await-new-head` on sh-sent-back. The sent-back tap reads "Wait for
-new head": the run waits for the implementer's next pushed head, and nothing merges. It never offers `abandon` or
-`waive-proof`, and a sent-back gate whose options lack `await-new-head` stays on the terminal. The factory refuses a
+Each gate step's decisions are held as data in `inbox-view.ts` and mirrored by the factory's `CONSOLE_STEPS`:
+`merge` on approve-merge, and `await-new-head` then `waive-proof` on sh-sent-back. The first is the item's tap; a
+later one is a second, outline-styled tap, offered only when the gate's options list it. The sent-back tap reads
+"Wait for new head": the run waits for the implementer's next pushed head, and nothing merges. On a fix-proof
+send-back (NO_REPRO, or a fixer's exit from a fix-proof wake) the gate also lists `waive-proof`, and the item gets a
+second tap, "Waive fix-proof": it skips the fix-proof requirement for the shown head only, so Shepherd reviews that
+head. It merges nothing; the merge still needs the owner's Approve merge tap, and a new push asks again. `abandon` is
+never offered, and a sent-back gate whose options lack `await-new-head` stays on the terminal. The factory refuses a
 record asking any other decision, or one the gate's own schema does not offer, as 403 `class`.
 
-1. `inbox.prepare({ itemId })` is a read. It re-reads the inbox and returns the read-back (repo, PR, title, head,
+1. `inbox.prepare({ itemId, decision? })` is a read; `decision` picks a second tap the item offers. It re-reads the inbox and returns the read-back (repo, PR, title, head,
    gate id or hold, and the effect in one sentence) with a `confirm` digest. The digest is the sha256 of the item
    id, its action, its hold, the read-back and the read time. The console keeps it for five minutes and accepts no confirm it did
    not issue.
-2. `inbox.act({ itemId, confirm })` is an owner-write, so the owner admission in "Who may run a command" runs first.
+2. `inbox.act({ itemId, decision?, confirm })` is an owner-write, so the owner admission in "Who may run a command" runs first.
    It reads the inbox again and refuses, before anything is written or posted, when the digest no longer matches.
    It then writes `$TITAN_CONSOLE_STATE/owner-actions/<confirm>.json` once (O_EXCL, 0600, in a 0700 dir). The
    record holds the item, its action and read-back, the confirm, the session's `issuedAt` and the peer class,
@@ -871,16 +1079,22 @@ the record's sha256 as the confirm event. The console pins the route's answers i
 
 | Factory answer | Owner sees |
 | --- | --- |
-| 200 `resolved` / `released` (with `stillHeld`) | "Merge approved" (a sent-back wait: "Waiting for the implementer's next pushed head; nothing merged") / "Hold released", plus any hold left |
+| 200 `resolved` / `released` (with `stillHeld`) | "Merge approved" (a sent-back wait: "Waiting for the implementer's next pushed head; nothing merged"; a waiver: "Fix-proof waived at this head; nothing merged. Shepherd reviews it, and the merge waits for your Approve merge") / "Hold released", plus any hold left |
 | 200 `accepted` (with `runId`) | "Merge queued": a `merge-at-head` op started a land run that merges at the pinned head |
+| 200 `approved` (with `runId`) | "Merge approved": a `merge-at-head` that waits for the adversary loop left the owner's approval on the held Shepherd run |
+| 200 `retired` (with `name`, `caveats`) | "Retired `name`", plus agent-chat's caveats: a `retire-agent` op ran a plain retire |
 | 200 `pr-closed` (with `closedHead`) | "PR closed at `abc1234`; its branch is kept": a `close-pr` op closed the PR at the pinned head |
+| 200 `pause-cleared` (with `clearedPause`, `stillHeld`) | "Deploy pause cleared; the deploy pacer may deploy within about a minute", or that deploys stay held by hand, with the hold's reason |
+| 200 `plan-applied` (with `op`, `ids`) | "Selected `alpha/B1, alpha/B3`; plan bet list --week now returns them", "Outcome `id` updated" or "Freeze `id` written as yours" |
 | 200 `already` | "Already done by this confirmation": a replay reposts the same record bytes |
-| 409 `moved` | "PR moved to `abc1234`, read again" |
+| 409 `moved` | "PR moved to `abc1234`, read again"; with `currentAgentId`, the name is now a different agent; for a deploy pause (with `currentPause`), "A deploy pause from `<time>` stands instead and is kept, read again" |
+| 409 `refused` `deploying` | the reason: a deployer holds the deploy lock, so tap again once it ends |
+| 409 `refused` `plan-busy` | the reason: another plan writer holds the initiative's plan lock, so tap again |
 | 410 `gone`, 403 or 422 `refused` | the reason |
 | 404 | the route is not mounted: the factory has no `consoleAnswers.actionsDir` |
 | 5xx, a redirect, no answer | unreachable; the tap may be retried with the same confirm |
 
-After a landed tap on a PR (`resolved`, `released`, `accepted`, `pr-closed` or `already`), `inbox.act` reads the PR
+After a landed tap on a PR (`resolved`, `released`, `accepted`, `approved`, `pr-closed` or `already`), `inbox.act` reads the PR
 again and answers `next`: `merged` or `closed` from GitHub through `owner-op.preview`, `new-review` when the head moved or the active
 Shepherd row is in `review`, `pending` with the row's phase and next action, or `unknown` when the read fails. The
 sheet shows it as "Now: …" under the outcome.
@@ -897,8 +1111,25 @@ id, summary, asker, context, the asker's options and recommendation. `inbox.act`
 retry sends the words first written. The console posts `{ msgId, text, channel: "dashboard" }` to the agent-chat
 broker's `POST /api/answer` on loopback, with the 0600 `ui.token` re-read per call, and never follows a redirect.
 The broker arbitrates, so a question answered first elsewhere comes back `closed` and logs nothing. A refused
-token mode, a redirect, a 5xx or no answer is unreachable, and the tap may be retried. An approval or permission
-prompt never reaches this path: `inbox.list` gives it a terminal action.
+token mode, a redirect, a 5xx or no answer is unreachable, and the tap may be retried.
+
+An agent's permission prompt or endorsement is an `approve-chat` tap (`server/inbox-approve-chat.ts`). The factory
+folds both, and `needs-grant` / `ready-to-merge` notices too, into one `approve` kind without the row's meta, so
+`inbox.list` gives every agent-chat `approve` item `{ kind: "approve-chat", msgId }` and `inbox.prepare` re-reads the
+broker's own `GET /api/queue` row by msg id. Only an `approval_request` row (read-back: tool name, input preview,
+description; verdicts `allow` or `deny`) or an `endorse_request` row (read-back: the exact stored text and its
+recipient; verdict `endorse`) offers a tap. Any other row, or none, answers `no-action` with the reason that it is
+answered at its own session. The digest covers the row, so a text that changes between prepare and act refuses the
+confirm. `inbox.act` takes `verdict`, checked against the read-back's kind, and refuses any `text`. The record keeps
+the verdict and the read-back, and the console posts from them (`server/broker-verdict.ts`) to the broker's
+`POST /api/queue/:msgId/permission` or `/endorse` on loopback, with the 0600 `ui.token` re-read per call,
+`X-Owner-Channel: console`, and no redirect followed. An endorse sends the read-back's text and recipient byte for
+byte. A replay of a settled confirm answers from the outcome it settled and never reaches the broker. A prompt
+decided first elsewhere comes back `closed`. A refusal, including the 404 of a broker that has not deployed the
+verdict routes yet, names the terminal command: `agent-chat approve <id> allow|deny` or `agent-chat endorse <id>`.
+On the page the row's Approve opens the sheet, and the read-back sets its confirming taps in place of Confirm: Allow
+and Deny under a permission prompt's tool, input preview and description, or Endorse under the recipient and the
+stored text, shown in a whitespace-preserving block. Each sends `inbox.act` with only the `verdict` added.
 
 An `owner-op` tap (`server/inbox-op.ts`) takes its read-back from the factory's `owner-op.preview` on loopback,
 never from the deposit: GitHub's live head, title, base, behind and mergeable state, the Shepherd hold, and the
@@ -923,8 +1154,10 @@ replay of a released confirm is answered `already` from its outcome file, withou
 `/rpc/<command>` on loopback with a ten second timeout, and it can call only the reads in its
 `READS` table: `list`, `task.list`, `inventory`, `session.list`, `loops` (offline, so a page
 view never makes active-work call GitHub), `note.list`, `note.read`, `source.list`, `source.read`,
-`search`, `artifact.list`, `artifact.status`, `context.graph` and `deliverable.list`
-(active-work 0.23 on, read only for a task that names a deliverable). Each
+`search`, `artifact.list`, `artifact.status`, `context.graph`, `deliverable.list`
+(active-work 0.23 on, read only for a task that names a deliverable) and `loop.board`
+(active-work 0.25 on). Its writes, `loop.tier`, `task.done` and `task.edit` (status only), sit in a separate `WRITES` table and are
+called only by the owner-writes `work.loop-tier` and `work.task-done`. Each
 answer is parsed against the part of the shape the console uses. The browser never calls
 active-work, and no absolute file path is sent to it.
 
@@ -960,9 +1193,12 @@ Hash routes, because a page opened from disk has no server to answer a pushed pa
 | Route | Rail label | View | Built by |
 | --- | --- | --- | --- |
 | `#/` | Home | Upstream health, status counts, a read-only needs-you list and the last day's activity | TP-1061 |
+| `#/inbox`, `#/inbox/<item id>` | Inbox | Every pending owner decision; with an item id, that item scrolled into view and marked Linked (see "Linking to one item") | TP-4389 |
 | `#/initiatives` | Work | Initiative portfolio: cards by state, then record counts per initiative | TP-861 |
 | `#/initiatives/<slug>` | Work | One initiative: header, open loops, brief, and tabs for open tasks, sessions, notes and sources | TP-861 |
 | `#/tasks`, `#/tasks/<id>` | Tasks | Tasks grouped by derived stage, and task detail | TP-866a |
+| `#/loops` | Loops | Open loops in rows by advisory tier (Unsorted tray, S, A, B, C, Parked), each tier in tier-rank order. A card shows the loop's status, days since motion (stale from 7 days), owner emphasis, initiative, seat, task and PR chips, done-when and owner-gated blockers, and filters narrow by initiative and status. With owner writes allowed a card moves by drag (native HTML5 drag and drop, dropped ahead of the card it lands on) or by its Move to menu, the phone and keyboard path; the move shows at once, `work.loop-tier` saves it and the board is read again, and a refusal moves the card back and shows the reason. Otherwise every control is read-only and the page names the guard's reason. On a daemon without `loop.board` it says active-work ≥ 0.25 is needed | TP-4314 |
+| `#/tree`, `#/tree?layout=lanes` | Tree | The tech tree from the same `work.loops` read, read-only. Dependencies (the default) is a layered DAG with an edge from each prerequisite to the node it unlocks; Goal lanes puts each goal in its own band on the same columns. The toggle is held in `?layout=` so a link keeps it. A node shows its state (done, in progress, not started, or locked: not started with an unfinished dependency) and its closed-in-14-days count, with ⚠ for high churn and no done-when progress. Selecting a node lists its loops, each linking to `#/loops`. Lanes use react-ui's `laneLayout` once a release exports it, and a local layout over `layeredLayout` until then | TP-4315 |
 | `#/sessions`, `#/sessions/<id>` | Sessions | Sessions list, and one session with its conversation first | TP-862 |
 | `#/agents`, `#/agents/<name>` | Agents | Roster, spawn tree and message feed, and one agent | TP-864a, TP-865a |
 | `#/knowledge` | Notes | Browse tab: notes and sources in one table, filtered by `initiative`, `kind` and `since` in the query string. Search tab: hits by ref for `?tab=search&q=<q>`. The Graph tab is TP-1064 | TP-869 |
@@ -1030,7 +1266,7 @@ What holds a frame still:
 | --- | --- |
 | Data | `server/twin/answers.ts` answers the broker, sessions, Shepherd, inbox, reviews, theater and task reads by hand. Each `answer()` is typed by the command's own args and result from `ConsoleCommands`, so a fixture that drifts fails `pnpm typecheck`. Work and rounds reads are the real commands over `server/fixtures.ts` and `fixtures/rounds`, recorded in process. |
 | The clock | `Date` is frozen at 2031-03-05 12:00:30 UTC (`server/twin/clock.ts`) and `Math.random` is seeded; the server-side reads take the same clock. The second shot runs one second later, so a page that prints the clock fails. Ages to the minute do not move. |
-| Fonts | react-ui imports its web fonts from Google Fonts, which the twin refuses, so text is set in the system sans. Frames are stable on one machine; another machine's sans may differ. |
+| Fonts | react-ui ships Inter, Nunito Sans, Space Grotesk and JetBrains Mono, and the build inlines them, so the twin needs no network and refuses any request, a font one included. Text from a react-ui component that sets no font family (table cells, links, tabs, avatar initials) is still set in the system sans, so another machine's sans may differ there. |
 | Motion and media | Reduced motion, animations stopped at the shot, the caret hidden, and a video's native controls hidden (their loading spinner never stops). |
 | Locale and layout | UTC, `en-US`, device scale 1, dark colour scheme. Round fixtures are read from a copy with pinned mtimes. |
 

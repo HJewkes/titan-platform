@@ -15,6 +15,8 @@ import { OWNER_GATE_POLICY } from "./policy.js";
 import { DEPLOY_WANTED, readWanted, type WantedStore } from "./deploy-pacer.js";
 import { deployPacerPorts, deployUnitName, isFactoryRepo, redeploy, REDEPLOY_LOG, SYSTEMD_RUN, systemDeployer, type Deployer, type DeployerPorts } from "./redeploy.js";
 import { shepherdStoreRef } from "./store.js";
+import { partialFake } from "@titan-design/test-kit";
+import type { ChildProcess } from "node:child_process";
 
 const OWN_REPO = FACTORY_REPO!;
 const SHA = "b".repeat(40);
@@ -88,19 +90,19 @@ describe("sh-redeploy after main CI", () => {
   it("queues the merge sha for the deploy pacer instead of spawning a deployer", async () => {
     const fake = fakePorts();
     const store = memoryStore();
-    const w = world("success", systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", now: () => AT }, fake.ports, store));
+    const w = world("success", systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fake.ports, store));
     const runId = await mergeIn(w, OWN_REPO);
 
     await w.host.runtime.wait(runId);
 
     const mergeSha = w.fake.pr(1).mergeSha;
     expect(fake.calls).toEqual([]);
-    expect(redeploySteps(w, runId)).toMatchObject([{ data: { result: { spawned: false, queued: true, detail: `queued ${mergeSha}; deploys after 15 min with no newer merge, at most 90 min after the first` } } }]);
+    expect(redeploySteps(w, runId)).toMatchObject([{ data: { result: { spawned: false, queued: true, detail: `queued ${mergeSha}; deploys after 15 min with no newer merge, at most 45 min after the first` } } }]);
     expect(readWanted("/state", store)).toEqual({ sha: mergeSha, firstAt: AT.toISOString(), lastAt: AT.toISOString() });
   });
 
   it("records spawned false when the queue write fails, and still unfreezes and cleans up", async () => {
-    const w = world("success", systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node" }, fakePorts().ports, memoryStore(true)));
+    const w = world("success", systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fakePorts().ports, memoryStore(true)));
     const runId = await mergeIn(w, OWN_REPO);
 
     await w.host.runtime.wait(runId);
@@ -179,11 +181,11 @@ function fakePorts(failing?: "spawn" | "mkdir" | "openAppend" | "append", refuse
     spawn: (file, args, options) => {
       fail("spawn");
       if (file === refusedFile) throw new Error(`${file} refused`);
-      calls.push({ file, args, options: options as Record<string, unknown> });
+      calls.push({ file, args, options: { ...options } });
       const own: Record<string, ((value: unknown) => void)[]> = {};
       handlers.push(own);
       const on = (event: string, handler: (value: unknown) => void) => void (own[event] ??= []).push(handler);
-      return { pid: 776 + calls.length, unref: () => void effects.push("unref"), on: on as never };
+      return Object.assign(partialFake<Pick<ChildProcess, "pid" | "unref" | "on">>(), { pid: 776 + calls.length, unref: () => void effects.push("unref"), on });
     },
     mkdir: (dir) => (fail("mkdir"), void effects.push(`mkdir ${dir}`)),
     append: (path, text) => (fail("append"), effects.push(`append ${path}`), void lines.push(text)),
@@ -198,7 +200,7 @@ const stepIdsOf = (w: ReturnType<typeof world>, runId: string) => Object.values(
 
 describe("sh-redeploy when the deployer cannot start", () => {
   it.each(["spawn", "mkdir", "openAppend"] as const)("records spawned false when %s throws, and still unfreezes and cleans up", async (failing) => {
-    const deployer = spawnOnly(systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node" }, fakePorts(failing).ports));
+    const deployer = spawnOnly(systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fakePorts(failing).ports, memoryStore()));
     const w = world("success", deployer);
     const runId = await mergeIn(w, OWN_REPO);
 
@@ -270,7 +272,7 @@ describe("redeploy", () => {
   });
 });
 
-const deployerOn = (platform: NodeJS.Platform, ports: DeployerPorts, at = AT) => systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform, now: () => at }, ports);
+const deployerOn = (platform: NodeJS.Platform, ports: DeployerPorts, at = AT) => systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform, now: () => at }, ports, memoryStore());
 const setsidCall = { file: "/bin/node", args: DEPLOY_ARGS, options: { cwd: "/state", detached: true, stdio: ["ignore", 9, 9] } };
 
 describe("systemDeployer on darwin", () => {
@@ -300,7 +302,7 @@ describe("deployPacerPorts", () => {
   it("spawns through the same systemd-run unit and log as the per-merge deployer, in the deployer's state dir", () => {
     const fake = fakePorts();
 
-    const pacer = deployPacerPorts({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fake.ports);
+    const pacer = deployPacerPorts({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fake.ports, memoryStore());
     const started = pacer.spawn(SHA);
 
     expect(pacer.stateDir).toBe("/state");
@@ -309,20 +311,10 @@ describe("deployPacerPorts", () => {
     expect(fake.lines).toEqual([`${AT.toISOString()} service deploy --expect ${SHA}\n`]);
   });
 
-  it("spawns the deployer for origin/main, with no --expect, when the pacer re-asks after a rollback", () => {
-    const fake = fakePorts();
-
-    deployPacerPorts({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fake.ports).spawn(SHA, { main: true });
-
-    expect(fake.calls[0]?.args.slice(-3)).toEqual(["/factory/dist/bin.js", "service", "deploy"]);
-    expect(fake.calls[0]?.args).toContain(deployUnitName(SHA, AT));
-    expect(fake.lines).toEqual([`${AT.toISOString()} service deploy\n`]);
-  });
-
   it("queues into the file the pacer reads", async () => {
     const store = memoryStore();
 
-    await systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", now: () => AT }, fakePorts().ports, store).request?.(SHA);
+    await systemDeployer({ bin: "/factory/dist/bin.js", stateDir: "/state", node: "/bin/node", platform: "linux", now: () => AT }, fakePorts().ports, store).request?.(SHA);
 
     expect([...store.files.keys()]).toEqual([join("/state", DEPLOY_WANTED)]);
   });

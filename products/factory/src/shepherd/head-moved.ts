@@ -6,7 +6,10 @@ import { headRegressionObserver } from "../head-guard/head-regression.js";
 import { lastReadHead } from "./last-read-head.js";
 import { SHEPHERD_POLICY_TABLE } from "./policy.js";
 import type { Escalation } from "./route-table.js";
-import { SUPERSEDED, cancelUnlessSettled, gateHead } from "./stale-gates.js";
+import { SUPERSEDED, cancelUnlessSettled, gateHead, headGateAsks } from "./stale-gates.js";
+import { readPath } from "../narrow.js";
+import { isReleaseOwnerRow, regeneratedRelease } from "./release-gate-carry.js";
+import { z } from "zod";
 
 const MERGE_GUARD_TABLE = "shepherd-merge-guard";
 const ROUTE_TABLE = "shepherd-route";
@@ -59,9 +62,14 @@ export async function movedHead(services: ShepherdServices, runId: string, asked
   }
 }
 
-interface RecordedDecision {
-  result?: { outcome?: string; headSha?: string; reason?: string; rule?: { table?: string; rowId?: string } };
-}
+const RecordedDecision = z.looseObject({
+  outcome: z.string().optional(),
+  headSha: z.string().optional(),
+  reason: z.string().optional(),
+  rule: z.looseObject({ table: z.string().optional(), rowId: z.string().optional() }).optional(),
+});
+
+type RecordedDecision = z.infer<typeof RecordedDecision>;
 
 const DECISION_STEP = /^merge-policy(?::r(\d+))?:(\d+)$/;
 
@@ -76,18 +84,18 @@ function compareOrder([roundA, indexA]: [number, number], [roundB, indexB]: [num
 }
 
 /** The last merge decision the run recorded; a result that does not parse reads as none, so its gate stays. */
-function lastMergeDecision(run: WorkflowRun): RecordedDecision["result"] {
+function lastMergeDecision(run: WorkflowRun): RecordedDecision | undefined {
   const decisions = Object.values(run.stepResults).filter((result) => DECISION_STEP.test(result.stepId));
   const last = decisions.sort((a, b) => compareOrder(decisionOrder(a.stepId), decisionOrder(b.stepId))).at(-1);
   try {
-    return last ? (JSON.parse(last.output ?? "{}") as RecordedDecision).result : undefined;
+    return last ? RecordedDecision.safeParse(readPath(JSON.parse(last.output ?? "{}"), "result")).data : undefined;
   } catch {
     return undefined;
   }
 }
 
 /** The run's last decision when it gated the very head the prompt asks about and the prompt names its rule; any other last decision reads as none. A route gate at the same head, a conflict after the decision, names another rule. */
-function gatingDecision(run: WorkflowRun, prompt: string): RecordedDecision["result"] {
+function gatingDecision(run: WorkflowRun, prompt: string): RecordedDecision | undefined {
   const asked = gateHead(prompt);
   const decision = lastMergeDecision(run);
   const named = decision?.rule !== undefined && prompt.includes(`Policy ${decision.rule.table}/`);
@@ -126,6 +134,13 @@ function releaseGateHead(run: WorkflowRun, prompt: string): string | undefined {
   return decision?.rule?.table === RELEASE_TABLE ? decision.headSha : undefined;
 }
 
+/** A release gate under a row that waits only on the owner; a regenerated release head keeps it pending (TP-5591). */
+function releaseOwnerGate(host: FactoryHost, pending: PendingGate): boolean {
+  const run = approveMergeRun(host, pending);
+  const rule = run && gatingDecision(run, pending.gate.prompt)?.rule;
+  return rule?.table === RELEASE_TABLE && isReleaseOwnerRow(rule.rowId);
+}
+
 interface AuthorityGate {
   head: string;
   reason: string;
@@ -147,7 +162,7 @@ function routeGateHead(run: WorkflowRun, gate: PendingGate["gate"]): string | un
 }
 
 function schemaHead(schema: unknown): string | undefined {
-  const head = (schema as { properties?: { headSha?: { const?: unknown } } } | undefined)?.properties?.headSha?.const;
+  const head = readPath(schema, "properties", "headSha", "const");
   return typeof head === "string" ? head : undefined;
 }
 
@@ -181,25 +196,35 @@ function stuckBehindHead(host: FactoryHost, { runId, gate }: PendingGate): strin
 function supersedableHead(host: FactoryHost, pending: PendingGate): string | undefined {
   const { runId, gate } = pending;
   if (waitsForNewHead(pending)) return host.runtime.status(runId)?.workflowName === SHEPHERD_WORKFLOW ? gateHead(gate.prompt) : undefined;
+  if (pending.stepId === "sh-dead-end") return host.runtime.status(runId)?.workflowName === SHEPHERD_WORKFLOW ? headGateAsks(gate) : undefined;
   if (pending.stepId === "stuck-behind") return stuckBehindHead(host, pending);
   const run = approveMergeRun(host, pending);
   return run && (seatPolicyHead(run, gate.prompt) ?? guardGateHead(run, gate.prompt) ?? authorityGate(run, gate.prompt)?.head ?? routeGateHead(run, gate) ?? releaseGateHead(run, gate.prompt));
 }
 
+/** An owner-only release gate stays pending across a head changesets regenerated; the owner's answer then follows to that head. */
+async function keptRelease(services: ShepherdServices, runId: string, head: string): Promise<boolean> {
+  const registration = services.store.get().byRun(runId);
+  if (!registration || registration.pr === null) return false;
+  return regeneratedRelease(services.port, registration.repo, registration.pr, head, services.releaseAppLogin);
+}
+
 /**
- * Cancels each shepherd-pr seat-policy, merge-guard, authority MRG-AU, shepherd-release or route-table (failed-rounds, fix-first-runaway, no-progress, conflict) approve-merge gate, sh-sent-back, ci-failed, sh-visual-accept or stuck-behind gate, whose PR moved past the
- * head it asks about; the run then takes the new head. `dryRun` reports those gates and cancels none.
+ * Cancels each shepherd-pr seat-policy, merge-guard, authority MRG-AU, shepherd-release or route-table (failed-rounds, fix-first-runaway, no-progress, conflict) approve-merge gate, sh-sent-back, sh-dead-end, ci-failed, sh-visual-accept or stuck-behind gate, whose PR moved past the
+ * head it asks about; the run then takes the new head. An owner-only release gate whose new head is still release-only is kept.
+ * `dryRun` reports those gates and cancels none.
  */
 export async function supersedeMovedGates(host: FactoryHost, services: ShepherdServices, { dryRun = false } = {}): Promise<SupersededGate[]> {
   const superseded: SupersededGate[] = [];
   const asking = host.pendingGates().flatMap((pending) => {
     const asked = supersedableHead(host, pending);
-    return asked ? [{ ...pending, asked }] : [];
+    return asked ? [{ ...pending, asked, release: releaseOwnerGate(host, pending) }] : [];
   });
   const heads = await mapBounded(asking, RESYNC_CONCURRENCY, ({ runId, asked }) => movedHead(services, runId, asked), { timeoutMs: RESYNC_READ_TIMEOUT_MS, timer: services.readTimer });
-  for (const [index, { runId, gate, asked }] of asking.entries()) {
+  for (const [index, { runId, gate, asked, release }] of asking.entries()) {
     const head = readValue(heads[index]!);
     if (!head || host.gates.get(gate.id)?.status !== "pending") continue;
+    if (release && (await keptRelease(services, runId, head))) continue;
     if (!dryRun && !cancelUnlessSettled(host.gates, gate.id, `${SUPERSEDED}the pull request moved from head ${asked} to ${head}`)) continue;
     superseded.push({ runId, gateId: gate.id, from: asked, to: head, condition: "head-moved" });
   }

@@ -256,10 +256,49 @@ describe("login-link and token rotate", () => {
     expect(createLoginLink(lanConfig()) === createLoginLink(lanConfig())).toBe(false);
   });
 
-  it("falls back to the bound address when there is no LAN name, and refuses when there is neither", () => {
-    expect(new URL(createLoginLink({ ...lanConfig(), lanNames: [], lanHost: "192.0.2.1" })).origin).toBe("https://192.0.2.1:7500");
-    expect(new URL(createLoginLink({ ...lanConfig(), lanNames: [], lanHost: "2001:db8::a" })).origin).toBe("https://[2001:db8::a]:7500");
-    expect(() => createLoginLink({ ...lanConfig(), lanNames: [] })).toThrow(/TITAN_CONSOLE_LAN_NAMES/);
+  /** A certificate of its own, so the suite's pair for `lan-box` stays as it is. */
+  async function certFor(names: readonly string[]): Promise<ConsoleConfig["lanTls"]> {
+    const certDir = await mkdtemp(path.join(dir, "cert-"));
+    const own = writeSelfSignedCert(certDir, names);
+    return { certFile: own.certFile, keyFile: own.keyFile };
+  }
+
+  it("names the certificate's FQDN when the LAN names are the bare hostname defaults", async () => {
+    const lanTls = await certFor(["box.example.ts.net"]);
+
+    const url = new URL(createLoginLink({ ...lanConfig(), lanNames: ["box", "box.local"], lanTls }));
+
+    expect(url.origin).toBe("https://box.example.ts.net:7500");
+  });
+
+  it("names the first LAN name the certificate covers, skipping one it does not", async () => {
+    const lanTls = await certFor(["box.example.ts.net", "alt.example.ts.net"]);
+
+    const url = new URL(createLoginLink({ ...lanConfig(), lanNames: ["box", "alt.example.ts.net", "box.example.ts.net"], lanTls }));
+
+    expect(url.origin).toBe("https://alt.example.ts.net:7500");
+  });
+
+  it("finds the one certificate under the state dir's tls/ when TITAN_CONSOLE_TLS_CERT is unset", async () => {
+    const tlsDir = path.join(config.stateDir, "tls");
+    await mkdir(tlsDir, { recursive: true });
+    writeSelfSignedCert(tlsDir, ["box.example.ts.net"]);
+
+    const url = new URL(createLoginLink({ ...lanConfig(), lanNames: ["box"], lanTls: null }));
+
+    expect(url.origin).toBe("https://box.example.ts.net:7500");
+  });
+
+  it("refuses with no certificate to read, rather than print a name nothing covers", () => {
+    expect(() => createLoginLink({ ...lanConfig(), lanNames: ["box"], lanTls: null })).toThrow(/TITAN_CONSOLE_TLS_CERT/);
+  });
+
+  it("falls back to the bound address the certificate covers, and refuses when it covers none", async () => {
+    const lanTls = await certFor(["192.0.2.1", "2001:db8::a"]);
+
+    expect(new URL(createLoginLink({ ...lanConfig(), lanNames: [], lanHost: "192.0.2.1", lanTls })).origin).toBe("https://192.0.2.1:7500");
+    expect(new URL(createLoginLink({ ...lanConfig(), lanNames: [], lanHost: "2001:db8::a", lanTls })).origin).toBe("https://[2001:db8::a]:7500");
+    expect(() => createLoginLink({ ...lanConfig(), lanNames: ["box"], lanHost: "192.0.2.9", lanTls })).toThrow(/covers none of TITAN_CONSOLE_LAN_NAMES/);
   });
 
   it("refuses an ephemeral port, which no link could name", () => {
@@ -359,12 +398,25 @@ describe.skipIf(process.platform !== "linux")("the console in LAN mode (127.0.0.
     expect(shell.body).not.toContain("console shell");
   });
 
+  const PRIMER_ACTIVE_READS = 2;
+
   /** A fake titan-factory on loopback that records each Shepherd read the console makes of it. */
-  async function startFakeFactory(): Promise<{ hosts: string[] }> {
+  async function startFakeFactory(): Promise<{ hosts: string[]; primerRead: Promise<void> }> {
     const hosts: string[] = [];
+    let primerSeen = (): void => undefined;
+    const primerRead = new Promise<void>((resolve) => (primerSeen = resolve));
+    let activeReads = 0;
     const server = createServer((req, res) => {
-      hosts.push(req.headers.host ?? "");
-      req.resume().on("end", () => {
+      // The events relay dials /events on its own schedule; only the reads a request makes are under test.
+      if (req.url === "/events") return void res.writeHead(404).end();
+      let body = "";
+      req.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      req.on("end", () => {
+        // The keep-warm primer reads needs.list, the finished runs, the active runs (for the strips and the shown rows: the first two such reads) and each run's strip at serve start, on its own schedule too.
+        const isList = req.url === "/rpc/shepherd.list";
+        const primed = req.url !== "/rpc/shepherd.list" || body.includes('"finished"') || (body.includes('"active"') && activeReads++ < PRIMER_ACTIVE_READS);
+        if (isList && body.includes('"active"') && activeReads === PRIMER_ACTIVE_READS) primerSeen();
+        if (!primed) hosts.push(req.headers.host ?? "");
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, data: [SHEPHERD_ROW] }));
       });
@@ -374,12 +426,13 @@ describe.skipIf(process.platform !== "linux")("the console in LAN mode (127.0.0.
     if (address === null || typeof address === "string") throw new Error("fake factory bound no TCP port");
     config.factoryPort = address.port;
     onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
-    return { hosts };
+    return { hosts, primerRead };
   }
 
   it("answers 401 to an unauthenticated LAN /rpc/shepherd.list and /rpc/rounds.list, and never calls the factory", async () => {
     const factory = await startFakeFactory();
     await startLan();
+    await factory.primerRead;
 
     const shepherd = await rpc("shepherd.list");
     const rounds = await rpc("rounds.list");
@@ -391,6 +444,7 @@ describe.skipIf(process.platform !== "linux")("the console in LAN mode (127.0.0.
   it("serves a signed-in LAN /rpc/shepherd.list from the factory, which sees only a loopback Host", async () => {
     const factory = await startFakeFactory();
     const credential = await signIn(await startLan());
+    await factory.primerRead;
 
     const reply = await rpc("shepherd.list", credential);
 
@@ -667,6 +721,20 @@ describe.skipIf(process.platform !== "linux")("the console's LAN listener under 
 
     expect([own.status, foreign.status, portless.status]).toEqual([200, 403, 403]);
     expect([foreign.body, portless.body].some((body) => body.includes("console shell"))).toBe(false);
+  });
+
+  it("answers every listed name the certificate covers, and 403 to a covered name that is not listed", async () => {
+    const certDir = path.join(dir, "fqdn-cert");
+    await mkdir(certDir);
+    pair = writeSelfSignedCert(certDir, ["box.example.ts.net", NAME, "spare.example.ts.net"]);
+    await startLan(silentLogger, { lanNames: ["box.example.ts.net", NAME], lanTls: { certFile: pair.certFile, keyFile: pair.keyFile } });
+    const credential = await signIn();
+
+    const statuses = await Promise.all(
+      ["box.example.ts.net", NAME, "spare.example.ts.net"].map(async (host) => (await sendLan(port, "GET", "/", { host: `${host}:${port}`, accept: "text/html", ...credential })).status),
+    );
+
+    expect(statuses).toEqual([200, 200, 403]);
   });
 
   it("answers 401 to the old bearer after token rotate, and 200 to the new one", async () => {

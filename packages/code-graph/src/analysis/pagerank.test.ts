@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computePageRank } from "./pagerank.js";
+import { rowToEdge } from "../rows.js";
 import type { GraphEdge, GraphNode } from "../types.js";
 
 function file(id: string): GraphNode {
@@ -118,23 +119,52 @@ describe("computePageRank", () => {
     const nodes = ["a", "b", "c"].map(file);
     const edges: GraphEdge[] = [
       { srcId: "a", dstId: "b", kind: "imports" },
-      { srcId: "a", dstId: "c", kind: "imports" },
+      { srcId: "a", dstId: "c", kind: "references" },
     ];
+    // imports and references both default to weight 1, so b and c tie.
     const equal = computePageRank(nodes, edges);
-    // Up-weight the a→c edge — c should outrank b.
-    const skewed = computePageRank(nodes, edges, {
-      edgeWeights: { imports: 1.0 },
-    });
-    // (sanity) with equal weights, scores of b and c are equal.
     expect(scoreOf(equal.rows, "b")).toBeCloseTo(scoreOf(equal.rows, "c"), 6);
 
-    const skewedEdges: GraphEdge[] = [
-      { srcId: "a", dstId: "b", kind: "imports" },
-      { srcId: "a", dstId: "c", kind: "calls" },
-    ];
-    const calls = computePageRank(nodes, skewedEdges);
-    expect(scoreOf(calls.rows, "c")).toBeGreaterThan(scoreOf(calls.rows, "b"));
-    expect(skewed.iterations).toBeGreaterThan(0);
+    const skewed = computePageRank(nodes, edges, {
+      edgeWeights: { references: 3 },
+    });
+
+    expect(scoreOf(skewed.rows, "c")).toBeGreaterThan(scoreOf(skewed.rows, "b"));
+    expect(scoreOf(skewed.rows, "c")).toBeGreaterThan(scoreOf(equal.rows, "c"));
+    expect(scoreOf(skewed.rows, "b")).toBeLessThan(scoreOf(equal.rows, "b"));
+  });
+
+  it("ignores calls edges by default, matching the store's default edge read", () => {
+    const nodes = ["a", "b", "c"].map(file);
+    const withCall: GraphEdge[] = [imports("a", "b"), { srcId: "a", dstId: "c", kind: "calls" }];
+
+    const direct = computePageRank(nodes, withCall);
+    const structural = computePageRank(nodes, [imports("a", "b")]);
+
+    expect(scoreOf(direct.rows, "c")).toBeCloseTo(scoreOf(structural.rows, "c"), 9);
+    expect(scoreOf(direct.rows, "b")).toBeCloseTo(scoreOf(structural.rows, "b"), 9);
+  });
+
+  it("lets calls edges move PageRank only when a caller assigns them a weight", () => {
+    const nodes = ["a", "b", "c"].map(file);
+    const withCall: GraphEdge[] = [imports("a", "b"), { srcId: "a", dstId: "c", kind: "calls" }];
+
+    const opted = computePageRank(nodes, withCall, { edgeWeights: { calls: 1 } });
+
+    expect(scoreOf(opted.rows, "c")).toBeCloseTo(scoreOf(opted.rows, "b"), 9);
+    expect(scoreOf(opted.rows, "c")).toBeGreaterThan(
+      scoreOf(computePageRank(nodes, withCall).rows, "c"),
+    );
+  });
+
+  it("weighs a stored edge kind outside EdgeKind like an import", () => {
+    const nodes = ["a", "b", "c"].map(file);
+    const legacy = rowToEdge({ src_id: "a", dst_id: "c", kind: "uses", attrs: "{}" });
+
+    const { rows } = computePageRank(nodes, [imports("a", "b"), legacy]);
+
+    expect(scoreOf(rows, "c")).toBeCloseTo(scoreOf(rows, "b"), 6);
+    expect(scoreOf(rows, "c")).toBeGreaterThan(scoreOf(rows, "a"));
   });
 
   it("rows are sorted descending by score with ties broken by nodeId", () => {

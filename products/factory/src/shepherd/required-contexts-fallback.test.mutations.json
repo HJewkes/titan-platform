@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "any empty rules answer falls back, not only a plan-refused one",
+      "file": "products/factory/src/shepherd/status-checks.ts",
+      "find": "  if (checks.planRefused !== true || contexts.length === 0) return checks;",
+      "replace": "  if (checks.contexts.length > 0 || contexts.length === 0) return checks;",
+      "kills": [
+        "merge facts when the rules read succeeds keeps an empty answer empty, so authority still refuses to auto-merge on no required contexts"
+      ]
+    },
+    {
+      "name": "the plan-refused mark is ignored, so the fallback never fires",
+      "file": "products/factory/src/shepherd/status-checks.ts",
+      "find": "  if (checks.planRefused !== true || contexts.length === 0) return checks;",
+      "replace": "  if (checks.planRefused !== true || contexts.length >= 0) return checks;",
+      "kills": [
+        "merge facts when the rules read is refused by GitHub's plan requires the configured status contexts, allows on a green status and a reviewer MERGE, and notes the source"
+      ]
+    }
+  ]
+}

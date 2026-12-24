@@ -9,15 +9,8 @@ import { idempotentRunner, inlineRunner } from "./runners.js";
 import { WorkflowRuntime } from "./runtime.js";
 import type { WorkflowRuntimeOptions } from "./runtime-options.js";
 import { WorkflowRunStore, newRun, workflowMigration, workflowOwnershipMigration } from "./store.js";
-import {
-  StepFailedError,
-  StepOutputInvalidError,
-  type StepResult,
-  type StepRunInput,
-  type StepRunner,
-  type WorkflowEvent,
-  type WorkflowFn,
-} from "./types.js";
+import { type StepResult, type StepRunInput, type StepRunner, type WorkflowEvent, type WorkflowFn } from "./types.js";
+import { StepFailedError, StepOutputInvalidError } from "./step-errors.js";
 
 const OWNER: GateResolver = { class: "owner-terminal", id: "owner", channel: "test" };
 
@@ -100,10 +93,10 @@ describe("typed dispatch output", () => {
 
     const finished = await rt.wait(rt.start("review"));
 
-    const error = errors[0] as StepOutputInvalidError;
+    const error = errors[0];
     expect(run).toHaveBeenCalledTimes(1);
     expect(events.filter((event) => event.type === "step_retry")).toEqual([]);
-    expect(error).toBeInstanceOf(StepOutputInvalidError);
+    if (!(error instanceof StepOutputInvalidError)) throw new Error("the step did not fail as StepOutputInvalidError");
     expect(error).toBeInstanceOf(StepFailedError);
     expect(error).toMatchObject({ kind: "schema", retryable: false, usage: { costUsd: 0.2 } });
     expect(error.issues.join()).toMatch(/verdict/);

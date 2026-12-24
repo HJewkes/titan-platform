@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "plate-cues never runs the duration check",
+      "file": "products/explainer/src/plate-cues-cli.ts",
+      "find": "...(plate ? checkPlateDurations(cues, await plateDurations(plate, durationS), PLATE_TOLERANCE_S) : []),",
+      "replace": "",
+      "kills": [
+        "runPlateCuesCli exits 1 naming the beat when a --plate-beats plate is shorter than its beat, and 0 when it is long enough",
+        "runPlateCuesCli probes a --plate video and holds it to the video's end"
+      ]
+    },
+    {
+      "name": "plate-cues ignores the injected duration probe",
+      "file": "products/explainer/src/plate-cues-cli.ts",
+      "find": "const durationS = deps.durationS ?? ",
+      "replace": "const durationS = ",
+      "kills": [
+        "runPlateCuesCli probes a --plate video and holds it to the video's end"
+      ]
+    }
+  ]
+}

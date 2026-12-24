@@ -1,5 +1,6 @@
 import {
   discoverTranscripts,
+  transcriptFromPath,
   type DiscoveredTranscript,
   type TranscriptRoot,
 } from '@titan-design/session-read';
@@ -8,23 +9,23 @@ import {
   enrichTasks,
   indexTranscript,
   rollupSessions,
+  rollupYielding,
 } from '@titan-design/session-graph';
 import type { WorkspaceGraph } from './graph.js';
 import type { DrainedDirtySet } from './dirty-set.js';
-import { transcriptFromPath } from './transcript-path.js';
 import { taskResolver } from './tasks.js';
-import { refreshEpisodes, snapshotOffsets } from './episodes.js';
+import { snapshotOffsets } from './episodes.js';
 import { clearDocumentFrequency } from '../search/document-frequency.js';
-import { refreshWorkspace } from '../workspace-index/refresh.js';
-import { bytesAdvanced, lapTimer } from './pass-metrics.js';
+import { bytesAdvanced, dbBytes, lapTimer, rowsWrittenCounter } from './pass-metrics.js';
 import type { RefreshSummary } from './refresh.js';
+import type { RefreshSteps } from './refresh-steps.js';
 
 type IndexStatus = 'indexed' | 'unchanged' | 'rewound' | 'missing' | 'quarantined';
 
 /** An unknown root only re-checks rows modified this recently; older ones are settled. */
-export const UNKNOWN_ROOT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const UNKNOWN_ROOT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-export interface DeltaPassOptions {
+interface DeltaPassOptions {
   graph: WorkspaceGraph;
   transcripts: readonly DiscoveredTranscript[];
   yieldPoint: () => Promise<void>;
@@ -36,6 +37,7 @@ export interface DeltaPassOptions {
   skipWorkspace?: boolean;
   /** Called once scan and rollup have committed, before the episode step. */
   onIndexed?: () => void;
+  steps: RefreshSteps;
 }
 
 /**
@@ -117,31 +119,33 @@ async function scanTranscripts(
  * replay and the quarantine report.
  */
 export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSummary> {
-  const { graph, transcripts, yieldPoint } = options;
+  const { graph, transcripts, yieldPoint, steps } = options;
   const startedAt = new Date().toISOString();
   const started = Date.now();
   const offsetsBefore = snapshotOffsets(graph);
+  const rowsWritten = rowsWrittenCounter(graph.db);
   const lap = lapTimer();
   const phases: Record<string, number> = {};
   const tasksBefore = new Set(allTaskIds(graph));
   const { counts, touched, facts } = await scanTranscripts(graph, transcripts, yieldPoint);
   phases.scan = lap();
-  const turnsRolledUp = rollupSessions(graph, touched);
+  const turnsRolledUp = await rollupYielding(graph, touched, yieldPoint);
   const newTasks = allTaskIds(graph).filter((id) => !tasksBefore.has(id));
   const tasks = await enrichTasks(graph, taskResolver(options.taskRoot), newTasks);
   phases.rollup = lap();
   options.onIndexed?.();
-  const episodes = await refreshEpisodes(
+  const episodes = await steps.refreshEpisodes(
     graph,
     offsetsBefore,
     options.episodeLimit,
     yieldPoint,
     false,
+    steps.writeEpisodes,
   );
   phases.episodes = lap();
   const workspace =
     options.activeRootChanged && !options.skipWorkspace
-      ? await refreshWorkspace(graph, { activeRoot: options.activeRoot ?? options.taskRoot })
+      ? await steps.refreshWorkspace(graph, { activeRoot: options.activeRoot ?? options.taskRoot })
       : null;
   phases.workspace = lap();
   return {
@@ -152,6 +156,8 @@ export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSu
     scanned: transcripts.length,
     filesOpened: counts.indexed + counts.rewound + counts.quarantined,
     bytesRead: bytesAdvanced(offsetsBefore, snapshotOffsets(graph)),
+    rowsWritten: rowsWritten(),
+    dbBytes: dbBytes(graph.db),
     phases,
     ...counts,
     reconciledMissing: 0,
@@ -162,6 +168,7 @@ export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSu
     turnsRolledUp,
     tasksRequested: tasks.requested,
     tasksApplied: tasks.applied,
+    prsPolled: 0,
     workspace,
     preserved: NO_PRESERVED,
     errors: tasks.failed ? [`tasks: ${tasks.error ?? 'resolver failed'}`] : [],

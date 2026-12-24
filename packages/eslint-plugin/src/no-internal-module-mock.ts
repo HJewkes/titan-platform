@@ -1,5 +1,5 @@
-import type { Rule } from "eslint";
 import type { CallExpression, Node } from "estree";
+import type { TitanRule } from "./titan-rule.js";
 
 const DEFAULT_INTERNAL_PREFIXES = ["@titan-design/"];
 const TEST_APIS = new Set(["vi", "jest"]);
@@ -31,10 +31,17 @@ function isInternalSpecifier(specifier: string, internalPrefixes: readonly strin
   return /^[./#]/.test(specifier) || internalPrefixes.some((prefix) => specifier.startsWith(prefix));
 }
 
-export const noInternalModuleMock: Rule.RuleModule = {
+// The schema guarantees `internalPrefixes` is an array of strings when present.
+function configuredPrefixes(option: unknown): readonly string[] {
+  if (typeof option !== "object" || option === null || !("internalPrefixes" in option)) return DEFAULT_INTERNAL_PREFIXES;
+  const { internalPrefixes } = option;
+  return Array.isArray(internalPrefixes) ? internalPrefixes.filter((p) => typeof p === "string") : DEFAULT_INTERNAL_PREFIXES;
+}
+
+export const noInternalModuleMock: TitanRule = {
   meta: {
     type: "problem",
-    docs: { description: "Disallow mocking this repo's own modules; mock only external dependencies" },
+    docs: { description: "Disallow mocking this repo's own modules; mock only external dependencies", classes: ["test-checks-nothing"] },
     schema: [
       {
         type: "object",
@@ -48,8 +55,7 @@ export const noInternalModuleMock: Rule.RuleModule = {
     },
   },
   create(context) {
-    const options = (context.options[0] ?? {}) as { internalPrefixes?: string[] };
-    const internalPrefixes = options.internalPrefixes ?? DEFAULT_INTERNAL_PREFIXES;
+    const internalPrefixes = configuredPrefixes(context.options[0]);
     return {
       CallExpression(node) {
         const call = moduleMockCall(node);

@@ -101,10 +101,15 @@ describe("roundQueueItems", () => {
     expect(items.gaps).toEqual([]);
   });
 
-  it("reports a round only review-schema 0.3 reads as a gap, not as queue items", async () => {
+  it("asks a round only review-schema 0.3 reads, its Ship question pinned to the head it names, with no gap", async () => {
     const items = roundQueueItems([roundOf(await fixtureRounds(), "td920-packet-r1")]);
 
-    expect(items).toEqual({ open: [], answered: [], withdrawn: [], gaps: ["td920-packet-r1: needs review-schema 0.3 in owner-queue (TP-3232)"] });
+    expect(items.gaps).toEqual([]);
+    expect(items.open.map((item) => [item.id, item.kind])).toEqual([
+      ["round:td920-packet-r1/bundle", "review"],
+      ["round:td920-packet-r1/ship", "approve"],
+    ]);
+    expect(items.open[1]?.keys).toContain(`pr:acme/widgets#42@${"a1".repeat(20)}`);
   });
 
   it("lists a withdrawn round's questions as withdrawn, with their hidden picks kept hidden", async () => {
@@ -154,6 +159,36 @@ describe("roundQueueItems", () => {
   });
 });
 
+describe("roundQueueItems with the console's own round fields", () => {
+  const consoleFields = (round: QueueRound): QueueRound => {
+    const [question] = round.manifest.questions;
+    if (question?.kind !== "pick-one") throw new Error(`${round.id} opens with no pick-one question`);
+    const planApprovals = [{ questionId: question.id, approve: question.options[0] ?? "", task: "example/TP-1", repo: "example-org/example-repo", gate: "skill" as const, scope: { paths: [".claude/skills/example/SKILL.md"] } }];
+    return { ...round, manifest: { ...round.manifest, supersedes: ["older-r1"], planApprovals } };
+  };
+
+  it("asks an open round that supersedes others and binds plan approvals, with no gap", async () => {
+    const plain = roundOf(await fixtureRounds(), SHOWN);
+
+    const items = roundQueueItems([consoleFields(plain)]);
+
+    expect(items.gaps).toEqual([]);
+    expect(items.open.map((item) => item.id)).toEqual(roundQueueItems([plain]).open.map((item) => item.id));
+    expect(items.open).not.toEqual([]);
+  });
+
+  it("records a sent feedback sheet that supersedes others and binds plan approvals as answered, with no gap", async () => {
+    const plain = roundOf(await fixtureRounds(), "kiln-schedule-r1");
+    const sheet = consoleFields(plain);
+
+    const items = roundQueueItems([{ ...sheet, manifest: { ...sheet.manifest, kind: "feedback" } }]);
+
+    expect(items.gaps).toEqual([]);
+    expect(items.open).toEqual([]);
+    expect(items.answered.map((item) => item.id)).toEqual(["round:kiln-schedule-r1/unit-start"]);
+  });
+});
+
 describe("roundQueueItems reads review-schema 0.3 feedback (TP-3272)", () => {
   it("keeps a shown round answered through rounds.submit, so its question does not open again", async () => {
     const dir = path.join(root, "rounds");
@@ -177,17 +212,6 @@ describe("roundQueueItems reads review-schema 0.3 feedback (TP-3272)", () => {
 
     expect(roundOf(rounds, SHOWN).feedback).toBeNull();
     expect(gaps.join("\n")).toMatch(new RegExp(`^${SHOWN}: feedback\\.json: .*"foo"`, "m"));
-  });
-
-  it("reports feedback that does not project onto owner-queue's 0.1 shape as a gap, with no items and no throw", async () => {
-    const sent = roundOf(await fixtureRounds(submitShown), SHOWN);
-    if (sent.feedback === null) throw new Error("the submit wrote no feedback");
-    const answers = sent.feedback.answers.map((answer) => ({ ...answer, pairs: [{ pair: "line-1", choice: "A" as const }] }));
-    const drifted = { ...sent, feedback: { ...sent.feedback, answers } };
-
-    const items = roundQueueItems([drifted]);
-
-    expect(items).toEqual({ open: [], answered: [], withdrawn: [], gaps: [`${SHOWN}: its feedback needs review-schema 0.3 in owner-queue (TP-3232)`] });
   });
 });
 

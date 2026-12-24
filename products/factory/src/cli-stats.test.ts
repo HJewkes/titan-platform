@@ -5,11 +5,13 @@ import { SqliteGateStore } from "@titan-design/hitl/sqlite";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { WorkflowRunStore, type WorkflowRun } from "@titan-design/workflow";
 import { describe, expect, it } from "vitest";
+import { seatLogsDir } from "./cli-stats.js";
 import { runCli } from "./cli.js";
 import { OWNER_GATE_POLICY } from "./shepherd/policy.js";
 import { ShepherdStore } from "./shepherd/store.js";
 import { openFactoryHost } from "./host.js";
 import { factoryRoutes, factoryWorkflows } from "./workflows.js";
+import { z } from "zod";
 
 function capture(): { out: string[]; err: string[]; io: Parameters<typeof runCli>[1] } {
   const out: string[] = [];
@@ -185,7 +187,7 @@ describe("shepherd stats verb", () => {
     const report = JSON.parse(out.join(""));
     expect(Object.keys(report)).toEqual(["merges", "ownerFriction", "stageTimes", "redAfterMerge", "ownerOverrides", "trainShadow", "failures", "reviewCauses"]);
     expect(report.failures).toEqual([
-      { repo: "acme/widgets", week: "2026-W41", failures: 2, byClass: { "ci-timeout": 1, "gh-api-5xx": 0, "land-rules": 1, "update-branch": 0, other: 0 } },
+      { repo: "acme/widgets", week: "2026-W41", failures: 2, byClass: { "ci-timeout": 1, "gh-api-5xx": 0, "gh-rate-limit": 0, "land-rules": 1, "update-branch": 0, other: 0 } },
     ]);
     expect(human.out.join("")).toContain("failures by class:\nacme/widgets  2026-W41  failed 2  ci-timeout 1  land-rules 1\n");
   });
@@ -298,7 +300,7 @@ describe("shepherd stats verb", () => {
         const code = await runCli(["--db", ledgerWithOneMerge(dir), "shepherd", "stats", "--slo", "--json"], io);
 
         expect(code).toBe(0);
-        const results = JSON.parse(out.join("")).slo as { id: string; status: string }[];
+        const results = z.array(z.object({ id: z.string(), status: z.string() })).parse(JSON.parse(out.join("")).slo);
         expect(results.map((r) => r.id)).toContain("shepherd.flow.merge_verdict_to_merged");
         expect(results.filter((r) => r.status === "error")).toEqual([]);
       } finally {
@@ -340,5 +342,26 @@ describe("shepherd stats verb", () => {
     expect(code).toBe(2);
     expect(err.join("").trimEnd().split("\n")).toHaveLength(1);
     expect(err.join("")).toContain("cannot read the store");
+  });
+});
+
+describe("seatLogsDir", () => {
+  const home = join(tmpdir(), "synthetic-home");
+  const darwin = { home, platform: "darwin" as const };
+
+  it("reads active-work's macOS data directory when neither root variable is set", () => {
+    expect(seatLogsDir({}, darwin)).toBe(join(home, "Library", "Application Support", "active-work", "claude-channels", "sources", "autonomy", "logs"));
+  });
+
+  it("expands ~ in ACTIVE_ROOT", () => {
+    expect(seatLogsDir({ ACTIVE_ROOT: "~/aw" }, darwin)).toBe(join(home, "aw", "claude-channels", "sources", "autonomy", "logs"));
+  });
+
+  it("prefers AUTONOMY_ROOT", () => {
+    expect(seatLogsDir({ AUTONOMY_ROOT: "/srv/auto", ACTIVE_ROOT: "/x" }, darwin)).toBe(join("/srv/auto", "logs"));
+  });
+
+  it("uses the XDG data directory on linux", () => {
+    expect(seatLogsDir({}, { home, platform: "linux" })).toBe(join(home, ".local", "share", "active-work", "claude-channels", "sources", "autonomy", "logs"));
   });
 });

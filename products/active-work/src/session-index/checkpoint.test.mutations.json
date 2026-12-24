@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the loop connection keeps its autocheckpoint",
+      "file": "products/active-work/src/session-index/checkpoint.ts",
+      "find": "  db.pragma('wal_autocheckpoint = 0');\n",
+      "replace": "",
+      "kills": [
+        "index checkpoints run off the event loop the loop connection neither autocheckpoints nor syncs each commit"
+      ]
+    },
+    {
+      "name": "the loop connection still syncs each commit",
+      "file": "products/active-work/src/session-index/checkpoint.ts",
+      "find": "  db.pragma('synchronous = NORMAL');\n",
+      "replace": "",
+      "kills": [
+        "index checkpoints run off the event loop the loop connection neither autocheckpoints nor syncs each commit"
+      ]
+    },
+    {
+      "name": "the worker never checkpoints",
+      "file": "products/active-work/src/session-index/checkpoint.ts",
+      "find": "  db.pragma('wal_checkpoint(PASSIVE)');\n",
+      "replace": "",
+      "kills": [
+        "index checkpoints run off the event loop the loop keeps turning while a checkpoint is in flight in the worker"
+      ]
+    },
+    {
+      "name": "the message listener refs the worker after unref",
+      "file": "products/active-work/src/session-index/checkpoint.ts",
+      "find": "  if (onCheckpoint) worker.on('message', (phase: 'start' | 'end') => onCheckpoint(phase));\n  worker.unref();\n}",
+      "replace": "  worker.unref();\n  worker.on('message', () => {});\n}",
+      "kills": [
+        "index checkpoints run off the event loop an unstopped checkpointer does not keep the process alive"
+      ]
+    },
+    {
+      "name": "a failed worker leaves the connection without checkpoints",
+      "file": "products/active-work/src/session-index/checkpoint.ts",
+      "find": "    if (db.open) db.pragma(`wal_autocheckpoint = ${SQLITE_AUTOCHECKPOINT_PAGES}`);\n",
+      "replace": "",
+      "kills": [
+        "index checkpoints run off the event loop a worker that fails hands checkpointing back to the connection"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import type { Rule } from "eslint";
 import type * as ESTree from "estree";
+import type { TitanRule } from "./titan-rule.js";
 
 export const DEFAULT_MAX_LINES = 30;
 
@@ -25,7 +26,7 @@ export function functionName(node: FunctionNode): string {
 }
 
 // Blank lines are excluded so spacing a function out for readability never pushes it over the limit.
-export function countNonBlankLines(lines: readonly string[], start: number, end: number): number {
+function countNonBlankLines(lines: readonly string[], start: number, end: number): number {
   let count = 0;
   for (let line = start; line <= end; line++) {
     if (lines[line - 1]?.trim() !== "") count++;
@@ -33,10 +34,16 @@ export function countNonBlankLines(lines: readonly string[], start: number, end:
   return count;
 }
 
-export const maxFunctionLines: Rule.RuleModule = {
+// The schema guarantees `max` is an integer when present.
+function configuredMax(option: unknown): number {
+  if (typeof option !== "object" || option === null || !("max" in option)) return DEFAULT_MAX_LINES;
+  return typeof option.max === "number" ? option.max : DEFAULT_MAX_LINES;
+}
+
+export const maxFunctionLines: TitanRule = {
   meta: {
     type: "suggestion",
-    docs: { description: "Limit every function to a fixed number of non-blank lines" },
+    docs: { description: "Limit every function to a fixed number of non-blank lines", classes: ["complexity"] },
     schema: [
       {
         type: "object",
@@ -50,8 +57,7 @@ export const maxFunctionLines: Rule.RuleModule = {
     },
   },
   create(context) {
-    const options = (context.options[0] ?? {}) as { max?: number };
-    const max = options.max ?? DEFAULT_MAX_LINES;
+    const max = configuredMax(context.options[0]);
     const lines = context.sourceCode.lines;
     function check(node: FunctionNode): void {
       if (!node.loc) return;

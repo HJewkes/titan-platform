@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LockTimeoutError,
   acquire,
@@ -27,12 +27,31 @@ import {
 
 const MODULE = new URL("./dag-check-lock.mjs", import.meta.url).href;
 const roots = [];
-afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
+const children = [];
+// exitCode and signalCode stay null until the OS reaps this very child, so no pid the OS may have reused is ever probed.
+const isRunning = (child) => child.exitCode === null && child.signalCode === null;
+afterEach(async () => {
+  vi.restoreAllMocks();
+  roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
+  // Removing the gate dir tells a gated child to exit; a child still alive after the grace period is an orphan.
+  const spawned = children.splice(0);
+  const deadline = Date.now() + 5000;
+  while (spawned.some(isRunning) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  const orphans = spawned.filter(isRunning);
+  orphans.forEach((child) => child.kill("SIGKILL"));
+  expect(orphans.map((child) => child.pid)).toEqual([]);
+});
 
 function lockPath() {
   const root = mkdtempSync(join(tmpdir(), "dag-check-lock-"));
   roots.push(root);
   return join(root, "nested", "dag-check.lock");
+}
+
+/** The attempt's error message if it fails before any poll delay could run, else "still waiting". */
+function failsBeforeAPoll(attempt) {
+  const nextTurn = new Promise((resolve) => setImmediate(() => resolve("still waiting")));
+  return Promise.race([attempt.then(() => "acquired", (err) => err.message), nextTurn]);
 }
 
 function deadPid() {
@@ -215,7 +234,7 @@ describe("the dag-check hold log", () => {
     const lines = readFileSync(holdLogPath(lockDir), "utf8").trim().split("\n");
     expect(lines).toHaveLength(1);
     const line = JSON.parse(lines[0]);
-    expect(line).toMatchObject({ check: "dead:check", pid: process.pid, aheadAtJoin: 0, exit: 1 });
+    expect(line).toMatchObject({ check: "dead:check", pid: process.pid, owner: ownerKey(process.cwd()), aheadAtJoin: 0, exit: 1 });
     expect(line.joinedAt).toBeLessThanOrEqual(line.acquiredAt);
     expect(line.acquiredAt).toBeLessThanOrEqual(line.releasedAt);
   });
@@ -234,14 +253,12 @@ describe("the dag-check hold log", () => {
     const lockDir = lockPath();
     seedHolds(lockDir, [100, 120, 140]);
     seedTicketsAhead(lockDir, 5);
-    const started = Date.now();
 
-    const attempt = acquire({ lockDir, timeoutMs: EIGHT_MINUTES, pollMs: 10, log: () => {} });
+    const outcome = await failsBeforeAPoll(acquire({ lockDir, timeoutMs: EIGHT_MINUTES, pollMs: 10, log: () => {} }));
 
-    await expect(attempt).rejects.toThrow(
+    expect(outcome).toBe(
       "dag-check lock: 5 ahead, about 10 min at the median hold of 120 s; exit 75. CI's dag-check job runs dag:check and dead:check on the PR.",
     );
-    expect(Date.now() - started).toBeLessThan(1000);
     expect(readdirSync(`${lockDir}.queue`)).toHaveLength(5);
   }, 2000);
 
@@ -261,14 +278,12 @@ describe("the dag-check hold log", () => {
     const lockDir = lockPath();
     seedHolds(lockDir, [600, 600, 600]);
     tryAcquire(lockDir);
-    const started = Date.now();
 
-    const attempt = acquire({ lockDir, timeoutMs: EIGHT_MINUTES, pollMs: 10, log: () => {} });
+    const outcome = await failsBeforeAPoll(acquire({ lockDir, timeoutMs: EIGHT_MINUTES, pollMs: 10, log: () => {} }));
 
-    await expect(attempt).rejects.toThrow(
+    expect(outcome).toBe(
       "dag-check lock: the holder and 0 ahead, about 10 min at the median hold of 600 s; exit 75. CI's dag-check job runs dag:check and dead:check on the PR.",
     );
-    expect(Date.now() - started).toBeLessThan(1000);
   }, 2000);
 
   it("acquires behind a long median when no one holds the lock", async () => {
@@ -454,12 +469,17 @@ describe("parked tickets", () => {
   });
 });
 
+const GATE_DEADLINE_MS = 60 * 1000;
+
+/** A gated child must outlast its own acquire budget, or a slow run loses its gate after it won the slot. */
+const gateDeadlineMs = (timeoutMs) => Math.max(GATE_DEADLINE_MS, timeoutMs);
+
 describe("lock slots", () => {
   const quiet = { pollMs: 5, log: () => {} };
   const GIB = 1024 ** 3;
 
-  /** A process that takes a slot under DAG_CHECK_SLOTS, holds it for holdMs, releases, and exits 0, or 75 when it gives up. */
-  function spawnCheck(lockDir, { slots, holdMs, timeoutMs, gateDir = null }) {
+  /** A process that takes a slot under DAG_CHECK_SLOTS, holds it until gateDir/go exists, releases, and exits 0, or 75 when it gives up. */
+  function spawnCheck(lockDir, { slots, timeoutMs, gateDir }) {
     const script = `
       import { existsSync, writeFileSync } from "node:fs";
       import { join } from "node:path";
@@ -468,12 +488,13 @@ describe("lock slots", () => {
       try {
         const hold = await acquire({ lockDir: dir, slots: lockSlots(), timeoutMs: ${timeoutMs}, pollMs: 10, log: () => {} });
         const gateDir = ${JSON.stringify(gateDir)};
-        if (gateDir) {
-          // The hold lasts until the test opens the gate, so no wall-clock hold length can end it early under load.
-          writeFileSync(join(gateDir, "held-" + process.pid), String(hold.slot));
-          while (!existsSync(join(gateDir, "go"))) await new Promise((resolve) => setTimeout(resolve, 10));
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, ${holdMs}));
+        // The hold lasts until the test opens the gate, so no wall-clock hold length can end it early under load.
+        writeFileSync(join(gateDir, "held-" + process.pid), String(hold.slot));
+        // A failing test never opens the gate, so the wait ends when the gate dir is removed or after a bounded deadline.
+        const giveUpAt = Date.now() + ${gateDeadlineMs(timeoutMs)};
+        while (!existsSync(join(gateDir, "go"))) {
+          if (!existsSync(gateDir) || Date.now() > giveUpAt) process.exit(3);
+          await new Promise((resolve) => setTimeout(resolve, 10));
         }
         hold.exit = 0;
         release(dir, hold);
@@ -483,8 +504,14 @@ describe("lock slots", () => {
     `;
     const env = { ...process.env, DAG_CHECK_SLOTS: String(slots) };
     const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env, stdio: "ignore" });
+    children.push(child);
     return once(child, "exit").then(([code]) => code);
   }
+
+  it("keeps a gated child waiting at least as long as the acquire budget it was given", () => {
+    expect(gateDeadlineMs(5000)).toBe(GATE_DEADLINE_MS);
+    expect(gateDeadlineMs(120 * 1000)).toBe(120 * 1000);
+  });
 
   it("reads DAG_CHECK_SLOTS, else allows one slot per 8 GiB of RAM, from 1 up to 6", () => {
     expect(lockSlots({ DAG_CHECK_SLOTS: "3" }, 128 * GIB)).toBe(3);
@@ -493,6 +520,20 @@ describe("lock slots", () => {
     expect(lockSlots({}, 32 * GIB)).toBe(4);
     expect(lockSlots({}, 128 * GIB)).toBe(6);
   });
+
+  it("ends a gated check with exit 3 when its gate dir vanishes, leaving no live child", async () => {
+    const lockDir = lockPath();
+    const gateDir = join(lockDir, "..", "gate");
+    mkdirSync(gateDir, { recursive: true });
+
+    const exit = spawnCheck(lockDir, { slots: 1, timeoutMs: 5000, gateDir });
+    const deadline = Date.now() + 30000;
+    while (readdirSync(gateDir).length < 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+    rmSync(gateDir, { recursive: true, force: true });
+
+    expect(await exit).toBe(3);
+    expect(children.filter(isRunning)).toEqual([]);
+  }, 40000);
 
   it("lets as many checks hold at once as there are slots, each in its own slot, and queues the next", async () => {
     const lockDir = lockPath();
@@ -565,8 +606,14 @@ describe("lock slots", () => {
 
   it("still serializes on one slot, so the same six checks overrun the bound and some exit 75", async () => {
     const lockDir = lockPath();
+    const gateDir = join(lockDir, "..", "gate");
+    mkdirSync(gateDir, { recursive: true });
 
-    const codes = await Promise.all(Array.from({ length: 6 }, () => spawnCheck(lockDir, { slots: 1, holdMs: 800, timeoutMs: 3000 })));
+    // The first holder keeps its slot until a waiter has given up, so the overrun needs no wall-clock hold length.
+    const exits = Array.from({ length: 6 }, () => spawnCheck(lockDir, { slots: 1, timeoutMs: 300, gateDir }));
+    await Promise.race(exits);
+    writeFileSync(join(gateDir, "go"), "");
+    const codes = await Promise.all(exits);
 
     expect(codes).toContain(75);
   }, 15000);
@@ -662,6 +709,9 @@ describe("hold log", () => {
     const lockDir = lockPath();
     mkdirSync(join(lockDir, ".."), { recursive: true });
     mkdirSync(`${holdLogPath(lockDir)}.lock`);
+    // Each clock read moves 100 ms, so the two-second wait runs out in a few polls while the lock stays short of stale.
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => (now += 100));
 
     appendHold(lockDir, { check: "c", exit: 0, slot: 0, acquiredAt: 1 });
 

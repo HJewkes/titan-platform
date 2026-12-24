@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineCommand } from '../registry/index.js';
-import { runRefresh, withRefreshLock, type RefreshLockHolder } from '../session-index/refresh.js';
+import { withRefreshLock, type RefreshLockHolder } from '../session-index/refresh-lock.js';
+import { runRefresh } from '../session-index/refresh.js';
 
 /**
  * `active-work miner refresh` — bring the session-signal index up to date with
@@ -18,6 +19,7 @@ const ArgsSchema = z.object({
   limit: z.coerce.number().int().positive().optional(),
   verify_hashes: z.boolean().optional(),
   backfill_all: z.boolean().optional(),
+  reset_workspace_spans: z.boolean().optional(),
 });
 type Args = z.infer<typeof ArgsSchema>;
 
@@ -36,7 +38,9 @@ const WorkspaceSchema = z.object({
     source: z.number(),
   }),
   edges: z.object({ holds: z.number(), mentions: z.number(), sharesTag: z.number() }),
+  oversizedSources: z.number(),
   orphanRatio: z.number(),
+  legacySpansRetired: z.number(),
 });
 
 const ResultSchema = z.object({
@@ -58,6 +62,7 @@ const ResultSchema = z.object({
   turnsRolledUp: z.number(),
   tasksRequested: z.number(),
   tasksApplied: z.number(),
+  prsPolled: z.number(),
   workspace: WorkspaceSchema.nullable(),
   preserved: z.object({ restored: z.number(), merged: z.number(), skipped: z.number() }),
   errors: z.array(z.string()),
@@ -65,10 +70,13 @@ const ResultSchema = z.object({
 type Result = z.infer<typeof ResultSchema>;
 
 /** One stderr line naming who holds the lock, so a long wait is never anonymous (TP-791). */
-export function describeLockWait(holder: RefreshLockHolder | null): string {
-  if (!holder) return 'miner refresh: waiting for the refresh lock (holder unknown)\n';
+export function describeLockWait(
+  holder: RefreshLockHolder | null,
+  command = 'miner refresh',
+): string {
+  if (!holder) return `${command}: waiting for the refresh lock (holder unknown)\n`;
   const state = holder.stale ? ', stale: that pid is gone' : '';
-  return `miner refresh: waiting for the refresh lock held by pid ${holder.pid} since ${holder.startedAt} (${holder.command}${state})\n`;
+  return `${command}: waiting for the refresh lock held by pid ${holder.pid} since ${holder.startedAt} (${holder.command}${state})\n`;
 }
 
 export default defineCommand<Args, Result>({
@@ -95,6 +103,11 @@ export default defineCommand<Args, Result>({
         description:
           'Re-extract every stale audit facet and segment every stale session this pass instead of bounded batches.',
       },
+      reset_workspace_spans: {
+        long: '--reset-workspace-spans',
+        description:
+          'Empty the workspace span table and rebuild it from the files this pass, leaving transcripts alone.',
+      },
     },
   },
   async run(args) {
@@ -106,6 +119,7 @@ export default defineCommand<Args, Result>({
           verifyHashes: args.verify_hashes,
           facetLimit: args.backfill_all ? Infinity : undefined,
           episodeLimit: args.backfill_all ? Infinity : undefined,
+          resetWorkspaceSpans: args.reset_workspace_spans,
         }),
       { onWait: (holder) => process.stderr.write(describeLockWait(holder)) },
     );

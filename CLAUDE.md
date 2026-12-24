@@ -54,8 +54,26 @@ pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm dag:check && pnpm
 ```
 
 All six must be green. `dag:check` is self-hosted: it runs against this repo's own
-`@titan-design/code-graph`, built by `pnpm build`. `scripts/dag-check.sh` remains for one
-release as a fallback that needs `CODEWATCH_CLI` pointed at a built codewatch checkout.
+`@titan-design/code-graph`, built by `pnpm build`.
+
+Before each push, implementers run `pnpm verify:changed`: max-file-loc, changeset status, tsc for touched packages and related vitest tests, on files changed against origin/main.
+
+## Pre-push checks
+
+Run these before each push, after `pnpm build`. Full detail: `site/guides/contributing.md`.
+
+```
+pnpm verify:changed
+pnpm lint:types --only=<package dir>
+pnpm dag:check
+```
+
+- `pnpm lint:types` applies the type-aware rules in `eslint.typed.config.js`; `pnpm lint` does
+  not, so passing it is no proof. Pass `--only=<package dir>` for each package you touched.
+- `pnpm dag:check` seeds from the machine graph, takes about 30 s, and runs the dead-export
+  check on the graph it builds, so a new unused export fails it. Exit 75 means the dag-check
+  lock stayed busy: retry once. Use `pnpm dag:check`; bare `dead:check` is for `--update` and
+  `--db`. Bare `pnpm dead:check` indexes the whole tree cold and runs past 10 minutes locally.
 
 ## Rules that CI enforces
 
@@ -113,4 +131,6 @@ on already exists on npm.
 ## Gotchas
 
 - A fresh worktree needs `pnpm install --frozen-lockfile` and then `pnpm build` before vitest can import sibling packages, because packages resolve through their built `dist/` entries.
+- A vitest run has no operator state: `scripts/vitest-tmpdir.mjs` points HOME, AGENT_CHAT_HOME, ACTIVE_ROOT, CLAUDE_CONFIG_DIR, CODEX_HOME and the XDG config, data and state dirs at an empty home inside the run's temp dir, and unsets the `TITAN_*` path overrides. A test that needs a seeded home stubs the variable to its own fixture (`isolateAgentChatHome` for agent-chat); `TITAN_TEST_HOST_STATE=1` turns the isolation off for a whole run. Add any new state root to its lists.
+- `.agent-chat/generated` lists, one exact path per line, the ignored files this repo's own scripts regenerate (`site/guides/capabilities.md`, written by `docs:build`), so `agent-chat agent park` may delete them instead of refusing the tree; add a path there when a new script writes an ignored file into the tree.
 - On the docs site, an explicit `<br/>` in a mermaid node label clips the last line; write short labels, let them wrap, and view the rendered diagram before committing.

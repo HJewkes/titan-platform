@@ -1,5 +1,5 @@
-import { verifyCitation, type LineSource } from "@titan-design/evidence";
-import { parseResultLine, provedByMutants, RESULT_PREFIX, VERDICTS } from "@titan-design/fix-proof";
+import { citationHolds, citationsIn, type LineSource } from "@titan-design/evidence";
+import { needsTestsSeat, proofStanding, RESULT_PREFIX, VERDICTS } from "@titan-design/fix-proof";
 import type { AwaitVerdictResult } from "./accept-verdict.js";
 import { FINDINGS_SEPARATOR, MAX_FIX_FIRST_TEXT_CHARS, boundedFindings } from "./fix-first-findings.js";
 import { DEFAULT_SONNET_FOR } from "./plan.js";
@@ -20,7 +20,7 @@ export interface AggregateInput {
   /** File text at the head; advisory findings whose citations it cannot confirm are dropped. */
   source: LineSource;
   /**
-   * fix-proof's verdict word or its `fix-proof/v1` line, when one ran. `vacuous`, `no-tests`, `error`, `unproven`, a
+   * fix-proof's verdict word or its `fix-proof/v1` line, when one ran. `vacuous`, `no-tests`, `error`, `unproven`, `refused`, a
    * line naming another head, or anything unreadable makes the tests member blocking. A bare word never satisfies G10;
    * only a line pinned to the head can.
    */
@@ -41,9 +41,8 @@ interface Seat {
 }
 
 const SHAPE_ORDER: readonly ReviewShape[] = ["correctness", "adversary", "tests", "visual", "perf"];
-const BAD_FIX_PROOF = new Set<string>(["vacuous", "no-tests", "error", "unproven"]);
+const BAD_FIX_PROOF = new Set<string>(["vacuous", "no-tests", "error", "unproven", "refused"]);
 const KNOWN_FIX_PROOF = new Set<string>(VERDICTS);
-const CITATION = /(?<![\w./-])((?:[\w.-]+\/)*[\w-][\w.-]*\.[A-Za-z]\w*):(\d+)(?:-(\d+))?/g;
 const FINDING_START = /^\s*(?:[-*+]|\d+[.)])\s/;
 
 /** Results may come back from stored JSON, so a verdict counts only when it is exactly MERGE or FIX_FIRST at the head. */
@@ -64,18 +63,16 @@ function fixFirstsOf(results: readonly MemberResult[], head: string): Seat["fixF
   });
 }
 
-/** A vacuous line its mutants prove is the one Shepherd lets the review run on, so it must not block here either (tp#2145). */
-function badResultLine(line: string, head: string): boolean {
-  const parsed = parseResultLine(line);
-  return !parsed.ok || parsed.result.head !== head || (BAD_FIX_PROOF.has(parsed.result.verdict) && !provedByMutants(parsed.result));
-}
-
-/** A fix-proof this cannot read is treated as bad, so an unexpected form can only make the verdict stricter. */
-function badFixProof(input: AggregateInput): boolean {
+/**
+ * Whether the fix-proof makes the tests seat blocking at this head. A fix-proof this cannot read is treated as bad, so an unexpected
+ * form can only make the verdict stricter. A planner that schedules a tests member whenever this holds never meets the unplanned seat.
+ */
+export function fixProofNeedsTests(input: Pick<AggregateInput, "head" | "fixProof" | "fixProofWaivedAt">): boolean {
   if (input.fixProof === undefined || input.fixProofWaivedAt === input.head) return false;
   if (typeof input.fixProof !== "string") return true;
   const text = input.fixProof.trim();
-  if (text.startsWith(RESULT_PREFIX)) return badResultLine(text, input.head);
+  // The line is read as Shepherd reads it, so a vacuous line its mutants prove does not block here either (tp#2145).
+  if (text.startsWith(RESULT_PREFIX)) return needsTestsSeat(proofStanding({ kind: "result", line: text }, input.head));
   const word = text.toLowerCase();
   return word !== "" && (BAD_FIX_PROOF.has(word) || !KNOWN_FIX_PROOF.has(word));
 }
@@ -89,7 +86,7 @@ function unpinnedProof(input: AggregateInput): boolean {
 
 function seatOf(member: PanelMember, results: readonly MemberResult[], input: AggregateInput): Seat {
   const own = results.filter((r) => r.shape === member.shape);
-  const blocking = member.blocking || (member.shape === "tests" && badFixProof(input));
+  const blocking = member.blocking || (member.shape === "tests" && fixProofNeedsTests(input));
   return { member, blocking, status: statusOf(own, input.head), fixFirsts: fixFirstsOf(own, input.head) };
 }
 
@@ -104,7 +101,7 @@ const UNPLANNED_TESTS: Seat = {
 /** The blocking set comes from the plan plus evidence that arrived after planning, so fix-proof can only make the verdict stricter. */
 function seatsOf(plan: PanelPlan, results: readonly MemberResult[], input: AggregateInput): Seat[] {
   const seats = plan.members.map((m) => seatOf(m, results, input));
-  if (badFixProof(input) && !seats.some((s) => s.member.shape === "tests")) seats.push(UNPLANNED_TESTS);
+  if (fixProofNeedsTests(input) && !seats.some((s) => s.member.shape === "tests")) seats.push(UNPLANNED_TESTS);
   return seats.sort((a, b) => SHAPE_ORDER.indexOf(a.member.shape) - SHAPE_ORDER.indexOf(b.member.shape));
 }
 
@@ -136,15 +133,8 @@ function splitFindings(text: string): string[] {
 
 /** Verified when it cites at least one path:line and every citation exists at the head. */
 function verified(finding: string, source: LineSource): boolean {
-  const citations = [...finding.matchAll(CITATION)];
-  return (
-    citations.length > 0 &&
-    citations.every(([, path = "", start = "", end]) => {
-      // The reviewer quotes nothing, so a check that reaches the quote step has already confirmed the path and lines.
-      const check = verifyCitation(source, { path, lineStart: Number(start), lineEnd: Number(end ?? start), quote: "" });
-      return check.ok || check.reason === "quote-empty";
-    })
-  );
+  const citations = citationsIn(finding);
+  return citations.length > 0 && citations.every((range) => citationHolds(source, range));
 }
 
 function memberText(seat: Seat, source: LineSource): string {
@@ -155,7 +145,7 @@ function memberText(seat: Seat, source: LineSource): string {
 /** The bound keeps the newest text; when that cuts the first cited line, it leads the result so the fixer still has a location. */
 function boundMember(text: string, share: number): string {
   if (text.length <= share) return text;
-  const lead = text.split("\n").find((line) => new RegExp(CITATION.source).test(line))?.slice(0, Math.floor(share / 4));
+  const lead = text.split("\n").find((line) => citationsIn(line).length > 0)?.slice(0, Math.floor(share / 4));
   const tail = boundedFindings(text, share);
   if (lead === undefined || tail.includes(lead)) return tail;
   return `${lead}\n${boundedFindings(text, share - lead.length - 1)}`;

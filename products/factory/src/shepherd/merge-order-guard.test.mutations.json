@@ -23,8 +23,8 @@
     {
       "name": "a merged or closed reserving PR keeps blocking",
       "file": "products/factory/src/shepherd/merge-order-guard.ts",
-      "find": "return read === undefined || (read.state === \"open\" && !read.merged);",
-      "replace": "return true;",
+      "find": "if (read.state !== \"open\" || read.merged) return false;",
+      "replace": "",
       "kills": [
         "the merge-order guard stops holding once the reserving PR has merged or closed",
         "a merge step behind a merge-order reservation waits in the merge step and answers held, merging nothing, while an overlapping reservation is live"
@@ -37,6 +37,16 @@
       "replace": "if (read.unread !== undefined) return { paths: [] };",
       "kills": [
         "the merge-order guard holds a PR whose changed paths cannot be read until the reservation passes its TTL"
+      ]
+    },
+    {
+      "name": "the guard records no wait for status",
+      "file": "products/factory/src/shepherd/merge-order-guard.ts",
+      "find": "  waits.set(runId, wait);\n",
+      "replace": "",
+      "kills": [
+        "the merge-order guard records the wait it reads for status, and drops it once the PR may merge",
+        "the merge-order guard logs one order-wait event per wait, not one per poll, so the timeline shows what the merge waits on"
       ]
     }
   ]

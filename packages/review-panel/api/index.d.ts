@@ -1,4 +1,6 @@
 import { SourceTextLocator, VerdictBlockRefusal, CiPolicy, NormalizedSessionObservation } from '@titan-design/session-read';
+import { FixProofUnverified } from '@titan-design/fix-proof';
+export { FixProofUnverified } from '@titan-design/fix-proof';
 import { z } from 'zod';
 import { LineSource } from '@titan-design/evidence';
 
@@ -129,9 +131,12 @@ interface ReviewerAgent {
 /** How a caller starts a reviewer; a throw from `spawn` or `resume` that the caller does not classify as a broker outage is a refusal. */
 interface ReviewerDispatch {
     roster(): Promise<readonly ReviewerAgent[]>;
-    /** `target` names the repo whose checkout the reviewer starts in; `facts` pick the reviewer's profile. */
-    spawn(name: string, brief: string, target: ReviewTarget, facts?: ReviewerFacts): Promise<void>;
-    resume(name: string, brief: string): Promise<void>;
+    /**
+     * `target` names the repo whose checkout the reviewer starts in; `facts` pick the reviewer's profile. A dispatch that waits
+     * before starting the reviewer stops waiting, and starts nothing, once `signal` aborts.
+     */
+    spawn(name: string, brief: string, target: ReviewTarget, facts?: ReviewerFacts, signal?: AbortSignal): Promise<void>;
+    resume(name: string, brief: string, signal?: AbortSignal): Promise<void>;
 }
 /** The dispatched reviewer whose verdict a caller waits for. */
 interface AwaitVerdictInput extends ReviewTarget {
@@ -283,8 +288,31 @@ declare class UninstalledProfileError extends Error {
 /** The panel for one head: at most 3 members and 1 premium member beside any uncapped one. Spend is estimated, never capped. Pure. */
 declare function planPanel(cls: PrClass, policy: PanelPolicy, headroom: Headroom): PanelPlan;
 
-/** Why Shepherd could not verify this head's fix-proof; a head can force each of these, so none may pass on its own. */
-type FixProofUnverified = "error" | "untrusted" | "unread" | "no-repro-test-only";
+/** The line a reviewer writes above its verdict block to attest that a step's behaviour is unchanged at this closure. */
+declare const ATTESTS_HEADING = "Attests:";
+/** One row a PR claims in its attestations file: the step and the closure its behaviour is said not to change. */
+interface AttestClaim {
+    step: string;
+    closure: string;
+    /** The step's closure files this PR changed, so the reviewer knows what to read before attesting. */
+    changedFiles?: readonly string[];
+}
+/** The most closure files named per claim; the rest are counted. */
+declare const MAX_CLAIM_FILES = 30;
+/** The claims come from a file the PR's author wrote, so only a bounded, grammar-valid list reaches the prompt. */
+declare const MAX_ATTEST_CLAIMS = 8;
+/**
+ * The tokens of the last visible `Attests:` line above the Verdict line, one per step. A malformed token is dropped, not
+ * refused: it meets nothing, so the merge guard gates and no correction round is spent on it.
+ */
+declare function attestTokens(text: string): string[];
+/** Empty when no claim is valid; a MERGE without the line still counts for the code, it just attests nothing. */
+declare function attestRule(claims: readonly AttestClaim[]): string[];
+
+/** What a head proceeding to review on a NO_REPRO changes: tests alone, or no source at all (TP-4275). */
+type NoReproProceed = "test-only" | "non-source";
+/** The one reading of which unverified standings proceed to review on a NO_REPRO, and on what; every other reason, or none, is undefined. */
+declare function noReproProceedOf(why: FixProofUnverified | undefined): NoReproProceed | undefined;
 /** The commits a workflow-only diff's CI proof read: a required check failed at `mergeBase` and every one passed at `head`. */
 interface WorkflowCiProof {
     mergeBase: string;
@@ -344,6 +372,9 @@ interface ReviewScope {
 /** Any doubt means a full review: a scope that fails here, or has no open finding to check, leaves the brief unscoped. */
 declare function usableScope(scope: ReviewScope | undefined, openFindings: number): scope is ReviewScope;
 
+/** One shared vocabulary is what lets Shepherd count a class across PRs; reviewer free text gave a new phrasing almost every time. */
+declare const CHECK_CANDIDATES_RULE: string;
+
 type RepoSlug = string;
 /** The most of a reviewer's OWNER-BRIEF block that is read; a longer block is malformed rather than cut. */
 declare const MAX_OWNER_BRIEF_CHARS = 2000;
@@ -352,7 +383,7 @@ declare const OWNER_BRIEF_END = "END-OWNER-BRIEF";
 /** A scoped fix-round FIX_FIRST that broke the unchanged-line or no-repeat rule (TP-3735); Shepherd's scope check finds these, not the parser. */
 type ScopeRefusal = "scope_untagged" | "repeated_finding";
 /** Why a reviewer's final message was no verdict: the parser refused its block, the block named another repo, PR or head, or a MERGE's CI-policy line was off-format. */
-type MalformedRefusal = VerdictBlockRefusal | "wrong_target" | "ci_policy_malformed" | "probes_missing" | ScopeRefusal;
+type MalformedRefusal = VerdictBlockRefusal | "wrong_target" | "ci_policy_malformed" | "ci_policy_prose" | "probes_missing" | "authority_missing" | ScopeRefusal;
 /** The name a reviewer extracts into: `review-<pr>-<first 12 hex of the head sha>`. */
 declare function reviewCheckoutName(pr: number, head: string): string;
 declare const MAX_REVIEWER_QUESTIONS = 8;
@@ -372,9 +403,9 @@ interface ReviewerBriefInput extends WorkflowCiInput {
     fixFirsts?: number;
     /** True when this run's verdict will reach the owner; the brief then also asks for an OWNER-BRIEF block. */
     ownerBrief?: boolean;
-    /** The reviewer test rule for the host serve runs on; absent means `CI_REVIEWER_TEST_RULE`, and `ciChecks` replaces it. */
+    /** The reviewer test rule for the host serve runs on; absent means `CI_REVIEWER_TEST_RULE`. `ciChecks` replaces it unless it hides a required row, when the rule still applies (TP-3478). */
     testRule?: string;
-    /** The check-runs Shepherd read at this head; when set they replace `testRule`, so the reviewer judges CI from them and reads none itself. */
+    /** The check-runs Shepherd read at this head; when set they replace `testRule`, so the reviewer judges CI from them and reads none itself. When they hide a required row, `testRule` still applies and the reviewer reads CI itself (TP-3478). */
     ciChecks?: readonly CiCheckRow[];
     /** The raw `fix-proof/v1` result line; it is parsed and checked against the head, and only counts and the verdict reach the prompt. */
     fixProof?: string;
@@ -392,6 +423,8 @@ interface ReviewerBriefInput extends WorkflowCiInput {
     ownerPicks?: readonly OwnerPick[];
     /** The absolute checkout git runs against with `-C`; set when the reviewer starts in its run dir rather than in the checkout. */
     sourceCheckout?: string;
+    /** The attestation rows this PR adds; read from a file its author wrote, so only grammar-valid ones reach the prompt. */
+    attestClaims?: readonly AttestClaim[];
 }
 /** One recorded owner answer: the question it settles and the choice the owner made. */
 interface OwnerPick {
@@ -424,6 +457,65 @@ interface CorrectionPromptInput {
 /** Built only from code-chosen strings, since it travels in argv; the verdict line is a placeholder, so it never parses as a verdict. */
 declare function correctionPrompt(input: CorrectionPromptInput): string;
 
+/** The line an adversary verdict must carry above its block; a verdict without it is malformed. */
+declare const PROBES_HEADING = "Probes:";
+/** The labelled line an adversary verdict carries above its block: whether the change widens what any agent, account or path may do. */
+declare const AUTHORITY_HEADING = "Authority:";
+/** The closed value set of the Authority line; the same three values the Shepherd risk tier reads. */
+type AuthorityLine = "unchanged" | "tightened" | "widened";
+/** Why a hold asked for an adversary, as the host knows it; every field is text other agents wrote, so it is rendered as data. */
+interface AdversaryHoldContext {
+    holdReason?: string;
+    matchedFiles?: readonly string[];
+    doneWhen?: string;
+    lastReport?: string;
+}
+/** A line starting `Probes:` above the verdict block. */
+declare function hasProbesLine(text: string): boolean;
+/**
+ * Every raw line, fenced or not, that carries the Authority label is a reading, as every CI-policy labelled line is, so a
+ * hidden or decorated `widened` still counts. Several readings read the strictest. No labelled line reads undefined.
+ */
+declare function authorityLine(text: string): AuthorityLine | "malformed" | undefined;
+
+declare const CHECK_CANDIDATES_HEADING = "Check-candidates:";
+declare const MAX_CHECK_CANDIDATES = 5;
+declare const MAX_CHECK_SKETCH_CHARS = 160;
+/** The audit's routes without `none`: a reviewer writes no line for a one-off rather than a line routed nowhere. */
+declare const CHECK_ROUTES: readonly ["lint", "type", "structure", "test", "analysis", "design", "prompt", "docs"];
+type CheckRoute = (typeof CHECK_ROUTES)[number];
+/** A standard class's default route; `none` marks the classes that never become a check. */
+type CheckClassRoute = CheckRoute | "none";
+/** The review audit's fixed vocabulary of 45 class keys, so the same class counts as one across PRs whatever the reviewer's wording. */
+declare const CHECK_CLASSES: readonly {
+    readonly key: string;
+    readonly route: CheckClassRoute;
+}[];
+/** One finding a reviewer thinks a check could have caught; it never decides the verdict. */
+interface CheckCandidate {
+    /** A standard key, or `other:<slug>` for a key the reviewer coined. */
+    classKey: string;
+    route: CheckRoute;
+    sketch: string;
+}
+declare const CHECK_CANDIDATES_WARNINGS: readonly ["multiple_blocks", "bad_item", "bad_route", "too_many", "too_long"];
+/** Why a Check-candidates block was dropped whole; a closed set, so no reviewer text travels with it. */
+type CheckCandidatesWarning = (typeof CHECK_CANDIDATES_WARNINGS)[number];
+interface ParsedCheckCandidates {
+    items: CheckCandidate[];
+    warning?: CheckCandidatesWarning;
+}
+/**
+ * The one `Check-candidates:` block anywhere in a reviewer's visible text, before or after the verdict lines. Any fault drops
+ * the whole block with one named warning rather than recording part of it, and nothing here can change the verdict.
+ */
+declare function parseCheckCandidates(text: string): ParsedCheckCandidates;
+/** The fields an accepted verdict carries: both absent when the reviewer named no candidate and wrote nothing malformed. */
+declare function checkCandidatesFields(text: string): {
+    checkCandidates?: CheckCandidate[];
+    checkCandidatesWarning?: CheckCandidatesWarning;
+};
+
 declare const FOLLOW_UPS_HEADING = "Follow-ups:";
 declare const MAX_FOLLOW_UPS = 5;
 declare const MAX_FOLLOW_UP_TITLE_CHARS = 120;
@@ -435,9 +527,9 @@ declare const FollowUpSchema: z.ZodObject<{
     title: z.ZodString;
     doneWhen: z.ZodString;
     severity: z.ZodEnum<{
+        high: "high";
         low: "low";
         medium: "medium";
-        high: "high";
     }>;
 }, z.core.$strict>;
 type FollowUp = z.infer<typeof FollowUpSchema>;
@@ -466,8 +558,8 @@ declare const OwnerBriefSchema: z.ZodObject<{
     pros: z.ZodArray<z.ZodString>;
     cons: z.ZodArray<z.ZodString>;
     doorType: z.ZodEnum<{
-        "two-way": "two-way";
         "one-way": "one-way";
+        "two-way": "two-way";
     }>;
 }, z.core.$strict>;
 type OwnerBrief = z.infer<typeof OwnerBriefSchema>;
@@ -503,13 +595,23 @@ interface AcceptedVerdict {
     followUps?: FollowUp[];
     /** Why the reviewer's Follow-ups block was dropped whole; the verdict still counts. */
     followUpsWarning?: FollowUpsWarning;
+    /** Findings the reviewer thinks a check could have caught, on MERGE and FIX_FIRST alike; never read by the verdict. */
+    checkCandidates?: CheckCandidate[];
+    /** Why the reviewer's Check-candidates block was dropped whole; the verdict still counts. */
+    checkCandidatesWarning?: CheckCandidatesWarning;
     /** The profile the accepted message's author was spawned with; absent when neither the dispatch nor the roster says. */
     reviewerProfile?: string;
 }
-/** Only a FIX_FIRST keeps the reviewer's words, because the implementer has to read them; only a MERGE carries the CI-policy line, and only an unchanged or weakened one. */
+/**
+ * Only a FIX_FIRST keeps the reviewer's words, because the implementer has to read them; only a MERGE carries the CI-policy
+ * line, and only an unchanged or weakened one. Only a MERGE carries `attests`, the `<step>@<closure12>` tokens its Attests
+ * line names, and only when one parses.
+ */
 type AwaitVerdictResult = (AcceptedVerdict & {
     verdict: "MERGE";
     ciPolicy?: CiPolicy;
+    attests?: string[];
+    authority?: AuthorityLine;
 }) | (AcceptedVerdict & {
     verdict: "FIX_FIRST";
     text: string;
@@ -535,8 +637,9 @@ declare const isUsageLimit: (result: {
  * A final message that passes those checks but whose block is refused, or names another repo, PR or head, is `none` with a
  * `malformed` record; silence, a foreign or earlier message, `WAIT` and the client's own usage-limit notice (which no correction can answer) carry none. A MERGE or FIX_FIRST from a session that
  * made no investigative call is `none` with the depth-floor reason; a message the reader did not count is judged as before.
- * A MERGE whose CI-policy line reads malformed is refused for one correction; a weakened reading wins over malformed in the
- * parser, so a weakening is never corrected away. An adversary verdict with no `Probes:` line is refused for one correction too.
+ * A MERGE whose CI-policy line reads malformed is refused for one correction, unless the only other labelled lines are
+ * harmless prose (see `mergeCiPolicy`); a weakened reading wins over malformed in the parser, so a weakening is never
+ * corrected away. An adversary verdict with no `Probes:` line is refused for one correction too, and so is an adversary MERGE whose `authorityLine` reading is absent or malformed.
  */
 declare function acceptVerdict(input: AwaitVerdictInput, messages: readonly ReviewerMessage[]): AwaitVerdictResult;
 
@@ -615,7 +718,7 @@ interface AggregateInput {
     /** File text at the head; advisory findings whose citations it cannot confirm are dropped. */
     source: LineSource;
     /**
-     * fix-proof's verdict word or its `fix-proof/v1` line, when one ran. `vacuous`, `no-tests`, `error`, `unproven`, a
+     * fix-proof's verdict word or its `fix-proof/v1` line, when one ran. `vacuous`, `no-tests`, `error`, `unproven`, `refused`, a
      * line naming another head, or anything unreadable makes the tests member blocking. A bare word never satisfies G10;
      * only a line pinned to the head can.
      */
@@ -625,20 +728,13 @@ interface AggregateInput {
     /** The opus profiles, as `planPanel`'s policy lists them; satisfiesG10 needs the correctness member at one. */
     sonnetFor?: Record<string, string>;
 }
+/**
+ * Whether the fix-proof makes the tests seat blocking at this head. A fix-proof this cannot read is treated as bad, so an unexpected
+ * form can only make the verdict stricter. A planner that schedules a tests member whenever this holds never meets the unplanned seat.
+ */
+declare function fixProofNeedsTests(input: Pick<AggregateInput, "head" | "fixProof" | "fixProofWaivedAt">): boolean;
 /** The panel verdict for one head from its members' results. Every path it cannot classify ends short of MERGE. Pure. */
 declare function aggregate(plan: PanelPlan, results: readonly MemberResult[], input: AggregateInput): PanelVerdict;
-
-/** The line an adversary verdict must carry above its block; a verdict without it is malformed. */
-declare const PROBES_HEADING = "Probes:";
-/** Why a hold asked for an adversary, as the host knows it; every field is text other agents wrote, so it is rendered as data. */
-interface AdversaryHoldContext {
-    holdReason?: string;
-    matchedFiles?: readonly string[];
-    doneWhen?: string;
-    lastReport?: string;
-}
-/** A line starting `Probes:` above the verdict block. */
-declare function hasProbesLine(text: string): boolean;
 
 /** The shapes that carry an overlay; correctness is the base brief itself. */
 type OverlayShape = Exclude<ReviewShape, "correctness">;
@@ -661,7 +757,8 @@ interface ShapeBriefInput extends ReviewerBriefInput {
 }
 /**
  * The overlay comes first so the base brief's verdict template stays the end of the prompt. A member always reads the full
- * diff, since the adversary's second sign-off must not narrow to a fix round's diff (TP-3735), so `scope` is dropped.
+ * diff, since the adversary's second sign-off must not narrow to a fix round's diff (TP-3735), so `scope` never reaches the
+ * base brief; the adversary reads it only as a focus section.
  */
 declare function shapeBrief(shape: OverlayShape, input: ShapeBriefInput): string;
 
@@ -704,4 +801,4 @@ declare function memberName(target: ReviewTarget, shape: ReviewShape, attempt?: 
  */
 declare function reviewPullRequest(request: ReviewRequest, ports: ReviewPorts, opts?: ReviewOptions): Promise<PanelVerdict>;
 
-export { type AcceptedVerdict, type AdversaryHoldContext, type AggregateInput, type AwaitVerdictInput, type AwaitVerdictResult, BLOCK_LINE, CI_POLICY_RULE, CI_REVIEWER_TEST_RULE, CI_UNREAD_LINE, CLASS_TAG, CONVERGENCE_HEADING, type ChangedFile, type CiCheckRow, type ClassRoles, type ClassRules, DEFAULT_CLASS_ROLES, DEFAULT_CLASS_RULES, DEFAULT_MEMBER_POINTS, DEFAULT_PANEL_POLICY, DEFAULT_PANEL_TABLE, DEFAULT_SHAPE_ROLES, DEFAULT_SONNET_FOR, DEFECT_CLASS_HEADING, DEPTH_FLOOR_REASON, EARLIER_FINDINGS_END, EARLIER_FINDINGS_HEADING, EARLIER_FINDINGS_START, type EarlierFinding, FINDINGS_SEPARATOR, FIX_FIRST_TRUNCATED, FOLLOW_UPS_HEADING, FOLLOW_UPS_RULE, FOLLOW_UPS_WARNINGS, FOLLOW_UP_SEVERITIES, type FixProofUnverified, type FollowUp, FollowUpSchema, type FollowUpsWarning, type Headroom, IMPORTANT_TAG, INVESTIGATIVE_CALLS, MALFORMED_REFUSALS, MAX_CI_CHECK_ROWS, MAX_CORRECTION_PROMPT_CHARS, MAX_FIX_FIRST_TEXT_CHARS, MAX_FOLLOW_UPS, MAX_FOLLOW_UP_DONE_WHEN_CHARS, MAX_FOLLOW_UP_TITLE_CHARS, MAX_OWNER_BRIEF_CHARS, MAX_OWNER_PICKS, MAX_REVIEWER_QUESTIONS, MAX_SCOPE_PATHS, type Malformed, type MalformedRefusal, MalformedSchema, type MemberResult, OVERLAY_SHAPES, OWNER_BRIEF_END, OWNER_BRIEF_START, OWNER_PICK_CONTRADICTED, type OverlayShape, type OwnerBrief, OwnerBriefSchema, type OwnerPick, PROBES_HEADING, type PanelFinding, type PanelMember, type PanelOutcome, type PanelPlan, type PanelPolicy, type PanelVerdict, type ParsedFollowUps, type PrClass, type PrFacts, type PrTouch, type Presence, REFUSAL_SENTENCES, type ReviewClass, type ReviewClock, type ReviewOptions, type ReviewPorts, type ReviewRequest, type ReviewScope, type ReviewShape, type ReviewTarget, type ReviewerAgent, type ReviewerBriefInput, type ReviewerDispatch, type ReviewerFacts, type ReviewerMessage, type ReviewerReader, SECURITY_SLICE_LINES, SHAPE_BRIEFS, SPAWN_REFUSED_REASON, type ScopeHunk, type ScopeRefusal, type ShapeBrief, type ShapeBriefInput, type ShapeRule, type SliceFlag, type SliceInput, USAGE_LIMIT_REASON, UninstalledProfileError, type WorkflowCiInput, type WorkflowCiProof, acceptVerdict, aggregate, boundedFindings, changedLineCount, ciUnreadOnly, classifyPr, contradictedPicks, correctionPrompt, findingsText, fixFirstFindings, followUpsFields, hasProbesLine, isInvestigativeCall, isUsageLimit, memberName, namesPr, namesTarget, parseFollowUps, parseOwnerBrief, pathTouches, planPanel, readMalformed, reviewCheckoutName, reviewPullRequest, reviewerBrief, securitySliceFlag, shapeBrief, touchesDependency, usableScope, validOwnerPicks };
+export { ATTESTS_HEADING, AUTHORITY_HEADING, type AcceptedVerdict, type AdversaryHoldContext, type AggregateInput, type AttestClaim, type AuthorityLine, type AwaitVerdictInput, type AwaitVerdictResult, BLOCK_LINE, CHECK_CANDIDATES_HEADING, CHECK_CANDIDATES_RULE, CHECK_CANDIDATES_WARNINGS, CHECK_CLASSES, CHECK_ROUTES, CI_POLICY_RULE, CI_REVIEWER_TEST_RULE, CI_UNREAD_LINE, CLASS_TAG, CONVERGENCE_HEADING, type ChangedFile, type CheckCandidate, type CheckCandidatesWarning, type CheckClassRoute, type CheckRoute, type CiCheckRow, type ClassRoles, type ClassRules, DEFAULT_CLASS_ROLES, DEFAULT_CLASS_RULES, DEFAULT_MEMBER_POINTS, DEFAULT_PANEL_POLICY, DEFAULT_PANEL_TABLE, DEFAULT_SHAPE_ROLES, DEFAULT_SONNET_FOR, DEFECT_CLASS_HEADING, DEPTH_FLOOR_REASON, EARLIER_FINDINGS_END, EARLIER_FINDINGS_HEADING, EARLIER_FINDINGS_START, type EarlierFinding, FINDINGS_SEPARATOR, FIX_FIRST_TRUNCATED, FOLLOW_UPS_HEADING, FOLLOW_UPS_RULE, FOLLOW_UPS_WARNINGS, FOLLOW_UP_SEVERITIES, type FollowUp, FollowUpSchema, type FollowUpsWarning, type Headroom, IMPORTANT_TAG, INVESTIGATIVE_CALLS, MALFORMED_REFUSALS, MAX_ATTEST_CLAIMS, MAX_CHECK_CANDIDATES, MAX_CHECK_SKETCH_CHARS, MAX_CI_CHECK_ROWS, MAX_CLAIM_FILES, MAX_CORRECTION_PROMPT_CHARS, MAX_FIX_FIRST_TEXT_CHARS, MAX_FOLLOW_UPS, MAX_FOLLOW_UP_DONE_WHEN_CHARS, MAX_FOLLOW_UP_TITLE_CHARS, MAX_OWNER_BRIEF_CHARS, MAX_OWNER_PICKS, MAX_REVIEWER_QUESTIONS, MAX_SCOPE_PATHS, type Malformed, type MalformedRefusal, MalformedSchema, type MemberResult, type NoReproProceed, OVERLAY_SHAPES, OWNER_BRIEF_END, OWNER_BRIEF_START, OWNER_PICK_CONTRADICTED, type OverlayShape, type OwnerBrief, OwnerBriefSchema, type OwnerPick, PROBES_HEADING, type PanelFinding, type PanelMember, type PanelOutcome, type PanelPlan, type PanelPolicy, type PanelVerdict, type ParsedCheckCandidates, type ParsedFollowUps, type PrClass, type PrFacts, type PrTouch, type Presence, REFUSAL_SENTENCES, type ReviewClass, type ReviewClock, type ReviewOptions, type ReviewPorts, type ReviewRequest, type ReviewScope, type ReviewShape, type ReviewTarget, type ReviewerAgent, type ReviewerBriefInput, type ReviewerDispatch, type ReviewerFacts, type ReviewerMessage, type ReviewerReader, SECURITY_SLICE_LINES, SHAPE_BRIEFS, SPAWN_REFUSED_REASON, type ScopeHunk, type ScopeRefusal, type ShapeBrief, type ShapeBriefInput, type ShapeRule, type SliceFlag, type SliceInput, USAGE_LIMIT_REASON, UninstalledProfileError, type WorkflowCiInput, type WorkflowCiProof, acceptVerdict, aggregate, attestRule, attestTokens, authorityLine, boundedFindings, changedLineCount, checkCandidatesFields, ciUnreadOnly, classifyPr, contradictedPicks, correctionPrompt, findingsText, fixFirstFindings, fixProofNeedsTests, followUpsFields, hasProbesLine, isInvestigativeCall, isUsageLimit, memberName, namesPr, namesTarget, noReproProceedOf, parseCheckCandidates, parseFollowUps, parseOwnerBrief, pathTouches, planPanel, readMalformed, reviewCheckoutName, reviewPullRequest, reviewerBrief, securitySliceFlag, shapeBrief, touchesDependency, usableScope, validOwnerPicks };

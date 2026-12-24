@@ -1,11 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { OwnerItemDeposit } from "@titan-design/owner-queue";
 import { z } from "zod";
 import { EXIT } from "../exit-codes.js";
+import { plannerAlarmDeposit } from "./alarm.js";
 import type { PlannerConfig } from "./config.js";
 import { buildDigest, digestPreamble, type DigestPiece } from "./digest.js";
 import { combineParts, hashText, normalizeVolatile } from "./fingerprint.js";
 import { readInput, type PlannerRun } from "./inputs.js";
+import { appendSkipRecord, readPriorWindow } from "./prior-window.js";
+import { watchForReview } from "./watch.js";
+import { watchPorts } from "./watch-ports.js";
 
 const WakeRecordSchema = z.object({
   at: z.string(),
@@ -16,16 +21,24 @@ const WakeRecordSchema = z.object({
 
 type WakeRecord = z.infer<typeof WakeRecordSchema>;
 
+/** The owner inbox: file a no-review alarm, or withdraw every open one; resolve returns how many it withdrew. */
+export interface PlannerAlarmPort {
+  file: (deposit: OwnerItemDeposit) => Promise<void>;
+  resolve: () => Promise<number>;
+}
+
 interface WakePorts {
   run: PlannerRun;
   now: () => Date;
+  sleep: (ms: number) => Promise<void>;
   stateDir: string;
+  alarm: PlannerAlarmPort;
   log: (line: string) => void;
 }
 
 const BUSY = new Set(["live", "starting", "working"]);
 
-/** One timer wake: skip while a planner runs or nothing it reads has changed, else retire the old one and spawn. */
+/** One timer wake: skip while a planner runs, nothing it reads has changed or the prior window was quiet, else retire the old one and spawn. */
 export async function plannerWake(config: PlannerConfig, ports: WakePorts): Promise<number> {
   const at = ports.now().toISOString();
   const state = await agentState(config, ports.run);
@@ -41,6 +54,7 @@ export async function plannerWake(config: PlannerConfig, ports: WakePorts): Prom
     writeRecord(recordPath, { at: last!.at, outcome: "skipped", fingerprint: read.fingerprint, parts: read.parts });
     return EXIT.OK;
   }
+  if (await quietWindow(config, ports, last, at)) return EXIT.OK;
   if (read.error) ports.log(`${at} fingerprint unavailable (${read.error}); running`);
   if (state !== "") await ports.run(config.agentChat, ["agent", "retire", config.name]);
   const spawned = await spawn(config, ports, briefFor(config, ports.stateDir, read.pieces));
@@ -50,8 +64,46 @@ export async function plannerWake(config: PlannerConfig, ports: WakePorts): Prom
   }
   writeRecord(recordPath, { at, outcome: "spawned", fingerprint: read.fingerprint, parts: read.parts });
   ports.log(`${at} spawned ${config.name} on ${config.profile}${read.fingerprint ? ` (${read.fingerprint.slice(0, 12)})` : ""}`);
-  return EXIT.OK;
+  return awaitReview(config, ports, at);
 }
+
+/** Since the last spawn, so windows a skip left unreviewed stay in the next one; with no spawn yet there is no window to judge. */
+async function quietWindow(config: PlannerConfig, ports: WakePorts, last: WakeRecord | undefined, at: string): Promise<boolean> {
+  if (!config.priorWindow || last === undefined) return false;
+  const verdict = await readPriorWindow(config.priorWindow, last.at, ports.run);
+  if (verdict.kind === "unknown") ports.log(`${at} prior window unavailable (${verdict.error}); running`);
+  if (verdict.kind !== "quiet") return false;
+  const line = `${at} skip: prior window since ${last.at} had ${verdict.summary}`;
+  appendSkipRecord(config.reviewDir, line);
+  ports.log(line);
+  return true;
+}
+
+/** Spawn returns 0 even when the planner dies on its first API call, so only a new review file proves the wake worked. */
+async function awaitReview(config: PlannerConfig, ports: WakePorts, at: string): Promise<number> {
+  const clock = { sleep: ports.sleep, now: () => ports.now().getTime() };
+  const outcome = await watchForReview(config, watchPorts(config, ports.run, clock), Date.parse(at));
+  if (outcome.kind === "wrote") {
+    ports.log(`${ports.now().toISOString()} wrote ${outcome.name}`);
+    await ports.alarm.resolve().catch((error: unknown) => ports.log(`could not withdraw the planner alarm: ${messageOf(error)}`));
+    return EXIT.OK;
+  }
+  const { transcriptPath, apiError } = outcome;
+  const deposit = plannerAlarmDeposit({
+    name: config.name,
+    reason: outcome.kind,
+    spawnedAt: at,
+    noFileAfterMinutes: config.noFileAfterMinutes,
+    reviewDir: config.reviewDir,
+    ...(transcriptPath !== undefined && { transcriptPath }),
+    ...(apiError && { apiError }),
+  });
+  ports.log(`${ports.now().toISOString()} no review: ${deposit.summary}`);
+  await ports.alarm.file(deposit).catch((error: unknown) => ports.log(`could not file the planner alarm: ${messageOf(error)}`));
+  return EXIT.FAILURE;
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 interface ReadInputs {
   pieces: DigestPiece[];
@@ -92,7 +144,7 @@ function briefFor(config: PlannerConfig, stateDir: string, pieces: readonly Dige
   const path = join(stateDir, `${config.name}-digest.md`);
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(path, buildDigest(pieces, config.digestMaxTokens));
-  return digestPreamble(path, config.digestMaxTokens) + brief;
+  return digestPreamble(path, config.digestMaxTokens, pieces) + brief;
 }
 
 function spawn(config: PlannerConfig, ports: WakePorts, brief: string): ReturnType<PlannerRun> {

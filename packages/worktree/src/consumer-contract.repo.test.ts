@@ -2,11 +2,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fixtureEnv, seedRepo, seedRepoWithOrigin } from "@titan-design/test-kit/git";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorktreeAllocator } from "./allocator.js";
-import { seedRepo, seedRepoWithOrigin } from "./git-fixture.js";
 import { reattachWorktree } from "./reattach.js";
-import { fixtureEnv } from "./test-env.js";
 
 vi.setConfig({ testTimeout: 20_000 });
 const roots: string[] = [];
@@ -53,6 +52,15 @@ describe("optional consumer allocation contracts", () => {
       budgetError: (allocated: number, budget: number, name: string) => new HostBudgetError(`${name}: ${allocated}/${budget}`) });
     expect((await allocator.check(request(root, "writer-b"))).refusals).toEqual(["writer-b: 1/1"]);
     await expect(allocator.allocate(request(root, "writer-b"))).rejects.toBeInstanceOf(HostBudgetError);
+  });
+  it("budgetError receives the counted trees for the agent's allocation group", async () => {
+    const root = repo(); const a = tree(root, "reader-a"); const b = tree(root, "reader-b"); tree(root, "writer-a");
+    const seen: (readonly string[])[] = [];
+    const allocator = createWorktreeAllocator({ ...grouped,
+      budgetError: (_allocated, _budget, _name, trees) => { seen.push(trees); return new Error("full"); } });
+    await allocator.check(request(root, "reader-c"));
+    expect(seen).toHaveLength(1);
+    expect([...seen[0] ?? []].sort()).toEqual([a, b].sort());
   });
   it("applies the same grouping and current budget when reattaching", async () => {
     const root = repo(); tree(root, "reader-a"); tree(root, "reader-b");

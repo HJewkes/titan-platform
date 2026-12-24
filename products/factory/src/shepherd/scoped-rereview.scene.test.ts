@@ -11,17 +11,18 @@ import { openFactoryHost, type FactoryHost } from "../host.js";
 import { REPO } from "../test-support/land.js";
 import { factoryRoutesFor } from "../workflows.js";
 import { sleep } from "../workflows/land.js";
-import type { ExitNoticePorts } from "./exit-notice.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import type { ShepherdPhases } from "./phases.js";
-import { OWNER_GATE_POLICY, type EffectivePolicy } from "./policy.js";
+import { OWNER_GATE_POLICY } from "./policy.js";
+import type { EffectivePolicy } from "./policy-schema.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import type { Presence } from "./presence.js";
 import { reviewPhase } from "./review.js";
 import { DEFAULT_ADVERSARY_PROFILE } from "./review-panel-plan.js";
 import type { ScopedRereviewMode } from "./review-scope-round.js";
-import type { RosterReader } from "./roster.js";
 import { shepherdStoreRef } from "./store.js";
 import type { Git } from "./tree-carry.js";
+import type { ExitNoticePorts, RosterReader } from "./ports.js";
 
 /** Synthetic scene: a held security PR, FIX_FIRST at H1, the seat's fix pushed as H2, then MERGE from both members at H2. */
 const H1 = fakeSha("scoped-rereview-h1");
@@ -36,7 +37,7 @@ afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 const hosts: FactoryHost[] = [];
 afterEach(() => hosts.splice(0).forEach((host) => host.close()));
 
-const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
+const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nAuthority: unchanged\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
 const fixFirstText = (head: string) => `${FINDING}\n\nDefect class: unnormalised command words.\n\n${block("FIX_FIRST", head)}`;
 
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -94,10 +95,10 @@ async function fixRoundRun(mode: ScopedRereviewMode | undefined, rebased = false
   };
   const spawned: Spawned[] = [];
   const { roster, ...reviewers } = scriptedReviewers(spawned);
-  const carry = { stateDir: mkdtempSync(join(SCRATCH, "state-")), git: scriptedGit(rebased) };
+  const carry = { stateDir: mkdtempSync(join(SCRATCH, "state-")) };
   const review = { ...reviewers, roles: ROLES, holdMember: { profile: DEFAULT_ADVERSARY_PROFILE }, twoMergeRelease: "on" as const, carry, ...(mode && { scopedRereview: mode }) };
   const ref = shepherdStoreRef();
-  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review, exitNotice });
+  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store: ref, now: () => 0, sleep: async (_ms, signal) => sleep(1, signal), roster, review, exitNotice, gitCache: { ...hostCarryPorts, git: scriptedGit(rebased) } });
   const wake: ShepherdPhases["wake"] = async () => ({ kind: "unhandled", reason: "the seat runs this held run's fix rounds" });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow({ review: reviewPhase, wake })], routes, gatePollMs: 5 });
   hosts.push(host);
@@ -116,7 +117,7 @@ async function fixRoundRun(mode: ScopedRereviewMode | undefined, rebased = false
 const SCOPED_DIFF = `diff ${H1} ${H2} -- "${FIX_PATH}"`;
 
 describe("a fix-round re-review under shepherd.review.scopedRereview", () => {
-  it("on: the correctness brief at H2 reads the fix diff since H1 and H1's finding; the adversary member's reads neither", async () => {
+  it("on: the correctness brief at H2 reads the fix diff since H1 and H1's finding; the adversary member's keeps the full diff", async () => {
     const w = await fixRoundRun("on");
 
     const [correctness] = w.briefAt(H2, false);
@@ -127,9 +128,20 @@ describe("a fix-round re-review under shepherd.review.scopedRereview", () => {
     const [adversary] = w.briefAt(H2, true);
     expect(adversary).toContain("gh pr diff");
     expect(adversary).not.toContain(SCOPED_DIFF);
-    expect(adversary).not.toContain(FINDING);
     expect(w.resultOf(`sh-review:${H2}`)).toMatchObject({ scoped: true });
     expect(w.resultOf(`sh-review:${H2}:adversary`)).not.toHaveProperty("scoped");
+  });
+
+  it("on: the adversary member at H2 gets a focus on H1's open finding and the fix's ranges, recorded as focused", async () => {
+    const w = await fixRoundRun("on");
+
+    const [adversary] = w.briefAt(H2, true);
+    expect(adversary).toContain(`Look first at the change since head ${H1.slice(0, 12)}`);
+    expect(adversary).toContain(`- ${FIX_PATH}: 10-11`);
+    expect(adversary).toContain(FINDING);
+    expect(adversary).not.toContain("Important:");
+    expect(w.resultOf(`sh-review:${H2}:adversary`)).toMatchObject({ scopeFocus: true });
+    expect(w.resultOf(`sh-review:${H1}:adversary`)).not.toHaveProperty("scopeFocus");
   });
 
   it("on: the first review at H1 is not probed and reads the whole PR", async () => {
@@ -156,6 +168,15 @@ describe("a fix-round re-review under shepherd.review.scopedRereview", () => {
     expect(shadow.resultOf(`sh-review:${H2}`)).toMatchObject({ scoped: true, scopeShadow: true });
     expect(shadow.briefAt(H2, false)).toEqual(off.briefAt(H2, false));
     expect(shadow.briefAt(H2, false)[0]).not.toContain(SCOPED_DIFF);
+  });
+
+  it("shadow: the adversary member's brief and result carry no focus, its brief byte for byte the off one", async () => {
+    const off = await fixRoundRun("off");
+    const shadow = await fixRoundRun("shadow");
+
+    expect(shadow.briefAt(H2, true)).toEqual(off.briefAt(H2, true));
+    expect(shadow.briefAt(H2, true)[0]).not.toContain("Look first at");
+    expect(shadow.resultOf(`sh-review:${H2}:adversary`)).not.toHaveProperty("scopeFocus");
   });
 
   it("on: a probe refusal reviews the whole PR and records scoped false with the reason", async () => {

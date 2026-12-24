@@ -1,8 +1,8 @@
 import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
-import { listInitiativeSlugs } from '../lint/index.js';
+import { listInitiativeSlugs } from '../sessions/initiatives.js';
 import { toRelative } from './refs.js';
-import { scanWorkspace, type WorkspaceClass } from './scan.js';
+import { scanWorkspaceSlug, type WorkspaceClass } from './scan.js';
 
 /**
  * What the active root holds, indexed or not: `scanWorkspace`'s files plus
@@ -10,10 +10,11 @@ import { scanWorkspace, type WorkspaceClass } from './scan.js';
  *
  * Nested sources are counted and listed by path only. The workspace index
  * still skips them, so this walk is also what a coverage report compares
- * the index against: `indexed` is false exactly for the nested ones.
+ * the index against: `indexed` is false exactly for the nested ones and for
+ * `other`, which holds every remaining visible file under the initiative.
  */
 
-export type InventoryClass = WorkspaceClass | 'nested_source';
+export type InventoryClass = WorkspaceClass | 'nested_source' | 'other';
 
 export interface InventoryFile {
   class: InventoryClass;
@@ -89,13 +90,46 @@ export async function scanNestedSources(
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Every file the active root holds per initiative, indexed classes and nested sources alike. */
-export async function scanInventory(activeRoot: string): Promise<InventoryFile[]> {
-  const [indexed, slugs] = await Promise.all([
-    scanWorkspace(activeRoot),
-    listInitiativeSlugs(activeRoot),
+async function describeOther(
+  activeRoot: string,
+  slug: string,
+  absolutePath: string,
+): Promise<InventoryFile | null> {
+  const file = await describeNested(activeRoot, slug, absolutePath);
+  return file && { ...file, class: 'other' };
+}
+
+/** Visible files under the initiative that no other class claims. */
+async function scanOther(
+  activeRoot: string,
+  slug: string,
+  claimed: ReadonlySet<string>,
+): Promise<InventoryFile[]> {
+  const paths = (await walkFiles(path.join(activeRoot, slug))).filter((p) => !claimed.has(p));
+  const described = await Promise.all(paths.map((p) => describeOther(activeRoot, slug, p)));
+  return described.filter((file): file is InventoryFile => file !== null);
+}
+
+/** One initiative's files, indexed classes, nested sources and the rest, unsorted. */
+export async function scanInventorySlug(
+  activeRoot: string,
+  slug: string,
+): Promise<InventoryFile[]> {
+  const [indexed, nested] = await Promise.all([
+    scanWorkspaceSlug(activeRoot, slug),
+    scanNestedSources(activeRoot, slug),
   ]);
-  const nested = await Promise.all(slugs.map((slug) => scanNestedSources(activeRoot, slug)));
-  const files: InventoryFile[] = indexed.map((file) => ({ ...file, indexed: true }));
-  return [...files, ...nested.flat()].sort((a, b) => a.path.localeCompare(b.path));
+  const claimed = new Set([...indexed, ...nested].map((file) => file.absolutePath));
+  const other = await scanOther(activeRoot, slug, claimed);
+  return [...indexed.map((file) => ({ ...file, indexed: true })), ...nested, ...other];
+}
+
+/** Every file the active root holds per initiative, sorted by relative path. */
+export async function scanInventory(
+  activeRoot: string,
+  scanSlug: (activeRoot: string, slug: string) => Promise<InventoryFile[]> = scanInventorySlug,
+): Promise<InventoryFile[]> {
+  const slugs = await listInitiativeSlugs(activeRoot);
+  const perSlug = await Promise.all(slugs.map((slug) => scanSlug(activeRoot, slug)));
+  return perSlug.flat().sort((a, b) => a.path.localeCompare(b.path));
 }

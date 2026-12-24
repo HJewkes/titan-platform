@@ -32,10 +32,6 @@
         "link": "/reference/code-parser"
       },
       {
-        "text": "egress-scan",
-        "link": "/reference/egress-scan"
-      },
-      {
         "text": "embed",
         "link": "/reference/embed"
       },
@@ -64,8 +60,16 @@
         "link": "/reference/owner-proof"
       },
       {
+        "text": "review-burden",
+        "link": "/reference/review-burden"
+      },
+      {
         "text": "rpc-protocol",
         "link": "/reference/rpc-protocol"
+      },
+      {
+        "text": "seat-spec",
+        "link": "/reference/seat-spec"
       },
       {
         "text": "store-sqlite",
@@ -106,6 +110,10 @@
         "link": "/reference/daemon"
       },
       {
+        "text": "egress-scan",
+        "link": "/reference/egress-scan"
+      },
+      {
         "text": "frame-capture",
         "link": "/reference/frame-capture"
       },
@@ -142,6 +150,10 @@
         "link": "/reference/rpc-client"
       },
       {
+        "text": "service-supervisor",
+        "link": "/reference/service-supervisor"
+      },
+      {
         "text": "speech-g2p",
         "link": "/reference/speech-g2p"
       },
@@ -152,6 +164,14 @@
       {
         "text": "speech-tts",
         "link": "/reference/speech-tts"
+      },
+      {
+        "text": "test-timing",
+        "link": "/reference/test-timing"
+      },
+      {
+        "text": "text-ingest",
+        "link": "/reference/text-ingest"
       },
       {
         "text": "worktree",

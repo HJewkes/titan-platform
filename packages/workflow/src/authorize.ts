@@ -1,10 +1,12 @@
-import { DEFAULT_TABLE, canResolve, evaluate, type ActorClass, type Decision, type PolicyTable } from "@titan-design/authority";
+import { ACTOR_CLASSES, DEFAULT_TABLE, canResolve, evaluate, type ActorClass, type Decision, type PolicyTable } from "@titan-design/authority";
 import { policyGateId } from "@titan-design/agent-protocol/trace";
 import { nowIso } from "@titan-design/store-sqlite";
 import { waitForGate, type GateInput, type GateRecord, type GateResolver, type GateRule, type GateStore, type JsonSchema, type WaitOptions } from "@titan-design/hitl";
+import { z } from "zod";
 import { briefFields } from "./gate-brief.js";
 import type { WorkflowAuthorityOptions } from "./runtime-options.js";
-import { AuthorityDeniedError, AuthorityRefusedError, workflowStepRequestKey, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, type StepResult } from "./types.js";
+import { workflowStepRequestKey, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, type StepResult } from "./types.js";
+import { AuthorityDeniedError, AuthorityRefusedError } from "./step-errors.js";
 
 /** The `StepResult.data` key the F3 trace projection reads gate-decision records from. */
 export const TRACE_GATES_KEY = "titan.trace.gates";
@@ -23,11 +25,28 @@ export interface Authority {
 }
 
 /** What an authorize step records; replay returns or throws from it and never asks the table again. */
-export type AuthorityOutcome =
+type AuthorityOutcome =
   | { verdict: "allow"; ruleId: string }
   | { verdict: "deny"; ruleId: string | null; reason: string }
   | { verdict: "approved"; ruleId: string; gateId: string; resolvedBy: GateResolver }
   | { verdict: "refused"; ruleId: string; gateId: string; reason: string };
+
+const outcomeSchema = z.discriminatedUnion("verdict", [
+  z.object({ verdict: z.literal("allow"), ruleId: z.string() }),
+  z.object({ verdict: z.literal("deny"), ruleId: z.string().nullable(), reason: z.string() }),
+  z.object({
+    verdict: z.literal("approved"),
+    ruleId: z.string(),
+    gateId: z.string(),
+    resolvedBy: z.object({ class: z.enum(ACTOR_CLASSES), id: z.string(), channel: z.string(), confirmEvent: z.string().optional() }),
+  }),
+  z.object({ verdict: z.literal("refused"), ruleId: z.string(), gateId: z.string(), reason: z.string() }),
+]);
+
+/** Reads back what `authorityStepResult` stored, so a replayed step answers from the record and never from a guess about its shape. */
+export function recordedOutcome(data: Record<string, unknown> | undefined): AuthorityOutcome {
+  return outcomeSchema.parse(data);
+}
 
 type GateDecision = Extract<Decision, { verdict: "gate" }>;
 
@@ -132,12 +151,12 @@ export function decide(authority: Authority, request: AuthorizeRequest): Decisio
   return evaluate(authority.table, { ...rest, actor: authority.actor, tainted: tainted ?? false });
 }
 
-export function decisionOutcome(decision: Exclude<Decision, GateDecision>): AuthorityOutcome {
+function decisionOutcome(decision: Exclude<Decision, GateDecision>): AuthorityOutcome {
   if (decision.verdict === "allow") return { verdict: "allow", ruleId: decision.ruleId };
   return { verdict: "deny", ruleId: decision.ruleId, reason: decision.reason };
 }
 
-export function authorityGateInput(
+function authorityGateInput(
   gateId: string,
   decision: GateDecision,
   authority: Authority,
@@ -165,7 +184,7 @@ function answerSchema(subject: Record<string, string>): JsonSchema {
 }
 
 /** Reads the settled gate against the rule it was opened under, never the current table, so a table edit cannot flip it. */
-export function gateOutcome(gate: GateRecord | undefined, gateId: string, request: AuthorizeRequest, actor: ActorClass): AuthorityOutcome {
+function gateOutcome(gate: GateRecord | undefined, gateId: string, request: AuthorizeRequest, actor: ActorClass): AuthorityOutcome {
   const rule = gate?.rule;
   if (!rule) return { verdict: "refused", ruleId: "unbound", gateId, reason: "the gate carries no authority rule" };
   const refused = (reason: string): AuthorityOutcome => ({ verdict: "refused", ruleId: rule.ruleId, gateId, reason });

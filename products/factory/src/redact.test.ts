@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_STORED_ERROR_CHARS, REDACTED, redactCredentials, redactForEvidence } from "./redact.js";
+import { MAX_STORED_ERROR_CHARS, REDACTED, redactCredentials, redactForEvidence, redactHomePaths } from "./redact.js";
 
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig_-x";
 
@@ -67,25 +67,27 @@ describe("error text stored as evidence", () => {
     expect(redactCredentials(input)).toBe(input);
   });
 
+  // Native-RegExp backtracking shows in no count, so the time limit is asserted only under `TITAN_BENCH=1` (TP-4264).
   it.each([
-    ["JWT runs after -", "-eyJ"],
-    ["JWT runs after _", "_eyJ"],
-    ["JWT runs after .", ".eyJaaaaaaa"],
-    ["sk- runs", "-sk-"],
-    ["gh token runs", "_ghp_"],
-    ["gh token runs after -", "-ghp_"],
-    ["npm runs", "_npm_"],
-    ["URL schemes", "a.b.c."],
-    ["userinfo with no @", "a://b:"],
-    ["dotted schemes before one long password", `${"a.".repeat(15)}a://u:${"p".repeat(100_000)}`],
-    ["escaped prefixes", "\\neyJ%22sk-"],
-  ])("scans 100 kB of %s in linear time", (_name, unit) => {
+    ["JWT runs after -", "-eyJ", null],
+    ["JWT runs after _", "_eyJ", null],
+    ["JWT runs after .", ".eyJaaaaaaa", null],
+    ["sk- runs", "-sk-", null],
+    ["gh token runs", "_ghp_", "_[redacted]"],
+    ["gh token runs after -", "-ghp_", null],
+    ["npm runs", "_npm_", null],
+    ["URL schemes", "a.b.c.", null],
+    ["userinfo with no @", "a://b:", null],
+    ["dotted schemes before one long password", `${"a.".repeat(15)}a://u:${"p".repeat(100_000)}`, null],
+    ["escaped prefixes", "\\neyJ%22sk-", null],
+  ])("scans 100 kB of %s in linear time", (_name, unit, redacted) => {
     const input = unit.repeat(Math.ceil(100_000 / unit.length));
 
     const started = performance.now();
-    redactCredentials(input);
+    const output = redactCredentials(input);
 
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(output).toBe(redacted ?? input);
+    if (process.env.TITAN_BENCH === "1") expect(performance.now() - started).toBeLessThan(100);
   });
 
   it("caps stored text at a fixed length", () => {
@@ -93,5 +95,43 @@ describe("error text stored as evidence", () => {
 
     expect(stored.length).toBeLessThan(MAX_STORED_ERROR_CHARS + 20);
     expect(stored).toMatch(/\[truncated\]$/);
+  });
+});
+
+describe("home paths in stored text", () => {
+  it.each([
+    ["a macOS home", "open /Users/alice/work/a.ts failed", "open ~/work/a.ts failed"],
+    ["a Linux home", "cwd /home/alice", "cwd ~"],
+    ["the root home", "cwd /root/.cache/x", "cwd ~/.cache/x"],
+    ["a bare root home", "cwd /root", "cwd ~"],
+    ["a quoted root home", 'path "/root"', 'path "~"'],
+    ["a file URL", "file:///Users/alice/x", "file://~/x"],
+    ["a macOS firmlink", "/System/Volumes/Data/Users/alice/x", "/System/Volumes/Data~/x"],
+    ["a Fedora atomic home", "/var/home/alice/proj", "/var~/proj"],
+    ["a WSL mount", "/mnt/c/Users/alice/x", "/mnt/c~/x"],
+    ["a path glued to a flag", "git -C/Users/alice/x", "git -C~/x"],
+    ["a path glued to a word", "dir_/home/alice", "dir_~"],
+    ["a path after a dash", "-/home/alice", "-~"],
+    ["a doubled slash", "cwd=//Users/alice", "cwd=/~"],
+    ["a path inside another path", "see /opt/Users/alice", "see /opt~"],
+    ["a relative path", "a/home/alice", "a~"],
+    ["a bracketed home", "[/home/alice]", "[~]"],
+    ["a parenthesised home", "(/Users/alice)", "(~)"],
+  ])("maps %s to ~", (_name, text, expected) => {
+    expect(redactHomePaths(text)).toBe(expected);
+  });
+
+  it.each([
+    "npm_config_cache",
+    "task-sk-123",
+    "pkg.json.lock",
+    "ssh://git@host",
+    "/rootfs",
+    "/rootfs/bin",
+    "/root.d",
+    "/Users",
+    "/Users/",
+  ])("leaves the near miss %s unchanged", (text) => {
+    expect(redactHomePaths(text)).toBe(text);
   });
 });

@@ -2,8 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 import { isPassingConclusion } from "@titan-design/github";
 import { checkAgainstJsonSchema, type GateEvidencePolicy, type GateRecord } from "@titan-design/hitl";
 import { z } from "zod";
+import { isOwnerAtHeadRow, ownerAtHeadRowsIn } from "./owner-at-head.js";
 import { escalationReason } from "./shepherd/route-table.js";
 import { headGateAsks } from "./shepherd/stale-gates.js";
+import { readPath } from "./narrow.js";
 
 /**
  * Owner decision 2026-10-07 (TP-1904), "mechanical only": a coordinator may resolve three gate classes without the
@@ -12,7 +14,11 @@ import { headGateAsks } from "./shepherd/stale-gates.js";
  * acknowledgement or main-frozen unfreeze once a green main commit contains the merge; and an abandon of a gate whose
  * PR is already merged or closed, whoever held it or whichever rule gated it, because nothing is left to merge. Owner
  * decision 529 (2026-10-22, TP-4048) adds a fourth: an sh-sent-back `await-new-head` while the PR is open at the gate's
- * own head, which only waits and merges nothing. Every other gate, a visual or seat owner-gate merge, and a round pick stay the owner's.
+ * own head, which only waits and merges nothing. Owner decision 551 (2026-10-28, TP-4285) adds a main-ci-timeout
+ * acknowledgement on the main-red evidence, read only against the base branch's required contexts. Owner decision 552 (2,
+ * TP-4760) adds an approve-merge under the CI-policy budget row, on the same merge evidence. Owner decision 552 (3, TP-4759)
+ * adds a respawn, replan or abandon of an `sh-dead-end` gate, by the one seat it was addressed to, while the PR is open at
+ * the gate's head. Every other gate, a visual or seat owner-gate merge, and a round pick stay the owner's.
  */
 
 const SHA = z.string().regex(/^[0-9a-f]{40}$/);
@@ -84,17 +90,33 @@ const PrAtHeadEvidence = z.strictObject({
   readAt: z.string(),
 });
 
-export const CoordinatorEvidence = z.discriminatedUnion("kind", [MergeEvidence, MainGreenEvidence, PrGoneEvidence, PrAtHeadEvidence]);
+/** The seat the run addressed its dead-end gate to, from the run's own record, and the PR as read at resolve time. */
+const SeatDeadEndEvidence = z.strictObject({
+  kind: z.literal("seat-dead-end"),
+  gateId: z.string(),
+  repo: REPO,
+  pr: PR,
+  headSha: SHA,
+  seat: z.string().min(1),
+  pull: z.strictObject({ state: z.enum(["open", "merged", "closed"]), headSha: SHA }),
+  readAt: z.string(),
+});
+
+export const CoordinatorEvidence = z.discriminatedUnion("kind", [MergeEvidence, MainGreenEvidence, PrGoneEvidence, PrAtHeadEvidence, SeatDeadEndEvidence]);
 export type CoordinatorEvidence = z.infer<typeof CoordinatorEvidence>;
 export type RunFacts = z.infer<typeof RunFacts>;
 export type CheckRunFact = z.infer<typeof CheckRunFact>;
 
 export const MERGE_GATE = "approve-merge";
-export const MAIN_GATES = { "main-red": "acknowledged", "main-frozen": "unfreeze" } as const;
+export const MAIN_CI_TIMEOUT = "main-ci-timeout";
+export const MAIN_GATES = { "main-red": "acknowledged", "main-frozen": "unfreeze", [MAIN_CI_TIMEOUT]: "acknowledged" } as const;
 /** Gates about one PR whose `abandon` a coordinator may give once that PR is merged or closed. */
-export const PR_GATES: ReadonlySet<string> = new Set([MERGE_GATE, "stuck-behind", "sh-sent-back", "ci-failed"]);
+export const DEAD_END_GATE = "sh-dead-end";
+export const PR_GATES: ReadonlySet<string> = new Set([MERGE_GATE, "stuck-behind", "sh-sent-back", "ci-failed", DEAD_END_GATE]);
 export const SENT_BACK_GATE = "sh-sent-back";
 export const AWAIT_NEW_HEAD = "await-new-head";
+/** The dead-end answers the addressed seat may give; waive-proof and owner-merge stay the owner's whatever the schema offers. */
+export const SEAT_DEAD_END_ANSWERS: ReadonlySet<string> = new Set(["respawn", "replan", "abandon"]);
 
 /** The step id of a gate id: the text after the last `/`, without a repeat suffix `:<n>`. */
 export function stepOf(gateId: string): string {
@@ -120,25 +142,56 @@ export interface LandGate {
 }
 
 /**
- * A land approve-merge gate: its prompt names the PR, the head and the policy rule, and its schema pins the same head.
- * A conflict or any other approve-merge gate does not read as one.
+ * A land approve-merge gate: its prompt's first line names the PR, the head and the policy rule, and its schema pins the
+ * same head. Land puts a skill-diff link and the reviewer's owner brief on later lines (TP-4141), which never change what
+ * the gate asks. A conflict or any other approve-merge gate does not read as one.
  */
 export function landGate(gate: Pick<GateRecord, "id" | "prompt" | "schema">): LandGate | undefined {
-  const match = stepOf(gate.id) === MERGE_GATE ? LAND_PROMPT.exec(gate.prompt) : null;
+  const match = stepOf(gate.id) === MERGE_GATE ? LAND_PROMPT.exec(gate.prompt.split("\n", 1)[0]!) : null;
   if (!match || pinnedHead(gate.schema) !== match[3]) return undefined;
   return { repo: match[2]!, pr: Number(match[1]), head: match[3]!, rule: `${match[4]}/${match[5]}`, reason: match[6]! };
 }
 
+const MERGE_GUARD = "shepherd-merge-guard/";
+const CI_POLICY_BUDGET_RULE = `${MERGE_GUARD}ci-policy-budget`;
+
+/**
+ * The D21 row of a land gate the remote paths refuse, named in their refusal; undefined for any other gate. It reads the
+ * marker land writes for each fact that holds (owner-at-head.ts), whatever the rule. A multi-line gate with no marker was
+ * opened before markers existed, and main kept every such gate off the remote paths; it stays off them. A one-line gate
+ * with no marker is read by its rule, the only fact it carries.
+ */
+export function ownerAtHeadRow(gate: Pick<GateRecord, "id" | "prompt" | "schema">): string | undefined {
+  const land = landGate(gate);
+  if (land === undefined) return undefined;
+  const marked = ownerAtHeadRowsIn(gate.prompt);
+  if (marked !== undefined) return marked[0];
+  if (gate.prompt.includes("\n")) return "pre-marker";
+  const row = land.rule.startsWith(MERGE_GUARD) ? land.rule.slice(MERGE_GUARD.length) : "";
+  return isOwnerAtHeadRow(row) ? row : undefined;
+}
+
 export function pinnedHead(schema: GateRecord["schema"]): string | undefined {
-  const head = (schema?.properties as Record<string, { const?: unknown }> | undefined)?.headSha?.const;
+  const head = readPath(schema, "properties", "headSha", "const");
   return typeof head === "string" ? head : undefined;
 }
 
 const MAIN_PROMPT = /^Main CI on (\S+) at merge ([0-9a-f]{40}) \(PR #(\d+)\) /;
 
-/** A main-red or main-frozen gate about one merge, whose brief points at that merge's main CI. */
-export function mainGate(gate: Pick<GateRecord, "id" | "prompt" | "evidenceRef">): { repo: string; mergeSha: string; pr: number } | undefined {
-  const match = Object.hasOwn(MAIN_GATES, stepOf(gate.id)) ? MAIN_PROMPT.exec(gate.prompt) : null;
+export interface MainMerge {
+  repo: string;
+  mergeSha: string;
+  pr: number;
+}
+
+/** A main-red, main-frozen or main-ci-timeout gate about one merge, whose brief points at that merge's main CI. */
+export function mainGate(gate: Pick<GateRecord, "id" | "prompt" | "evidenceRef">): MainMerge | undefined {
+  return Object.hasOwn(MAIN_GATES, stepOf(gate.id)) ? mainMergeOf(gate) : undefined;
+}
+
+/** The merge a post-merge gate asks about, whatever its step, when its prompt and brief both name it. */
+export function mainMergeOf(gate: Pick<GateRecord, "prompt" | "evidenceRef">): MainMerge | undefined {
+  const match = MAIN_PROMPT.exec(gate.prompt);
   if (!match || gate.evidenceRef !== `$ gh run list -R ${match[1]} -c ${match[2]}`) return undefined;
   return { repo: match[1]!, mergeSha: match[2]!, pr: Number(match[3]) };
 }
@@ -159,10 +212,11 @@ export function offersAbandon(gate: Pick<GateRecord, "questions">): boolean {
 /**
  * Only an MRG-AU gate whose recorded reason the owner classed as mechanical qualifies: authority is decided after every
  * Shepherd guard, so no visual change hides behind it, and the reason names each condition that did not hold. A seat
- * owner-gate, a route escalation, a release or any guard rule stays the owner's.
+ * owner-gate, a route escalation, a release or any guard rule but the CI-policy budget row stays the owner's.
  */
 function runEligible(run: RunFacts, land: LandGate): boolean {
   const matches = run.workflow === "shepherd-pr" && run.repo === land.repo && run.pr === land.pr && run.rule === land.rule && run.reason === land.reason;
+  if (run.rule === CI_POLICY_BUDGET_RULE) return matches && run.merge === "auto" && !run.held && !run.frozen;
   return matches && run.rule === "authority/MRG-AU" && mechanicalAuthorityReason(run.reason) && run.merge === "auto" && !run.held && !run.frozen;
 }
 
@@ -193,6 +247,7 @@ export const coordinatorEvidencePolicy: GateEvidencePolicy = (gate, resolver, pa
   if (evidence.kind === "approve-merge") return mergeAdmits(gate, payload, evidence);
   if (evidence.kind === "main-green") return mainGreenAdmits(gate, payload, evidence);
   if (evidence.kind === "pr-at-head") return prAtHeadAdmits(gate, payload, evidence);
+  if (evidence.kind === "seat-dead-end") return seatDeadEndAdmits(gate, resolver.id, payload, evidence);
   return prGoneAdmits(gate, payload, evidence);
 };
 
@@ -219,9 +274,11 @@ function requiredGreen(checks: Of<"approve-merge">["checks"], head: string): boo
   return checks.required.every((name) => checks.runs.some((run) => run.name === name && run.headSha === head && run.conclusion === "success"));
 }
 
+const mainDecisions: Readonly<Record<string, string | undefined>> = MAIN_GATES;
+
 function mainGreenAdmits(gate: GateRecord, payload: unknown, evidence: Of<"main-green">): boolean {
   const main = mainGate(gate);
-  if (!main || !isDeepStrictEqual(payload, { decision: MAIN_GATES[stepOf(gate.id) as keyof typeof MAIN_GATES], mergeSha: main.mergeSha })) return false;
+  if (!main || !isDeepStrictEqual(payload, { decision: mainDecisions[stepOf(gate.id)], mergeSha: main.mergeSha })) return false;
   if (evidence.repo !== main.repo || evidence.pr !== main.pr || evidence.mergeSha !== main.mergeSha || evidence.mergeBaseSha !== main.mergeSha) return false;
   return evidence.runs.length > 0 && evidence.runs.every((run) => run.headSha === evidence.greenSha && isPassingConclusion(run.conclusion));
 }
@@ -244,4 +301,18 @@ function prAtHeadAdmits(gate: GateRecord, payload: unknown, evidence: Of<"pr-at-
   const head = headGateAsks(gate);
   if (stepOf(gate.id) !== SENT_BACK_GATE || head === undefined || target?.repo !== evidence.repo || target.pr !== evidence.pr) return false;
   return evidence.state === "open" && evidence.headSha === head && isDeepStrictEqual(payload, { decision: AWAIT_NEW_HEAD });
+}
+
+/** The seat a dead-end gate's prompt names as the one that answers it. */
+const deadEndAddressee = (prompt: string): string | undefined => /\. Seat (\S+) answers\b/.exec(prompt)?.[1];
+
+/** Only the addressed seat, only a seat answer pinned to the gate's head, and only while the PR is still open there. */
+function seatDeadEndAdmits(gate: GateRecord, resolverId: string, payload: unknown, evidence: Of<"seat-dead-end">): boolean {
+  const target = gatePr(gate);
+  const head = headGateAsks(gate);
+  if (stepOf(gate.id) !== DEAD_END_GATE || head === undefined || evidence.headSha !== head || target?.repo !== evidence.repo || target.pr !== evidence.pr) return false;
+  if (resolverId !== evidence.seat || deadEndAddressee(gate.prompt) !== evidence.seat) return false;
+  const decision = readPath(payload, "decision");
+  if (typeof decision !== "string" || !SEAT_DEAD_END_ANSWERS.has(decision) || !isDeepStrictEqual(payload, { decision, headSha: head })) return false;
+  return evidence.pull.state === "open" && evidence.pull.headSha === head;
 }

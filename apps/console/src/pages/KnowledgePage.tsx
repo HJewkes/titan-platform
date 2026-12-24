@@ -1,38 +1,50 @@
 import { useState, type ReactNode } from "react";
-import { Alert, Button, ButtonText, EmptyState, HStack, Input, Select, Spinner, Tab, TabList, Tabs, VStack, type SelectOption } from "@titan-design/react-ui";
+import { Alert, Button, ButtonText, EmptyState, HStack, Input, Select, Tab, TabList, Tabs, VStack, type SelectOption } from "@titan-design/react-ui";
+import { Spinner } from "../shell/Loading.js";
 import type { ConsoleCommands } from "../../server/commands.js";
 import { useQuery } from "../data/rpc.js";
 import { open, type Route } from "../router.js";
+import { KnowledgeGraph } from "./KnowledgeGraph.js";
 import { KnowledgeRecordPage } from "./KnowledgeRecordPage.js";
 import { KnowledgeSearch } from "./KnowledgeSearch.js";
 import { KnowledgeTable } from "./KnowledgeTable.js";
+import { PHONE_TAP, usePhoneInputSize } from "./phone.js";
 
 type KnowledgeRow = ConsoleCommands["work.notes"]["result"]["records"][number];
 
-const TABS = ["browse", "search"] as const;
-type FilterKey = "initiative" | "kind" | "since";
+const TABS = ["browse", "search", "graph"] as const;
+type FilterKey = "initiative" | "kind" | "since" | "tag" | "type";
 const KIND_OPTIONS: SelectOption[] = [
   { value: "note", label: "Notes only" },
   { value: "source", label: "Sources only" },
 ];
+const NOTE_KINDS = ["decision", "gotcha", "process", "fyi", "plan"];
+const asOption = (value: string): SelectOption => ({ value, label: value });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** `#/knowledge` lists and searches; `#/knowledge/<ref>` reads one record. */
+/** `#/knowledge` lists, searches and graphs `?ref=`; `#/knowledge/<ref>` reads one record or graphs it. */
 export function KnowledgePage({ route }: { route: Route }): ReactNode {
-  if (route.id) return <KnowledgeRecordPage recordRef={route.id} />;
   const params = new URLSearchParams(route.query);
-  const tab = params.get("tab") === "search" ? 1 : 0;
+  if (route.id) return <KnowledgeRecordPage recordRef={route.id} graph={params.get("tab") === "graph"} />;
+  const tab = Math.max(0, TABS.findIndex((name) => name === params.get("tab")));
   return (
     <VStack gap={4}>
       <Tabs index={tab} onChange={(index) => open({ view: "knowledge", ...(index === 0 ? {} : { query: `tab=${TABS[index]}` }) })}>
         <TabList>
-          <Tab>Browse</Tab>
-          <Tab>Search</Tab>
+          <Tab className={PHONE_TAP}>Browse</Tab>
+          <Tab className={PHONE_TAP}>Search</Tab>
+          <Tab className={PHONE_TAP}>Graph</Tab>
         </TabList>
       </Tabs>
-      {tab === 0 ? <Browse params={params} /> : <KnowledgeSearch key={params.get("q") ?? ""} q={params.get("q") ?? ""} />}
+      <TabBody tab={TABS[tab]!} params={params} />
     </VStack>
   );
+}
+
+function TabBody({ tab, params }: { tab: (typeof TABS)[number]; params: URLSearchParams }): ReactNode {
+  if (tab === "search") return <KnowledgeSearch key={params.get("q") ?? ""} q={params.get("q") ?? ""} />;
+  if (tab === "graph") return <KnowledgeGraph center={params.get("ref")} />;
+  return <Browse params={params} />;
 }
 
 /** Every filter lives in the query string, so a filtered list is a link. */
@@ -48,7 +60,15 @@ function matches(record: KnowledgeRow, params: URLSearchParams): boolean {
   const initiative = params.get("initiative");
   const kind = params.get("kind");
   const since = params.get("since");
-  return (!initiative || record.slug === initiative) && (!kind || record.kind === kind) && (!since || (record.changed ?? "") >= since);
+  const tag = params.get("tag");
+  const noteKind = params.get("type");
+  return (
+    (!initiative || record.slug === initiative) &&
+    (!kind || record.kind === kind) &&
+    (!since || (record.changed ?? "") >= since) &&
+    (!tag || (record.tags ?? []).includes(tag)) &&
+    (!noteKind || (record.kind === "note" && record.type === noteKind))
+  );
 }
 
 function Browse({ params }: { params: URLSearchParams }): ReactNode {
@@ -60,7 +80,7 @@ function Browse({ params }: { params: URLSearchParams }): ReactNode {
   const shown = records.filter((record) => matches(record, params));
   return (
     <VStack gap={4}>
-      <Filters params={params} slugs={[...new Set(records.map((record) => record.slug))].sort()} />
+      <Filters params={params} slugs={[...new Set(records.map((record) => record.slug))].sort()} tags={[...new Set(records.flatMap((record) => record.tags ?? []))].sort()} />
       {shown.length > 0 ? (
         <KnowledgeTable records={shown} />
       ) : (
@@ -70,7 +90,7 @@ function Browse({ params }: { params: URLSearchParams }): ReactNode {
   );
 }
 
-function Filters({ params, slugs }: { params: URLSearchParams; slugs: readonly string[] }): ReactNode {
+function Filters({ params, slugs, tags }: { params: URLSearchParams; slugs: readonly string[]; tags: readonly string[] }): ReactNode {
   return (
     <HStack gap={3} align="center" wrap>
       <Select
@@ -81,6 +101,8 @@ function Filters({ params, slugs }: { params: URLSearchParams; slugs: readonly s
         className="w-56"
       />
       <Select placeholder="Notes and sources" value={params.get("kind")} options={KIND_OPTIONS} onChange={(value) => setFilter(params, "kind", value)} className="w-48" />
+      <Select placeholder="Any tag" value={params.get("tag")} options={tags.map(asOption)} onChange={(value) => setFilter(params, "tag", value)} className="w-44" />
+      <Select placeholder="Any note kind" value={params.get("type")} options={NOTE_KINDS.map(asOption)} onChange={(value) => setFilter(params, "type", value)} className="w-44" />
       <SinceInput key={params.get("since") ?? ""} params={params} />
     </HStack>
   );
@@ -93,5 +115,5 @@ function SinceInput({ params }: { params: URLSearchParams }): ReactNode {
     setDraft(text);
     if (text === "" || DATE.test(text)) setFilter(params, "since", text || null);
   };
-  return <Input value={draft} onChangeText={change} placeholder="Changed since YYYY-MM-DD" accessibilityLabel="Changed since" className="w-56" />;
+  return <Input value={draft} onChangeText={change} placeholder="Changed since YYYY-MM-DD" accessibilityLabel="Changed since" size={usePhoneInputSize()} className="w-56" />;
 }

@@ -213,6 +213,12 @@ with role `document` and the query with role `query`, so a default nomic embedde
 hash of the prefix table, so vectors made under two prefix configurations never share a
 `blob_cache` key. Python symbols carry no signature yet, so they are not searchable.
 
+**Vectors from a retired model identity are reported, then pruned on request.** A changed
+model or prefix table leaves the old rows unread. `embedSnapshot` reports their count as
+`staleVectors`, and `pruneStaleSymbolVectors(store, embedder.model)` deletes every symbol
+vector stored under another model, returning `{ deleted, models }`. `embedSnapshot` never
+prunes on its own, because a caller may alternate between two embedders on purpose.
+
 ## Graph analyses
 
 Dead-code and growth-risk metrics land at index time, beside the source metrics, and carry
@@ -262,8 +268,8 @@ two nested loops over different collections are linear.
 
 Comment, shape, and exception-handling metrics are written on every function or file, zeros
 included, for TypeScript and Python. Per symbol: `symbol_comment_lines`,
-`symbol_docstring_lines`, `symbol_body_lines`, `symbol_comment_ratio`,
-`symbol_narrating_comments` (comments that restate the identifiers of the statement they
+`symbol_docstring_lines`, `symbol_body_lines`, `symbol_comment_ratio` (0 for a body under 6
+code rows, so a short provenance note is not read as narration), `symbol_narrating_comments` (comments that restate the identifiers of the statement they
 sit beside), and `symbol_pass_through` (1 when the body is one call that forwards every
 parameter in order). Per file: `except_count`, `except_density` (per 100 non-blank lines),
 and `swallowed_except` (handlers whose body is empty, `pass`, a bare return, or one logger
@@ -883,6 +889,40 @@ per file (covered functions over total functions) and one per symbol, matched by
 containment to the innermost symbol. Coverage depends on which tests ran, not on file bytes,
 so the index never writes or carries it. The caller stores it on the snapshot it measured,
 as codewatch's `graph coverage` command does.
+
+### Extreme mutation (body-delete)
+
+Added in C-263. `runExtremeMutation` asks one question of each changed function that coverage
+saw run: if its body returned at once, would any test notice? It answers with findings, never a
+score, and it never deletes or edits a file outside fix-proof's throwaway worktree.
+
+```ts
+import { runExtremeMutation } from "@titan-design/code-graph";
+
+const { findings, summary, report } = await runExtremeMutation({
+  repo, head, changed,                      // changed: path -> head-side line ranges from -U0 hunks
+  coverage: { head, data: coverageFinal },  // whole-suite coverage-final.json, measured at head
+  store, snapshotId,                        // a snapshot at head, read for its import edges
+});
+```
+
+1. `coveredFunctionStarts` reads the start lines of functions Istanbul saw run. Coverage is an
+   input file, and the call refuses one measured at another commit.
+2. `planBodyDeletes` writes one early-return edit (`return undefined as never;`) per changed,
+   covered, block-bodied function, capped at `max` (default 10) by a sample seeded on the head.
+3. fix-proof's `execHeadMutants` runs each edit against its owning package's test files at head.
+4. `extremeFindings` reads the outcomes:
+
+| Signal | When |
+|---|---|
+| `pseudo-tested` | the mutant built, loaded, and no test in its package that passed at head failed |
+| `test-deletion-candidate` | a test passed at head, failed under no mutant, and every target in the files it imports (transitively) is `pseudo-tested` |
+
+Both are `warning` findings meant to be read at weight 0. A survived function that a test file
+outside its package's suite also reaches is `unverified`: no finding, counted in the summary.
+A run whose failure list hit fix-proof's cap of 50 is `truncated`, and no test in its suite can
+be a deletion candidate. Reach is file-level over import edges, which over-approximates what a
+test reaches, so candidates are fewer, never more. The summary holds counts only.
 
 ## Reading one node or one metric
 

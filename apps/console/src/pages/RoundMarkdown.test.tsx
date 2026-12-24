@@ -13,14 +13,16 @@ afterEach(() => {
 });
 
 describe("RoundProse", () => {
-  it("renders bold and an https link, and the link opens its target", () => {
+  it("renders bold and an https link that opens its target in a new tab", () => {
     render(<RoundProse text="The **ramp** moved; see [the notes](https://example.test/kiln)." />);
 
     expect(screen.getByText("ramp")).toBeTruthy();
     expect(screen.queryByText(/\*\*/)).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "the notes" }));
+    const link = screen.getByRole("link", { name: "the notes" });
 
-    expect(opened).toHaveBeenCalledWith("https://example.test/kiln", "_blank", "noopener");
+    expect(link.getAttribute("href")).toBe("https://example.test/kiln");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
   });
 
   it("links a relative target and a mailto", () => {

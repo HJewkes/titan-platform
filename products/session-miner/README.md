@@ -28,6 +28,7 @@ titan-miner serve --port 7400  # /rpc, /mcp, /events on loopback
 titan-miner mcp                # MCP over stdio
 titan-miner --graph <file> graph-refresh -- <owner refresh...>   # scheduled refresh; see below
 titan-miner --graph <file> tool-gap-weekly --notify-command <path>  # weekly tool-gap pass; see below
+titan-miner self-improve-daily --chunks <dir> --prompts <dir> --out <dir>  # daily chunk classification; see below
 ```
 
 Every command takes `--json` for the envelope. `--state <dir>` and `--corpus <dir>` (or
@@ -412,6 +413,205 @@ systemctl --user daemon-reload
 systemctl --user enable --now session-miner-tool-gaps.timer
 ```
 
+## Daily friction audit (TP-4364)
+
+`titan-miner friction-daily [--since 24h] [--dry-run] [--archive-dir <dir>] [--profiles <dir>]`
+ranks the window's friction two ways, logs first, and says how far the workers' own reports agree.
+No model is called.
+
+**Primary: the workers' transcripts.** Worker sessions come from the `agent_spawned` and
+`agent_resumed` rows in agent-chat's events table (`TITAN_MINER_EVENTS_DB`), by `meta.session_id`.
+Coordinators are left out: an agent spawned with a coordinator profile, or one that spawned an
+agent itself, idles on its inbox by design. Each session's
+`<profiles>/<profile>/projects/<project>/<session id>.jsonl` (default `~/.claude-profiles`) is read
+for the window. Each signal is charged the time it held the worker:
+
+- denials and tool errors, classed by insights Q5's classifier and mapped to a bucket (a
+  `hook-block` is a denial, `edit-not-read` is missing context, a rate limit is broker/infra),
+  costing the time to the worker's next move, at most 10 minutes;
+- waits over 5 minutes, whether a tool ran that long or the worker idled inside a turn. A check
+  run (a local suite, a build, or a GitHub CI poll) is `ci-wait`, and a Docker wait is
+  `broker-infra`. A gap that ends at a new prompt is time between turns, not a wait;
+- a Bash command run again with no edit since its last run: a test re-run is `flaky-test`, a
+  repeated CI poll is `ci-wait`, and any other repeat takes its last error's bucket;
+- a spawner's brief fix or correction to the worker (insights Q6's classes), as `missing-context`.
+
+Log clusters rank by agent-hours.
+
+**Secondary: the workers' reports.** These are the window's messages whose body opens with the
+return contract's `Status:` line. Each report's `Friction: <line>` is taken. A report without one
+falls back to its `Concerns:` items and blocked lines, labelled `concerns` or `blocked`. Lines are
+normalised (ids, paths and numbers reduced to tokens) and put in the first keyword bucket that
+matches: `denials`, `flaky-test`, `ci-wait` (only when the line also says it waited),
+`broker-infra`, `scope-note`, `review-loop`, `missing-context`.
+
+A scope note (a design caveat, a follow-up, a choice to accept) is set aside as non-friction. So is
+a `Concerns:` line that names no friction cause. Only a `Friction:` line can land in `other`. Report
+clusters rank by reports, then by spawn-to-report agent-hours, each agent counted once.
+
+**Agreement**, per agent that both reported and had a transcript read, asks whether its report names
+its log's top named cluster:
+- `yes` when it does;
+- `partial` when it names another cluster its log shows;
+- `no` when it names neither;
+- `n/a` when the log shows no named friction.
+
+The tally is `self-report agreement <yes>/<yes+partial+no>`. It also lists the clusters only the
+logs show and the clusters only the reports name.
+
+It writes one row per report and one per agent log (its signals and its agreement) to
+`<archive>/<date>.jsonl`, and the summary to `<date>.md`. The archive defaults to
+`<active-work>/titan-platform/artifacts/friction-daily`. It then withdraws the previous seven days'
+items as `superseded:<today's id>` and files one know item: asker `friction-audit`, depositId
+`friction-daily-<date>`, key `friction-daily`. Its summary leads with the log top cluster and the
+agreement, and its context has the log top 5, the agreement, then the report top 5.
+
+`--dry-run` reads and prints the summary, and writes and files nothing. Root `--json` prints the
+result as one JSON line.
+
+`ops/systemd/session-miner-friction-daily.{service,timer}` run it daily at 14:05 UTC, catching up
+a missed day on boot. The service reads `ACTIVE_ROOT` from
+`~/.config/titan-session-miner/friction-daily.env`, which it requires. To install (an owner step):
+
+```sh
+printf 'ACTIVE_ROOT=<root>\n' > ~/.config/titan-session-miner/friction-daily.env
+install -m 644 -t ~/.config/systemd/user ~/projects/titan-platform/ops/systemd/session-miner-friction-daily.service ~/projects/titan-platform/ops/systemd/session-miner-friction-daily.timer
+systemctl --user daemon-reload
+systemctl --user enable --now session-miner-friction-daily.timer
+```
+
+## Worker-report intake, shadow (CC-1662)
+
+`titan-miner report intake --shadow [--since 24h] [--eval] [--out <file>]` reads the window's
+`Status:` report messages from agent-chat's events table and writes one JSON line per report to
+`<state>/report-intake/<date>.jsonl` (or `--out`). Each row holds the status, PR, head sha and CI
+state that session-analytics' `parseReport` reads, the `Concerns:` items with their prefilter class
+(`visibility-denied`, `ci-unread`, `follow-up-filed`, `pre-existing-failure`, `could-not-verify` or
+`residual`), the friction clusters, and the actions the W1 rule table suggests. It acts on nothing,
+and `--shadow` is required until the rule table's match is trusted.
+
+`--eval` joins each row to what happened next to the agent, before its next report and within 12
+hours: the coordinator messaged it, it was resumed, it was retired, or it was left. It prints how
+often a suggested closeout met no re-engagement. The strict rate counts every resume. The attributed
+rate counts only resumes logged under the coordinator's own name, since agent-chat logs a CLI resume
+(Shepherd's fix rounds among them) under `human`.
+
+## Ticket scorecard run (TP-5446)
+
+`titan-miner ticket-scorecard run [--rebuild] [--dry-run] [--store <file>] [--labels <file>]
+[--factory-db <file>]` keeps one row per dispatched task and the weekly cells over them, using
+session-analytics' scorecard core. It reads agent-chat's events table, factory's database, the
+graph (`--graph` or `TITAN_MINER_GRAPH`), the task files of the throughput initiatives (with
+`tasks/archive/`), and the inferred-labels JSONL. All of those open read-only. It writes only its
+own store, `~/.local/share/titan-scorecard/scorecard.sqlite3` (`--store` or
+`TITAN_SCORECARD_STORE`), and `weeks/<YYYY-Www>.json` beside it. It makes no model or network call.
+
+- **Incremental.** Each source keeps a watermark. The dirty set holds the tasks with a new spawn
+  or resume, an open or changed Shepherd run, a new or resolved gate, a newer task file, a new
+  follow-up tag naming them, or a PR or request that changed in the graph. A dirty row whose
+  inputs hash matches the stored one is not rewritten, so a run over unchanged sources writes
+  nothing but its line in the `run` table.
+- **Task links.** A spawn links to a task through its recorded `meta.task`. A spawn that recorded
+  none falls back to the graph's resolved `session_origin` link for the spawned session, when that
+  link names exactly one task. The row then marks its first dispatch `inferred:<task_source>`, so
+  it counts toward the inferred share. A recorded `meta.task` always wins. A link naming several
+  tasks or none leaves the spawn unlinked, and the run prints those counts.
+- **Fix rounds.** The core counts a step by its family (`sh-await-new-head:2` counts as
+  `sh-await-new-head`), and the reader passes the family already. It drops a lineage successor that joined while an await-new-head step
+  was waiting, because that step already counts the round.
+- **Review rounds and phase medians** come from `titan-factory shepherd stats --per-run --json`.
+  Factory owns the step-to-stage map, so the job asks it over the CLI rather than copying it.
+- **Pool snapshot.** The first run of each ISO week (UTC) records the open, dispatchable tasks
+  with their class and priority. Later runs that week write nothing.
+- **Weekly freeze.** Each closed week is frozen once to `weeks/<week>.json`. If a closed week
+  later computes differently, the frozen file is kept, the new figures go to
+  `<week>.drift.json`, and the run reports the week under `drift`.
+- **Not measured.** A missing events, factory, graph or task store, or a factory CLI that does
+  not answer, means nothing is recomputed. Rows built over a missing store would read its facts
+  as zero. In that case the run exits 69 and names the store. A missing labels file only leaves
+  the label columns null. Exit 75 means another run holds the lock.
+- `--rebuild` empties the task, week and phase tables and recomputes from the raw stores. The
+  pool snapshots stay. `--dry-run` rebuilds into an in-memory store and prints the counts.
+
+`titan-miner ticket-scorecard reproduce [--population coordinator-seats] [--from <t>] [--to <t>]
+[--expected <file>] [--sample <file>]` rebuilds the rows in memory, as `--dry-run` does, and checks
+them against the 2026-11-12 hand audit (E1). `e1-expected.json` holds the audit's figures, its
+window and the seven seats of its population, each figure with the plan's tolerance: percentage
+points for a share, percent of the value for a count, or exact. It prints a pass/miss table and
+exits 0 only when every figure passes. A figure the rows cannot give yet, such as reverts before
+the registration records them, is "not measured" with the reason, never zero. The class shares
+read the labels file's optional three-way `class_raw`, since the audit ranked mixed separately;
+every other figure uses the binary class. `--sample` checks that each task in the audit's
+sample is in the population. Under the table it prints, per ISO week, the population's tasks and the share whose dispatch
+link is inferred, and the count of spawns left unlinked.
+
+### Scheduled run
+
+`ops/systemd/ticket-scorecard.{service,timer}` run `ticket-scorecard run` at 05:45, 11:45 and
+17:45 Denver time, 15 minutes before each factory digest, with `Persistent=true` so a missed slot
+runs at the next boot. The service reuses `~/.config/titan-session-miner/refresh.env` (`ACTIVE_ROOT`
+and `TITAN_MINER_GRAPH`), so install the scheduled refresh first. The labels file defaults under
+`ACTIVE_ROOT`; to put it elsewhere, add `TITAN_SCORECARD_LABELS=<file>` to that env file. The job
+runs `titan-factory shepherd stats --per-run --json`, and the unit's `PATH` starts with
+`~/.local/bin`, where `titan-factory service deploy` links the binary. A host without it exits 69
+and names the factory CLI. Exit 75 (another run holds the lock) counts as success.
+
+Budget, measured on the build host with `run --dry-run` (a full rebuild into memory, nothing
+written): 9.3 s and 9.3 s wall (rebuild reported 9.3 s and 8.9 s) over 3,071 tasks. The unit's
+`TimeoutStartSec=20min` is double the plan's 10 minute rebuild ceiling. An incremental run reads
+less, so it needs under 60 s. Read the `run` table to confirm after the first week.
+
+To install (an owner step):
+
+```sh
+pnpm -C ~/projects/titan-platform --filter @titan-design/session-miner... build
+install -m 644 -t ~/.config/systemd/user ~/projects/titan-platform/ops/systemd/ticket-scorecard.service ~/projects/titan-platform/ops/systemd/ticket-scorecard.timer
+systemctl --user daemon-reload
+systemctl --user enable --now ticket-scorecard.timer
+```
+
+Then add the unit to `machine-inventory.md` (item 197).
+
+To read the last run:
+
+```sh
+systemctl --user start ticket-scorecard.service   # runs a pass at once
+journalctl --user -u ticket-scorecard -n 20       # the run's log
+systemctl --user list-timers ticket-scorecard.timer
+sqlite3 -readonly ~/.local/share/titan-scorecard/scorecard.sqlite3 'select * from run order by started_at desc limit 3'
+```
+
+A failed pass leaves the unit in `systemctl --user --failed`.
+
+## Daily self-improve classification (TP-685)
+
+`titan-miner self-improve-daily --chunks <dir> --prompts <dir> --out <dir> [--max-budget-usd 3]`
+runs the classification stage of the daily self-improve pass as one `@titan-design/workflow` run.
+The extraction steps that write the chunk files stay outside the miner.
+
+1. It reads every `<family>_<n>.txt` in `--chunks` for the five prompt families in
+   `src/self-improve/families.ts`, and each family's prompt from `<prompts>/<family>.md`. The
+   prompts are the operator's and stay outside this repo; a family with chunks and no prompt
+   file exits 64, as does a missing directory.
+2. `mapItems` sends each chunk through one tool-less `claude -p` call (the `claude-print`
+   harness) on the family's model, with the family's `outputSchema` as `--json-schema` and the
+   family's per-call ceiling as `--max-budget-usd`.
+3. Each chunk is memoized under `<chunk>:<sha256 of prompt and chunk>`. A rerun over the same
+   `--chunks` and `--out` resumes the unfinished run and calls the model only for chunks it did
+   not finish, or whose text or prompt changed. A finished run is reported again with
+   `newCalls: 0`. Ctrl-C releases the run at once; after a hard kill, a rerun waits out the
+   2-minute lease.
+4. Before each launch the run holds back one call's ceiling from `--max-budget-usd`, so the
+   run cannot pass its budget. Chunks it never launched are listed as `skipped` with reason
+   `budget`.
+5. It writes `<out>/<family>.jsonl`, one row per line with `_chunk` set to the chunk's file
+   name without `.txt`, and `<out>/summary.json`. A row that fails its family schema, or an
+   answer that is not `{ "rows": [...] }`, counts as `unparsed` and is not written.
+
+Run state lives in `<state>/self-improve-daily/state.sqlite3`. Stdout carries one JSON line:
+`runId`, `status`, `newCalls` and the summary (`rows`, `unparsed` and `cost` per family,
+`skipped`, `failed`, `spentUsd`). The exit code is 0 for a completed run and 70 otherwise.
+
 ## Throughput (TP-2155)
 
 `titan-miner throughput table` fits `@titan-design/throughput`'s class table (kind x size band)
@@ -431,6 +631,18 @@ titan-miner --graph "<active-work root>/.miner/graph.sqlite3" throughput backtes
 
 Output leads with the model hash and the watermark (miner `lastIndexedAt`, newest done task).
 `--json` returns the full class table or back-test result beside the same header fields.
+
+`titan-miner throughput forecast` (TP-2157) forecasts a set of open tasks with exactly one of
+`--tasks <ids>`, `--parent <id>` (open descendants) or `--milestone <tag>` (add `--initiative` when
+the tag recurs). It fits the same table, then prints total implementer agent-hours, reviewer
+agent-hours and USD at p10/p50/p80/p90, each task's `kind/band`, back-off level, n and closure
+rate, and the unclassifiable, notFound and skippedDone tasks. `--seed` (default `titan-miner`),
+`--draws`, `--week-effect on|off` and `--closure on|off` tune the simulation; equal inputs give an
+identical forecast hash.
+
+```sh
+titan-miner --graph "<active-work root>/.miner/graph.sqlite3" throughput forecast --parent TP-2150 --json
+```
 
 `titan-miner throughput pr-backfill` (TP-2162) caches each merged PR's head sha and changed
 files (paths and line counts, never diff text) in `<state>/pr-diffs.json`, mode 0600, through

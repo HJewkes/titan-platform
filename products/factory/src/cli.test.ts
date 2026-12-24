@@ -6,15 +6,21 @@ import { daemonPaths, probeHealth, readPidFile, silentLogger } from "@titan-desi
 import { fakeGitHub, githubPort, successRun } from "@titan-design/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { EXIT, formatResume, runCli, type CliDeps } from "./cli.js";
+import { EXIT, formatResume, runCli } from "./cli.js";
+import type { CliDeps } from "./cli-types.js";
 import { configDeprecations } from "./config.js";
 import { openFactoryHost } from "./host.js";
 import { DEPRECATED_INTERVAL } from "./reconciler/config.js";
 import type { StepRoute } from "@titan-design/workflow";
 import { startFactoryServer, type FactoryServer } from "./serve.js";
+import { hostCarryPorts } from "./shepherd/carry-cache-adapter.js";
 import { H1, REPO, gateId, gateOpened } from "./test-support/land.js";
 import { BRANCH, callCommand, shepherdFixture } from "./test-support/shepherd.js";
 import { landPrRoutes, landPrWorkflow } from "./workflows/land-pr.js";
+import { hostPostMerge } from "./workflows/post-merge-adapter.js";
+import { partialFake } from "@titan-design/test-kit";
+import { portOf } from "./test-support/fakes.js";
+import { taskIndexFetch } from "./test-support/task-index.js";
 
 const dirs: string[] = [];
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -35,7 +41,7 @@ function landDeps(hangAt?: string): CliDeps & { routes: readonly StepRoute[] } {
   fake.addPr({ headSha: H1 });
   fake.onGetPr = (pr) => fake.setRuns(pr.headSha, [successRun("validate", 1), successRun("dag-check", 2)]);
   let clock = 0;
-  const routes = landPrRoutes({ port: githubPort(fake.wire), now: () => clock, sleep: async (ms) => void (clock += ms) });
+  const routes = landPrRoutes({ ...hostPostMerge(), gitCache: hostCarryPorts, port: githubPort(fake.wire), now: () => clock, sleep: async (ms) => void (clock += ms) });
   return { workflows: [landPrWorkflow()], routes: hangAt ? hanging(routes, hangAt) : routes, host: { gatePollMs: 5 }, logger: silentLogger };
 }
 
@@ -63,7 +69,7 @@ async function serve(dbPath: string, deps: ReturnType<typeof landDeps>): Promise
 async function deadPort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as { port: number };
+  const port = portOf(probe);
   await new Promise((resolve) => probe.close(resolve));
   return port;
 }
@@ -71,6 +77,20 @@ async function deadPort(): Promise<number> {
 function runIdIn(out: string): string {
   return /^run (\S+) land-pr/m.exec(out)?.[1] ?? "";
 }
+
+describe("titan-factory --factory-config", () => {
+  it("loads the named config file even though XDG_CONFIG_HOME points elsewhere", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factory-cli-config-"));
+    dirs.push(dir);
+    const file = join(dir, "own.json");
+    writeFileSync(file, JSON.stringify({ remoteFactory: "http://127.0.0.1:7410" }));
+
+    const { code, err } = await cli(["--factory-config", file, "resume", "--port", "1"], landDeps(), { XDG_CONFIG_HOME: join(dir, "empty") });
+
+    expect(code).not.toBe(EXIT.OK);
+    expect(err).toContain("http://127.0.0.1:7410"); // mutation: drop the preAction env assignment and the file is never read
+  });
+});
 
 describe("titan-factory land", () => {
   it("with a server up, hands the PR to it and returns while the run is still in flight on the server's lease", async () => {
@@ -184,7 +204,7 @@ describe("the serve verb's config deprecations", () => {
 
 describe("gates in the resume report", () => {
   const record = { id: "run-1/approve-merge", prompt: "Merge PR #1 in octo/demo at head abc?", schema: undefined, status: "pending", createdAt: "2026-10-06T00:00:00.000Z" };
-  const report = (gate: object): Parameters<typeof formatResume>[0] => ({ resumed: [], held: [], gates: [{ runId: "run-1", stepId: "approve-merge", gate: gate as never }] });
+  const report = (gate: object): Parameters<typeof formatResume>[0] => ({ resumed: [], held: [], gates: [{ runId: "run-1", stepId: "approve-merge", gate: partialFake(gate) }] });
 
   it("gates lists summary, evidence and the recommended option; a pre-migration gate falls back to its prompt", () => {
     const briefed = {
@@ -339,18 +359,32 @@ describe("shepherd hold", () => {
   });
 });
 
-describe("shepherd register with a bare task ID", () => {
-  it("exits with a usage error naming the expected form when no initiative has the ID", async () => {
-    const fetch = (async () => new Response(JSON.stringify({ ok: true, data: { tasks: [] } }))) as typeof globalThis.fetch;
-    const result = await cli(["shepherd", "register", "o/r#1", "--task", "CC-784", "--implementer", "agent", "--offline"], { ...landDeps(), fetch });
+describe("shepherd register refusals", () => {
+  const refusingDeps = (denied: string[]): CliDeps => {
+    const fixture = shepherdFixture({ frozen: true, seats: { seats: [], denied } });
+    fixture.fake.addPr({ headSha: H1, headRef: BRANCH });
+    return { workflows: fixture.workflows, routes: fixture.routes, host: { gatePollMs: 5 }, logger: silentLogger, fetch: taskIndexFetch() };
+  };
+
+  it("exits REFUSED for a repo on a deny list or charter hard stop", async () => {
+    const result = await cli(["--db", dbFile(), "shepherd", "register", `${REPO}#1`, "--task", "demo/T-1", "--implementer", "impl-a", "--offline", "--port", String(await deadPort())], refusingDeps([REPO]));
+
+    expect(result.code).toBe(EXIT.REFUSED);
+    expect(EXIT.REFUSED).toBe(65);
+    expect(result.err).toContain("registration refused");
+  });
+
+  it("still exits USAGE, not REFUSED, when the arguments are malformed", async () => {
+    const result = await cli(["--db", dbFile(), "shepherd", "register", `${REPO}#1`, "--implementer", "impl-a", "--offline", "--port", String(await deadPort())], refusingDeps([REPO]));
+
     expect(result.code).toBe(EXIT.USAGE);
-    expect(result.err).toContain("pass --task <initiative>/<ID>");
+    expect(EXIT.USAGE).toBe(2);
   });
 });
 
 describe("shepherd register with only a target", () => {
   const AGENT_BRANCH = "agent-chat/tc-tp-2239";
-  const taskIndex = (async () => new Response(JSON.stringify({ ok: true, data: { tasks: [{ id: "TP-2239", slug: "titan-platform" }] } }))) as typeof globalThis.fetch;
+  const taskIndex = taskIndexFetch([{ id: "TP-2239", slug: "titan-platform" }]);
 
   function inferDeps(headRef: string): CliDeps {
     const fixture = shepherdFixture({ frozen: true, prFiles: async () => [] });

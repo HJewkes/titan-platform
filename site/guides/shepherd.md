@@ -41,7 +41,8 @@ error (exit 2) naming the flag to pass and the branch it read. The other flags:
 | Flag | Meaning |
 | --- | --- |
 | `--reviewer <name>` | the agent that reviews |
-| `--kind <kind>` | `correctness`, `security`, `feature`, `refactor`, `test-only` or `unknown`; a new registration without it stores `correctness`. `test-only` is for a PR that only adds or changes tests; see [the test-only kind](#the-test-only-kind) |
+| `--kind <kind>` | `correctness`, `security`, `feature`, `refactor`, `test-only`, `revert` or `unknown`; a new registration without it stores `correctness`. `test-only` is for a PR that only adds or changes tests; see [the test-only kind](#the-test-only-kind). `revert` is for a PR that undoes a merged one; like `security` and `unknown` it never carries a reviewed MERGE |
+| `--reverts <owner/repo#N>` | the merged PR a `revert` registration undoes; `--kind revert` requires it, and it requires `--kind revert` |
 | `--policy <json>` | narrows the seat policy; see [seat policy](#seat-policy) |
 
 Registration is idempotent (`products/factory/src/shepherd/commands.ts`). A repeat for the
@@ -53,15 +54,15 @@ run ab0f9228-… shepherd-pr owner/repo (feat/example): already registered, meta
 ```
 
 A repeat starts a new run instead when the registration's run is dead: it failed, it
-completed stopped `not-mergeable`, on a `conflict` or `abandoned`, or it was cancelled, while
+completed stopped `not-mergeable`, on a `conflict`, `abandoned` or `closed`, or it was cancelled, while
 the pull request is still open. Shepherd cancels a run only when its pull request read
 merged, closed or gone, so a cancelled run whose pull request is open again was ended on a
 read that no longer holds. The new run starts at the pull request's current head, or
 `--head`. The registration moves to it with its holds (an `owner-asked` hold included), kind
 and recorded authors, and the old run still reads. The verb prints
-`restarted after failed run <id>`, `restarted after run <id> stopped not-mergeable` or
-`restarted after run <id> stopped cancelled`. A run that merged, or stopped for any other
-reason (`closed`, `stuck-behind`, `merge-denied`), and a cancelled run whose pull request is
+`restarted after failed run <id>`, `restarted after run <id> stopped not-mergeable`,
+`restarted after run <id> stopped closed` or `restarted after run <id> stopped cancelled`. A `closed` stop restarts only once the pull request is open again. A run that merged, or stopped for any other
+reason (`stuck-behind`, `merge-denied`), and a cancelled run whose pull request is
 closed, come back unchanged.
 
 A deploy can park a run as `recovery_required` with `replay diverged`. Serve's sweep restarts such a run unless an owner gate is still pending on it (`products/factory/src/shepherd/diverged-sweep.ts`). If the owner answers that run's approve-merge gate with `merge` while it is parked, the next sweep merges the PR at the approved head instead of restarting it. The run never read that answer. The merge waits for the same reads land makes first: the head is unchanged, the required checks are green, the head is not behind on a strict repo, it does not conflict, and the base is the default branch the gate named. The run then ends `cancelled` with a `sh-carried-merge` step naming the gate. If any of those reads fails, the head moved, or the answer was `abandon` or `send-back`, the sweep restarts the run as before (`diverged-merge.ts`, TP-3918).
@@ -69,7 +70,7 @@ A deploy can park a run as `recovery_required` with `replay diverged`. Serve's s
 A repeat without `--kind` keeps the stored kind. What the kind controls today is carry and
 these refusals: only `correctness`, `feature` and `refactor` may carry a reviewed MERGE across
 a tree-equal update (MRG-AU-RC) or across a merge of the base whose remerge-diff resolved
-nothing reviewed (MRG-AU-RM); `security` and `unknown` always get a fresh review. A tree-equal
+nothing reviewed (MRG-AU-RM); `security`, `revert` and `unknown` always get a fresh review. Authority's `CARRYING_KINDS` (`pr-kind-not-security`) is the one list of carrying kinds; Shepherd imports it. A tree-equal
 update carries only when it is a clean merge-up: its first parent is the reviewed head (or a
 head an earlier merge-up carried that MERGE to), its second parent is on the base branch, and
 its tree equals `git merge-tree --write-tree` of the two. A conflict resolution, an extra
@@ -83,14 +84,19 @@ its second parent with the reviewed head's diff against its merge base with that
 carry records no `sh-merge-up` step, so no G10 release follows it (TP-3725). The kind also
 opens the fix-proof gate described next: `correctness`,
 `security` and `test-only` runs read it. An explicit `--kind` replaces the stored kind, unless it would move a
-`correctness` or `test-only` run to `feature`, `refactor` or `unknown`, or a `security` run to
+`correctness` or `test-only` run to `feature`, `refactor`, `revert` or `unknown`, or a `security` run to
 any other kind. That repeat is refused with exit 65 and a reason naming both kinds. Moving
-`correctness` to `security`, or `feature`, `refactor` or `unknown` to any kind, still applies.
+`correctness` to `security`, or `feature`, `refactor`, `revert` or `unknown` to any kind, still applies.
 A move into `test-only` meets the diff check [below](#the-test-only-kind).
 
 On a `correctness`, `security` or `test-only` run, or any `fix/` branch, Shepherd reads the
 head's fix-proof result before the review. A vacuous or test-less proof ends the round as
 `NO_REPRO`, unless its mutation check proves it (see [the test-only kind](#the-test-only-kind)). A proof that shows nothing about the head goes to the reviewer marked unverified.
+A `no-tests` line on a diff whose every path, a rename's old path included, is Markdown
+(`**/*.md`: docs and changesets) goes on to review under any kind, recorded
+as `no-repro-non-source`, with no implementer wake: a docs or changeset diff has nothing to
+reproduce (TP-5399). The check is an allowlist of non-code paths, so a script, server route or
+config outside `src/` still needs its proof.
 A `NO_REPRO` wakes the implementer for a reproducing test at most twice per run. The third
 goes to the `sh-sent-back` gate, worded `fix-proof did not reproduce (NO_REPRO)`. A `NO_REPRO`
 is not a reviewer's `FIX_FIRST`, so it never counts toward `fix-first-runaway` (TP-3900).
@@ -166,6 +172,27 @@ and `.changeset/*.md`. The diff decides here, not the label, so the run goes to 
 source still needs `REPRO`, and so does a diff the classifier cannot read in full. A `security`
 run keeps its gate. A line that carries `mutants` still passes only through `provedByMutants`, so a
 surviving mutation or a refused spec ends the round as `NO_REPRO`.
+
+`shepherd.gateReset.nonSourceNoRepro` widens that past tests (TP-4275). It is `keep-owner` when
+absent: a `NO_REPRO` opens the owner's `sh-sent-back` gate, as above. With `record-fact`, a
+`NO_REPRO` on a pull request that changes no source goes to review marked `no-repro-non-source`,
+and no `sh-sent-back` gate opens. Shepherd does not keep its own list of source paths; it reads the
+diff the way the proof did. A fix-proof line proceeds only when the fix-proof plan, under
+`.github/fix-proof.json` at both the merge base and main's tip, sorts no path as source: tests,
+carried files, mutation specs and `.changeset/*.md` alone, with harness and `runtime` paths read as
+source and every blob read inline. Docs, `.changeset/config.json` and any path outside those globs
+are source. A diff that only deletes a test, or plans no test, also changes no source, so it goes to
+review, and the reviewer is asked whether each deleted test covered anything still live. A
+workflow-only diff proceeds on its unproved CI read, which exists only for a diff that
+`workflowCiProof` read as workflows, changesets and generated paths alone. The mark is recorded on the
+head's proof standing and its merge evidence, and the review panel plans a tests member that judges
+each changed test, each deleted test and each workflow edit. The merge grant is unchanged, so a
+held or owner-gated run still goes to the owner. The mutants rule above still holds: a line that
+carries `mutants` stays `NO_REPRO`. A `security` run, any source path, a diff that cannot be read in
+full, and a head that moved keep the `NO_REPRO`. It is a live editable row, so a
+`factory-config-set` owner op flips it with no restart, as for `heldRepair`. A third value,
+`seat-waives`, would let the owning seat answer the waivable gate. It is not built yet, so the config
+refuses it.
 
 ## Phases
 
@@ -254,6 +281,26 @@ The plan is read from the recorded intent, so a run whose intent was recorded wi
 (before the flag, or under `off` or `shadow`) finishes as a single reviewer even after a
 restart onto `on`.
 
+### Review workflow shadow {#review-workflow-shadow}
+
+`shepherd.review.workflow` in the factory config moves Shepherd's review onto
+`@titan-design/review-workflow` in phases. It takes `off`, `shadow`, `on:preflight` or `on`,
+and an absent key means `off`.
+
+| Value | What a head's review does |
+| --- | --- |
+| `off` | Shepherd's own review, unchanged |
+| `shadow` | The same review. `sh-review-intent` records `workflow: "shadow"`, and after each round `sh-review-shadow:<head>` records the workflow's preflight `decision`, the round's failure `classes` and the policy action it `would` take |
+| `on:preflight`, `on` | Not built yet; each runs as `off`, and serve logs why at startup |
+
+The shadow is computed from the round's own records (the fix-proof read, the intent's class,
+the dispatch and the verdict) and the installed-profile check, so it starts no session. Each
+round spends one step of its class's retry-policy row, so a timeout reads `late-read`, then
+`retry`, then `fixer(timeout)`. A run whose intent was recorded under `off`, or before the
+key existed, replays with no shadow step. `titan-factory shepherd stats --review-shadow`
+counts the would-actions per repo and ISO week, with the heads sent to the fixer by round 2
+and the heads it would have stopped that then merged.
+
 ### Fix-round re-review {#fix-round-rereview}
 
 `shepherd.review.scopedRereview` takes `off`, `shadow` or `on`, and an absent key means `off`.
@@ -304,7 +351,9 @@ Actions run on the commit must pass, so an API failure never thaws a red main.
 A task that is already done is left alone, so a replay after a restart closes nothing twice and adds no
 second note. If active-work cannot be reached, the step gives up after an hour, records `task <initiative>/<id> not
 closed: <error class>` as a caveat on its result, and the run still completes. A slice registration only
-notes the landing and leaves its task open for the seat to close after live evidence.
+notes the landing and leaves its task open for the seat to close after live evidence. A task whose plan has a
+slices block with slices unlanded, or that is tagged `epic`, `slices` or `multi-slice`, is left open too, with a note
+saying why; a task id the registered initiative does not hold is never closed.
 
 **Unread.** No run appeared at the merge sha. The run opens `main-red` and freezes nothing.
 
@@ -360,8 +409,11 @@ cleanup without a gate. That holds even if a new red has frozen the repo again. 
 already spawned by then is reported in the step's detail and keeps running.
 
 While the repo is frozen, every merge route waits in `merging`, the same way a hold does.
-One pull request is exempt: the one whose registration names the episode's fix task and
-the episode's fixer as its implementer. The guard also re-reads the default branch at most
+Two pull requests can be exempt: the one whose registration names the episode's fix task and
+the episode's fixer as its implementer, and the one registered pull request a seat marked as
+the episode's fix with [`shepherd fix-pr`](#fix-pr). A seat marks its own fix when it is not
+the auto-fixer's registration; without the mark, that fix waits on `repo-not-frozen` like every
+other pull request until main thaws. The guard also re-reads the default branch at most
 every five minutes, and a green head there thaws the repo.
 
 **Green.** `sh-unfreeze` thaws a frozen repo when the merge commit descends from the red sha
@@ -408,6 +460,74 @@ branch-prefix seat is chosen per PR and is not checked ahead of time. A roster t
 read raises no alarm; serve warns once that it skipped the check, and again after the next
 successful read.
 
+## The gate model {#gate-model}
+
+The owner accepted the gate audit on 2026-11-12 (TP-5412). Its rule: a class of pull request
+merges on reviews plus green CI only when that class comes from a named path table, a
+registration field or a round's structured field. A class Shepherd cannot name keeps the owner
+gate. No class comes from matching a reason string or a path's shape. The table below shows
+what is on main today; the rows marked *planned* are decided but not built.
+
+| Class | How Shepherd finds it | What merges it |
+| --- | --- | --- |
+| Ordinary change under an `auto` policy | no row below matches | a reviewer `MERGE` at the head and green required checks (`MRG-AU-RV`) |
+| Visual-path change, `shepherd.visualGate: async` | the seat's `visual_paths` globs; recorded as `visualChanged` | the same reviews and green CI; no owner sign-off; the [feedback sheet](#visual-baselines) follows the merge |
+| Authority, security or policy change | `SHEPHERD_CLASS_RULES` path tables, or a `security` kind | `g10-adversary`: Shepherd's adversary member's clean `MERGE` releases the hold under `shepherd.gateReset.twoMergeRelease: on`; a flagged verdict leaves it to the owner or the seat |
+| Low-tier policy touch | `lowTierPolicyTouch` in `g10-low-tier.ts` (named policy tables only, never a file in the classifier's own import closure) | Ships in shadow: stays `g10-adversary` and names the low tier. Under `shepherd.gateReset.lowTierPolicy: on`, an owner config edit, `g10-review`: one opus `MERGE` at the head releases the hold |
+| Over 400 changed lines, or a store migration | line count, path table | `g10-review`: one opus `MERGE` releases the hold |
+| `owner-gate` seat policy, visual path under `visualGate: owner`, or `gate-2-visual` | registration, seat policy | the owner's `approve-merge` answer |
+| Unknown class: unread or empty file list, unlisted path table | the read failed or no table matches | the owner's `approve-merge` answer. An unread list (an API error twice, or a list past GitHub's cap) gets two things: the `files-unread` owner gate at merge, and a `g10-adversary: changed files unread at registration` hold placed at registration, so the seat reviews it as well. An empty list gates on `files-unread` alone; registration places no hold for it |
+
+**What still raises an owner gate.** The `owner-gate` policy and a hold that names the owner.
+One-way items: money, external accounts, deletion and publishing a new package. A visual path
+while `visualGate` is `owner` (or absent). An unread file list (`files-unread`). A `main-red`
+or `main-frozen` stop after the merge. The risk tier records publish files and settings files
+(`PUBLISH_FILES`, `SETTINGS_FILES` in `risk-tier.ts`) as high, but the tier is evidence only
+today; it does not stop a merge by itself.
+
+**The visual switch.** `shepherd.visualGate` takes `owner` or `async` and is read live. An
+absent key means `owner`, so nothing changes until the rollout turns it on per the owner's
+config. Any value other than exactly `async` reads as `owner`. The stamp is recorded on the
+merge evidence at each head, so a later config change does not alter a decision already
+recorded. See [Visual paths](#visual-paths) for what `async` skips.
+
+**The release pusher.** `shepherd.releaseAppLogin` names the release App's bot login, the
+`<app-slug>[bot]` account GitHub shows as the actor of the App's pushes. Set it to the login
+of the App whose client id is `vars.RELEASE_APP_CLIENT_ID` in `release.yml`. The config refuses
+a value without the `[bot]` suffix, because a bare slug is a name a user could register. An
+owner's `approve-merge` answer on the [Version Packages](#version-packages) pull request is kept
+across a regenerated head, and carried to it, only when GitHub's repository activity list for
+`refs/heads/changeset-release/main` shows this login pushing the branch to that head
+(`products/factory/src/shepherd/release-author.ts`, step `sh-release-author:<head>`). Anyone who
+can push to `changeset-release/main` can push a head that changes release files only, and a
+commit's author login comes from an email the pusher writes, so neither the file check nor the
+author shows that changesets wrote it. The check reads the newest 100 moves of the branch. If the
+key is absent, no move reaches the head, another account pushed it, or the read fails, nothing is
+kept: the gate is cancelled and the owner is asked fresh at the new head. The value is read at
+serve start, so a change needs a restart.
+
+**The feedback sheet.** Under `async`, `titan-factory shepherd visual-week-feedback` batches a
+repo's merged visual pull requests of an ended ISO week into one read-only console round of
+kind `feedback`. The console shows it as a what-changed sheet: per PR, the link, head and
+task, the changed visual paths and one optional notes box. It has no Ship control, adds no
+inbox item and no nudge, and asks nothing that binds a merge. See
+[Visual baselines](#visual-baselines) for the command. The sheet lists PRs by PR number, lowest
+first, and the measured visual tier appears as a label only. Ranking by tier (tier 2 first, then
+the largest diff) is *planned* and not built. A note you write on the sheet
+is meant to become a task. That sweep (`visual-feedback-notes`) is not on main yet.
+The visual threshold (TP-4320) and tiers (TP-4761) are measurements on that sheet, not merge
+gates, once `visualGate` is `async`. Until then the [tier](#visual-tiers) halves still gate.
+
+**Owner approval moves to prioritization.** Owner decision 2026-11-12: the owner's one
+approval is on the task, not on the merge. A planner marks a task `owner-validate` only for a
+new product or UX direction with no prior decision, a one-way door, a new cap, or a plan that
+widens authority or permissions. The owner approves that task once in the console, and nothing
+is asked at merge for its planned paths. Every other task dispatches on the two-way-door rule
+and shows in the digest. A piece of work that matters for taste is flagged for visual sign-off
+when the task is approved, and only that task waits at merge. This is *planned*: the `task`
+approval record and the dispatcher check are not on main, so the merge gates above are what
+runs today.
+
 ## Merges and the guard on R27 {#merge-guard}
 
 From the bot account (A21, M1a) until M3's walk over main moves exists, the rule that agents
@@ -418,6 +538,10 @@ error after; D-M8-07 narrows it. Run it with `pnpm merge:lint`.
 Autoresearch's `autoresearch-ratchet` is also a logged path: it fast-forwards only a run's
 own ratchet branch under the target's `ratchetPrefix`, never main or the default branch,
 records each move as evidence, and is not gated by Shepherd.
+
+Autoresearch's `autoresearch-snapshot` writes only a run's snapshot tag and `-snap` PR branch
+at a tagged ratchet sha; the PR then merges through Shepherd like any other, and
+`autoresearch-ratchet` also carries the merge of main back into the ratchet.
 
 ## Routing a reviewed head {#routing}
 
@@ -442,9 +566,20 @@ request of each run that is waiting on a gate. When that pull request was merged
 elsewhere, the serve process cancels the run and its gate, whichever gate it waits on and
 whether the run is held. A run waiting on a main-red, main-red-again, main-frozen or
 after-stages gate is left alone: those gates are about main and, for a freeze, hold the owner's
-release, so only an owner or a coordinator on a green main clears them. A coordinator may also abandon a gate
+release, so only an owner or a coordinator on a green main clears them. The same check clears a
+`main-ci-timeout` gate with no owner answer once the base branch's tip contains the merge sha and
+is green on every required context (TP-4319). It cancels the gate with a reason that starts
+`main green: ` and names the green commit, the merge base and each required run; the run records
+that reason as the gate's answer and goes on to cleanup, and a gate-cancel event on the run keeps the
+same text. While that tip is red or still running, does not contain the merge, or the base has no
+required contexts, the gate stays open. A coordinator may acknowledge the same gate on the same
+read before the sweep reaches it (owner decision 551, TP-4285). A coordinator may also abandon a gate
 whose pull request is merged or closed (only on a fresh read of that state), and answer an
 `sh-sent-back` gate `await-new-head` while its pull request is open at the gate's own head.
+An `sh-dead-end` gate (TP-4759, owner decision 552) is asked of the seat that registered the pull
+request, not the owner: only that seat's coordinator may answer `respawn` or `abandon`, and only while
+the pull request is open at the gate's head. The owner may still answer it, and it stays out of the
+owner inbox. No run opens one until `GATE_DEMOTIONS.deadEndSeat` is turned on.
 The same check supersedes a gate
 whose open pull request moved head, as resync does below.
 
@@ -498,6 +633,16 @@ next `titan-factory shepherd resync` or server start. Shepherd does not sweep ev
 transient-only gate on each tick, because a `merge-tree-clean` gate would then be superseded
 again on every tick while the merge tree stays dirty.
 
+`titan-factory shepherd refollow [--repo owner/repo] [--dry-run]` asks a pending land gate
+again so the run's own approval carry decides it. It cancels a land `approve-merge` gate with a
+reason that starts `superseded: refollow: `, and only when all of these hold: the gate is still
+at the pull request's open head, the run is registered with no owner hold, an earlier land gate
+of the run was answered `merge` by the owner (`owner-terminal` or `owner-remote`), and no
+refollow has cancelled a gate at that head before. The cancel is a plain supersede, so the head
+keeps its review. The run asks again at the same head, and the carry either records the
+follow or opens the owner's gate again. The coordinator who runs the verb never answers the
+gate.
+
 A reviewer that misses the 30-minute wait is read again before Shepherd gives up on it. The
 `sh-late-verdict` step reads that reviewer's final message until it holds a verdict at the
 head, the reviewer has exited, or 10 minutes pass. A reviewer held up by a permission prompt
@@ -508,7 +653,7 @@ A fresh reviewer is spawned under a name nobody has held, and a standing reviewe
 resumed. A run held with `hold --reviewer <name>` starts no reviewer of its own. It takes the
 newest verdict that reviewer gave at the head, so a `FIX_FIRST` from it wakes the
 implementer. Shepherd never reads a reviewer's name out of the hold's reason text. A
-`g10-adversary:` hold is the exception: it needs two independent `MERGE`s, so Shepherd
+`g10-adversary:` hold is the exception: it needs Shepherd's own adversary review, so Shepherd
 still spawns its own reviewer, and the named reviewer's verdict only satisfies the hold
 (`adoptedReviewer` in `products/factory/src/shepherd/external-review.ts`). A seat can also
 ask for Shepherd's own review with [`shepherd review`](#own-review).
@@ -583,6 +728,15 @@ their own: the store records exhaustion per account for reviews and fixers alike
 kept. A successor never holds for an account. When every account is exhausted, or the store
 cannot be read, it spawns under the first. A resume keeps the agent's own account. A red main's
 fixer picks its account the same way (TP-3962).
+
+The broker can refuse a spawn before it starts, with code `reviewer_account_limit`, when the
+account's five_hour usage is at its ceiling. The account-limit store has not marked that account,
+so the pick above still names it. A reviewer, a successor or a red main's fixer refused this way
+is spawned again on each later account in the rotation, once per account and in order, within
+the one spawn-gate admission (TP-4507). For a reviewer, the rotation is `review.configDir` and
+then `review.fallbackConfigDirs`. Each fallback logs the account the agent spawned on. When the
+last account refuses too, the review waits as for any busy refusal. No other refusal moves the
+spawn: not a full agent pool, not a held name, not a spawn-gate deferral, not a seat budget stop.
 
 A woken fixer or successor can exit because its account ran out of usage. When its session ends
 on Claude Code's own usage-limit notice, the same record a review reads, Shepherd marks the
@@ -697,6 +851,75 @@ non-merge commit, another first parent, a second parent off the base, a hand-res
 tree, or one overlapping file asks the owner again. The `sh-approval-carry:<head>` step records the
 rule `own-merge-up`, both trees, the base commit, and the pull request's and the base side's paths.
 
+## The review Shepherd posts {#posted-review}
+
+The `sh-publish-review:<head>` step publishes what a review came to on GitHub, at the head it
+covers, under the GitHub App in `shepherd.reviewCheck` (`appId`, `installationId`,
+`privateKeyPath`, and `login`, the App's bot login such as `my-app[bot]`). The App needs **Checks: write** and **Pull requests: write**, and it must be
+installed on each shepherded repository. An App identity is required because a pull request's
+author cannot approve it. Without the App, nothing is posted: the step records
+`published: false`, plus `review.reviewError` on a success that was owed an approval, and the run
+goes on.
+
+- **The `shepherd/review` check run** is posted on every publish: `success` for a MERGE or a
+  carried approval, `failure` for a FIX_FIRST, and `action_required` for everything that holds the
+  merge (auto-merge armed, a moved head, release blockers, an unmet attestation, no verdict).
+- **An APPROVE pull request review** is posted at the same head exactly when the check is
+  `success`. Its body ends in the marker `<!-- shepherd-review run=<runId> head=<sha> -->`. A
+  replay finds Shepherd's marked approval already at that head and posts no second one. The step
+  records `review.approved`.
+- **Standing approvals are dismissed** when a later publish is anything but `success`, at any
+  head, the published one included. A MERGE publish can approve a head that the same run then
+  republishes as `action_required` (an unmet attestation), and GitHub keeps an approval after a
+  push, so Shepherd dismisses each review that is by the App's own `login`, still `APPROVED`, and
+  carries the marker naming the commit it was given at. Human reviews are never touched, even
+  when they carry the marker. Without `login` an installation token cannot read its own
+  identity, so the step records `review.reviewError` and touches no review. The config refuses a
+  `login` that is not a bot login. A bot approval carrying Shepherd's marker, from any run, under
+  a login other than `login` also records `review.reviewError` and touches no review: either
+  `login` is not the one the App writes as, or another bot copied the marker. So a wrong `login`
+  cannot quietly stop the dismissals. The step records
+  `review.dismissed` with the ids, and a replay finds nothing left to dismiss. A success keeps
+  only its own approval at the published head and dismisses the rest. Once the dismissals
+  succeed, every guard that holds the check also holds the approval.
+
+A list or dismissal that fails on a GitHub server error, or on a rate limit that resets within 15
+seconds, is retried twice after a short wait. A post is not retried, since a lost answer may hide
+a posted review; the next publish finds it. A failure that outlasts its retries is recorded in
+`review.reviewError` by HTTP status only, with the full message on the local console, and never
+fails the step. While the newest publish at a pull request's head carries one, the seat digest
+lists it as an open item. Shepherd's merge path is unchanged:
+it still merges through the `MRG-AU-*` rows, and the approval makes that a reviewed merge on
+GitHub's own record.
+
+## Steps
+
+The steps of `shepherd-pr` that an agent or the owner answers. Every other step is software. A doc lint matches each row to the step registry.
+
+| Step | Marker |
+| --- | --- |
+| `approve-merge` | OWNER |
+| `stuck-behind` | OWNER |
+| `ci-failed` | OWNER |
+| `sh-sent-back` | OWNER |
+| `sh-dead-end` | OWNER |
+| `sh-review` | AGENT |
+| `sh-await-verdict` | AGENT |
+| `sh-late-verdict` | AGENT |
+| `sh-correct-verdict` | AGENT |
+| `sh-merge-evidence-gate` | OWNER |
+| `sh-review-panel` | AGENT |
+| `sh-spawn-fixer` | AGENT |
+| `main-red` | OWNER |
+| `main-ci-timeout` | OWNER |
+| `main-red-again` | OWNER |
+| `main-frozen` | OWNER |
+| `after-stages` | OWNER |
+| `sh-visual-packet` | AGENT |
+| `sh-visual-accept` | OWNER |
+| `sh-no-verdict-diagnosis` | AGENT |
+| `sh-replan` | AGENT |
+
 ## Watch
 
 ```sh
@@ -711,6 +934,9 @@ titan-factory shepherd list --state all        # active (default), finished or a
 titan-factory shepherd timeline owner/repo#123
 titan-factory shepherd timeline owner/repo#123 --last 8 --width 300
 titan-factory shepherd wait owner/repo#123 --until merging,done --timeout 900
+titan-factory shepherd watch owner/repo#123 --on merged,stopped,gated
+titan-factory shepherd watch --list
+titan-factory shepherd unwatch owner/repo#123
 ```
 
 ```
@@ -734,6 +960,8 @@ causes, checked in this order (`products/factory/src/shepherd/view.ts`):
    when it recorded none.
 2. `MAX_NOT_STARTED_REVIEWS` (3) review dispatches in a row started no reviewer, because the
    broker kept refusing. The reason reads `3 review dispatches in a row started no reviewer`.
+   The run bounds this itself too: from the third dispatch at one head that starts no reviewer,
+   it takes the `no-reviewer` hold and alerts the seat instead of retrying (TP-5386).
 3. The run has sat in one phase past its `PHASE_STALL_LIMIT_MS` limit. The reason reads, for
    example, `75 min in ci, over the 60 min limit`.
 
@@ -760,6 +988,21 @@ row's phase is one of `--until`. It exits 1, with the reason on stderr, when the
 (default 900) pass; the timeout message names the last phase seen. An unknown phase in
 `--until` exits 2 before any poll.
 
+`shepherd watch <ref> [--on <events>] [--seat <name>]` replaces a seat's Monitor loop or
+`shepherd wait` run on a registered PR (`products/factory/src/shepherd/watch-list.ts`). It records
+a watch through serve when one answers, else in the database here. `--on` takes `merged`, `stopped`
+and `gated`, all three by default. While the watch stands, those events are prompt-class in the seat
+digest's `shepherd.seatDigest.pacing`: they go out once `settleMs` has passed, not at `flushMs`.
+`--seat` names a seat from the seat book that gets a copy of the run's digest lines, routed to a
+live seat the way digests are; the run's own seat keeps them. The watching seat, the `--seat` one
+or else the run's own, is the one whose digest is paced promptly. `--on` decides only that pacing:
+the watching seat is told the run's end whichever it is, and the watch is dropped once that seat
+knows it, from a digest that carried the end or an earlier one, or at once for a run that ended
+with no outcome to tell. A seat with no digest memory yet is still told. Watches live in the factory database, so they survive a serve restart. A PR Shepherd
+has not registered, one whose run has already finished, or a `--seat` outside the seat book exits
+1 with the reason. `shepherd unwatch <ref>` drops a watch, and
+`shepherd watch --list` prints every watch.
+
 `shepherd waiting [--json]` lists every pending gate, oldest first, with its gate ID, repo and
 PR, head, task, age in hours and held reason. It builds on the same rows as `status` and writes
 nothing. Gates the owner answers (`approve-merge`, `release`, `one-way`, `failed-rounds`, main-red
@@ -778,10 +1021,18 @@ minute old, and concurrent callers share one list read. The PRs Shepherd itself 
 row is `{ repo, number, branch, headSha, base, state, mergedAt, mergeSha, title, body, draft,
 registered, runId?, phase?, ci?, source, at }`. `state` is `open` or `merged`. `source` is
 `snapshot` or `merge-step`, and `at` is when that source was read. `ci` is
-`{ head, state, requiredMissing, at }`, where `state` is `pending`, `green`, `red` or `none`. It
-appears only when the snapshot already holds the head's check runs. A head it holds none for
-leaves `ci` out rather than reading GitHub. `requiredMissing` names the run's required contexts
-that have no check run on the head. A serve wired without a snapshot refuses with exit 69.
+`{ head, state, requiredMissing, checks, statuses?, required?, settled, at }`, where `state` is
+`pending`, `green`, `red` or `none`. It appears only when the snapshot already holds the head's
+check runs. A head it holds none for leaves `ci` out rather than reading GitHub. `head` is the
+commit the checks were read for: when it differs from the row's `headSha`, a push outran the read
+and the checks describe the old head. `requiredMissing` names the run's required contexts that
+have no check run or status on the head. `checks` holds the newest run per name as
+`{ name, status, conclusion, startedAt, completedAt, url, title }`. `statuses` holds the head's
+commit statuses as `{ context, state, targetUrl, description, createdAt, updatedAt }`; the
+snapshot reads them beside the runs, on the same cadence, and leaves the field out when that read
+failed. `required` is the run's land-rules contexts, absent when none were recorded. `settled` says
+the runs that decide the head are complete, so the snapshot reads them again only once per settled
+window. A serve wired without a snapshot refuses with exit 69.
 
 ## Stats {#stats}
 
@@ -816,7 +1067,7 @@ Reads the store read-only, so it is safe beside a running `serve`. Two reports, 
   the median and maximum hours they waited on the owner. A gate resolved by the owner waited from
   its opening to its resolve and counts on the resolve day. A gate still pending is waiting on the
   owner, so it counts to now, on today's row. A gate any other actor resolved is not the owner's
-  and is left out. Releases do not appear: `shepherd release` records no actor.
+  and is left out. Releases do not appear: a release is a `shepherd_event` row that carries an actor but is not a gate, so owner touches leave it out.
 
 - Per repo and ISO week, the time per stage: for each of `queued`, `ci`, `review`, `re-review`,
   `hold` and `land`, how many runs spent time in it and the median, p90 (nearest rank) and
@@ -833,10 +1084,19 @@ Reads the store read-only, so it is safe beside a running `serve`. Two reports, 
   `sh-reverted` (see resync above). A run that read main CI more than once counts its last read.
 
 - With `--failures`, per repo and ISO week: failed runs counted by failure class (`ci-timeout`,
-  `gh-api-5xx`, `land-rules`, `update-branch`, `other`). Shepherd writes the class as the
-  error's `[<class>] ` prefix; an older error without one is classified from its text. A
-  `gh-api-5xx` is GitHub's side giving out: a 5xx, no connection, or an empty body. JSON adds
+  `gh-api-5xx`, `gh-rate-limit`, `land-rules`, `update-branch`, `other`). Shepherd records the
+  class in `workflow_run.error_class` where the run failed. Only a row written before that
+  column existed is classified from its text. A run parked for recovery counts as `other`. A `gh-api-5xx` is GitHub's side giving out: a 5xx, no connection, or an empty body. A
+  `gh-rate-limit` is an answer `classifyGitHubFailure` called a limit: a primary limit, a
+  secondary limit or a 429. The transport marks it `[gh-rate-limit …]`. JSON adds
   `"failures": [{ repo, week, failures, byClass }]`.
+
+  Neither class fails a run on its first answer. A step that may run again after a restart
+  (its route's `onRestart` is `repeat`) is retried on a `gh-api-5xx` after 5 s, 20 s and 60 s.
+  On a `gh-rate-limit` it is retried only when the refused call was a `GET` or `HEAD`, so a
+  write is never sent twice. It then waits until `retry-after`, or `x-ratelimit-reset` plus
+  5 s, or 60 s when GitHub names neither, and at most 61 min a wait. After two waits the next
+  limit fails the run. The waits are recorded as `ghRetries` on the step's result.
 
 `shepherd status` adds `(<stage> <n>m, <n>m total)` to each live row: the stage the run is in,
 the minutes it has been there, and the minutes since registration. `status --json` carries them
@@ -926,7 +1186,13 @@ Every registration resolves a policy before anything starts
 | `owner-gate` | every merge waits on the `approve-merge` gate |
 | `auto` | a merge may go through without the owner when the authority row holds; otherwise it gates |
 
-The ceiling comes from seat files. A repo that no seat lists gets `owner-gate`. A seat whose
+A repo's seat lookup has three outcomes. A repo a seat lists as an owned `remote:` has that seat. A repo on a deny list or
+a charter hard stop is refused with `registration refused:`. Any other repo has no seat, and a repo a seat lists only as
+`read_only` is in this group.
+
+The ceiling comes from seat files. A repo that no seat lists cannot register: `shepherd register` exits non-zero with
+`no seat lists <owner/repo>; add it to a seat file under claude-channels/sources/autonomy/seats`,
+and a repo a seat lists only as `read_only` counts as unlisted. A seat whose
 `grants_extra` includes `merge-on-green-approve` raises the ceiling to `auto`. A seat that
 lists `visual_paths` also gets `auto`, but only for pull requests that change no visual file
 (see [Visual paths](#visual-paths)). A seat whose `grants_extra` includes
@@ -968,6 +1234,10 @@ grants_extra:
 visual_paths:
   - packages/ui/src/components/**
   - "**/*.stories.tsx"
+visual_baselines:
+  check: visual
+  paths:
+    - packages/ui/specimen/baseline/**
 ---
 ```
 
@@ -978,6 +1248,9 @@ visual_paths:
   does a glob no repo-relative path can match: leading or trailing whitespace, a backslash, an
   empty segment (a leading, doubled or trailing `/`), or a `.` or `..` segment, in the glob or
   in any of its `{a,b}` alternatives, or a fullwidth slash or invisible format character.
+- **`visual_baselines`** names a CI check that diffs rendered output against committed
+  baseline files, and the globs of those files. It needs `visual_paths`, a non-empty `check`
+  and globs under the same rules. See [Visual baselines](#visual-baselines).
 - **`deny_repos`** lists checkout paths no registration may target. A deny path that a seat
   binds to a remote denies that remote. A path no seat binds denies its last segment as a
   repo name under any owner.
@@ -992,7 +1265,7 @@ visual_paths:
 A seat with `visual_paths` resolves to `auto` even without `merge-on-green-approve`. At each
 head Shepherd decides, it matches the changed files the merge evidence read at that head
 (both sides of a rename) against the globs. Files that cannot render never match: names
-with `.test.` or `.spec.`, and names ending `.md` or `.d.ts`.
+with `.test.`, `.spec.`, `.test-d.` or `.spec-d.`, and names ending `.md` or `.d.ts`.
 
 - no file matches: the merge goes on to `MRG-AU-RV`, which still needs a `MERGE` at the head
   and green required checks;
@@ -1007,6 +1280,42 @@ the merge grant, the remote stays at `owner-gate`. A seat with both the grant an
 `visual_paths` still gates visual files. `--policy '{"merge":"owner-gate","ownerGateReason":"gate-2-visual"}'` still gates
 every merge. A seat without `visual_paths` behaves as before.
 
+`shepherd.visualGate` (live; `owner` or `async`, absent means `owner`) switches this off
+(TP-5408). Under `async` a matching file does not gate: the merge goes on to `MRG-AU-RV`,
+and the evidence records the matched files as `visualChanged`. A visual path alone no
+longer makes the risk tier high or asks for an owner sign-off, and a `visual-gate2` hold or
+a `gate-2-visual` registration no longer counts as the owner's own hold on the risk tier.
+An unread file list still gates on `files-unread`.
+
+### Visual baselines {#visual-baselines}
+
+A seat can add `visual_baselines: { check, paths }` beside `visual_paths`. The check is one
+that fails on any pixel drift without a committed baseline update, so a rendered change has to
+add, change or remove a file under `paths`. Shepherd then asks the owner about a visual
+pull request only when it shows a real rendered diff. At a head whose changed files match
+`visual_paths`:
+
+- a changed baseline file (added, modified or removed): the merge gates on `visual-path`,
+  and the reason lists the baseline files;
+- no baseline file changed, and every run of `check` at that head from GitHub Actions
+  concluded `success`: the visual files do not gate, the merge goes on to `MRG-AU-RV`, and
+  the evidence comment records that the visual files changed no baseline and the check
+  passed;
+- no baseline file changed, but the check is missing, pending or not `success`: the merge
+  gates on `visual-path` as without baselines.
+
+A remote that several seats list keeps `visual_baselines` only when every seat with
+`visual_paths` declares the same block. Otherwise it has none, and the glob gate stands.
+
+A rendering file that no baseline covers, such as a new component with no story or
+specimen, changes no baseline, so it merges on a green check. The seat owner opts in to
+that gap by adding the block.
+
+The run's policy is frozen at registration. A run registered before its seat added
+`visual_baselines` has none in its stored policy. A repeat `register` keeps baselines only
+when the stored policy and the new one carry the same block, so such a run keeps the glob
+gate for its whole life, and a gate it already opened is not decided again.
+
 The seat book is read again on every `register`, so a change applies without a restart. An
 invalid seat file or charter fails every registration until it is fixed. Path spelling
 rules are in the
@@ -1015,6 +1324,208 @@ rules are in the
 The run re-reads its registration's policy before every merge decision and keeps the
 stricter of the two. A later `register` can tighten a running pull request's policy. It
 cannot loosen it.
+
+### Visual threshold {#visual-threshold}
+
+`shepherd.visualThreshold` in the factory config replaces "any changed baseline gates" with
+a measured diff. Each repo has its own key (`owner/name`, matched in any case):
+
+```jsonc
+"visualThreshold": {
+  "owner/design": {
+    "mode": "shadow",
+    "maxChangedShare": 0.01,
+    "pixelTolerance": 0.1,
+    "snapshotPaths": ["packages/ui/specimen/baseline/**/*-chromium-linux.png"],
+    "apiPaths": ["packages/ui/api/*.api.md"],
+    "tokenPaths": ["packages/ui/src/theme/tokens/**"],
+    "harnessPaths": ["packages/ui/playwright*.config.ts"]
+  }
+}
+```
+
+The merge evidence step reads the key at every head and records the result on the
+evidence record as `visualDelta`. The record also stores the mode, threshold and tolerance
+that judged the head, so a later config change applies from the next evidence read and
+never to a head already decided. A running `titan-factory serve` notices an edit to the
+config file at the next read, with no restart; an edit that fails to load leaves the last
+good config in force and logs one warning.
+
+**Modes.**
+
+- `off`, or a repo with no key: nothing is measured and the decision is unchanged.
+- `shadow`: the delta is measured and shown in the evidence comment, together with a
+  `Shadow:` line saying whether `on` would clear the head or what it would gate on. The
+  merge decision is exactly the one without the key.
+- `on`: the delta decides, as described below.
+
+**Metric.** For every changed file that matches `snapshotPaths`, Shepherd reads the PNG at
+the merge base and at the head from GitHub, decodes both, and counts the pixels that
+differ by more than `pixelTolerance` (pixelmatch, antialiasing ignored). The share is the
+count divided by the content box: the box, over both images, of pixels that differ from
+the frame's corner colour. A viewport shot of a small story is therefore not diluted by its
+empty frame. Images of different sizes have a share of 1. The component shown is the story
+name before `--`, or for a specimen the spec stem plus the snapshot name. This relies on
+the repo's visual check failing on any drift, so that the head's committed PNG is the
+head's real render.
+
+**Rules under `on`.** At a head, the merge gates for the owner when any of these holds,
+and the reason lists every cause:
+
+- a changed path that matches `apiPaths` gates on `visual-path` with `(public API)`, one
+  that matches `tokenPaths` with `(token)`, and one that matches `harnessPaths` with
+  `(visual harness)`. These hold whether or not a seat glob matched;
+- a snapshot whose share is above `maxChangedShare` gates, and the reason names the
+  component, the snapshot and the share;
+- a removed snapshot gates, and so does one Shepherd could not measure (unreadable, over a
+  cap, or a PNG the bounded decoder does not accept). Both fail closed;
+- a changed baseline that is not a measured snapshot still gates as in
+  [Visual baselines](#visual-baselines), and so does a head whose baseline check is not green.
+
+An added snapshot does not gate by itself, since no existing render changed. A new
+component is caught by its API report.
+
+A head that clears says so in its evidence comment, for example:
+
+```text
+visual files … changed 1 snapshot, max 0.4% (≤ 1.0%), no public API, token or harness change, and visual passed at 0123abc…
+```
+
+A stored `visualDelta` that does not parse gates in every mode.
+
+**Caps.** Each one is checked before the work and fails closed: `maxSnapshots` (default 80,
+at most 200) changed snapshots per head, past which every snapshot is unmeasured;
+`maxBytes` (default 5 MiB, at most 20 MiB) per blob, read against the size GitHub reports
+before the download; `maxPixels` (default 16 Mi, at most 32 Mi) per decoded image; and
+`maxTotalPixels` (default 128 Mi, at most 256 Mi) decoded over the whole step. The evidence
+comment shows at most 20 snapshot rows and 10 paths per list. The machine evidence keeps 40
+snapshots and 20 paths per list, and counts the rest.
+
+**Coverage gap.** The threshold measures only what a snapshot covers. A rendering change
+to a component with no story or specimen changes no snapshot, so under `on` it merges on a
+green check with no owner look. The API, token and harness rules narrow that gap but do not
+close it. A new snapshot directory that neither `snapshotPaths` nor the seat's
+`visual_baselines` lists fails open the same way. Before you turn a repo `on`, give every exported component a snapshot, or
+accept the gap for that repo.
+
+**Calibration.** Before you turn a repo `on`, measure its recent snapshot PRs with
+`shepherd visual-delta`:
+
+```sh
+titan-factory shepherd visual-delta --repo owner/design --pr 123 [--head <sha>]
+```
+
+It runs the evidence step's read under the repo's key, whatever the mode, and prints
+JSON. The output holds `repo`, `pr`, the measured `head`, `visualDelta` (the same record
+the evidence step stores) and `unsupportedFormat`, which counts the shots the decoder
+refused as `unsupported PNG format`. If that count is above zero, the repo's renderer
+writes a PNG outside 8-bit RGB or RGBA, and the decoder must accept that format before the
+repo goes `on`. The count covers the snapshot rows the record keeps; unmeasured shots sort
+first, so it is short only when more than 40 shots go unmeasured. A `--head` the PR is no
+longer at reads as unread and measures nothing. The command is read-only: it runs no step,
+posts no comment and stores no record. Like `shepherd status`, it asks `titan-factory
+serve` when one answers and otherwise runs here, in an agent shell too. A repo with no key
+exits 66.
+
+**Weekly Ship batch.** Gates the visual-path row holds stay pending until the owner ships
+them. `shepherd visual-week` builds one round spec from them:
+
+```sh
+titan-factory shepherd visual-week --repo owner/design > round.json
+```
+
+It prints JSON: a `unit` named `td-ship-week-<ISO week>`, `round` 1, one pick-one question
+per pending `approve-merge` gate that the visual-path row holds at a head the run last
+decided and that no hold covers, and `skipped`, the repo's other gates with why each is out. Each question binds the
+gate's own head and lists `Ship` as its only ship option. Import the round into the console;
+a Ship resolves its gate through the same round sweep as any console Ship, at the exact head
+and within 24 hours. A PR whose head moves before the Ship stays pending and appears in the
+next week's batch. The command is read-only: it resolves no gate and writes no file, so
+redirect its output to keep it. It asks `titan-factory serve` when one answers and otherwise
+runs here.
+
+**Post-merge feedback sheet.** Once `shepherd.visualGate` is `async`, visual changes no
+longer wait on the owner before the merge. They are shown after it instead:
+
+```sh
+titan-factory shepherd visual-week-feedback --repo owner/design [--week 2026-W45] [--file]
+```
+
+It collects the repo's PRs that Shepherd merged in one ended ISO week (default: the last one) whose
+merge evidence at the merged head recorded `visualChanged`. It prints one round of `kind`
+`feedback`, unit `vf-<name>-<hash>-<week>`, with a section per PR: what changed, the merge
+and head shas, the measured tier as a label only, and the task. Each PR has one optional
+`text` notes question. No question binds a merge, and the console refuses a `feedback` round
+that has one. A week with no visual merges prints `round: null`. With `--file`, the round is
+filed through `titan-console decisions file` using the `shepherd.visualDelivery.console`
+argv. Filing a closed week again prints `created: false`. A week that has not ended is
+refused, because its round would change under a re-run. When `visualGate` is not `async`,
+the command prints `mode: off` and builds nothing.
+
+**Notes become tasks.** `titan-factory shepherd visual-feedback-notes --initiative <slug>`
+reads the answered `feedback` rounds in `shepherd.visualDelivery.roundsDir` and files one
+active-work task per non-blank note, from the round's PR and frame. The initiative is the
+prefix of the PR's task, else `--initiative`. A ledger of round id and note index in the
+factory state dir makes a re-run file nothing already filed; an unanswered round files nothing.
+A sweep holds `visual-feedback-notes.lock` in the state dir, so a second one started meanwhile
+exits 75. A note's key is written to the ledger before its task is added and removed again if
+the add fails, so a failed ledger write never files a note twice.
+
+### Visual tiers {#visual-tiers}
+
+`shepherd.visualTier` in the factory config sorts a head that the visual-path row would gate
+into two tiers. A tier-1 head merges on Shepherd's own MRG-AU-RV. A tier-2 head keeps the
+`visual-path` gate, so the weekly Ship batch above still answers it.
+
+```json
+"visualTier": {
+  "owner/design": {
+    "mode": "shadow",
+    "harnessPaths": ["**/playwright*.config.*", "packages/ui/scripts/**"],
+    "renderingPaths": ["packages/ui/src/tokens/**", "**/*.css"],
+    "storyPaths": ["packages/ui/src/**/*.stories.tsx"],
+    "logicPaths": ["packages/ui/src/**"],
+    "testArtifactPaths": ["packages/ui/contrast-baseline.json"],
+    "storyDiff": { "check": "visual", "paths": ["**/*-snapshots/**"], "allowedApps": [15368] }
+  }
+}
+```
+
+The config schema keeps each entry raw. The evidence step reads the entry afresh at each head
+and passes it whole to the tier classifier, together with every changed path (both sides of
+a rename, never only the paths the visual globs matched). The classifier then parses the
+entry. Any entry that does not parse, including one with a blank or uncompilable list,
+makes every head tier 2.
+
+A head is tier 1 (`non-rendering`) only when every changed path is outside the visual globs,
+cannot render (tests, markdown, type declarations), is a test artifact, is a story, or is
+logic (`.ts`/`.js` under `logicPaths`). If any path is logic, the head also needs
+`storyDiff.check` to conclude `success` at the head from an `allowedApps` app; `skipped`
+does not count. Any harness, rendering or snapshot path makes the head tier 2, wherever
+that path sits and whatever it is named. Any other path counts as rendered. A rendered path
+needs a pixel proof from the pr-visual artifact, and Shepherd does not read that artifact
+yet, so a rendered path is always tier 2 for now.
+
+Modes:
+
+- `off`, or no entry: nothing is read or recorded.
+- `shadow`, or an entry whose `mode` is unreadable: the tier is recorded on the merge
+  evidence as `visualTier` and shown on a **Visual tier** line of the evidence comment, and
+  the decision does not change.
+- `on`: tier 1 clears the visual-path row, and the allow says `visual files … tier 1
+  (non-rendering)`. Tier 2 gates on `visual-path` as before, with `; tier 2: <why>` added to
+  the reason.
+
+These rules still run after a tier-1 clear: the skill, `.github/`, CI-policy, attest,
+authority and visual-threshold rules, and a seat's [Visual baselines](#visual-baselines). A
+stored `visualTier` that does not parse is read as tier 2 under `on`. Shepherd records a
+tier only for a head whose changed files match the seat's visual globs, and it stores the
+paths those globs matched with the tier. If a later registration widens the globs, the
+decision can match a visual path the tier never judged. That path keeps the visual-path
+gate, with `; tier 2: the tier did not judge <path> as visual`.
+
+Run a repo in `shadow` first, and read a few tier lines in its evidence comments before you
+set it to `on`.
 
 ### Feature base {#feature-base}
 
@@ -1121,8 +1632,18 @@ event on record, or whose history cannot be read, may be one of them, so it stay
 When Shepherd's own update-branch then moves the head by a clean merge-up of main, that
 `MERGE` stands at the new head: the step releases the hold there once its checks are green,
 with no fresh review and no seat release. A head reached by any other move, or carried by the
-remerge rule, needs a fresh review first. A `g10-adversary:` hold never releases itself; the
-seat releases it.
+remerge rule, needs a fresh review first.
+
+Under `shepherd.gateReset.twoMergeRelease: on`, a `g10-adversary:` hold with no named reviewer
+releases itself when the adversary member's verdict at the PR's head is clean: a `MERGE` whose
+`Authority:` line reads `unchanged` or `tightened`, with the required checks green there and no
+change to the owner's rule file in the diff (TP-6767). The correctness reviewer's verdict is not
+read for this; it still decides the merge. A panel that withholds its verdict because another
+member gave none still records the adversary's `MERGE`, so it can release the hold. A
+`FIX_FIRST`, a `widened` line or no `Authority:` line is flagged, and the hold stays for the
+owner or the seat. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, the
+adversary verdict it acted on (TP-2360). When the release uncovers a `g10-review` hold parked
+under it, the run judges that hold at once on the opus `MERGE` it already has (TP-3317).
 
 A restart replays each recorded `sh-g10-release` answer rather than asking again. When the newest
 answer at the head being merged was no, the merge waiting on the hold ends once at its first
@@ -1186,6 +1707,45 @@ policy, authority or security path, or a `security` kind, takes `g10-adversary`.
 changed lines or a store migration takes `g10-review`. A file list Shepherd cannot read whole
 takes `g10-adversary`.
 
+A changesets "Version Packages" pull request is not held when its diff is version-only (TP-6767):
+the PR's head is `changeset-release/main` in the same repo, GitHub's activity list shows the
+`shepherd.releaseAppLogin` App pushing the branch to that head, every file is one `pnpm
+version-packages` writes (a modified `package.json`, a `CHANGELOG.md`, a removed
+`.changeset/*.md`, the regenerated catalog), and each manifest, parsed at the merge base and at
+the head, changes only its `version` and the ranges of packages the release bumps. A `package.json`
+or `CHANGELOG.md` under a security path then holds nothing. Any other file, any other manifest
+edit, another pusher, no configured login, or a read that fails keeps the hold the paths ask for.
+The exemption and the owner-answer carry share one check of changesets' own head, so neither
+accepts a head the other refuses.
+
+A policy touch that is low tier by its paths can take `g10-review` instead (TP-5403), so one opus
+`MERGE` at its head with green checks releases it and no owner gate is raised. This ships in shadow:
+`shepherd.gateReset.lowTierPolicy` absent means `shadow`, which keeps the adversary hold and only
+names the review the run would have had. `on` places the review hold; setting it is an owner config
+edit that follows the owner's decision on which gate code may go low. `off` keeps the adversary hold
+and names nothing. It is a live editable row.
+
+Low tier means no authority or security path, a risk tier that is low once the policy touch is set
+aside (no `.github` path, no publish or settings file, no owner gate or gate-resolve file, no
+visual path, no owner hold, 800 changed lines or fewer), and every policy path in an allowed table: the default policy
+globs, the signoff policy files or the hold closure (`lowTierPolicyTouch` in `g10-low-tier.ts`).
+The classifier's own definition never goes low: `g10-low-tier-closure.json` lists the import closure
+of `g10-low-tier.ts` and `registration-hold.ts`, into workspace package sources too (the adversary
+touches, the class globs and their matchers, the file and line-count readers, the visual gate), and
+a path on it keeps `g10-adversary` with `kept: gate input <path>`. `g10-low-tier-closure.test.ts`
+recomputes the walk and fails until the list matches (`vitest -u` rewrites it). That closure is all
+that is kept: code that calls the rule or writes the verdicts the release reads sits in the signoff
+policy or hold closure tables, and whether it may go low under `on` is the owner's call. Anything
+the classifier cannot judge keeps `g10-adversary`. The hold reason names the tables, as
+`g10-review: low-tier policy touch (hold-closure)` under `on` or
+`g10-adversary: policy touch (shadow: low tier hold-closure)` under `shadow`, or the fact that kept
+the run adversary, as `g10-adversary: policy touch (kept: owner-skill-guard)`, or the risk tier
+reason that kept it, as
+`g10-adversary: policy touch (kept: high: gate-resolve file packages/workflow/src/runtime.ts)`.
+The release records
+the rule `g10-review/low-tier`, which `shepherd timeline` shows as a `decision` entry, and the merge
+evidence records `lowTier` beside `riskTier`.
+
 Policy paths also cover who may resolve a gate, not only the owner's rule file. The list is
 `GATE_RESOLVE_ACTOR_FILES` in `products/factory/src/shepherd/g10-class-rules.ts`: hitl's whole
 source, the workflow runtime, its types and its gate authorize step, queue-mirror's whole source
@@ -1246,6 +1806,31 @@ TP-4068 and TP-4069 (the actor matrix) are the planned behavioural check.
   presence and evidence rules. Those are kept by hand, and `registration-hold.test.ts` pins each
   one with a row.
 
+Policy paths also cover Shepherd's sign-off, fix-proof, proof-waiver and merge-standing code
+(TP-4746). `SIGNOFF_POLICY_FILES` in `g10-class-rules.ts` lists them by role: `signoffs.ts`,
+`merge-standing.ts`, `reviewer-lineage.ts`, `auto-pass.ts`, `fix-proof.ts`, `take-verdict.ts`, the
+hold store (`store.ts`, `events.ts`), `registration-of.ts`, the proof waivers, `seat-recheck.ts`,
+the merge-up carries and `no-reviewer-hold.ts`, plus `packages/fix-proof/src/**` and
+`packages/review-panel/src/**`. It also lists the four Shepherd modules that import the hold, the
+sign-off rule or the release (`await-pr.ts`, `coverage.ts`, `pr.ts`, `shepherd-steps.ts`), which
+the import walk does not reach; `hold-table-coverage.test.ts` fails when a new such importer is
+not held (TP-3764); that test and its sidecar are policy like the closure check. A held module reads its imports, so an edit to one of them can
+change what the hold decides. The rest of the held set is therefore the import closure of the
+listed table, not a hand list. `g10-hold-closure.test.ts` seeds a walk from every file under
+`products/factory/src` the listed table holds and follows each relative import the compiler's
+scanner reports (value, type-only, re-export and dynamic) across that whole tree to a fixpoint
+(TP-4813: `owner-at-head.ts`, outside Shepherd's directory, was held by nothing before). It fails when a module it reaches is not held,
+when a relative import does not resolve, or when `g10-hold-closure.json` differs from the walk.
+The class rules load that JSON, so a module newly imported by a held one becomes held when the
+list is regenerated (`vitest -u` on the test), with no edit to the listed table. The check itself,
+its sidecar, its walk and the JSON are policy, test files or not. Today the closure holds most of
+the factory, because the command, release and carry modules and `host.ts` import much of it. Store
+migrations in `store.ts` and its neighbours therefore take `g10-adversary`, not `g10-review`.
+
+**Accepted residual.** The hold-closure walk stays in `products/factory/src`: relative imports
+that leave it, package imports and the data flow through store rows are not followed. TP-3901
+covers the out-of-directory modules and TP-4747 the write sites.
+
 **Accepted residual.** The factory config's `resolverClass` (which owner class agent-chat
 answers resolve as) is not held, because `config.ts` is broad. `gate-notify.ts` takes the value
 as `ResolverClass`, which admits only the owner classes, so a widened enum fails typecheck; and
@@ -1271,7 +1856,8 @@ Packages pull request must land with no other merge ahead of it. It is not a hol
 charter class. While the repo is frozen, runs keep reviewing and CI keeps running, but a run that
 would merge waits in `merging` instead. `unfreeze` lifts it, and each waiting run merges on its next
 step. `status`, `list` and `timeline` show the freeze on every row of the repo, with its reason,
-who set it and since when. `freezes` lists every repo freeze.
+who set it and since when. `freezes` lists every repo freeze, then each open main-red episode
+with its [fix PR](#fix-pr).
 
 `--reason` is required and must not be blank. Freezing a frozen repo replaces the reason and who
 set it, and keeps the time it started. Unfreezing a repo that is not frozen changes nothing and
@@ -1311,6 +1897,33 @@ Every thaw alerts the repo's red seat, by the route the [main CI watch](#main-ci
 `shepherd.hubSeat`. The alert names the repo, the red sha, the caller and the reason. When no
 seat can be found or the send fails, the thaw logs an error line and still stands. The
 command prints which seat it told, or why it told none.
+
+### Mark a red main's fix PR {#fix-pr}
+
+```sh
+titan-factory shepherd fix-pr owner/repo 123 [--episode <n>]
+```
+
+`fix-pr` marks pull request 123 as the fix of the repo's open [main-red](#after-the-merge)
+episode, so its merge passes the freeze while every other pull request stays held. Use it when
+the fix is a seat's own pull request rather than the auto-fixer's. The repo stays frozen; a
+green main after the fix merges thaws it as usual.
+
+It refuses, and changes nothing, when:
+
+- the repo has no open main-red episode;
+- `--episode` is given and is not the open episode;
+- the pull request is not registered with Shepherd for that repo;
+- another pull request is already this episode's fix. Each episode has at most one marked fix,
+  and a new episode starts with none.
+
+Marking the same pull request again changes nothing and says so. The mark writes a `freeze`
+event naming the caller, so the marked pull request's `timeline` shows
+`fix PR #123 marked (by <caller>)`, and `shepherd freezes` lists each open main-red episode with
+its red sha, fix task, fixer and fix PR. A run already waiting on `repo-not-frozen` reads the
+freeze again on its next step and merges with no new `register`. An approve-merge gate the
+freeze alone caused is cancelled at once, as the sweep after a thaw does, so its run asks the
+policy again at the same head.
 
 ### Ask for Shepherd's own review {#own-review}
 
@@ -1388,6 +2001,8 @@ Agents (seats, implementers and fixers) merge the base into a registered PR only
   tells the agent to merge the base and resolve the conflict.
 - A freeze hold that updates the branch is Shepherd's own step, counted as `mergeUps.freezeHold`,
   or as `mergeUps.baseRed` when it waited on a red base.
+- A run with a planner's merge-base exception, when the fix needs code that has landed on the
+  base since the branch was cut. See [Merge-base exception](#merge-base-exception).
 
 They do not merge the base in these cases:
 
@@ -1399,6 +2014,33 @@ They do not merge the base in these cases:
 
 `stats` counts foreign merges of the base as `foreignMergeUps`, so a week above 0 in a repo
 means an agent merged the base when it should not have.
+
+### Merge-base exception {#merge-base-exception}
+
+Sometimes a fix round cannot be done without code that merged to the base after the branch was
+cut. For example, the fix calls an export that another PR has just added on main. A planner or
+coordinator who decides that the round should merge the base records an exception on the run:
+
+```
+titan-factory shepherd allow-merge-base owner/repo#N --reason "the fix needs #12 from main"
+titan-factory shepherd revoke-merge-base owner/repo#N
+```
+
+The exception is a row in `shepherd_merge_base_exception`, keyed by the run, holding the reason,
+the caller (`AGENT_CHAT_NAME`, else the agent id, else the OS user) and the time. A repeat replaces the reason. The row
+follows the registration to the run that replaces a failed one. While it stands, every fix-round
+brief except a conflict's works as follows (`products/factory/src/shepherd/wake-brief.ts`):
+
+- A ci-red brief drops "Do not merge the base branch to re-run CI or to bring the PR up to date".
+- The brief says a planner allowed the merge, gives the `git merge origin/<base>` recipe, and
+  says not to merge the base for any other reason.
+- A fenced `merge-base exception` block carries who allowed it and why. The planner's words stay
+  in the fence and never reach the brief's own text.
+
+A conflict wake asks for the merge anyway, so it does not change. If the exception cannot be
+read, the run has none, and the wake still goes out with the forbidding line. A merge made under
+the exception is still a head Shepherd did not make. It starts CI again, can reset the review,
+and is counted in `foreignMergeUps`.
 
 ## Merge train {#merge-train}
 
@@ -1444,7 +2086,10 @@ wait. A repeat at the same head keeps the first row and its time.
 
 **Who waits.** Every other registered run whose pull request changes one of the reserved
 paths waits in its merge step, like any hold, until the reserving pull request merges or
-closes, its run stops driving, or the reservation passes its TTL. Paths listed in
+closes, its run stops driving, or the reservation passes its TTL. While a person holds the
+reserving run (an owner hold, or a g10 or other gating hold no reviewer has satisfied), its
+reservation orders nothing, so a held run never parks its peers until the TTL (TP-4133); it
+orders them again once the hold lifts. Paths listed in
 `generated-paths.json` and the rule's `ignore` globs (`.changeset/**`) never count. A run
 that cannot read its own changed paths waits behind every live reservation, bounded by the
 TTL. Two reservations that overlap land in the order they were taken.
@@ -1453,14 +2098,17 @@ TTL. Two reservations that overlap land in the order they were taken.
 recorded as `ahead` and land first; they are never held behind it. In the `sh-order-wait`
 step the conflicted run gives up the train and waits for them, and for any earlier
 overlapping reservation. Then it wakes its fixer once, in the usual conflict wake, so the one
-merge of main happens at the base they leave behind. A push to the pull request during the
-wait ends it with no wake; the next land round reads the new head.
+merge of main happens at the base they leave behind. An `ahead` run that leaves its merge step
+without merging (CI red, demoted, parked) is no longer waited on (TP-4103). A push to the pull
+request during the wait ends it with no wake; the next land round reads the new head.
 
 **TTL and release.** The rule file `merge-order.json` sets the TTL per repo (120 minutes for
 titan-platform). The run deletes its row in `sh-order-unreserve` when it ends, merged or not.
 A row whose run crashed stops blocking once the run no longer drives, so no sweeper is
 needed. A seat's repair-stop still wins over the conflict wake; the reservation keeps
-blocking under it until the TTL.
+blocking under it until the TTL. On its first CI read past the TTL, the reserving run ends its
+row in `sh-order-expire`, logs `order-expired` once, and tells its seat once that overlapping
+pull requests may now land first and conflict it again.
 
 **How it reads.** A waiting run's merge step answers `skipped: "held"` and spends no CI
 cycle. The hold reason names the reserving pull request and the shared paths:
@@ -1469,9 +2117,31 @@ cycle. The hold reason names the reserving pull request and the shared paths:
 merge order: waiting behind #2301 (products/explainer/CAPABILITY.md)
 ```
 
+`shepherd status` shows that reason as the waiting row's next action, and a waiting merge past
+the phase limit names it in its stall flag too. The waiting run's `shepherd timeline` gets one
+`order-wait` event each time it starts waiting behind a reservation. The reserving row
+carries its reservation, with its state and the pull requests waiting behind it:
+
+```
+hjewkes/titan-platform#2301 fixing … [merge order: reserved 2 path(s) since 2026-10-23T10:57:00.000Z, live; #2311 waiting]
+```
+
 The conflicted run shows `merging` while it waits in `sh-order-wait`; the step's result
-lists the pull requests it waited behind. Only repos with `"enabled": true` in
-`merge-order.json` are ordered: titan-platform today.
+lists the pull requests it waited behind. `shepherd timeline` lists the reserving run's
+`order-reserve`, `order-release` and `order-expired` events. Only repos with
+`"enabled": true` in `merge-order.json` are ordered: titan-platform today.
+
+**Reading and clearing by hand.** `titan-factory shepherd order [owner/repo]` lists every
+reservation with its age, its state (`live`, `expired`, `not driving`, `held` or `rule off`), the
+pull requests it let land first, the earlier reservations it waits behind, and the pull
+requests waiting behind it. It reads the database and serve's memory only, never GitHub.
+
+`titan-factory shepherd order clear owner/repo#N --reason <text>` is the seat's break-glass.
+It deletes that pull request's reservation, so every run waiting behind it may merge on its
+next read and a run still in `sh-order-wait` wakes its fixer. The clear is logged as an
+`order-release` event naming the caller and `cleared by hand: <reason>`. It refuses, and
+changes nothing, when the pull request holds no reservation. Clear only a reservation that
+is stuck: a cleared pull request can be conflicted again by the merges it let through.
 
 ## The Version Packages pull request {#version-packages}
 
@@ -1489,7 +2159,8 @@ Shepherd lands it with no human step (`products/factory/src/shepherd/release.ts`
    empty commit, so Actions being down costs one commit, not one per sweep. The GitHub App of
    TP-447 replaces this.
 3. **A release preflight instead of a reviewer.** At each green head, `sh-release-preflight`
-   checks that every changed file is one `changeset version` writes, and that every public
+   checks that every changed file is one `changeset version` writes (an added `CHANGELOG.md`
+   counts only when the same pull request modifies the `package.json` beside it), and that every public
    package in the release is already on registry.npmjs.org. A brand-new package cannot use
    trusted publishing until its first version is published by hand, so it blocks with its
    name. The package's latest version must also name a trusted publisher
@@ -1530,6 +2201,30 @@ minutes). Past that ceiling the step fails with a reason that names the CI backl
 wait at once, and a required check that never reported still times out at 45 minutes. A restarted step
 repeats from a fresh clock, so a crash can lengthen the wait but never shorten the decision.
 
+A queue backlog also leaves waits behind that only GitHub can end. Shepherd waits those out again
+instead of failing the run. If the last read before the timeout saw `mergeable_state unknown`, saw an
+open repo's first or changed run set (`waiting on a second read that sees the same check-runs`), or
+failed with an HTTP 5xx, the step returns that read marked as timed out. Land then waits again in a
+fresh `ci-wait` step, up to 3 windows in a row (`CI_WAIT_ATTEMPTS`). Any read that has not timed out
+starts the count over. Once the PR settles green, the run goes on to review with no re-register. A red
+check still ends the wait at once. When all 3 windows time out, the run fails as a `ci-timeout`:
+`ci-wait timed out after 2700000 ms on each of 3 attempts: <last read>`. Each timed-out window shows on
+`titan-factory shepherd timeline` as a `ci-timeout` event, for example `ci-timeout <at>: attempt 1 of 3,
+waiting again: ci-wait:0 timed out after 2700000 ms, waiting on mergeable_state unknown (by shepherd)`.
+A 5xx with no earlier read that answered has no head to return, so it still fails at the first
+timeout.
+
+A repo whose CI posts a commit status instead of running Actions names those contexts in
+`shepherd.repos.<repo>.statusContexts` ([factory config](/guides/factory)). Each one then waits like
+a check run: a pending or not yet posted status holds the wait, as a queued job does, and a
+failure or error status is red.
+
+When GitHub refuses such a repo's rules read with its free-plan 403, the configured contexts
+stand in as its required contexts, so `MRG-AU` can allow on them with a reviewer `MERGE`
+(TP-6922). A commit status names no trusted poster: any holder of the shared token can post a
+configured context as green. The owner accepted that residual risk for free-plan private repos
+(owner decision 2026-12-03); pinning the poster is TP-6923.
+
 GitHub can leave a job queued or in progress after the workflow run that owns it has completed. That job
 never reports, but it reads as a backlog, so before this check the wait ran on toward the 135-minute
 ceiling with the merge train held. Now, once a check has waited 5 minutes, `ci-wait` reads its workflow
@@ -1560,6 +2255,7 @@ closed is skipped.
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
 | `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
+| `main-ci-timeout` | no completed main CI run contains the merge within the wait | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
 | `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 | `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 
@@ -1596,6 +2292,16 @@ allows a merge; it only gates one:
 
 - `weakened` gates any PR on `ci-policy-weakened` (class D21), because only the owner accepts
   a weaker CI policy.
+  Its approve-merge gate is the D21 card: it names the class and the weakened keys, then, for
+  each changed `.github/` file read at the base and at the head, every changed line of a
+  positional diff as `- L<n>:` (removed) or `+ L<n>:` (added). No line is picked by what it says,
+  so every changed line is shown or counted: a file shows at most 20 lines and the card 120, and
+  the rest is a count with a link to the diff. Each line is the PR author's, so it is stripped of
+  escape, control, bidi and zero-width characters and cut at 160 characters. A file that cannot
+  be read, or one past the first ten, is named on the card and in the gate's reason. A PR with
+  no `.github/` change, or a record whose lines cannot be read, gets a fixed line that sends the
+  owner to the diff. Only a changed-file list that was read in full can say no `.github/` file
+  changed; an unread list is named on the card, which then says no changed lines were read. Evidence from another head shows no card, and the gate still opens.
 - The label is read on every raw line, fenced, indented or commented out, and with any casing,
   decoration or punctuation, so a hidden or decorated `weakened` still reads weakened. Across
   several lines the strictest reading wins.
@@ -1611,6 +2317,236 @@ allows a merge; it only gates one:
 The line rides with the MERGE through an unsettled re-read, a carried verdict and an external
 review. A coordinator never resolves any of these gates.
 
+**Plan approvals (TP-4284, owner decision 551).** The owner decides WHAT at plan time, and
+Shepherd records that answer as a `shepherd_plan_approval` row for a task and repo. The only
+write is a `plan-approval` console action record, recorded as the console's owner-remote, the
+same binding as the `waive-proof` tap. No CLI, MCP or port path writes it, and a read ignores
+any row another actor wrote. The scope follows the gate: a `ci-policy` approval names the
+CI-policy keys the owner was told the PR weakens and pins each file the PR changes to its git
+blob sha at head (`null` when the file is absent at head). A `skill` or `visual` approval names
+exact paths. Each approval is claimed by exactly one run. A registration claims its task's
+unclaimed approvals when it is created. A console write claims the approval for the task's one
+live registration, and leaves it unclaimed when there are none or several. Re-registering a run
+under another task never claims, so a PR cannot borrow another PR's approval.
+
+Each `sh-policy` read before a merge decision re-reads the approvals the run claimed, and three
+guard rows honour them. Each row clears only when one approval of its gate covers the head:
+
+- `skill-path` clears when a `skill` approval names every changed skill path.
+- `visual-path` (the glob row) clears when a `visual` approval names every changed path that
+  matches the seat's `visualPaths`.
+- `ci-policy-weakened` clears when a `ci-policy` approval holds the reviewer's weakened keys and
+  pins every path the PR changes at head, rename sources included, to the blob it has there. On
+  a weakened line the evidence step reads each changed path's blob at head into the record's
+  `headBlobs`, up to 20 paths. A failed read or more paths leaves the field out, and a record
+  without it never clears. A pinned path the PR does not change is ignored.
+
+**`old-path-untagged` (D-M1b-08, TP-3182).** The evidence step judges the head's changed files
+against A1's frozen roots (Shepherd, burndown and `scripts/seat`) and the registered task's tags.
+A head that changes a frozen root needs a `superseded-at:<M>` or `survives:<area>` tag on its
+task. Pure deletions and moves out of a root are exempt, and a `superseded-at` naming an exited
+milestone is stale. Before `milestones.json` records M1b as exited the row is advisory: the
+verdict is stored in the evidence record's `oldPath` field and the evidence comment shows an
+`Old path:` line marked "advisory until M1b exit", and the decision is unchanged. From M1b exit
+an untagged, stale-tagged, task-less or task-unreadable head gates at this row (class
+`deliberate`). A head whose files are unread gates only as `files-unread`. Tagging the task does
+not clear a gate at the same head: the owner decides it, or a new head re-judges.
+
+**`owner-tier` (gate model S2, TP-5406).** The owner's merge stop list: the risk tier's high rows,
+less visual, decide at merge. A head gates at this row (class `deliberate`, decision class D4) when
+a changed path, case folded, sits in one of the named policy tables `merge-policy`,
+`hold-command`, `owner-action`, `gate-resolve-actor` or `gate-resolve-check`; or is a CI workflow
+file (`.github/workflows/`, `.github/codeowners`, `.codewatch/`); or a publish file; or a
+settings file. A policy path that no named table covers gates too, as `unnamed policy path`, so an
+unknown class keeps the owner gate. Test files stay exempt, as they are in the policy class. A
+measured budget-class CI change, the one a coordinator may accept under the `ci-policy-budget`
+row (owner decision 552 (2)), skips the CI workflow row. The row has no stamped rule, so the
+coordinator delegate never resolves it: only the owner does.
+
+The adversary's `Authority:` line joins the row (gate model S3b, TP-5407). When the run owes an
+adversary `MERGE`, because the panel planned an adversary or the registration holds a
+`g10-adversary` hold, the evidence step stamps `authorityLine` with the adversary's value, or
+`missing` when no adversary `MERGE` carried one or the registration could not be read. `widened`
+adds the row `Authority widened` and `missing` adds `Authority line missing`; `unchanged` and
+`tightened` add nothing. A run that owes no adversary stamps nothing, since it is never asked for
+the line. Decide time reads the stamp, and a stamped value it does not know reads as `missing`.
+
+`shepherd.gateReset.ownerTier` switches it, and it is a live editable row:
+
+- `on` gates the merge on the row.
+- `shadow`, and an absent key, change no outcome: the evidence record stores
+  `ownerTier: { mode: "shadow", rows }` and an allow's reason ends `owner tier would gate: <rows>`.
+- `off` stamps nothing.
+
+The evidence step stamps the mode it read, and decide time recomputes the rows from the head's
+changed paths, so a stored record decides the same way at the same head. A record from before the
+row decides as `off`, and a stamp whose mode is not `shadow` reads as `on`.
+
+The gate guards its own code. `owner-tier.ts` and `merge-facts.ts`, which call and decide the row,
+sit in the `merge-policy` table, so a change to either gates on the owner under `on` and never goes
+low tier. The config reader turns an absent key into `shadow`; the evidence step reads a mode that
+never arrived, as from a route that lost its wiring, as `on`.
+
+The CI-policy rule checks content, not lines. Everything the PR merges must be byte-identical
+to what the owner approved, so a weakening anywhere in the PR, inside `.github/` or not, was in
+front of the owner. A PR that mixes code with an approved policy edit still gates. The visual
+threshold, `files-unread`, `github-path` and `ci-policy-malformed` rows never consult
+approvals. An allow that rests on an approval names its plan round. A gate the run holds an
+approval of that gate for says "unplanned change".
+
+**Asking at plan time (TP-4360).** `titan-factory shepherd plan-round <plan>` drafts the round
+that asks those questions. It reads one PR's planned file list and prints a questions-only
+`round.json` whose `planApprovals` bind one question per WHAT gate the guard would hold at
+merge. It only drafts: it reaches no serve, store or console, so the owner's approve pick stays
+the one path to a row. The coordinator files it:
+
+```
+titan-factory shepherd plan-round <plan.md> | titan-console decisions file - --seat <coordinator> --initiative <slug>
+```
+
+`<plan>` is a JSON file, `-` for stdin, or a markdown plan holding exactly one fenced block whose
+info string is `plan-round`; zero or two fences are refused. The block names one PR:
+
+```json
+{
+  "task": "titan-platform/TP-1234-s2",
+  "repo": "owner/name",
+  "summary": "Add a merge-lint entry",
+  "files": [
+    { "path": ".github/merge-lint.json", "content": "...the exact final bytes...\n" },
+    { "path": ".github/old.yml", "absent": true }
+  ],
+  "ciPolicyKeys": ["other"],
+  "why": { ".github/merge-lint.json": "plan section R7 agreed this entry" }
+}
+```
+
+List every path the PR changes, rename sources included. Each gate is predicted with the
+guard's own predicate:
+
+- **`ci-policy`** when a path is under `.github/` and `ciPolicyKeys` is non-empty, or when
+  `"ciPolicy": true` binds a weakening outside `.github/`, such as package.json scripts. The
+  scope pins every planned file to the `git hash-object` sha of its `content`, or `null` when
+  `absent`. `ciPolicyKeys: []` says the PR weakens nothing and asks no question; a `.github/` plan
+  with no `ciPolicyKeys` at all is refused. So is a policy plan with a file that has neither
+  `content` nor `absent`, because the approval must pin everything the PR merges: split the
+  policy edit into its own PR. More than 20 files is refused too. The owner sees each pinned
+  file's changed lines against `--base` (default `origin/main`, read in `--checkout`, default the
+  current directory), drawn by the same differ as the D21 card.
+- **`skill`** for the planned paths the skill-path row matches, case folded. The scope is those
+  paths; their content may still change.
+- **`visual`** for the planned paths matching the `visual_paths` of the seat that owns `repo`,
+  less tests and markdown, as the visual-path row reads them.
+
+With no gate predicted it prints nothing, writes "no WHAT gate predicted; file no round" to
+stderr and exits 0. A refusal exits 65 and prints no round. The authority table
+(`packages/authority/src/table.json`) is noted on stderr and never bound: no plan approval covers
+it yet, so its owner sign-off stays at merge. A release is not a file-list fact, and the
+`release-merge` grant already moves it to plan time. `--round <n>` and `--supersedes <round id>`
+set the round's number and the console round it replaces.
+
+A registration claims every unclaimed approval of its task. Give each PR of a multi-PR task its
+own plan round with a slice task such as `titan-platform/TP-1234-s2`, and register that PR with
+the same `--task`. Two PRs under one task string fail closed: the first to register claims both
+approvals, and the second gates.
+
+**Validating a task (gate model S8a, TP-5411).** A task tagged `owner-validate` waits for the
+owner's own validation of its WHAT. The coordinator drafts that one question:
+
+```
+titan-factory shepherd plan-round --task-approval <initiative>/<ID> --reason <reason> --repo <owner/name> [--visual-signoff] | titan-console decisions file - --seat <coordinator> --initiative <slug>
+```
+
+It reads the task's title, `done_when` and tags from active-work and refuses a task without the
+`owner-validate` tag, a key that is not `<initiative>/<ID>`, and a `--reason` outside owner rule
+Q4's four: `new-direction`, `one-way-door`, `new-cap`, `authority-widening`. The round has one
+question, `Validate <ID>: <title>?`, with approve and not-now options. The binding carries the
+whole done_when text, whitespace collapsed and never cut, and the console's scope card shows that
+field with the reason and the visual sign-off flag, so the owner reads exactly what the approval
+binds whoever drafted the round. The console and the record both refuse a done_when holding
+escape, invisible or control characters, or uncollapsed whitespace, rather than show it altered.
+The approve pick records a `task` row in `shepherd_plan_approval`, keyed by the task key and
+holding the done_when text itself, not a digest of it. No run
+claims it, so it covers every PR of the task, and only the console's owner-remote writes it. Code
+reads it only through `ownerTaskApproval` (`products/factory/src/shepherd/owner-task-approval.ts`),
+which reads none when the done_when differs in any word from the text the owner approved, and
+`latestTaskApproval` beside it, for the readers below that tell a changed done_when from no
+approval. A refusal exits 65 and an unreachable active-work exits 69, each with no round printed.
+
+**Refusing an unvalidated task (gate model S8b, TP-5411).** Before an implementer is spawned for a
+task, the dispatcher (a seat, the burndown tick, or later the planner) runs:
+
+```
+titan-factory shepherd task-approval check <initiative>/<ID>
+```
+
+It exits 0, printing `dispatchable: <key>`, when the task is not tagged `owner-validate` or the
+owner approved its current done_when. Otherwise it exits 3 and prints one refusal code:
+`no-approval`, `done-when-changed` (the approval binds an older done_when), or `task-unread`
+(active-work did not answer, or holds no such task). On exit 3, file the task's plan round
+instead. A key that is not `<initiative>/<ID>` exits 2 and reads nothing; an unreadable store exits
+69. The rule is `ownerValidateRefusal` in `g10-owner-validate.ts`, whose `g10-` prefix keeps it in
+the `merge-policy` table, so a change to it stops for the owner.
+
+The check is advisory; the merge backstop holds whether or not a dispatcher ran it. The evidence
+step reads the run's registered task from active-work and stamps
+`ownerValidate: { mode, task, tagged: true, doneWhen }` for a tagged task, or `tagged: "unread"`
+when the task cannot be read, the registered key is not the canonical `<initiative>/<ID>`, or the
+registration itself is unreadable. A run with no task, or an untagged one, is stamped nothing.
+Before each decision, `sh-policy` adds the owner's latest task approval for the registered task
+key to the run's approvals, and decide time runs the same rule against the stamp. Under `on` a
+refusal gates at the `owner-validate` row (class `deliberate`, decision class D19), and only the
+owner resolves it.
+
+`shepherd.gateReset.ownerValidate` switches it, and it is a live editable row:
+
+- `on` gates the merge on the row. An unread task gates too, so with active-work down every PR
+  whose run names a task stops for the owner (Q-S8b's fail-closed rule).
+- `shadow`, and an absent key, change no outcome: an allow's reason ends
+  `owner validate would gate: <why>`.
+- `off` stamps nothing.
+
+An approval recorded before the PR's review clears the row at its decide. An approve-merge gate
+already open is re-decided only by a new head or base, as with a drift, so the owner answers that
+gate as well, or the next push clears it.
+
+**Content drift.** A `ci-policy` approval holds only while every byte the PR merges matches its
+pin, so a policy plan carries the final content of every file in its PR, and the implementer
+writes those files byte-for-byte. Skill and visual approvals pin paths, not content: only an
+unplanned path drifts them. Before pushing and before registering, the implementer runs:
+
+```
+titan-factory shepherd plan-round <plan.md> --verify HEAD
+```
+
+`--verify <ref>` prints no round. It reads `git diff --name-status -M <base>...<ref>` in
+`--checkout` and exits 1, with one `drift:` line per problem on stderr, when the ref changes a
+path the plan does not list (a rename's source included), when a pinned file's blob at the ref
+differs from its pin (the line names the path and both blob prefixes), or when a file pinned
+`absent` exists at the ref. A skill-only or visual-only plan passes a planned file whose content
+changed. It exits 0 when the ref stays inside the plan, and 65 for a plan that would be refused.
+An implementer whose verify fails stops and tells the coordinator, rather than editing the files
+until it passes.
+
+Every `drift:` line ends with the re-ask. The coordinator adds any unplanned path to the block,
+drops the block's inline `content` and `absent` fields, and drafts the next round from the head:
+
+```
+titan-factory shepherd plan-round <plan.md> --pin-from <head sha> --round <n+1> --supersedes plan-<task>-r<n> | titan-console decisions file - --seat <coordinator> --initiative <slug>
+```
+
+`--pin-from <ref>` pins each planned file to `git rev-parse <ref>:<path>`, or `null` where the
+ref has no such path, and shows the owner that ref's bytes against `--base`. It refuses a block
+that still gives a file `content` or `absent` inline, since the ref's bytes are the new answer,
+and it does not combine with `--verify`. The owner approves the new diff, the console write
+claims it for the task's one live registration, and the next `sh-policy` read honours it. The
+superseded round is withdrawn while it is still open; a row its owner already approved stays,
+and it does not cover the new head, so it is harmless. A drift found only at merge gates at
+`ci-policy-weakened` or `skill-path` with "unplanned change", and an open approve-merge gate is
+re-decided only by a new head or base, so verify before review keeps the owner off the merge
+path. When main moves under a pinned file, verify against the updated head and re-ask the same
+way.
+
 The `sh-merge-evidence` step collects those facts once per head and posts one comment on the
 pull request. The comment starts with the marker `<!-- shepherd-evidence:<head sha> -->`, so
 a replay finds it instead of posting again. It leads with a readable summary: a one-line outcome (merged, gated or refused, with the reason and the short head sha), a table of the check runs and the reviewer verdict, and for a gate the rule in words with the paths as a list. The full JSON record follows inside a collapsed `Machine evidence` block, unchanged:
@@ -1622,6 +2558,82 @@ the decision with its rule and reason. On an allow, the same record is stored wi
 To recompute `locatorSha256`, take the stored locator, run `JSON.stringify` on it with its keys
 in their original insertion order, and take the SHA-256 hex digest. Only the reader that
 produced the locator keeps that key order, so a re-serialized copy may not match.
+
+## Loop contract with codewatch {#loop-contract}
+
+codewatch's fix loop and Shepherd's PR loop share one written contract, `loop-contract-2026-10-24`.
+This section restates only the parts of it that Shepherd does today, as read from main at
+`cb470f493`. Each part links to the section above that covers it in full. codewatch proposes
+further rules in its own contract, and none of them is built here.
+
+### Kind and oracle {#loop-contract-oracle}
+
+An oracle is the mechanical check that shows a change did what its kind claims. It runs outside
+the agent. A run reads the fix-proof oracle when its kind is `correctness`, `security` or
+`test-only`, or when its head branch starts `fix/`, whatever the kind
+(`products/factory/src/shepherd/task-kind.ts`, `fix-proof.ts`). Every other run is review-only.
+
+| Kind | What proves it | What fails it | Neither | On a fail |
+| --- | --- | --- | --- | --- |
+| Correctness fix | fix-proof `reproduced`: the tests the PR adds or changes fail at the merge base and pass at head | a `vacuous` or `no-tests` line that its mutants do not prove, which reads `NO_REPRO` | `error`, `refused`, `untrusted` or `unread` go to review marked unverified, and a MERGE keeps the merge-on-green grant (owner decision 303). A PR whose proof was bound to another base than the one it merges into (a stacked PR retargeted with the same head) is read again on that base. It merges once a fix-proof line or CI read names that base, whose trust is judged as above. A re-read that names no run there opens an owner gate (TP-4259) | `NO_REPRO` wakes the implementer for a reproducing test at most twice. The third goes to `sh-sent-back` ([register](#register)) |
+| Test-only | either a mutation spec that `provedByMutants` accepts, or, with `noReproProceed` on, a spec-free `correctness` or `test-only` diff that the classifier reads as test material alone. That diff goes to review marked `no-repro-test-only` and gets a blocking tests member ([the test-only kind](#the-test-only-kind), [review panel](#review-panel)) | a surviving mutation, a changed test with no spec, a refused spec, a deleted test, source in the diff, or a diff the classifier cannot read in full. Each of these reads `NO_REPRO`. A `FIX_FIRST` from the tests member sends the head back | none | as for a correctness fix |
+| Value or refactor (`feature`, `refactor`, `unknown`) | no mechanical oracle, so only the review proves it | a reviewer's `FIX_FIRST` | none | the [routing](#routing) table |
+| Security | fix-proof `reproduced` only. The test-only path is closed to it (`no-repro-test-only.ts`), and a `security` run never leaves `security` | `NO_REPRO`, as for a correctness fix | as for a correctness fix | as for a correctness fix. A reviewed MERGE never carries to a new head |
+| Workflow-only, on a run that reads the oracle | CI at the merge base and at head: a required check failed at the merge base and every required check passed at head (`workflow-ci-proof.ts`) | any other CI reading, which is `NO_REPRO` | none | no fixer is woken, because no push can redden the base. The owner gets the waivable `sh-sent-back` at once (`send-back.ts`, TP-4109) |
+| Docs-only, on a run that does not read the oracle | no mechanical oracle, so only the review proves it | a reviewer's `FIX_FIRST` | none | the [routing](#routing) table |
+
+The diff decides the test-only path, not the label. The classifier reads the diff again at
+every head, so a later push that touches source closes the path.
+
+An owner waiver can stand in for any of the fix-proof rows. The owner answers `waive-proof` to a
+`NO_REPRO` `sh-sent-back`. Only the owner may give it, and Shepherd never recommends it. The
+waiver is stored for that run and head. The MERGE that follows withholds the merge-on-green
+grant, so it reaches only `approve-merge`, and a new head is gated again. A coordinator never
+gives it ([resolving a gate](#resolving-a-gate-is-cli-only), owner decision 529).
+
+### Review and carry {#loop-contract-review}
+
+A verdict names `Verdict: MERGE` or `Verdict: FIX_FIRST`, then the PR and the `Head:` it judged.
+Every MERGE carries `CI-policy:` on the line after `Head:` ([MRG-AU-RV](#the-mrg-au-rv-row-and-the-merge-evidence)).
+From the second round on, a re-review carries a `Defect class:` section. A `Closer: yes|no` line
+says whether the head is closer to MERGE than the last one. Shepherd keeps at most 16,000
+characters of a `FIX_FIRST` ([routing](#routing)). Under `scopeCheck: on`, a scoped round whose
+blocking items cite only lines outside the fix ranges, with no `Important:` and `Class:` tag, or
+that restate an open finding, gets one correction turn ([fix-round re-review](#fix-round-rereview)).
+
+A panel needs a MERGE at the head from every blocking member. A `FIX_FIRST` from any blocking
+member sends the head back, and a blocking member that gave no verdict ends the review with no
+verdict, never a MERGE ([review panel](#review-panel)).
+
+Whether a verdict or an answer carries to a new head depends on how the head moved:
+
+| Head move | Reviewer MERGE carries | Owner `merge` answer carries | Fix-proof or waiver carries |
+| --- | --- | --- | --- |
+| Clean merge-up of the reviewed head with the base | yes for `correctness`, `feature` and `refactor` (MRG-AU-RC), and across a remerge that resolved nothing reviewed (MRG-AU-RM) | yes for the same kinds, with a reviewer MERGE at exactly the new head and green required CI ([carried answer](#carried-answer)) | no: the judge's line is read at every head, and a waiver names one head |
+| Tree-equal update off the reviewed line with the PR's patch id unchanged, on a run that never held G10 | yes (`patchEqual`, TP-3725) | no | no |
+| Shepherd's own disjoint clean merge-up on a `security` run | no | yes, and on no other move | no |
+| Any other move on a `security`, `test-only` or `unknown` run | never: each head gets a fresh review | no | no |
+| A fixer commit, a rebase or a conflict resolution | no | no: the range is judged by tree equality (TP-3070, `fix-carry.ts`) | no |
+
+### Convergence {#loop-contract-convergence}
+
+These exits stop Shepherd waking a fixer (`route-table.ts`, `fix-proof-cap.ts`):
+
+| Exit | Trigger | Route |
+| --- | --- | --- |
+| `fix-first-runaway` | 3 `FIX_FIRST` reviews at a task | D8: one fresh convergence reviewer reads the trail, and its `FIX_FIRST` goes to the planner through a seat notice. When the head's fix-proof said `NO_REPRO`, D8 is skipped and `approve-merge` opens |
+| `no-progress` | 2 `FIX_FIRST` reviews in a row with `Closer: no` | as for `fix-first-runaway` |
+| `failed-rounds` | 3 stuck rounds: silence, a timeout, a re-read of a hold's reviewer, or a conflict | one fallback reviewer, then a D7 ops notice or seat notice, and a wait for a new head |
+| `NO_REPRO` cap | a third `NO_REPRO` at a run | `sh-sent-back`, which the owner may waive |
+| Workflow-only `NO_REPRO` | CI did not prove a workflow-only diff | `sh-sent-back` at once, with no fixer |
+| `repair-budget` | 10 fixer wakes of every kind at a run (`MAX_REPAIRS`) | `sh-sent-back` |
+| No new head | the fixer exits with no push, or no fixer could start | a seat notice and a wait for a new head. The gate opens only when no notice can be sent ([seat work](#seat-gates)) |
+| `conflict` | a conflict that survives one fixer attempt | a fresh fixer, then a seat notice, else `approve-merge` |
+
+Precedence: `fix-first-runaway` is checked before `no-progress`, so a third `FIX_FIRST` always
+names the planner route. A `NO_REPRO` is not a reviewer's `FIX_FIRST`. It spends only its own
+cap and never counts toward `fix-first-runaway` (TP-3900). `MAX_REPAIRS` is a backstop across
+every wake kind, and a `FIX_FIRST` keeps its tighter cap as well.
 
 ## What is not built yet
 
@@ -1659,7 +2671,8 @@ its extract to run targeted tests.
 These limits remain:
 
 - **The freeze exemption is not a security boundary.** `register` accepts any
-  `--implementer` string, and the fixer's name is printed in the gate prompt. The exemption
+  `--implementer` string, the fixer's name is printed in the gate prompt, and any caller can
+  mark a registered pull request with `fix-pr`. The exemption
   stops honest mistakes, not a determined caller.
 
 ## How it fails

@@ -4,7 +4,6 @@ import {
   type ExecutionOwnerFence,
   type ExecutionRecord,
   type ExecutionTerminal,
-  type ExecutionTransition,
 } from "@titan-design/agent-protocol";
 import type { Harness, HarnessRunProgress, HarnessRunResult } from "./harness-contracts.js";
 import { terminalFromHarnessResult } from "./durable-result.js";
@@ -80,7 +79,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
     const live = this.startLive(input.executionId, recordFence(prepared), controller, input.request.signal);
     this.live.set(input.executionId, live);
     const completion = this.runAdapter(input, live);
-    live.completion = completion as Promise<DurableSettlement<unknown, H>>;
+    live.completion = completion;
     completion.catch(() => undefined);
     return { executionId: input.executionId, requestKey: input.requestKey, runnerRef: input.executionId, completion };
   }
@@ -215,32 +214,33 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
   }
 
   private progress(executionId: string, live: LiveExecution<H>, progress: HarnessRunProgress, forward?: (progress: HarnessRunProgress) => void): void {
-    if (progress.kind === "execution_started") {
-      if (live.adapterExecutionId && live.adapterExecutionId !== progress.execution.executionId) {
-        this.failLive(live, "recovery_required", "adapter execution identity changed during one dispatch");
-      } else {
-        live.adapterExecutionId = progress.execution.executionId;
-        const read = readLedgerRecord(this.options.ledger, executionId);
-        if (!read.ok || !read.record) this.failLive(live, "ownership_lost", read.ok ? "execution record disappeared" : read.evidence);
-        const current = read.ok ? read.record : undefined;
-        if (current && (current.phase === "dispatching" || current.phase === "recovery_required")) {
-          try {
-            const result = this.tryApply(current, {
-              kind: "observe_running",
-              fence: live.fence,
-              runnerRef: executionId,
-              adapterExecution: progress.execution,
-              evidence: "adapter emitted execution_started",
-            });
-            if (!result.ok) this.failLive(live, failureKind(result.kind), result.reason);
-          } catch (error) {
-            this.failLive(live, "recovery_required", `could not persist running observation: ${message(error)}`);
-          }
-        }
-      }
-    }
+    if (progress.kind === "execution_started") this.observeExecutionStarted(executionId, live, progress);
     if (progress.kind === "conversation_identified") this.observeConversation(executionId, live, progress);
     forward?.(progress);
+  }
+
+  private observeExecutionStarted(executionId: string, live: LiveExecution<H>, progress: Extract<HarnessRunProgress, { kind: "execution_started" }>): void {
+    if (live.adapterExecutionId && live.adapterExecutionId !== progress.execution.executionId) {
+      this.failLive(live, "recovery_required", "adapter execution identity changed during one dispatch");
+      return;
+    }
+    live.adapterExecutionId = progress.execution.executionId;
+    const read = readLedgerRecord(this.options.ledger, executionId);
+    if (!read.ok || !read.record) this.failLive(live, "ownership_lost", read.ok ? "execution record disappeared" : read.evidence);
+    const current = read.ok ? read.record : undefined;
+    if (!current || (current.phase !== "dispatching" && current.phase !== "recovery_required")) return;
+    try {
+      const result = this.tryApply(current, {
+        kind: "observe_running",
+        fence: live.fence,
+        runnerRef: executionId,
+        adapterExecution: progress.execution,
+        evidence: "adapter emitted execution_started",
+      });
+      if (!result.ok) this.failLive(live, failureKind(result.kind), result.reason);
+    } catch (error) {
+      this.failLive(live, "recovery_required", `could not persist running observation: ${message(error)}`);
+    }
   }
 
   private observeConversation(executionId: string, live: LiveExecution<H>, progress: Extract<HarnessRunProgress, { kind: "conversation_identified" }>): void {
@@ -328,7 +328,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
       eventId: this.eventId(),
       expectedRevision: current.revision,
       occurredAt: this.iso(),
-    } as ExecutionTransition<StoredSuccess<H>>);
+    });
   }
 
   private apply(executionId: string, fields: TransitionFields<H>): DurableHarnessRecord<H> {

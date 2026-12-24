@@ -1,4 +1,5 @@
 import { ITEM_KINDS, type ItemKind } from "@titan-design/matrix-bus";
+import { waitFor } from "./supervise.js";
 import type { CloseOutcome, QueueItem, QueueSource, ResolveResult, SourceEvent, VerdictInput } from "./types.js";
 
 /** An in-memory QueueSource for tests; cursors are the 1-based position in its event log. */
@@ -39,8 +40,11 @@ export class MemoryQueueSource implements QueueSource {
   private async *stream(start: number, signal: AbortSignal): AsyncGenerator<SourceEvent> {
     let next = start;
     while (!signal.aborted) {
-      while (next < this.log.length) yield this.log[next++] as SourceEvent;
-      await this.nextAppend(signal);
+      for (let event = this.log[next]; event !== undefined; event = this.log[next]) {
+        next += 1;
+        yield event;
+      }
+      await waitFor(this.waiters, signal);
     }
   }
 
@@ -51,18 +55,5 @@ export class MemoryQueueSource implements QueueSource {
   private append(event: SourceEvent): void {
     this.log.push(event);
     for (const wake of [...this.waiters]) wake();
-  }
-
-  private nextAppend(signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const done = () => {
-        this.waiters.delete(done);
-        signal.removeEventListener("abort", done);
-        resolve();
-      };
-      this.waiters.add(done);
-      signal.addEventListener("abort", done);
-    });
   }
 }

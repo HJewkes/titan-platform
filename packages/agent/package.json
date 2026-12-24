@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/agent",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Headless agent triggering over the Claude Agent SDK with env-scrub, failure taxonomy, and hard budgets",
   "type": "module",
   "main": "./dist/index.js",
@@ -36,13 +36,15 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.263",
+    "@titan-design/agent-lifecycle": "workspace:^",
     "@titan-design/agent-protocol": "workspace:^",
-    "@titan-design/agent-lifecycle": "workspace:^"
+    "@titan-design/rpc-protocol": "workspace:^"
   },
   "peerDependencies": {
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@titan-design/test-kit": "workspace:*",
     "zod": "^4.4.3"
   }
 }

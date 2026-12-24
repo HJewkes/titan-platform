@@ -1,28 +1,20 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gitIn, seedRepo, withHistory } from "@titan-design/test-kit/git";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { generatedPathsFor, remerge, remergeFact, type RemergeResult } from "./remerge-carry.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
+import { freshnessContextFor, generatedPathsFor, remerge, remergeFact, type RemergeResult, type RequiredContextsReader } from "./remerge-carry.js";
 
 const REPO = "acme/widgets";
 const GENERATED = ["CAPABILITIES.md", "site/generated/**"];
-const TEST_GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "Test",
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "Test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-};
 
 let root: string;
 let origin: string;
 let stateDir: string;
 
 function git(...args: string[]): string {
-  return execFileSync("git", ["-C", origin, ...args], { encoding: "utf8", env: TEST_GIT_ENV, stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return gitIn(origin)(...args);
 }
 
 function write(file: string, text: string): void {
@@ -43,13 +35,12 @@ function branchAt(name: string, at: string): void {
 
 /** main and the reviewed head on `feature` both edit `file`, so merging main into the reviewed head conflicts there. */
 function conflictingOn(file: string): string {
-  commit(file, "base\n");
-  commit("b.txt", "b0\n");
-  branchAt("feature", "HEAD");
-  const reviewed = commit(file, "feature\n");
-  branchAt("main", "main");
-  commit(file, "main\n");
-  branchAt("feature", "feature");
+  const [, , , reviewed = ""] = withHistory(origin, [
+    { files: { [file]: "base\n" }, message: `edit ${file}` },
+    { files: { "b.txt": "b0\n" }, message: "edit b.txt" },
+    { files: { [file]: "main\n" }, message: `edit ${file}` },
+    { branch: "feature", from: ":2", files: { [file]: "feature\n" }, message: `edit ${file}` },
+  ]);
   return reviewed;
 }
 
@@ -63,13 +54,12 @@ function resolveMerge(resolution: Record<string, string>): string {
 
 /** The reviewed head on `feature`, with main moved on by one unrelated commit. */
 function reviewedHead(): { m0: string; h1: string } {
-  const m0 = commit("a.txt", "a0\n");
-  commit("b.txt", "b0\n");
-  branchAt("feature", "HEAD");
-  const h1 = commit("a.txt", "a1\n");
-  branchAt("main", "main");
-  commit("b.txt", "b1\n");
-  branchAt("feature", "feature");
+  const [m0 = "", , , h1 = ""] = withHistory(origin, [
+    { files: { "a.txt": "a0\n" }, message: "edit a.txt" },
+    { files: { "b.txt": "b0\n" }, message: "edit b.txt" },
+    { files: { "b.txt": "b1\n" }, message: "edit b.txt" },
+    { branch: "feature", from: ":2", files: { "a.txt": "a1\n" }, message: "edit a.txt" },
+  ]);
   return { m0, h1 };
 }
 
@@ -78,14 +68,17 @@ function mergeMain(): string {
   return git("rev-parse", "HEAD");
 }
 
-const probe = (fromHead: string, head: string, remote = origin): Promise<RemergeResult> =>
-  remerge({ repo: REPO, baseRef: "main", fromHead, head, generated: GENERATED }, { stateDir, remote: () => remote });
+const FRESHNESS = "validate";
+const requiring = (...contexts: string[]): RequiredContextsReader => async () => contexts;
+
+const probe = (fromHead: string, head: string, remote = origin, requiredContexts = requiring(FRESHNESS)): Promise<RemergeResult> =>
+  remerge({ repo: REPO, baseRef: "main", fromHead, head, generated: GENERATED, freshnessContext: FRESHNESS }, { ports: hostCarryPorts, stateDir, remote: () => remote, requiredContexts });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "remerge-carry-"));
   origin = join(root, "origin");
   stateDir = join(root, "state");
-  execFileSync("git", ["init", "-q", "-b", "main", origin], { env: TEST_GIT_ENV });
+  seedRepo(origin, {});
   git("config", "uploadpack.allowAnySHA1InWant", "true");
 });
 
@@ -116,11 +109,45 @@ describe("remerge", { timeout: 30_000 }, () => {
     expect(await probe(reviewed, head)).toMatchObject({ carries: true, rule: "remerge-generated-only", paths: ["site/generated/widgets.md"] });
   });
 
+  it("does not carry a generated-only merge when the freshness context is not required", async () => {
+    const reviewed = conflictingOn("CAPABILITIES.md");
+    const head = resolveMerge({ "CAPABILITIES.md": "regenerated\n" });
+
+    const result = await probe(reviewed, head, origin, requiring("lint"));
+
+    expect(result).toMatchObject({ carries: false, reason: expect.stringContaining("validate") });
+  });
+
+  it("does not carry a generated-only merge when the required checks cannot be read", async () => {
+    const reviewed = conflictingOn("CAPABILITIES.md");
+    const head = resolveMerge({ "CAPABILITIES.md": "regenerated\n" });
+
+    const result = await probe(reviewed, head, origin, async () => undefined);
+
+    expect(result).toMatchObject({ carries: false, reason: expect.stringContaining("cannot be read") });
+  });
+
+  it("does not carry a generated-only merge in a repo that declares no freshness context", async () => {
+    const reviewed = conflictingOn("CAPABILITIES.md");
+    const head = resolveMerge({ "CAPABILITIES.md": "regenerated\n" });
+
+    const result = await remerge({ repo: REPO, baseRef: "main", fromHead: reviewed, head, generated: GENERATED }, { ports: hostCarryPorts, stateDir, remote: () => origin, requiredContexts: requiring(FRESHNESS) });
+
+    expect(result).toMatchObject({ carries: false, reason: expect.stringContaining("declares no freshness context") });
+  });
+
+  it("carries an empty remerge without reading the required checks", async () => {
+    const { h1 } = reviewedHead();
+    const h2 = mergeMain();
+
+    expect(await probe(h1, h2, origin, async () => undefined)).toMatchObject({ carries: true, rule: "remerge-empty" });
+  });
+
   it.each(["site/reference/widgets.md", ".codewatch/check.json"])("does not carry a titan-platform merge that resolved hand-written %s", async (file) => {
     const reviewed = conflictingOn(file);
     const head = resolveMerge({ [file]: "resolved\n" });
 
-    const result = await remerge({ repo: REPO, baseRef: "main", fromHead: reviewed, head, generated: generatedPathsFor("HJewkes/titan-platform") }, { stateDir, remote: () => origin });
+    const result = await remerge({ repo: REPO, baseRef: "main", fromHead: reviewed, head, generated: generatedPathsFor("HJewkes/titan-platform"), freshnessContext: FRESHNESS }, { ports: hostCarryPorts, stateDir, remote: () => origin, requiredContexts: requiring(FRESHNESS) });
 
     expect(result).toMatchObject({ carries: false, paths: [file], generatedPaths: [] });
   });
@@ -188,7 +215,7 @@ describe("remerge", { timeout: 30_000 }, () => {
     const reviewed = conflictingOn("CAPABILITIES.md");
     const head = resolveMerge({ "CAPABILITIES.md": "regenerated\n" });
 
-    const result = await remerge({ repo: REPO, baseRef: "main", fromHead: reviewed, head, generated: [] }, { stateDir, remote: () => origin });
+    const result = await remerge({ repo: REPO, baseRef: "main", fromHead: reviewed, head, generated: [] }, { ports: hostCarryPorts, stateDir, remote: () => origin });
 
     expect(result).toMatchObject({ carries: false, paths: ["CAPABILITIES.md"] });
   });
@@ -201,10 +228,20 @@ describe("remerge", { timeout: 30_000 }, () => {
   });
 
   it("does not carry malformed input and touches no git", async () => {
-    const result = await remerge({ repo: "../escape", baseRef: "--upload-pack=x", fromHead: "abc", head: "def", generated: [] }, { stateDir });
+    const result = await remerge({ repo: "../escape", baseRef: "--upload-pack=x", fromHead: "abc", head: "def", generated: [] }, { ports: hostCarryPorts, stateDir });
 
     expect(result.carries).toBe(false);
     expect(existsSync(join(stateDir, "git-cache"))).toBe(false);
+  });
+});
+
+describe("freshnessContextFor", () => {
+  it("names validate for titan-platform, whatever the repo's case", () => {
+    expect(freshnessContextFor("HJewkes/titan-platform")).toBe("validate");
+  });
+
+  it("names nothing for a repo it does not list", () => {
+    expect(freshnessContextFor(REPO)).toBeUndefined();
   });
 });
 

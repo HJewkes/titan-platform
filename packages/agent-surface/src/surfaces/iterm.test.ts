@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const execFile = vi.hoisted(() => vi.fn())
+type ExecCallback = (err: Error | null, result?: { stdout: string; stderr: string }) => void
+const execFile = vi.hoisted(() =>
+  vi.fn<(file: string, args: string[], options: Record<string, unknown>, callback: ExecCallback) => void>(),
+)
 vi.mock('node:child_process', () => ({ execFile }))
 
-import { itermSessionPresent, OSASCRIPT_TIMEOUT_MS } from './iterm.js'
+import type { LaunchPlan } from '../types.js'
+import type { Launcher } from './command.js'
+import { itermSessionPresent, itermSurface, OSASCRIPT_TIMEOUT_MS } from './iterm.js'
+import { SurfaceRefused } from './options.js'
 import { PS_TIMEOUT_MS, psProbe } from './launch-check.js'
 
 const UUID = 'ABCD-1234'
@@ -44,14 +50,42 @@ describe('itermSessionPresent through an injected runner', () => {
   })
 })
 
+describe('launching when the running probe times out', () => {
+  const plan: LaunchPlan = {
+    agentId: 'ag000001',
+    bin: 'agent',
+    args: [],
+    cwd: '/work',
+    env: {},
+    title: 'synthetic',
+    surface: 'iterm-window',
+  }
+  const launcher: Launcher = {
+    argv: id => ['sa', 'run-agent', id],
+    relaunchPath: id => `/tmp/state/agents/${id}/relaunch`,
+  }
+
+  it('refuses naming the osascript timeout, never "is not running"', async () => {
+    const runAppleScript = async (): Promise<string> => {
+      throw timedOut()
+    }
+    const surface = itermSurface('iterm-window', launcher, { platform: 'darwin', runAppleScript })
+
+    const launching = surface.launch(plan)
+
+    await expect(launching).rejects.toBeInstanceOf(SurfaceRefused)
+    await expect(launching).rejects.toThrow(/osascript.*10s/)
+    await expect(launching).rejects.not.toThrow(/not running/)
+  })
+})
+
 describe('the real subprocess calls', () => {
   beforeEach(() => {
     execFile.mockReset()
   })
 
   const succeedWith = (stdout: string): void => {
-    execFile.mockImplementation((...args: unknown[]) => {
-      const callback = args.at(-1) as (err: Error | null, result?: { stdout: string; stderr: string }) => void
+    execFile.mockImplementation((_file, _args, _options, callback) => {
       callback(null, { stdout, stderr: '' })
     })
   }
@@ -61,7 +95,7 @@ describe('the real subprocess calls', () => {
 
     await itermSessionPresent(UUID, { platform: 'darwin' })
 
-    const [bin, , execOptions] = execFile.mock.calls[0] as [string, string[], Record<string, unknown>]
+    const [bin, , execOptions] = execFile.mock.calls[0] ?? []
     expect(bin).toBe('osascript')
     expect(execOptions).toMatchObject({ timeout: OSASCRIPT_TIMEOUT_MS, killSignal: 'SIGKILL' })
     expect(OSASCRIPT_TIMEOUT_MS).toBeGreaterThan(0)
@@ -72,15 +106,15 @@ describe('the real subprocess calls', () => {
 
     await psProbe('ttys001')
 
-    const [bin, , execOptions] = execFile.mock.calls[0] as [string, string[], Record<string, unknown>]
+    const [bin, , execOptions] = execFile.mock.calls[0] ?? []
     expect(bin).toBe('ps')
     expect(execOptions).toMatchObject({ timeout: PS_TIMEOUT_MS, killSignal: 'SIGKILL' })
     expect(PS_TIMEOUT_MS).toBeGreaterThan(0)
   })
 
   it('rejects, rather than reading as an empty tty, when ps is killed on timeout', async () => {
-    execFile.mockImplementation((...args: unknown[]) => {
-      ;(args.at(-1) as (err: Error) => void)(timedOut())
+    execFile.mockImplementation((_file, _args, _options, callback) => {
+      callback(timedOut())
     })
 
     await expect(psProbe('ttys001')).rejects.toThrow('Command failed')

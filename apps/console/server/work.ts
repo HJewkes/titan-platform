@@ -47,6 +47,7 @@ const taskRow = z.object({
   severity: severity.optional(),
   estimate: z.number().optional(),
   tags: z.array(z.string()).optional(),
+  owner_steps: z.array(z.object({ kind: z.string(), note: z.string() })).optional(),
   updated: z.string(),
 });
 
@@ -70,7 +71,7 @@ export const initiativeResult = z.object({
 });
 
 export type Portfolio = z.infer<typeof portfolioResult>;
-export type InitiativeDetail = z.infer<typeof initiativeResult>;
+type InitiativeDetail = z.infer<typeof initiativeResult>;
 type InitiativeHead = z.infer<typeof initiativeHead>;
 type PortfolioRow = z.infer<typeof portfolioRow>;
 
@@ -90,8 +91,8 @@ const TASK_LIMIT = 200;
 
 /** The list fields only: notes and done_when stay out of a page that shows a table. */
 export function taskRowOf(task: WireTask): z.infer<typeof taskRow> {
-  const { slug, id, title, priority, severity, estimate, tags, updated } = task;
-  return { slug, id, title, priority, ...(severity ? { severity } : {}), ...(estimate !== undefined ? { estimate } : {}), ...(tags ? { tags } : {}), updated };
+  const { slug, id, title, priority, severity, estimate, tags, owner_steps, updated } = task;
+  return { slug, id, title, priority, ...(severity ? { severity } : {}), ...(estimate !== undefined ? { estimate } : {}), ...(tags ? { tags } : {}), ...(owner_steps ? { owner_steps } : {}), updated };
 }
 
 /** Fails closed twice: when active-work could not say which initiatives are human-only, and when the inventory does not name this one. */
@@ -160,6 +161,14 @@ async function readHead(activeWork: ActiveWork, slug: string): Promise<{ initiat
 }
 
 const TASK_PREFIX = /^task_prefix:\s*["']?([A-Z][A-Z0-9]*)["']?\s*$/m;
+
+/** Initiatives whose brief claims this task-id prefix, so one task can be read without listing every initiative's tasks. */
+export async function slugsForPrefix(activeWork: ActiveWork, prefix: string): Promise<string[]> {
+  const list = await activeWork.read("list");
+  const slugs = list.sections.flatMap((section) => section.items.map((item) => item.slug));
+  const prefixes = await Promise.all(slugs.map((slug) => taskPrefixOf(activeWork, slug)));
+  return slugs.filter((_, index) => prefixes[index] === prefix);
+}
 
 /** active-work's `list` does not carry the prefix, so it comes from the brief's frontmatter; an unreadable brief has none. */
 async function taskPrefixOf(activeWork: ActiveWork, slug: string): Promise<string | undefined> {
@@ -237,11 +246,13 @@ const knowledgeRow = z.object({
   type: z.string(),
   /** A note whose file time is unknown falls back to its `created` date. */
   changed: z.string().nullable(),
+  /** A note's tags; absent for an untagged note and for every source. */
+  tags: z.array(z.string()).optional(),
 });
 
 const notesResult = z.object({ fetchedAt: z.string(), records: z.array(knowledgeRow) });
 
-const recordResult = knowledgeRow.omit({ type: true, changed: true }).extend({
+const recordResult = knowledgeRow.omit({ type: true, changed: true, tags: true }).extend({
   fetchedAt: z.string(),
   /** A note's kind; a source has none. */
   type: z.string().nullable(),
@@ -266,7 +277,7 @@ const RECORD_REF = /^(note|source):([^/]+)\/(.+)$/;
 const SEARCH_LIMIT = 50;
 
 /** With personal initiatives excluded, a slug the inventory cannot vouch for, or a hit with no initiative, is dropped. */
-async function keepsSlug(activeWork: ActiveWork, options: WorkOptions): Promise<(slug: string | null) => boolean> {
+export async function keepsSlug(activeWork: ActiveWork, options: WorkOptions): Promise<(slug: string | null) => boolean> {
   if (!options.excludePersonal) return () => true;
   const inventory = await activeWork.read("inventory");
   const bySlug = new Map(inventory.initiatives.map((entry) => [entry.slug, entry]));
@@ -274,7 +285,7 @@ async function keepsSlug(activeWork: ActiveWork, options: WorkOptions): Promise<
 }
 
 function noteRow(note: ReadResult<"note.list">["notes"][number]): KnowledgeRow {
-  return { ref: `note:${note.slug}/${note.filename}`, kind: "note", slug: note.slug, file: note.filename, title: note.title, type: note.kind, changed: note.mtime ?? note.created };
+  return { ref: `note:${note.slug}/${note.filename}`, kind: "note", slug: note.slug, file: note.filename, title: note.title, type: note.kind, changed: note.mtime ?? note.created, ...(note.tags ? { tags: note.tags } : {}) };
 }
 
 function sourceRow(source: ReadResult<"source.list">["sources"][number]): KnowledgeRow {

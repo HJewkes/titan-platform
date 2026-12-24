@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   assertNoPrivate,
   defaultPolicy,
@@ -15,16 +15,19 @@ import {
 
 /** A synthetic active-work root: two engineering initiatives and two fictional private ones. */
 function writeRoot(root: string): void {
-  const initiative = (slug: string, tasks: string[]) => {
+  const initiative = (slug: string, tasks: string[], brief = "---\nvisibility: agent-visible\n---\n") => {
     mkdirSync(join(root, slug, "tasks", "archive"), { recursive: true });
-    writeFileSync(join(root, slug, "brief.md"), `# ${slug}\n`);
+    writeFileSync(join(root, slug, "brief.md"), brief);
     for (const task of tasks) writeFileSync(join(root, slug, "tasks", `${task}.yml`), `id: ${task}\n`);
   };
   initiative("titan-platform", ["TP-1"]);
   initiative("relay", ["R-1"]);
-  initiative("garden-plans", ["GDN-3"]);
-  initiative("book-club", ["BKC-9", "TP-4"]);
+  initiative("titan-design", ["TD-7"]);
+  initiative("garden-plans", ["GDN-3"], "# garden-plans\n");
+  initiative("book-club", ["BKC-9", "TP-4"], "# book-club\n");
   mkdirSync(join(root, "not-an-initiative"));
+  mkdirSync(join(root, "claude-channels", "sources", "autonomy"), { recursive: true });
+  writeFileSync(join(root, "claude-channels", "sources", "autonomy", "charter.md"), "---\nhuman_only_initiatives: []\n---\n");
 }
 
 describe("private exclusion", () => {
@@ -39,12 +42,80 @@ describe("private exclusion", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("reads every non-engineering initiative and its own task prefixes as private markers", () => {
-    expect(readPrivateMarkers(root)).toEqual({ slugs: ["book-club", "garden-plans"], prefixes: ["BKC", "GDN"] });
+  it("reads every initiative that is not agent-visible, and its own task prefixes, as private markers", () => {
+    expect(readPrivateMarkers(root, policy.initiatives)).toEqual({ slugs: ["book-club", "garden-plans"], prefixes: ["BKC", "GDN"] });
+  });
+
+  describe("agent access verdict", () => {
+    const visible = "---\nvisibility: agent-visible\n---\n";
+    let scratch: string;
+
+    const brief = (slug: string, text: string) => {
+      mkdirSync(join(scratch, slug), { recursive: true });
+      writeFileSync(join(scratch, slug, "brief.md"), text);
+    };
+    const charter = (text: string) => {
+      const dir = join(scratch, "claude-channels", "sources", "autonomy");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "charter.md"), text);
+    };
+
+    beforeEach(() => {
+      scratch = mkdtempSync(join(tmpdir(), "exclusion-visibility-"));
+    });
+    afterEach(() => rmSync(scratch, { recursive: true, force: true }));
+
+    it("allows an initiative only when its brief says agent-visible and the charter does not list it", () => {
+      charter("---\nhuman_only_initiatives: []\n---\n");
+      brief("alpha", "---\ntitle: Alpha\nvisibility: agent-visible\n---\n");
+      brief("private-notes", "---\ntitle: Private notes\n---\n");
+      brief("broken", "---\nvisibility: [agent-visible\n---\n");
+      brief("marked-private", "---\nvisibility: owner-only\n---\n");
+      brief("no-frontmatter", "visibility: agent-visible\n");
+
+      const scratchPolicy = defaultPolicy(scratch);
+
+      expect(scratchPolicy.initiatives).toEqual(["alpha"]);
+      expect(scratchPolicy.markers.slugs).toEqual(["broken", "marked-private", "no-frontmatter", "private-notes"]);
+    });
+
+    it("excludes a human-only initiative whose brief says agent-visible", () => {
+      charter("---\nhuman_only_initiatives: [hush]\n---\n");
+      brief("hush", visible);
+      brief("open", visible);
+
+      const scratchPolicy = defaultPolicy(scratch);
+
+      expect(scratchPolicy.initiatives).toEqual(["open"]);
+      expect(scratchPolicy.markers.slugs).toEqual(["hush"]);
+    });
+
+    it.each([
+      ["missing", undefined],
+      ["malformed", "---\nhuman_only_initiatives: nope\n---\n"],
+      ["unparsable", "---\nhuman_only_initiatives: [a\n---\n"],
+    ])("excludes every initiative when the charter is %s", (_name, text) => {
+      if (text !== undefined) charter(text);
+      brief("open", visible);
+
+      const scratchPolicy = defaultPolicy(scratch);
+
+      expect(scratchPolicy.initiatives).toEqual([]);
+      expect(scratchPolicy.markers.slugs).toEqual(["open"]);
+    });
   });
 
   it("self-test: the clean case passes and all four planted private cases are rejected", () => {
     expect(selfTest(policy)).toEqual({ ok: true, survivors: ["selftest-clean"], assertMissed: [], privateInitiatives: 2 });
+  });
+
+  it("self-test still refuses every planted case once titan-design and TD-* read as engineering", () => {
+    const result = selfTest(policy);
+
+    expect(policy.markers.slugs).not.toContain("titan-design");
+    expect(policy.markers.prefixes).not.toContain("TD");
+    expect(result.assertMissed).toEqual([]);
+    expect(result.ok).toBe(true);
   });
 
   it("self-test fails when the filter layer lets cases through", () => {
@@ -88,8 +159,37 @@ describe("private exclusion", () => {
     expect(() => assertNoPrivate([{ id: "x", repo: "o/titan-platform", body: { p: "active-work/garden-plans/tasks" } }], policy)).toThrow(/private-marker/);
   });
 
+  it("keeps a case citing a titan-design TD-* id, through the filter and the final assertion", () => {
+    const subject = { id: "td", repo: "owner/titan-platform", body: { notes: "ports TD-7 from active-work/titan-design/tasks" } };
+
+    expect(filterPrivate([subject], policy).kept.map((kept) => kept.id)).toEqual(["td"]);
+    expect(() => assertNoPrivate([subject], policy)).not.toThrow();
+  });
+
+  it("still refuses a genuine private task id written beside a TD-* id", () => {
+    const subject = { id: "mixed", repo: "owner/titan-platform", body: { notes: "TD-7 and BKC-9" } };
+
+    expect(filterPrivate([subject], policy).excluded).toEqual({ "private-marker": 1 });
+    expect(() => assertNoPrivate([subject], policy)).toThrow(/private-marker/);
+  });
+
+  it("keeps a case from the titan-design repo citing a TD-* id", () => {
+    const subject = { id: "td-repo", repo: "owner/titan-design", taskInitiative: "titan-design", body: { notes: "closes TD-7" } };
+
+    expect(filterPrivate([subject], policy)).toEqual({ kept: [subject], excluded: {} });
+    expect(() => assertNoPrivate([subject], policy)).not.toThrow();
+  });
+
+  it("still refuses a titan-design repo case that also cites a private task id", () => {
+    const subject = { id: "td-repo-mixed", repo: "owner/titan-design", body: { notes: "closes TD-7, see GDN-3" } };
+
+    expect(filterPrivate([subject], policy).excluded).toEqual({ "private-marker": 1 });
+    expect(() => assertNoPrivate([subject], policy)).toThrow(/private-marker/);
+  });
+
   it("joins a task only from an engineering initiative", () => {
     expect(engineeringInitiativeOf("CC-12")).toBe("claude-channels");
+    expect(engineeringInitiativeOf("TD-7")).toBe("titan-design");
     expect(engineeringInitiativeOf("GDN-3")).toBeUndefined();
   });
 });

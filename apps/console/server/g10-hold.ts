@@ -10,14 +10,20 @@ import type { InboxItem } from "./inbox-view.js";
 import type { ActionOutcome, Unreachable } from "./owner-action.js";
 import type { ShepherdSource } from "./shepherd.js";
 
-/** MERGEs at the head each g10 class releases on: an opus reviewer's for `g10-review`, a correctness and an adversary reviewer's for `g10-adversary`. */
+/** The console's one g10 class list, pinned to Shepherd's by reviewer-hold-drift.test.ts. MERGEs at the head each class releases on: an opus reviewer's for `g10-review`, a correctness and an adversary reviewer's for `g10-adversary`. */
 const MERGES_NEEDED: Readonly<Record<string, number>> = { "g10-review": 1, "g10-adversary": 2 };
+
+/** True for a hold class a reviewer's verdict releases. */
+export const isG10Class = (holdClass: string | undefined): boolean => holdClass !== undefined && Object.hasOwn(MERGES_NEEDED, holdClass);
 
 export type G10Action = Extract<InboxItem["action"], { kind: "hold-release" }>;
 
 export const isG10Release = (action: InboxItem["action"]): action is G10Action => action.kind === "hold-release" && Object.hasOwn(MERGES_NEEDED, action.holdClass);
 
-interface RecordedVerdict {
+/** The MERGEs a hold class releases on, or undefined for a class no reviewer verdict releases. */
+export const mergesNeededFor = (holdClass: string): number | undefined => (Object.hasOwn(MERGES_NEEDED, holdClass) ? MERGES_NEEDED[holdClass] : undefined);
+
+export interface RecordedVerdict {
   stepId: string;
   reviewer: string | null;
   verdict: "MERGE" | "FIX_FIRST";
@@ -36,7 +42,7 @@ export interface G10Signal {
 /** Pinned to the timeline's `verdict` entry; a `none` verdict, or any other entry, is no verdict to show. */
 const verdictEntry = z.looseObject({ kind: z.literal("verdict"), stepId: z.string(), verdict: z.enum(["MERGE", "FIX_FIRST"]), headSha: z.string().nullable(), reviewer: z.string().nullable() });
 
-function recordedVerdicts(entries: readonly unknown[], head: string): RecordedVerdict[] {
+export function recordedVerdicts(entries: readonly unknown[], head: string): RecordedVerdict[] {
   return entries.flatMap((entry) => {
     const parsed = verdictEntry.safeParse(entry);
     if (!parsed.success) return [];
@@ -46,7 +52,7 @@ function recordedVerdicts(entries: readonly unknown[], head: string): RecordedVe
 }
 
 /** Two MERGEs count as two only from two reviewers; one whose reviewer is not named counts once for its own step. */
-const mergesAt = (verdicts: readonly RecordedVerdict[]): number => new Set(verdicts.filter((each) => each.atHead && each.verdict === "MERGE").map((each) => each.reviewer ?? `step:${each.stepId}`)).size;
+export const mergesAt = (verdicts: readonly RecordedVerdict[]): number => new Set(verdicts.filter((each) => each.atHead && each.verdict === "MERGE").map((each) => each.reviewer ?? `step:${each.stepId}`)).size;
 
 function confirmLabelOf(merges: number, needed: number): string {
   if (merges >= needed) return "Release hold";

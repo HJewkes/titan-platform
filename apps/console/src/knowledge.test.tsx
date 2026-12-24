@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { RpcProvider, embedSnapshot, pageDataSource } from "@titan-design/react-app";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { embedSnapshot, pageDataSource } from "@titan-design/react-app";
 import { errorEnvelope, successEnvelope } from "@titan-design/registry";
 import { SNAPSHOT_FORMAT, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
 import { fixtureActiveWork } from "../server/fixtures.js";
 import { readNotes, readRecord, searchRecords } from "../server/work.js";
-import { App } from "./App.js";
+import { renderPage } from "./render-page.test-helpers.js";
 
 afterEach(cleanup);
 
@@ -14,14 +14,20 @@ const NOTE = "note:orbit-relay/2031-03-03-backoff-ceiling.md";
 const SOURCE = "source:orbit-relay/pr-41-handshake.md";
 const MISSING = "note:orbit-relay/missing.md";
 
+/** Two synthetic tags on the decision note, as readNotes carries them from note.list. */
+async function taggedNotes(): Promise<Awaited<ReturnType<typeof readNotes>>> {
+  const answer = await readNotes(fixtureActiveWork());
+  return { ...answer, records: answer.records.map((row) => (row.ref === NOTE ? { ...row, tags: ["retry", "backoff"] } : row)) };
+}
+
 /** The answers the console daemon gives over the synthetic active-work fixture. */
-async function recorded(): Promise<Snapshot> {
+async function recorded(notes?: Awaited<ReturnType<typeof readNotes>>): Promise<Snapshot> {
   const activeWork = fixtureActiveWork();
   return {
     format: SNAPSHOT_FORMAT,
     createdAt: "2031-03-05T00:00:00.000Z",
     calls: {
-      [snapshotKey("work.notes", {})]: successEnvelope(await readNotes(activeWork)),
+      [snapshotKey("work.notes", {})]: successEnvelope(notes ?? (await readNotes(activeWork))),
       [snapshotKey("work.record", { ref: NOTE })]: successEnvelope(await readRecord(activeWork, NOTE)),
       [snapshotKey("work.record", { ref: SOURCE })]: successEnvelope({ ...(await readRecord(activeWork, SOURCE)), truncated: true }),
       [snapshotKey("work.record", { ref: MISSING })]: errorEnvelope("note sources/notes/missing.md not found", 66),
@@ -31,14 +37,9 @@ async function recorded(): Promise<Snapshot> {
   };
 }
 
-function renderConsole(hash: string, snapshot: Snapshot): void {
+function renderConsole(hash: string, snapshot: Snapshot, { inApp = false } = {}): void {
   const page = new DOMParser().parseFromString(embedSnapshot("<html><head></head><body></body></html>", snapshot), "text/html");
-  window.location.hash = hash;
-  render(
-    <RpcProvider source={pageDataSource({ doc: page })}>
-      <App />
-    </RpcProvider>,
-  );
+  renderPage(pageDataSource({ doc: page }), hash, { inApp });
 }
 
 const rows = (): string[] => screen.queryAllByTestId(/^knowledge-row-/).map((row) => row.getAttribute("data-testid")!.replace("knowledge-row-", ""));
@@ -60,8 +61,35 @@ describe("the knowledge browser", () => {
     expect(rows()).toEqual([SOURCE]);
   });
 
+  it("lists only the notes with the tag in the query string and shows their tags", async () => {
+    renderConsole("#/knowledge?tag=retry", await recorded(await taggedNotes()));
+    const row = await screen.findByTestId(`knowledge-row-${NOTE}`);
+    expect(rows()).toEqual([NOTE]);
+    expect(within(row).getByText("backoff")).toBeTruthy();
+  });
+
+  it("lists only the notes of the note kind in the query string", async () => {
+    renderConsole("#/knowledge?type=decision", await recorded());
+    await screen.findByTestId(`knowledge-row-${NOTE}`);
+    expect(rows()).toEqual([NOTE]);
+  });
+
+  it("puts a chosen tag and note kind into the query string, and clearing restores the list", async () => {
+    renderConsole("#/knowledge", await recorded(await taggedNotes()), { inApp: true });
+    await screen.findByTestId(`knowledge-row-${NOTE}`);
+    fireEvent.click(screen.getByText("Any tag"));
+    fireEvent.click(await screen.findByRole("option", { name: "retry" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/knowledge?tag=retry"));
+    fireEvent.click(screen.getByText("Any note kind"));
+    fireEvent.click(await screen.findByRole("option", { name: "gotcha" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/knowledge?tag=retry&type=gotcha"));
+    fireEvent.click(await screen.findByText("Clear filters"));
+    await waitFor(() => expect(window.location.hash).toBe("#/knowledge"));
+    await waitFor(() => expect(rows()).toHaveLength(7));
+  });
+
   it("puts a chosen kind into the query string", async () => {
-    renderConsole("#/knowledge?initiative=kiln-tools", await recorded());
+    renderConsole("#/knowledge?initiative=kiln-tools", await recorded(), { inApp: true });
     await screen.findByTestId("knowledge-row-source:kiln-tools/deepdive-cone-chart.md");
     fireEvent.click(screen.getByText("Notes and sources"));
     fireEvent.click(await screen.findByText("Notes only"));
@@ -69,14 +97,14 @@ describe("the knowledge browser", () => {
   });
 
   it("offers to clear filters that match nothing", async () => {
-    renderConsole("#/knowledge?initiative=kiln-tools&kind=note", await recorded());
+    renderConsole("#/knowledge?initiative=kiln-tools&kind=note", await recorded(), { inApp: true });
     expect(await screen.findByText("No notes or sources match these filters")).toBeTruthy();
     fireEvent.click(screen.getByText("Clear filters"));
     await waitFor(() => expect(window.location.hash).toBe("#/knowledge"));
   });
 
   it("opens a record from its row by its whole ref as one segment", async () => {
-    renderConsole("#/knowledge", await recorded());
+    renderConsole("#/knowledge", await recorded(), { inApp: true });
     fireEvent.click(within(await screen.findByTestId(`knowledge-row-${NOTE}`)).getByText("Cap the backoff at thirty seconds"));
     await waitFor(() => expect(window.location.hash).toBe(`#/knowledge/${encodeURIComponent(NOTE)}`));
   });
@@ -101,7 +129,7 @@ describe("the knowledge search", () => {
   });
 
   it("puts a typed query into the query string", async () => {
-    renderConsole("#/knowledge?tab=search", await recorded());
+    renderConsole("#/knowledge?tab=search", await recorded(), { inApp: true });
     fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "station" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(window.location.hash).toBe("#/knowledge?tab=search&q=station"));
@@ -113,15 +141,21 @@ describe("the knowledge search", () => {
   });
 
   it("switches tabs through the query string", async () => {
-    renderConsole("#/knowledge", await recorded());
+    renderConsole("#/knowledge", await recorded(), { inApp: true });
     fireEvent.click(await screen.findByRole("tab", { name: "Search" }));
     await waitFor(() => expect(window.location.hash).toBe("#/knowledge?tab=search"));
   });
 });
 
 describe("a knowledge record", () => {
-  it("renders the body as prose and links to its initiative", async () => {
+  it("titles the record at the size of every other page's heading", async () => {
     renderConsole(`#/knowledge/${encodeURIComponent(NOTE)}`, await recorded());
+    const title = await screen.findByRole("heading", { level: 1, name: "Cap the backoff at thirty seconds" });
+    expect(title.className).toContain("sm:text-xl");
+  });
+
+  it("renders the body as prose and links to its initiative", async () => {
+    renderConsole(`#/knowledge/${encodeURIComponent(NOTE)}`, await recorded(), { inApp: true });
     expect(await screen.findByText("Cap the backoff at thirty seconds")).toBeTruthy();
     expect(within(screen.getByTestId("knowledge-body")).getByText("Decision")).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "orbit-relay" }));

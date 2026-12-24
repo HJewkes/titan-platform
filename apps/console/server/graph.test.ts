@@ -1,11 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT, invokeCommand } from "@titan-design/registry";
 import { openSessionGraph, type SessionGraph } from "@titan-design/session-graph";
 import { activeWorkClient } from "./active-work.js";
-import { graphCommands, type EgoGraph, type GraphSource } from "./graph.js";
+import { graphCommands, MENTIONS_BUDGET_MS, type EgoGraph, type GraphSource } from "./graph.js";
 import { startFakeDaemon, type FakeDaemon } from "./test-support.js";
 
 // Synthetic refs and records only; nothing here comes from a real workspace or session graph.
@@ -264,5 +265,53 @@ describe("graph.ego without the session graph", () => {
     const { data } = await ego({ ref: "agent:impl-a" }, path.join(dir, "absent.sqlite3"));
     expect(refs(data)).toEqual(["agent:impl-a"]);
     expect(data.sources).toEqual({ graph: "absent", mentions: "skipped", fallback: "mentions" });
+  });
+});
+
+describe("graph.ego mentions budget", () => {
+  it("a mentions read slower than its budget still answers the graph within the budget", async () => {
+    seed(relay);
+    const neverAnswers = new Promise<never>(() => undefined);
+    const fired: Array<{ fire: () => void; ms: number }> = [];
+    const timers = { after: (ms: number, fire: () => void) => (fired.push({ fire, ms }), () => undefined) };
+    const source: GraphSource = { activeWork: { read: () => neverAnswers }, sessions: { graphPath }, timers };
+
+    const pending = invokeCommand(graphCommands(source)["graph.ego"], { ref: "task:OR-1" }, { warnings: [], format: "json" }).then(({ envelope }) => envelope);
+    await vi.waitFor(() => expect(fired).toHaveLength(1));
+    expect(fired[0]?.ms).toBe(MENTIONS_BUDGET_MS);
+    expect(fired[0]?.ms).toBeLessThan(10_000);
+    fired[0]?.fire();
+    const outcome = await Promise.race([pending, new Promise((resolve) => setTimeout(() => resolve("held"), 500))]);
+
+    expect(outcome).not.toBe("held");
+    const { data } = z.object({ data: z.custom<EgoGraph>() }).parse(await pending);
+    expect(data.sources).toEqual({ graph: "ok", mentions: "unavailable" });
+    expect(kinds(data)).toEqual(["holds", "mentions", "ran"]);
+    expect(data.edges.filter((entry) => entry.via === "context.graph")).toEqual([]);
+  });
+});
+
+describe("graph.ego task and PR labels", () => {
+  const titled: Seed = (graph) => {
+    graph.db.prepare("INSERT INTO task (task_ref, task_id, initiative, title) VALUES ('task:OR-1', 'OR-1', 'orbit-relay', 'Retry the handshake with backoff')").run();
+    graph.db.prepare("INSERT INTO pr (pr_ref, number, repo, title) VALUES ('pr:example/orbit#41', 41, 'example/orbit', 'Add retry backoff')").run();
+  };
+
+  it("labels a task node with its title when the task has a row", async () => {
+    seed(relay, titled);
+    const { data } = await ego({ ref: "task:OR-1" });
+    expect(node(data, "task:OR-1")?.label).toBe("Retry the handshake with backoff");
+  });
+
+  it("labels a PR node with its title", async () => {
+    seed(relay, titled);
+    const { data } = await ego({ ref: `session:${RUN}` });
+    expect(node(data, "pr:example/orbit#41")?.label).toBe("Add retry backoff");
+  });
+
+  it("keeps the id as the label for a task with no row", async () => {
+    seed(relay);
+    const { data } = await ego({ ref: "task:OR-1" });
+    expect(node(data, "task:OR-1")?.label).toBe("OR-1");
   });
 });

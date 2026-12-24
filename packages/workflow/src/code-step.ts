@@ -13,6 +13,8 @@ export interface CodeRouteOptions {
   envelope?: CodeStepEnvelope;
   /** Rewrites a thrown message before the runtime records it, so a secret in an error never reaches the store. */
   errorText?: (message: string) => string;
+  /** The host's class for a thrown error, read from the error itself and carried on the failed outcome; undefined records none. */
+  errorClass?: (error: unknown) => string | undefined;
 }
 
 /** Code steps take their input as JSON and answer with one record whose `result` the workflow reads. */
@@ -29,6 +31,17 @@ export function codeRoute<I>(match: string, fn: (input: I, step: RoutedStepInput
 /** A record body's answer; `usage` is what a model call inside the body cost, and is kept off the stored record. */
 export type CodeRecord = object & { usage?: StepUsage };
 
+/** Thrown by a code step's body that spent money before it failed, so the failed step still reports that spend. */
+export class CodeStepFailure extends Error {
+  constructor(
+    message: string,
+    readonly usage: StepUsage,
+  ) {
+    super(message);
+    this.name = "CodeStepFailure";
+  }
+}
+
 /**
  * Like `codeRoute`, for a body that returns the whole record: `result` plus trace keys beside it, and optionally
  * `usage`, which becomes the step's usage so a model call made in code is summed like a dispatch's.
@@ -39,10 +52,13 @@ export function codeRecordRoute<I>(match: string, fn: (input: I, step: RoutedSte
   const errorText = options.errorText ?? ((message: string) => message);
   const run = async (step: RoutedStepInput) => {
     try {
-      const { usage, ...record } = await fn(JSON.parse(step.prompt) as I, step);
+      const input: I = JSON.parse(step.prompt);
+      const { usage, ...record } = await fn(input, step);
       return { ok: true as const, output: JSON.stringify(envelope(record, step)), ...(usage ? { usage } : {}) };
     } catch (error) {
-      return { ok: false as const, error: errorText(error instanceof Error ? error.message : String(error)), retryable: false };
+      const usage = error instanceof CodeStepFailure ? { usage: error.usage } : {};
+      const errorClass = options.errorClass?.(error);
+      return { ok: false as const, error: errorText(error instanceof Error ? error.message : String(error)), retryable: false, ...usage, ...(errorClass === undefined ? {} : { errorClass }) };
     }
   };
   return { match, onRestart: "repeat", runner: { run } };

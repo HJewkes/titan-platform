@@ -72,11 +72,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function fileOf(report: unknown, testFile: string): FileRun | undefined {
+/** The selected files of a vitest report whose paths are repo-relative, as the sides write it; empty when it does not read. */
+export function filesOfReport(report: unknown, selected: ReadonlySet<string>): Map<string, FileRun> {
   const files = isRecord(report) && Array.isArray(report.testResults) ? report.testResults : [];
   const rooted = files.map((file) => (isRecord(file) && typeof file.name === "string" ? { ...file, name: REPORT_ROOT + file.name } : file));
-  const read = readVitestReport({ testResults: rooted }, REPORT_ROOT, new Set([testFile]));
-  return read.ok ? read.files.get(testFile) : undefined;
+  const read = readVitestReport({ testResults: rooted }, REPORT_ROOT, selected);
+  return read.ok ? read.files : new Map();
+}
+
+function fileOf(report: unknown, testFile: string): FileRun | undefined {
+  return filesOfReport(report, new Set([testFile])).get(testFile);
 }
 
 function passesOnceInBaseline(baseline: FileRun | undefined, kill: string): boolean {
@@ -88,11 +93,11 @@ function passesOnceInBaseline(baseline: FileRun | undefined, kill: string): bool
 // expect matchers and node:assert both throw AssertionError; a timeout, a crash or any other throw is not evidence of a kill.
 const ASSERTION_FAILURE = /^\s*AssertionError(?: \[ERR_ASSERTION\])?:/;
 
-function failedOnAssertion(test: TestRun): boolean {
+export function failedOnAssertion(test: TestRun): boolean {
   return test.failures.length > 0 && test.failures.every((message) => ASSERTION_FAILURE.test(message));
 }
 
-function failedUnder(run: FileRun): TestRun[] {
+export function failedUnder(run: FileRun): TestRun[] {
   return [...run.tests.values()].filter((test) => test.status === "failed");
 }
 
@@ -114,7 +119,7 @@ interface MutantInput {
 }
 
 /** Classifies one mutation's run against the baseline; anything missing or ambiguous classifies away from `killed`. */
-export function classifyMutant(input: MutantInput): MutantResult {
+function classifyMutant(input: MutantInput): MutantResult {
   const { spec, mutation, run } = input;
   const named = { spec: spec.path, name: mutation.name };
   if (!mutation.kills.every((kill) => passesOnceInBaseline(input.baseline, kill))) return { ...named, outcome: "baseline" };
@@ -168,6 +173,11 @@ function unmatchedKills(spec: SpecUnderTest, baseline: FileRun | undefined): str
   );
 }
 
+/** Every kill in `specs` naming no test in `report`, a vitest report with repo-relative paths, as one message each. */
+export function unmatchedKillsIn(specs: readonly SpecUnderTest[], report: unknown): string[] {
+  return specs.flatMap((spec) => unmatchedKills(spec, fileOf(report, spec.testFile)));
+}
+
 /**
  * Classifies every declared mutation against the mutants side's decoded report, whose test file paths are repo-relative.
  * Runs the specs do not declare are ignored, so a report cannot add evidence the specs did not ask for.
@@ -176,9 +186,9 @@ export function classifyMutants(specs: readonly SpecUnderTest[], decoded: Decode
   if (!decoded.ok) return mutantsError(decoded.reported ? decoded.error : `mutants: ${decoded.error}`);
   if (decoded.skipped !== undefined) return mutantsError(`mutants side skipped: ${decoded.skipped}`);
   const runs = new Map(decoded.runs.map((run) => [JSON.stringify([run.spec, run.name]), run]));
-  const baselines = specs.map((spec) => ({ spec, baseline: fileOf(decoded.baseline, spec.testFile) }));
-  const unmatched = baselines.flatMap(({ spec, baseline }) => unmatchedKills(spec, baseline));
+  const unmatched = unmatchedKillsIn(specs, decoded.baseline);
   if (unmatched.length > 0) return mutantsError(unmatched.join("; "));
+  const baselines = specs.map((spec) => ({ spec, baseline: fileOf(decoded.baseline, spec.testFile) }));
   const results = baselines.flatMap(({ spec, baseline }) =>
     spec.mutations.map((mutation) => classifyMutant({ spec, mutation, baseline, run: runs.get(JSON.stringify([spec.path, mutation.name])) })),
   );

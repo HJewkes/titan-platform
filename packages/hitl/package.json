@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/hitl",
-  "version": "0.9.1",
+  "version": "0.10.1",
   "description": "Human-in-the-loop gate()/resolve() primitive",
   "type": "module",
   "main": "./dist/index.js",
@@ -48,6 +48,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@titan-design/test-kit": "workspace:*",
     "zod": "^4.4.3"
   }
 }

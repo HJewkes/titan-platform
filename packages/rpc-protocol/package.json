@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/rpc-protocol",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Dependency-free wire contract between a titan daemon and its clients: envelope, exit codes, routes, SSE vocabulary, CommandMap",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./narrow": {
+      "types": "./dist/narrow.d.ts",
+      "import": "./dist/narrow.js"
     }
   },
   "files": [

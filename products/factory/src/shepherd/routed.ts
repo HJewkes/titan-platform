@@ -4,7 +4,8 @@ import { z } from "zod";
 import { step, type LandOutcome } from "../workflows/land.js";
 import type { ObservedPr } from "./observe.js";
 import type { Verdict } from "./phases.js";
-import { FAILED_ROUND_WORDS, INFRA_FAILURES, MAX_FAILED_ROUNDS, MAX_SEAT_HELD_ROUNDS, MAX_THROTTLED_ROUNDS, SEAT_HELD_ROUNDS_WORDS, fixFirstEscalation, nextCloserStreak, roundKind, type CloserStreak, type Escalated, type ReviewOutcome, type Route } from "./route-table.js";
+import { isCorrectionFailure } from "./correct-verdict.js";
+import { FAILED_ROUND_WORDS, INFRA_FAILURES, MALFORMED_ROUND, MAX_FAILED_ROUNDS, MAX_SEAT_HELD_ROUNDS, MAX_THROTTLED_ROUNDS, MAX_UNKNOWN_OBSERVE_ROUNDS, SEAT_HELD_ROUNDS_WORDS, fixFirstEscalation, nextCloserStreak, roundKind, type CloserStreak, type Escalated, type ReviewOutcome, type Route } from "./route-table.js";
 import { fixFirstEntry, type FixFirstTrail } from "./fix-first-trail.js";
 import { onEscalated, type FailedRoundsRun } from "./failed-rounds-demotion.js";
 import { onFixFirstEscalated, type FixFirstDemotionRun } from "./fix-first-demotion.js";
@@ -64,7 +65,7 @@ export async function countRound(run: RoundCounts, routed: Routed): Promise<Esca
   if (kind === "throttled" && ++run.throttledRounds <= MAX_THROTTLED_ROUNDS) return undefined;
   if (kind !== "stuck" && kind !== "throttled") return undefined;
   run.failedRounds += 1;
-  run.failedOutcomes.push(route === "wake-fixer" ? `${outcome} at a conflict` : outcome);
+  run.failedOutcomes.push(route === "wake-fixer" ? `${outcome} at a conflict` : failedRoundLabel(routed));
   const repeated = outcome === "no-verdict" && route === "fresh-reviewer" && repeatsLastPanel(run, headSha) && !recordedAnotherReview(run.ctx, headSha);
   countFailedReviewers(run, headSha);
   if (repeated) return repeatedNoVerdictEscalation(routed);
@@ -76,6 +77,10 @@ export async function countRound(run: RoundCounts, routed: Routed): Promise<Esca
 function recordedAnotherReview(ctx: WorkflowContext, headSha: string): boolean {
   const next = ctx.historyNext();
   return next !== undefined && next !== autoPassStepId(DIAGNOSIS_RULE, headSha);
+}
+
+function failedRoundLabel({ verdict, outcome }: Routed): string {
+  return verdict.kind === "none" && isCorrectionFailure(verdict.reason) ? MALFORMED_ROUND : outcome;
 }
 
 function lastRoundDetail({ verdict, outcome, headSha }: Routed): string {
@@ -93,7 +98,7 @@ function failedRoundsEscalation(run: RoundCounts, routed: Routed): Escalated {
   return { escalation: "failed-rounds", detail: lastRoundDetail(routed), ...(infra && { infraOnly: true as const }), ...(never && { neverVerdict: true as const }) };
 }
 
-/** D8's convergence review answers a runaway first; any other escalation, or one D8 leaves, goes on to D7 and then the owner gate. */
+/** D8's convergence review answers a runaway first; any other escalation, or one D8 leaves, goes on to D7, then the seat's dead-end gate or the owner's. */
 export async function routeEscalation(run: FailedRoundsRun & FixFirstDemotionRun, headSha: string, escalated: Escalated): Promise<boolean> {
   return (await onFixFirstEscalated(run, headSha, escalated)) ?? onEscalated(run, headSha, escalated);
 }
@@ -106,8 +111,21 @@ function seatHoldRunOut(held: Map<string, number>, headSha: string, reason: stri
   return { escalation: "failed-rounds", words: SEAT_HELD_ROUNDS_WORDS, detail: `at ${headSha}, the last with ${reason ?? "no reason given"}` };
 }
 
+/** An observe read GitHub leaves unknown routes to a new land round, so a head it never settles needs its own bound before the owner is asked (TP-1956). */
+export function unknownObserveRunOut(rounds: Map<string, number>, { headSha, observed, route }: Routed): Escalated | undefined {
+  if (route !== "new-cycle" || observed.runState !== "open" || observed.mergeableState !== "unknown") {
+    rounds.delete(headSha);
+    return undefined;
+  }
+  const count = (rounds.get(headSha) ?? 0) + 1;
+  rounds.set(headSha, count);
+  if (count < MAX_UNKNOWN_OBSERVE_ROUNDS) return undefined;
+  const words = `the observe read left mergeable_state unknown for ${MAX_UNKNOWN_OBSERVE_ROUNDS} rounds at one head`;
+  return { escalation: "failed-rounds", words, detail: `at ${headSha}, every observe read came back unknown` };
+}
+
 export function endedOutcome({ observed, headSha }: Routed): LandOutcome {
   if (observed.runState === "merged-elsewhere") return { kind: "merged", headSha: observed.headSha, mergeSha: observed.mergeSha };
   if (observed.runState === "closed-elsewhere") return { kind: "stopped", reason: "closed", headSha, detail: "the pull request was closed outside Shepherd" };
-  return { kind: "stopped", reason: "not-mergeable", headSha, detail: "the pull request is a draft" };
+  return { kind: "stopped", reason: "draft", headSha, detail: "the pull request is a draft; mark it ready for review and register it again" };
 }

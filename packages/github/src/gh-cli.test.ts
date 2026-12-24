@@ -60,7 +60,7 @@ describe("gh api adapter", () => {
 
     const result = await githubPort(ghCliWire(gh.exec)).setPrBase(REPO, 7, "main");
 
-    const writes = gh.calls.filter((call) => call.args[3] !== "GET");
+    const writes = gh.calls.filter((call) => call.args[2] === "-X");
     expect(result).toEqual({ done: true });
     expect(writes.map((call) => call.args)).toEqual([["api", "-i", "-X", "PATCH", "repos/octo/demo/pulls/7", "--input", "-"]]);
     expect(JSON.parse(writes[0]!.input!)).toEqual({ base: "main" });
@@ -195,13 +195,13 @@ describe("gh api adapter", () => {
     await expect(ghCliWire(broken.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/502/);
   });
 
-  it("reads a free-plan 403 on either rules read as no required checks, and any other 403 as an error", async () => {
+  it("reads a free-plan 403 on either rules read as no required checks, marking the rules read as plan-refused, and any other 403 as an error", async () => {
     const upgrade = included(403, {}, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" });
     const forbidden = included(403, {}, { message: "Resource not accessible by integration", status: "403" });
     const free = scriptedGh({ "rules/branches/main": upgrade, "protection/required_status_checks": upgrade });
     const denied = scriptedGh({ "rules/branches/main": forbidden, "protection/required_status_checks": forbidden });
 
-    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false });
+    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false, planRefused: true });
     expect(await ghCliWire(free.exec).getClassicRequiredChecks(REPO, "main")).toEqual({ contexts: [], strict: false });
     await expect(ghCliWire(denied.exec).getBranchRules(REPO, "main")).rejects.toThrow(/403/);
     await expect(ghCliWire(denied.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/403/);
@@ -223,8 +223,17 @@ describe("gh api adapter", () => {
     const read = await ghCliWire(gh.exec).listCommitStatuses(REPO, H1);
 
     expect(read).toHaveLength(40);
-    expect(read.at(-1)).toEqual({ context: "slow", state: "pending" });
-    expect(gh.calls[0]?.args).toContain(`repos/${REPO}/commits/${H1}/status`);
+    expect(read.at(-1)).toEqual({ context: "slow", state: "pending", targetUrl: null, description: null, createdAt: null, updatedAt: null });
+    expect(gh.calls[0]?.args[2]).toMatch(new RegExp(`^repos/${REPO}/commits/${H1}/status`));
+  });
+
+  it("maps a status's link, description and times, which gh pr checks prints", async () => {
+    const posted = { context: "deploy", state: "failure", target_url: "https://ci.example.test/1", description: "Preview failed", created_at: "2026-03-02T11:00:00Z", updated_at: "2026-03-02T11:05:00Z" };
+    const gh = scriptedGh({ "/status": JSON.stringify({ total_count: 1, statuses: [posted] }) });
+
+    const [status] = await ghCliWire(gh.exec).listCommitStatuses(REPO, H1);
+
+    expect(status).toEqual({ context: "deploy", state: "failure", targetUrl: "https://ci.example.test/1", description: "Preview failed", createdAt: "2026-03-02T11:00:00Z", updatedAt: "2026-03-02T11:05:00Z" });
   });
 
   it("refuses a combined status that lists fewer statuses than its total_count", async () => {
@@ -320,7 +329,7 @@ describe("gh api adapter", () => {
     const runs = await ghCliWire(gh.exec).listCheckRuns(REPO, H1);
 
     expect(runs.map((one) => [one.name, one.workflowRunId, one.appId, one.headSha])).toEqual([["validate", 55, 15368, H1], ["dag-check", 55, 999, H1]]);
-    expect(gh.calls[1]?.args).toEqual(["api", "-i", "-X", "GET", "repositories/9/commits/x/check-runs?per_page=100&page=2"]);
+    expect(gh.calls[1]?.args).toEqual(["api", "-i", "repositories/9/commits/x/check-runs?per_page=100&page=2"]);
   });
 
   it("asks GitHub for every attempt only when the read is for attempt history", async () => {
@@ -330,7 +339,7 @@ describe("gh api adapter", () => {
     await wire.listCheckRuns(REPO, H1);
     await wire.listCheckRuns(REPO, H1, "all");
 
-    expect(gh.calls.map((call) => call.args.includes("filter=all"))).toEqual([false, true]);
+    expect(gh.calls.map((call) => call.args.some((arg) => arg.includes("filter=all")))).toEqual([false, true]);
   });
 
   it("reads a missing ref as null and sends file content base64-encoded on stdin", async () => {
@@ -362,18 +371,23 @@ const pull = { number: 7, changed_files: 0, state: "open", merged: false, merge_
 /** Answers by the REST path in argv, the element after `-X <method>`. */
 const ROUTES: [RegExp, unknown][] = [
   [/pulls\/7\/merge$/, { sha: "m1" }],
+  [/\/activity$/, []],
   [/\/merges$/, { sha: H2 }],
   [/pulls\/7\/update-branch$/, {}],
   [/pulls\/7$/, pull],
   [/pulls$/, [pull]],
   [/compare\//, { status: "behind", behind_by: 1, merge_base_commit: { sha: H2 }, files: [] }],
   [/issues\/7\/comments$/, []],
+  [/pulls\/7\/reviews$/, []],
+  [/pulls\/7\/reviews\/\d+\/dismissals$/, { id: 9 }],
   [/^user$/, { login: "octo" }],
   [/pulls\/7\/files$/, []],
   [/pulls\/7\/commits$/, []],
   [/^repos\/octo\/demo\/commits$/, []],
   [/git\/ref\/heads\//, { object: { sha: H1 } }],
   [/git\/refs/, undefined],
+  [/contents\/snaps\/a\.png$/, { type: "file", sha: "blob3", size: 1, content: Buffer.from([0xff]).toString("base64"), encoding: "base64" }],
+  [/contents\/docs$/, [{ type: "file", path: "docs/a.md", sha: "blob1" }]],
   [/contents\//, { path: "docs/a.md", sha: "blob1", content: Buffer.from("x").toString("base64"), encoding: "base64" }],
   [/rules\/branches\//, []],
   [/rulesets$/, []],
@@ -389,14 +403,16 @@ const ROUTES: [RegExp, unknown][] = [
   [/actions\/jobs\/\d+\/logs$/, "line 1\nline 2\nline 3\n"],
   [/actions\/jobs\/\d+$/, { id: 42, steps: [{ name: "Set up job", conclusion: "success", number: 1 }, { name: "Run pnpm test", conclusion: "failure", number: 2 }] }],
   [/^repos\/octo\/demo$/, { default_branch: "main" }],
-  [/^graphql$/, { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, timelineItems: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }],
+  [/^graphql$/, { data: { repository: { pullRequest: { state: "OPEN", mergedAt: null, closedAt: null, reviews: { pageInfo: { hasNextPage: false }, nodes: [] }, commits: { pageInfo: { hasNextPage: false }, nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, timelineItems: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }],
 ];
+
+const pathOf = (args: readonly string[]): string => (args[2] === "-X" ? args[4] : args[2])?.split("?")[0] ?? "";
 
 function routedGh(): { exec: GhExec; argv: (readonly string[])[] } {
   const argv: (readonly string[])[] = [];
   const exec: GhExec = async (args) => {
     argv.push(args);
-    const route = ROUTES.find(([pattern]) => pattern.test(args[4] ?? ""));
+    const route = ROUTES.find(([pattern]) => pattern.test(pathOf(args)));
     if (!route) return { code: 1, stdout: "", stderr: `no route for ${args.join(" ")} (HTTP 404)` };
     const body = typeof route[1] === "string" ? route[1] : route[1] === undefined ? "" : JSON.stringify(route[1]);
     return { code: 0, stdout: body, stderr: "" };
@@ -405,10 +421,10 @@ function routedGh(): { exec: GhExec; argv: (readonly string[])[] } {
 }
 
 /** Review-thread resolution and a force-push's replaced head exist only in GraphQL, so these are the methods that post to it. */
-const GRAPHQL_METHODS = ["listReviewComments", "listForcePushes"];
+const GRAPHQL_METHODS = ["listReviewComments", "listForcePushes", "readPrOutcome"];
 
 describe("gh api adapter, REST only", () => {
-  it("drives every port method with argv that never names graphql or pr view, but for listReviewComments and listForcePushes", async () => {
+  it("drives every port method with argv that never names graphql or pr view, but for listReviewComments, listForcePushes and readPrOutcome", async () => {
     const gh = routedGh();
     const port = githubPort(ghCliWire(gh.exec, { appToken: async () => "app-token" }));
     const calls: Record<keyof typeof port, () => Promise<unknown>> = {
@@ -416,6 +432,8 @@ describe("gh api adapter, REST only", () => {
       ensureBranch: () => port.ensureBranch(REPO, "topic", H1),
       deleteRef: () => port.deleteRef(REPO, { branch: "topic", repo: REPO }),
       getFile: () => port.getFile(REPO, "docs/a.md", "topic"),
+      fileBytes: () => port.fileBytes(REPO, "snaps/a.png", "topic"),
+      listFiles: () => port.listFiles(REPO, "docs", "topic"),
       putFile: () => port.putFile(REPO, { path: "docs/a.md", branch: "topic", content: "x", message: "m", expectedBlobSha: H2 }),
       findPr: () => port.findPr(REPO, "topic"),
       listOpenPrs: () => port.listOpenPrs(REPO, "to"),
@@ -434,6 +452,7 @@ describe("gh api adapter, REST only", () => {
       latestCheckRuns: () => port.latestCheckRuns(REPO, H1),
       createCheckRun: () => port.createCheckRun(REPO, { name: "n", headSha: H1, conclusion: "success", title: "t", summary: "s", externalId: "e" }),
       getCommit: () => port.getCommit(REPO, H1),
+      refActivity: () => port.refActivity(REPO, "topic"),
       resolveCommit: () => port.resolveCommit(REPO, H1.slice(0, 7)),
       commitStatuses: () => port.commitStatuses(REPO, H1),
       jobLogTail: () => port.jobLogTail(REPO, 42, 2),
@@ -452,10 +471,16 @@ describe("gh api adapter, REST only", () => {
       getSquashSource: () => port.getSquashSource(REPO, 7),
       listDefaultBranchCommits: () => port.listDefaultBranchCommits(REPO, "2026-01-01T00:00:00Z"),
       compareFiles: () => port.compareFiles(REPO, "main", "topic"),
+      listBranchCommits: () => port.listBranchCommits(REPO, "main", "topic"),
+      actorLogin: () => port.actorLogin(),
       compareAncestry: () => port.compareAncestry(REPO, H1, H2),
       upsertComment: () => port.upsertComment(REPO, 7, "<!-- m -->", "<!-- m --> b"),
       listReviewComments: () => port.listReviewComments(REPO, 7),
       listForcePushes: () => port.listForcePushes(REPO, 7),
+      readPrOutcome: () => port.readPrOutcome(REPO, 7),
+      listReviews: () => port.listReviews(REPO, 7),
+      createReview: () => port.createReview(REPO, 7, { commitId: H1, body: "b" }),
+      dismissReview: () => port.dismissReview(REPO, 7, 9, "m"),
     };
     const graphqlCalls: string[] = [];
 
@@ -483,9 +508,9 @@ describe("gh api adapter, REST only", () => {
     expect(open).toMatchObject([{ number: 7, headRef: "topic", headRepo: REPO }]);
     expect(deleted).toEqual({ done: true });
     expect(log).toBe("line 2\nline 3");
-    expect(gh.argv).toContainEqual(["api", "-i", "-X", "GET", "repos/octo/demo/pulls", "-f", "state=open", "-f", "per_page=100"]);
+    expect(gh.argv).toContainEqual(["api", "-i", "repos/octo/demo/pulls?state=open&per_page=100"]);
     expect(gh.argv).toContainEqual(["api", "-i", "-X", "DELETE", "repos/octo/demo/git/refs/heads/topic"]);
-    expect(gh.argv).toContainEqual(["api", "-i", "-X", "GET", "repos/octo/demo/actions/jobs/42/logs", "--allow-escape-sequences"]);
+    expect(gh.argv).toContainEqual(["api", "-i", "repos/octo/demo/actions/jobs/42/logs", "--allow-escape-sequences"]);
   });
 
   it("reads an Actions job's steps in run order, each as its name and conclusion only", async () => {
@@ -494,7 +519,7 @@ describe("gh api adapter, REST only", () => {
     const steps = await githubPort(ghCliWire(gh.exec)).jobSteps(REPO, 42);
 
     expect(steps).toEqual([{ name: "Set up job", conclusion: "success" }, { name: "Run pnpm test", conclusion: "failure" }]);
-    expect(gh.argv).toContainEqual(["api", "-i", "-X", "GET", "repos/octo/demo/actions/jobs/42"]);
+    expect(gh.argv).toContainEqual(["api", "-i", "repos/octo/demo/actions/jobs/42"]);
   });
 
   it("reads a job log whose colour codes make gh refuse it unless escape sequences are allowed, and returns it without them", async () => {
@@ -619,7 +644,7 @@ describe("gh api adapter, conditional GETs", () => {
 
     expect(first).toEqual({ notModified: false, sha: H1, etag: 'W/"r1"' });
     expect(second).toEqual({ notModified: true });
-    expect(gh.calls[0]?.args).toEqual(["api", "-i", "-X", "GET", "repos/octo/demo/git/ref/heads/main"]);
+    expect(gh.calls[0]?.args).toEqual(["api", "-i", "repos/octo/demo/git/ref/heads/main"]);
     expect(gh.calls[1]?.args.slice(-2)).toEqual(["-H", 'If-None-Match: W/"r1"']);
   });
 
@@ -642,7 +667,7 @@ describe("gh api adapter, conditional GETs", () => {
     expect(first).toEqual({ notModified: false, unreadable: false, rulesets: { 11: "2026-10-01T00:00:00Z", 12: "2026-10-02T00:00:00Z" }, etag: 'W/"s1"' });
     expect(second).toEqual({ notModified: true });
     expect(gh.calls).toHaveLength(2);
-    expect(gh.calls[0]?.args).toEqual(["api", "-i", "-X", "GET", "repos/octo/demo/rulesets", "-f", "per_page=100"]);
+    expect(gh.calls[0]?.args).toEqual(["api", "-i", "repos/octo/demo/rulesets?per_page=100"]);
     expect(gh.calls[1]?.args.slice(-2)).toEqual(["-H", 'If-None-Match: W/"s1"']);
   });
 
@@ -653,7 +678,7 @@ describe("gh api adapter, conditional GETs", () => {
     const read = await ghCliWire(gh.exec).revalidateRulesets(REPO, null);
 
     expect(read).toMatchObject({ rulesets: { 11: "2026-10-01T00:00:00Z", 12: "2026-10-03T00:00:00Z" } });
-    expect(gh.calls.map((call) => call.args[4])).toEqual(["repos/octo/demo/rulesets", "repos/octo/demo/rulesets/12"]);
+    expect(gh.calls.map((call) => pathOf(call.args))).toEqual(["repos/octo/demo/rulesets", "repos/octo/demo/rulesets/12"]);
   });
 
   it("surfaces a free-plan 403 on the rulesets as unreadable, and any other 403 as a failure", async () => {

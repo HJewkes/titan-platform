@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SHEPHERD_COMMAND_MAP } from "./commands.js";
 import { formatShepherd } from "./format.js";
-import type { WatchRow } from "./view.js";
+import type { WatchRow } from "./view-schema.js";
 
 const HEAD = "a".repeat(40);
 
@@ -99,6 +99,24 @@ describe("the shepherd text view of each verb", () => {
     ];
     expect(formatShepherd("shepherd.timeline", { row: { ...row(null), headSha: null }, entries })).toBe(
       "acme/widgets#1 merging - merging task demo/T-1\n  step ci completed 2026-01-01T00:00:00.000Z\n  ci ci aaaaaaa success\n  gate run-1/merge resolved by owner\n  signal wake\n",
+    );
+  });
+
+  it("prints each verdict entry's outcome, its reviewer and why a none gave no verdict", () => {
+    const verdict = { kind: "verdict", headSha: HEAD, locator: null };
+    const entries = [
+      { ...verdict, stepId: `sh-await-verdict:${HEAD}`, verdict: "none", reviewer: "agent-rv-own", note: "seat WAIT from rv-seat, Shepherd MERGE held" },
+      { ...verdict, stepId: `sh-seat-recheck:${HEAD}`, verdict: "MERGE", reviewer: "agent-rv-own", note: null },
+      { ...verdict, stepId: `sh-await-verdict:${HEAD}`, verdict: "none", reviewer: null, note: "no verdict before the wait ran out" },
+    ];
+    expect(formatShepherd("shepherd.timeline", { row: { ...row(null), headSha: null }, entries })).toBe(
+      [
+        "acme/widgets#1 merging - merging task demo/T-1",
+        `  verdict sh-await-verdict:${HEAD} none by agent-rv-own (seat WAIT from rv-seat, Shepherd MERGE held)`,
+        `  verdict sh-seat-recheck:${HEAD} MERGE by agent-rv-own`,
+        `  verdict sh-await-verdict:${HEAD} none (no verdict before the wait ran out)`,
+        "",
+      ].join("\n"),
     );
   });
 

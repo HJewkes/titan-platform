@@ -14,8 +14,9 @@ file, and a crash resumes from the last completed step. Two workflows are regist
   `shepherd stats --slo` checks it against the SLOs in `metrics/shepherd.yml`: see
   [SLOs](/guides/shepherd#slo).
 
-The factory starts one kind of agent: the Shepherd reviewer, through agent-chat, and only
-when `shepherd.review` is configured. Relay and agent-chat keep every other dispatch. For the design and the file map, read the
+The factory starts two kinds of agent through agent-chat: the Shepherd reviewer, only when
+`shepherd.review` is configured, and the fixer a red main spawns, only when `shepherd.fixer` is.
+Relay and agent-chat keep every other dispatch. For the design and the file map, read the
 [factory reference](/reference/factory) and
 [`products/factory/README.md`](https://github.com/HJewkes/titan-platform/blob/main/products/factory/README.md).
 
@@ -50,8 +51,8 @@ To run it by that short name, put it on `PATH`:
 pnpm factory:install
 ```
 
-That installs, builds the factory with its workspace dependencies, and links
-`~/.local/bin/titan-factory` to the built bin. The link survives a rebuild and needs no
+That installs, builds the factory and the session miner with their workspace dependencies, and links
+`~/.local/bin/titan-factory` and `~/.local/bin/titan-miner` to their built bins. The link survives a rebuild and needs no
 sudo. It leaves a link that points at another checkout alone unless you add `--force`, and
 `--bin-dir <dir>` picks another directory.
 
@@ -68,10 +69,11 @@ sudo. It leaves a link that points at another checkout alone unless you add `--f
 (`products/factory/src/config.ts`). The database holds runs, gates and Shepherd
 registrations. Nothing else is written.
 
-A failed Shepherd run's `workflow_run.error` starts with its failure class, one of
-`[ci-timeout]`, `[gh-api-5xx]`, `[land-rules]`, `[update-branch]` or `[other]`.
-`titan-factory shepherd stats --failures` counts failed runs by class per repo and ISO week, and
-classifies older rows without the prefix from their text. See [Stats](/guides/shepherd#stats).
+A failed Shepherd run records its failure class in `workflow_run.error_class`, set where it failed:
+`ci-timeout`, `gh-api-5xx`, `gh-rate-limit`, `land-rules`, `update-branch` or `other`. Its
+`workflow_run.error` also starts with the class as a `[<class>]` prefix, for people reading it.
+`titan-factory shepherd stats --failures` counts failed runs by class per repo and ISO week. Only rows
+written before the column existed are classified from their text. See [Stats](/guides/shepherd#stats).
 
 ## The config file
 
@@ -129,32 +131,46 @@ stays out of the repo.
   `fixer.fallbackConfigDirs` (see [Shepherd](/guides/shepherd)).
 - `shepherd.spawnGate` overrides the load gate every factory spawn passes: reviewers, fixers
   and successors share it. It refuses above `load5` (28), `buildLoad5` (20, with `reviewLoad`
-  4 added per review started in the last five minutes), at memory `pressureLevel` 2, and under
-  `freeMemoryPct` 20. Admits are spaced `windowMs` (60 s) apart. While the machine has headroom
-  (load5 under half of `buildLoad5`, memory pressure read as normal, and fewer than
-  `headroomReviews` (4) reviews started in the last five minutes) they are spaced
-  `headroomIntervalMs` (15 s) apart instead. At most `burstMax` (4) are admitted inside any
-  `windowMs`. Every deferral names the rule that refused. A deferred review asks again on its
-  busy wait, which doubles from 1 to 8 minutes. That waiting counts against the 3 hour
-  machine-hold ceiling, not the reviewer's 30 minute busy budget, so a backlog drains instead
-  of recording `none`.
+  0.05 added per review started in the last five minutes, or admitted and not yet seen running),
+  with fewer than `minIdleCores` (1) idle, read as the core count less load1 less those reviews,
+  at memory `pressureLevel` 2, and under `freeMemoryPct` 20. `reviewLoad` is measured: reviewers
+  run no tests and each claude process used 1 to 3 percent of a core in a 2026-10-29 sample, so
+  `review.maxConcurrent` is the backstop on how many start. Load is the only limiter by
+  default: `windowMs` and `headroomIntervalMs` are 0, and either can be raised live to space
+  admits that many ms apart (`headroomIntervalMs` while load5 is under half of `buildLoad5`,
+  memory pressure reads normal and fewer than `headroomReviews` (4) reviews are unabsorbed).
+  `burstMax` is gone and fails the load. Every deferral names the rule that refused. When the
+  gate admits a review, any asker within the first N of the queue goes, where N is the free
+  review slots the load check also allows. A queued ask whose PR moved to a new head, merged or
+  closed, by the open list another poll already read, leaves the queue and its review step ends
+  with no reviewer. Reviews queue once and never ask again on their own: the gate starts them
+  from the queue's front when one is queued, when a review ends, and on a one-minute tick while
+  any waits. A review still queued after the 3 hour machine-hold ceiling gives up, so a
+  saturated machine reaches the owner instead of waiting without end. A run cancelled or shut
+  down while its review waits takes the review out of the queue at once, so it never starts.
   A reviewer also waits while `shepherd.review.maxConcurrent` (3) reviewers run, while the
   filesystem holding review checkouts has under `shepherd.review.minFreeBytes` (5 GiB) free, or
   while its free inodes are under `shepherd.review.minFreeInodesPct` (15) percent or twice the
   last checkout's inodes, whichever is more. Each such deferral keeps the review's place in the
   queue.
-- `shepherd.repos` maps an `owner/name` repo to `path`, its main checkout, `advisory` and
-  `stackRestack`. All three keys are optional, and an unknown one fails the load. Keys match in any case. The
-  reviewer starts in `path` when no seat binds the repo, so Shepherd can review with no
-  `seatsDir` at all. A seat's own path for the repo wins. The map is re-read on every
+- `shepherd.repos` maps an `owner/name` repo to `path`, its main checkout, `advisory`,
+  `stackRestack` and `statusContexts`. All four keys are optional, and an unknown one fails the load. Keys match in any case. For a
+  repo a seat lists, the reviewer starts in that seat's own path and `path` is never read. `path` applies only to a repo no
+  seat lists, which only a run registered before registration required a seat can still be. Registering needs a seat
+  that lists the repo, so with no `seatsDir` `shepherd register` refuses every PR. The map is re-read on every
   spawn, as the seat book is.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge
   step, or at `update-branch` when the PR is behind on a strict repo. A wake still resumes or
   messages the PR's own implementer, but never spawns a successor, and a red main never
   spawns a fixer. Clear the flag and the
-  held run merges on its next poll. Under the hold, the GitHub port itself refuses every
-  merge, branch update, empty-commit push and ref delete for the repo, whatever route asks.
+  held run merges on its next poll. Under the hold, the GitHub port Shepherd's routes use
+  refuses all ten branch and PR writes for the repo, whatever route asks: merge, branch
+  update, PR close, empty-commit push, ref delete, branch create, file commit, PR retarget,
+  merge into a branch and PR open. So the consumer bump and toolchain sweeps skip the repo
+  with a refusal note. Factory build is the one exception: it still creates its own branch
+  and opens its PR there, because an open PR is what the owner merges by hand, and the
+  Shepherd run it registers holds that PR's merge like any other.
   The flag fails closed: the serve process reads it at start and on every check, and only
   a config file that loads cleanly and leaves it off clears it. A file that is missing, half written or invalid
   keeps the repo advisory, but only if this serve process has already read the flag. A serve
@@ -171,6 +187,19 @@ stays out of the repo.
   the branch, and records them as `retargeted`. GitHub closes every open PR based on a branch
   deleted through the API (TP-3277). Cleanup lists the open PRs again just before the delete,
   and keeps the branch with a caveat while any of them is still based on it.
+- `statusContexts: ["<context>"]` names commit-status contexts that count as the repo's CI beside
+  its GitHub Actions check runs, for a repo whose CI posts a commit status instead of running
+  Actions (TP-4645). Land's `ci-wait`, its no-required-checks rule and `sh-main-ci` read each
+  context as a check run: `success` is green, `pending` holds, `failure` or `error` is red, and a
+  context with no status yet holds until the wait times out. A failed status read fails that poll,
+  so it is read again rather than judged. A repo without the key reads only its check runs, as
+  before. The list is re-read on every check-run read. When GitHub refuses the repo's rules read
+  with its free-plan 403 ("Upgrade to GitHub Pro"), these contexts stand in as the required
+  contexts, so the merge-evidence gate and the coordinator's evidence read judge them instead of
+  failing closed (TP-6922). The GitHub wire answers that refusal as no rules marked
+  `planRefused`, and only that mark falls back. Serve logs `required contexts of <repo>@<base>
+  from config (rules unreadable: GitHub's free plan refused the read)` each time. Readable rules, empty or not, and any other read error are
+  unchanged, and a repo without the key still fails closed.
 - `shepherd.redSeat` says where serve's [main CI watch](/guides/shepherd#main-ci-watch) sends a
   red-main event: `{ "repos": { "acme/widgets": "widgets-coord" }, "fallback": "ops-coord" }`.
   The repo's entry wins (keys match in any case), then `fallback`, and either one wins over the
@@ -292,6 +321,35 @@ Each tick writes one serve-log line per outcome:
 | `reconciler.skipped` / `reconciler.starved` | the pool refused the repo's claim |
 | `reconciler.unit-failed` | the read or a step threw; the repo's cursor stays where it was |
 
+### Head guard {#head-guard}
+
+Before the reconciler appends a PR-head row or moves past a main tip, it runs the read through
+the head guard (`products/factory/src/head-guard/`, wired in by
+`reconciler/guard-verdicts.ts`). A replica can show a head or tip GitHub has already moved past,
+so a read is trusted only once it is confirmed.
+
+- **Stale classes** (`classify.ts`). A read is `same` as the stored head, `confirmed`, `suspect`,
+  `stale` or `unavailable`. It is stale when it is an ancestor of the stored head, equals a head
+  confirmed earlier, GitHub's compare cannot find it, or `ls-remote` still shows the stored head.
+- **Confirmation rules.** Only a `confirmed` read moves the per-PR epoch
+  (`epoch-store.ts`, a compare-and-set). A read is confirmed by being ahead of the stored head
+  (`fast-forward`), diverged from it and not seen before (`non-ancestor`), or agreed by
+  `ls-remote` when the compare is no help (`ls-remote`). A PR with no stored head is confirmed
+  the same way (`bootstrap`). A lost compare-and-set is re-classified once against the row that
+  won.
+- **The unknown outcome** (`guard.ts`). A stale read is re-read at 8, 16, 24, 32 and 40 seconds
+  (`RETRY_DELAYS_MS`). If replica lag outlasts them, the answer is `unknown`: nothing moves.
+  The reconciler's snapshot makes one try per tick on the head it already read, so a stale head
+  there logs `class=stale-read` and the next tick is the retry; a head it could not confirm logs
+  `class=unconfirmed`.
+- **When the pool refuses a read.** The compare goes through the bot's `github-api` pool as a
+  claim. A claim the pool answers as unavailable comes back from the guard as `Unavailable`, with
+  its `resetAt`, unchanged. It counts no try and moves no epoch, and the head is left
+  unconfirmed this tick. A 401 puts the pool in its auth state, which raises one alarm for the
+  whole identity (not one per PR) and holds every later claim until the token changes; the
+  failed read moves no epoch and is not retried per PR.
+  `reconciler/guard-pool.test.ts` pins both.
+
 ## A17 invariant tests: both event-source modes
 
 A17 says an invariant holds whether GitHub observations arrive as webhook deliveries or are polled. The harness in
@@ -330,7 +388,7 @@ nothing that names the mode, so a case cannot skip one by branching.
 2. an A17 title carries `.skip`, `.todo`, `.only`, `.skipIf` or `.runIf`.
 
 A case with no GitHub input, such as the M0 deploy probe cases, stays single-mode and is listed in `NOT_EVENT`
-(`test-support/a17/not-event.ts`) with the file, the title as written and a reason. The guard also fails on an entry whose
+(`a17/not-event.ts`) with the file, the title as written and a reason. The guard also fails on an entry whose
 file no longer carries its title. CI reruns the whole factory package when anything in it changes, so the guard runs on
 every factory change.
 
@@ -600,7 +658,8 @@ curl -s http://127.0.0.1:7410/health
 
 ```json
 {"runs":{"running":2,"paused":0,"cancelling":0,"recovery_required":0,"completed":0,"failed":0,"cancelled":0},
- "pendingGates":0,"github":"ok","ok":true,"version":"0.1.0","pid":4242,"uptime_ms":4784,"port":7410}
+ "pendingGates":0,"busy":[],"github":"ok","build":{"sha":"0123456789abcdef0123456789abcdef01234567","behindMain":0},
+ "lastDeploy":null,"ok":true,"version":"0.1.0","pid":4242,"uptime_ms":4784,"port":7410}
 ```
 
 `github` is `ok` when `gh api rate_limit` succeeds in the server's environment, the redacted
@@ -608,7 +667,7 @@ curl -s http://127.0.0.1:7410/health
 background at most once a minute, so a health request never waits on `gh`.
 
 The registry commands are `factory.land`, `factory.status`, `factory.gates`, `needs.list`,
-`needs.count`, and the seven `shepherd.*` commands. A `/rpc` call needs an `Origin` header or an `X-Titan-Client` header;
+`needs.count`, and the 14 `shepherd.*` commands. A `/rpc` call needs an `Origin` header or an `X-Titan-Client` header;
 without one the server answers 403.
 
 ```sh
@@ -690,6 +749,16 @@ The steps, in order (`products/factory/src/workflows/land.ts` and `land-pr.ts`):
    approves every merge.
 6. `merge` squashes the exact approved head. A head anyone else pushed asks again.
 7. `post-merge` runs the configured chore, if any, and records its exit code and output tail.
+
+## Steps
+
+The steps of `land-pr` that an agent or the owner answers. Every other step is software. A doc lint matches each row to the step registry.
+
+| Step | Marker |
+| --- | --- |
+| `approve-merge` | OWNER |
+| `stuck-behind` | OWNER |
+| `ci-failed` | OWNER |
 
 ## `gate resolve` {#gate-resolve}
 
@@ -807,6 +876,56 @@ have had its effect is parked as `recovery_required` for a human. The post-merge
 reconciled from its result file instead: a finished chore is recorded, a running one is
 awaited, and only a chore that is gone and wrote no result parks the run.
 
+## `review` {#review}
+
+```sh
+titan-factory review acme/widgets#7                # review the PR's current head
+titan-factory review acme/widgets#7 --head <sha>   # review this full head sha
+titan-factory review acme/widgets#7 --json         # one JSON object: outcome, head, fingerprint, members
+titan-factory review acme/widgets#7 --wait-ci      # wait out pending CI, and follow a moved head once
+titan-factory review resolve <fingerprint>         # review every run parked on the fingerprint again
+```
+
+`review` runs the review workflow (`@titan-design/review-workflow`) on one PR head with no
+Shepherd run: preflight, the panel's members, and the aggregate. It reads the reviewer
+profiles, `agentChatBin`, the timeouts and the disk floors from `shepherd.review`, and the
+repo's checkout from the seat book or `shepherd.repos`. It prints the outcome, the head, the
+run id and each member dispatch. It posts nothing to GitHub and never updates the branch.
+
+| Outcome | Exit | What to do |
+|---|---|---|
+| `MERGE`, `carried` | 0 | nothing |
+| `needs-update` | 1 | the branch is behind and merges clean; the author updates it, then reviews again |
+| `needs-fixer` | 1 | a hard error parked the run and spawned a read-only `bd-planner` fixer that proposes a fix; once the fix is in, run `review resolve <fingerprint>` |
+| any other | 1 | read the outcome line |
+
+`review resolve` reviews every run parked on the fingerprint again, each as a fresh run, and
+exits 0 only when every one ends in `MERGE` or `carried`. Runs and parked fingerprints live in
+`review.sqlite3` beside the factory database, so `serve` never picks them up.
+
+`--wait-ci` polls every 30 seconds for up to an hour. Each pass stops at preflight, so waiting
+spends no reviewer session. CI comes from the base's required checks. When none can be read,
+it comes from every check run at the head: green once all have completed and none failed.
+The `CI:` line (and `ci` under `--json`) names which source was used.
+
+With no Shepherd run, the PR itself opens the fix-proof gate. A `fix/` head branch opens it,
+and so does a `fix-proof` run from GitHub Actions at the head. The review then reads that
+check's result line once, without waiting, so a `NO_REPRO` line ends the review as
+`NO_REPRO`. A `fix-proof` run still going reads as unverified. The review carries nothing
+across merge-ups.
+
+## `shepherd brief` {#shepherd-brief}
+
+```sh
+titan-factory shepherd brief owner/repo#N [--format md|round-section] [--images <dir>]
+```
+
+Prints the owner section for a PR that waits on its `approve-merge` gate: what it does, why it reaches the owner, pros and cons from the reviewer's owner brief, a recommendation, and what yes and no do. It reads the PR through the GitHub port (view, files, checks at the head), the run, pending gate, latest verdict and owner brief from Shepherd's store, and the task title and done_when from active-work. It writes nothing to GitHub or Shepherd.
+
+- `--format md` (the default) prints the markdown section. `--format round-section` prints `{ section, question }`, a round@2 section and its pick-one question for the review harness.
+- `--images <dir>` reads `<dir>/pr-<n>/manifest.json` for a UI PR and adds before and after variants. A missing manifest, `rendered: false`, a shot missing its before or its after, or a manifest captured at another head gives a stated reason and no images; an after-only set is never shown.
+- A PR that is not registered, or has no pending `approve-merge` gate, exits 66 with the reason. An unreadable task is stated in the section instead of failing it.
+
 ## `digest run`
 
 ```sh
@@ -817,6 +936,25 @@ titan-factory digest run             # write <date>-<HH>.md to the digest dir an
 The digest covers every seat in the seat book in under 400 words: Needs you, Decided for you
 (the decider's answers, each with its overrule command), Merged, Stuck, Seats and Spend. A source that cannot be read becomes a Gaps line instead of a failure. The
 `digest` config block and the sources are in the package README, under "Owner digest".
+
+## `owner-gates`
+
+```sh
+titan-factory owner-gates report [--since 14d] [--json] [--deposit]
+titan-factory owner-gates audit --week 2026-W41 --dry-run   # print last week's sample, write nothing
+titan-factory owner-gates audit                             # write the previous week's audit file
+titan-factory owner-gates weekly                            # audit the previous week, then report --deposit
+```
+
+`report` gives the owner's approve rate per decision class and flags rubber-stamp candidates.
+`audit` samples 5 owner-resolved gates from one ISO week. The sample is seeded by the week, so
+a re-run draws the same gates. For each gate it reads the 72 h outcome (a revert, a red main, or
+a deploy incident linked to the merge) and adds a sonnet judge note. It writes
+`<active root>/titan-platform/sources/owner-gate-audit-<YYYY-Www>.md`. If the incident log or
+ancestry cannot be read, the item reads `incidents unknown`. If the judge fails, that item reads
+`judge unavailable`, and the file is still written. `weekly` is what the Monday timer
+`ops/systemd/titan-owner-gates.timer` runs. The env file and install steps are in the package
+README, under "Owner gates: weekly report and audit".
 
 ## Install as a service
 
@@ -848,9 +986,9 @@ titan-factory service install --port 7411 --mcp
 | Verb | What it does | Exits 0 when |
 | --- | --- | --- |
 | `service install [--port <n>] [--node <path>] [--mcp]` | The five steps above | the job answers `/health` with `github` `ok` |
-| `service status [--port <n>]` | Prints loaded or not, the pid, and a `/health` summary | `/health` answers with `github` `ok` |
-| `service check [--port <n>] [--json]` | Read-only diagnosis: one line naming the first cause that holds (`unreadable`, `not loaded`, `stale pid`, `crash loop`, `unresponsive`, `stale build`, `GitHub down`, `stale index.lock`, `deploy stalled`, `no hub seat`, `stale CLI`); `--json` adds `cause`, `pid`, `health` and `detail` | `/health` answers from the launchd or systemd pid with `github` `ok`, deploys are not stalled, and a hub seat is configured; a `stale CLI` alone still exits 0 |
-| `service restart [--port <n>] [--drain-timeout <d>] [--no-drain] [--force]` | Waits until `/health` lists no busy run, fences a foreign serve on the port, restarts without blocking on the stop and fences a process that outlives it by 45 s, then the same wait as install | the new process answers with `github` `ok` |
+| `service status [--port <n>]` | Prints loaded or not (on Linux, `unreadable: <stderr>` when `systemctl --user show` fails), the pid, and a `/health` summary | `/health` answers with `github` `ok` |
+| `service check [--port <n>] [--json]` | Read-only diagnosis: one line naming the first cause that holds (`unreadable`, `not loaded`, `stale pid`, `crash loop`, `unresponsive`, `stale build`, `GitHub down`, `stale index.lock`, `deploy stalled`, `no hub seat`, `stale CLI`); a deploy the pacer holds adds `; deploy <sha> waits: <why> until <time>` to the line and `deployWaitSha`, `deployWaitWhy` and `deployWaitUntil` to `detail`; `--json` adds `cause`, `pid`, `health` and `detail` | `/health` answers from the launchd or systemd pid with `github` `ok`, deploys are not stalled, and a hub seat is configured; a `stale CLI` alone still exits 0 |
+| `service restart [--port <n>] [--drain-timeout <d>] [--no-drain] [--force]` | Waits until the runs `/health` listed busy at the start clear, fences a foreign serve on the port, restarts without blocking on the stop and fences a process that outlives it by 45 s, then the same wait as install | the new process answers with `github` `ok` |
 | `service deploy [--expect <sha>]` | Fast-forwards the service checkout, rebuilds the factory when the range touches it, restarts drained; see [below](#service-deploy-redeploy-from-main) | the target is deployed, already deployed, or skipped as untouched |
 | `service uninstall` | Boots the job out when loaded, then removes the plist | the job is unloaded |
 
@@ -884,6 +1022,8 @@ On Linux it reads `systemctl --user show titan-factory.service` instead: `MainPI
 (none unless `ActiveState` is `active`), `NRestarts` stands in for the run count and
 `ExecMainStatus` for the last exit code.
 
+On Linux, a failed `systemctl --user show` also makes `service install` (including `--dry-run`) and `service uninstall` refuse with that text and the user-bus remedy, with no mutating `systemctl` call and no file touched; `service status` prints `unreadable: ...` instead of `not loaded`.
+
 - **unreadable**: on Linux, `systemctl --user show` itself failed (no user bus, permission, timeout); the line carries its stderr, or `exit N` when it printed none, and `--json` puts both in `detail.exitCode` and `detail.stderr`.
 - **not loaded**: `launchctl print` finds no `dev.hjewkes.titan-factory` job, or the unit's `LoadState` is not `loaded` on a successful read.
 - **stale pid**: launchd's pid is dead, a different pid answers `/health` on the port, or launchd holds no process or one that gives no usable `/health` answer, such as a refused connection (and it is not crash-looping).
@@ -907,10 +1047,12 @@ It never starts, stops or restarts the job.
 | `2` | Usage error, such as an invalid `--port` |
 
 A server installed with `--port` needs the same `--port` on `status` and `restart`. On any
-other platform these four verbs fail with one line.
+other platform these six verbs fail with one line.
 
-`service restart` drains first. It polls `/health` every 5 s until its `busy` list is
-empty, and prints the busy runs once a minute. A run is busy when it is `running` and its
+`service restart` drains first. It polls `/health` every 5 s until no run that was busy at its
+first answer is still busy, and prints the busy runs once a minute. Serve keeps admitting review
+and merge steps during the drain, so a run that turns busy later does not hold the restart, and
+the drain names it instead; a park-routed step holds the restart whenever it is busy. A run is busy when it is `running` and its
 current step is in Shepherd's `review` or `merging` phase (`sh-await-verdict` included), or
 its step's route has `onRestart: "park"`. When `--drain-timeout` passes (default `45m`), the
 restart goes ahead, because every Shepherd step repeats safely. A park-routed step that is still
@@ -1157,6 +1299,7 @@ checkout's bin.
 | `error: gate <id> is already <status>` | the gate was answered or cancelled before; `<status>` is `resolved` or `cancelled` |
 | `error: --json must be a JSON object`, exit 2 | the gate payload did not parse as an object |
 | a run `failed` with `ci-wait timed out after 2700000 ms` | required checks did not finish in 45 minutes |
+| a run `failed` with `ci-wait timed out after 2700000 ms on each of 3 attempts` | GitHub never settled the PR in 3 windows in a row: mergeable_state stayed unknown, an open repo's run set kept changing, or reads kept failing with a 5xx |
 | a run `failed` with `requires no status checks` | the base branch has no required check |
 | `/health` shows `"github":"gh api rate_limit failed …"` | the server's environment cannot use `gh` |
 

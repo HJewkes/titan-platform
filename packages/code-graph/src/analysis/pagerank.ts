@@ -29,14 +29,19 @@ const DEFAULT_DAMPING = 0.85;
 const DEFAULT_TOLERANCE = 1e-6;
 const DEFAULT_MAX_ITERS = 100;
 
-const DEFAULT_EDGE_WEIGHTS: Record<EdgeKind, number> = {
+/** Keyed by string because a stored edge kind can fall outside `EdgeKind`; such an edge weighs 1. */
+type EdgeWeights = Readonly<Record<string, number | undefined>>;
+
+const DEFAULT_EDGE_WEIGHTS: EdgeWeights = {
   imports: 1.0,
   "re-exports": 0.5,
-  calls: 1.5,
+  // The store's default edge read hides calls; direct callers must rank the same graph.
+  calls: 0,
   extends: 1.0,
   implements: 1.0,
   references: 1.0,
   "depends-on": 1.0,
+  mocks: 0,
 };
 
 /** Edge weight used by PageRank for a given edge kind, honoring user overrides. */
@@ -89,7 +94,7 @@ function buildIdIndex(nodes: readonly GraphNode[]): Map<string, number> {
 function buildAdjacency(
   idx: ReadonlyMap<string, number>,
   edges: readonly GraphEdge[],
-  weights: Record<EdgeKind, number>,
+  weights: EdgeWeights,
   n: number,
 ): Adjacency {
   const outNeighbors: Array<Array<{ to: number; w: number }>> = Array.from(

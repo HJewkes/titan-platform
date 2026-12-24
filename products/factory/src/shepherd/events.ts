@@ -52,11 +52,39 @@ export function widenEventKinds(db: Db): void {
   db.exec(rebuildWithKinds(["hold", "release", "freeze", "thaw", "repair-stop", "repair-go"]));
 }
 
-export const EVENT_KINDS = ["hold", "release", "freeze", "thaw", "repair-stop", "repair-go", "gate-cancel"] as const;
+const GATE_CANCEL_KINDS = ["hold", "release", "freeze", "thaw", "repair-stop", "repair-go", "gate-cancel"] as const;
 
 /** A main gate a sweep cancelled because the freeze episode it asked about had thawed (TP-3952). */
 export function gateCancelKindMigration(version = 39): Migration {
-  return { version, name: "factory:shepherd_event_gate_cancel", up: (db) => db.exec(rebuildWithKinds(EVENT_KINDS)) };
+  return { version, name: "factory:shepherd_event_gate_cancel", up: (db) => db.exec(rebuildWithKinds(GATE_CANCEL_KINDS)) };
+}
+
+const ORDER_KINDS = [...GATE_CANCEL_KINDS, "order-reserve", "order-release", "order-expired"] as const;
+
+/** A merge-order reservation taken, released (by its run or a seat's break-glass clear) or expired past its TTL (TP-4098 D). */
+export function orderEventKindsMigration(version = 44): Migration {
+  return { version, name: "factory:shepherd_event_merge_order", up: (db) => db.exec(rebuildWithKinds(ORDER_KINDS)) };
+}
+
+const ORDER_WAIT_KINDS = [...ORDER_KINDS, "order-wait"] as const;
+
+/** A merge step that started waiting behind another PR's merge-order reservation (TP-4133). */
+export function orderWaitKindMigration(version = 45): Migration {
+  return { version, name: "factory:shepherd_event_order_wait", up: (db) => db.exec(rebuildWithKinds(ORDER_WAIT_KINDS)) };
+}
+
+const MERGE_WAIT_KINDS = [...ORDER_WAIT_KINDS, "merge-wait"] as const;
+
+export const EVENT_KINDS = [...MERGE_WAIT_KINDS, "repo-freeze", "repo-unfreeze"] as const;
+
+/** A merge step that started waiting on a hold, freeze or release guard, one row per change of reason (TP-5881). */
+export function mergeWaitKindMigration(version = 53): Migration {
+  return { version, name: "factory:shepherd_event_merge_wait", up: (db) => db.exec(rebuildWithKinds(MERGE_WAIT_KINDS)) };
+}
+
+/** A coordinator's `shepherd freeze` or an `unfreeze` that lifted one, apart from the main-red freeze and thaw kinds the SLO pairing reads (TP-6408). */
+export function repoFreezeKindsMigration(version = 55): Migration {
+  return { version, name: "factory:shepherd_event_repo_freeze", up: (db) => db.exec(rebuildWithKinds(EVENT_KINDS)) };
 }
 
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -113,7 +141,7 @@ export function appendEvent(db: Db, event: Partial<ShepherdEvent> & Pick<Shepher
 
 /** A run's hold and release events, plus its repo's freeze and thaw events, oldest first. */
 export function eventsFor(db: Db, runId: string, repo: string): ShepherdEvent[] {
-  const rows = db.prepare("SELECT * FROM shepherd_event WHERE run_id = ? OR (run_id IS NULL AND repo = ?) ORDER BY id").all(runId, repo.toLowerCase()) as EventRow[];
+  const rows = db.prepare<[string, string], EventRow>("SELECT * FROM shepherd_event WHERE run_id = ? OR (run_id IS NULL AND repo = ?) ORDER BY id").all(runId, repo.toLowerCase());
   return rows.map(fromRow);
 }
 
@@ -124,7 +152,7 @@ export function latestChangeId(db: Db, runId: string): number {
 
 /** Every event at or after `since` (an ISO time), oldest first; what stats reads to attribute hold time. */
 export function eventsSince(db: Db, since = ""): ShepherdEvent[] {
-  return (db.prepare("SELECT * FROM shepherd_event WHERE at >= ? ORDER BY id").all(since) as EventRow[]).map(fromRow);
+  return db.prepare<[string], EventRow>("SELECT * FROM shepherd_event WHERE at >= ? ORDER BY id").all(since).map(fromRow);
 }
 
 function fromRow(row: EventRow): ShepherdEvent {

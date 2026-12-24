@@ -1,16 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { openDatabase, runMigrations, type Db } from "@titan-design/store-sqlite";
 import { EXIT, runCli } from "./cli.js";
 import { releaseLock, takeLock, type LockPorts } from "./deploy-lock.js";
 import { deployBuildLogPath, deployWindowPath } from "./deploy-output.js";
 import { UNAVAILABLE } from "./deploy-watch-window.js";
 import { deployRecordPath, deployService, parseDeployRecord, type DeployOptions, type DeployPorts } from "./deploy.js";
 import type { DeployIncident } from "./deploy-incident.js";
+import { deployIncidentLogPath, parseDeployIncidents } from "./deploy-incident-log.js";
 import { clearDeployPause, deployHoldPath, deployPausePath, readDeployHolds, readDeployPause } from "./deploy-pause.js";
 import { plistPath, SERVICE_LABEL } from "./service.js";
-import type { CommandResult } from "./service-control.js";
+import type { CommandResult } from "./run-command.js";
+import { mergeLogMigration } from "./merge-log.js";
+import { openIntentsIn } from "./registry/intent-readers.js";
 
 const CHECKOUT = "/srv/repo";
 const STATE = "/xdg/state/titan-factory";
@@ -18,7 +22,7 @@ const UID = 501;
 const TARGET = `gui/${UID}/${SERVICE_LABEL}`;
 const OLD_PID = 100;
 const DEPLOYER_PID = 4242;
-const [BASE, DOCS, CORE, TIP] = ["1", "2", "3", "4"].map((digit) => digit.repeat(40)) as [string, string, string, string];
+const [BASE, DOCS, CORE, TIP] = ["1".repeat(40), "2".repeat(40), "3".repeat(40), "4".repeat(40)];
 const STRAY = "f".repeat(40);
 const HISTORY = [BASE, DOCS, CORE, TIP];
 const CHANGES: Record<string, string[]> = { [DOCS]: ["README.md"], [CORE]: ["products/factory/src/serve.ts"], [TIP]: ["site/guides/factory.md"] };
@@ -82,6 +86,8 @@ interface MachineInit {
   wedged?: boolean;
   /** Withdrawing the resolved deploy alarms throws this. */
   resolveFails?: string;
+  /** The factory db `openIntents` reads; an Error is thrown as an unreadable db. Absent throws too. */
+  intents?: Db | Error;
 }
 
 const lockfile = (sqlite: string): string => `lockfileVersion: '9.0'\n\npackages:\n\n  better-sqlite3@${sqlite}:\n    resolution: {integrity: sha512-x}\n\n  zod@4.4.3:\n    resolution: {integrity: sha512-y}\n`;
@@ -179,7 +185,8 @@ function fakeMachine(init: MachineInit = {}) {
         stuck = false;
         return kickstart();
       }
-      return ok(`${TARGET} = {\n\tpid = ${job.pid}\n}\n`);
+      const bin = /<string>(.*)<\/string>/.exec(files.get(plistPath(ports.home)) ?? "")?.[1];
+      return ok(`${TARGET} = {\n\tpid = ${job.pid}\n\targuments = {\n\t\t/usr/bin/node\n\t\t${bin}\n\t\tserve\n\t}\n}\n`);
     },
     systemctl: async (args) => {
       calls.push(`systemctl ${args.join(" ")}`);
@@ -240,7 +247,11 @@ function fakeMachine(init: MachineInit = {}) {
     },
     copyTree: (from, to) => [...trees].filter(([key]) => under(key, from)).forEach(([key, value]) => trees.set(to + key.slice(from.length), value)),
     removeTree: (path) => [...trees.keys()].filter((key) => under(key, path)).forEach((key) => trees.delete(key)),
-    createExclusive: (path, text) => !files.has(path) && files.set(path, text) !== undefined,
+    createExclusive: (path, text) => {
+      if (files.has(path)) return false;
+      files.set(path, text);
+      return true;
+    },
     rename: (from, to) => {
       const text = files.get(from);
       if (text === undefined) return false;
@@ -249,6 +260,11 @@ function fakeMachine(init: MachineInit = {}) {
       return true;
     },
     isAlive: (pid) => init.alive?.includes(pid) ?? false,
+    openIntents: (steps) => {
+      calls.push(`openIntents ${steps.join(",")}`);
+      if (init.intents === undefined || init.intents instanceof Error) throw init.intents ?? new Error("this fake has no factory db");
+      return openIntentsIn(init.intents, steps);
+    },
   };
   const record = () => parseDeployRecord(files.get(RECORD));
   const mutations = () => calls.filter((call) => /^(git (merge --|reset)|pnpm|launchctl)/.test(call));
@@ -382,16 +398,15 @@ describe("titan-factory service deploy", () => {
     expect(machine.record()).toMatchObject({ outcome: "skipped", target: DOCS, from: BASE, touched: [] });
   });
 
-  it("deploys origin/main when the asked sha reaches no factory path but a later main commit does", async () => {
+  it("deploys only the asked sha when it reaches no factory path, though a later main commit whose CI was never checked does (TP-4279)", async () => {
     const machine = fakeMachine();
 
-    const { code, out } = await deploy(machine, DOCS);
+    const { code } = await deploy(machine, DOCS);
 
     expect(code).toBe(0);
-    expect(out).toContain(`${DOCS} reaches no factory path, but origin/main at ${TIP} does`);
-    expect(machine.mutations()).toEqual([`git merge --ff-only ${TIP}`, "pnpm install --frozen-lockfile", "pnpm --filter @titan-design/factory... build", `launchctl kickstart -k ${TARGET}`]);
-    expect(machine.serving()).toBe(TIP);
-    expect(machine.record()).toMatchObject({ outcome: "deployed", target: TIP, from: BASE, touched: ["products/factory/src/serve.ts"] });
+    expect(machine.mutations()).toEqual([`git merge --ff-only ${DOCS}`]);
+    expect(machine.serving()).toBe(BASE);
+    expect(machine.record()).toMatchObject({ outcome: "skipped", target: DOCS, from: BASE, touched: [] });
   });
 
   const RELEASE = { [CORE]: ["products/factory/package.json", "products/factory/CHANGELOG.md"] };
@@ -459,18 +474,17 @@ describe("titan-factory service deploy", () => {
     expect(machine.record()).toEqual(rolledBack);
   });
 
-  it("deploys origin/main when a rollback left the checkout's main past the asked sha", async () => {
+  it("refuses as superseded, building nothing, when a rollback left the checkout's main past the asked sha (TP-4279)", async () => {
     const rolledBack = { outcome: "rolled-back", target: CORE, from: BASE, at: "2026-10-02T00:00:00.000Z", why: "1 more run(s) failed during the watch" };
     const machine = fakeMachine({ head: CORE, files: { [RECORD]: JSON.stringify(rolledBack) } });
 
-    const { code, out, err } = await deploy(machine, DOCS);
+    const { code, err } = await deploy(machine, DOCS);
 
-    expect(err).toBe("");
-    expect(code).toBe(0);
-    expect(out).toContain(`the checkout's main is at ${CORE}, already past ${DOCS}; deploying origin/main at ${TIP} instead`);
-    expect(machine.mutations()).toEqual([`git merge --ff-only ${TIP}`, "pnpm install --frozen-lockfile", "pnpm --filter @titan-design/factory... build", `launchctl kickstart -k ${TARGET}`]);
-    expect(machine.serving()).toBe(TIP);
-    expect(machine.record()).toMatchObject({ outcome: "deployed", target: TIP, from: BASE });
+    expect(code).toBe(1);
+    expect(err).toBe(`error: deploy refused: the checkout's main is at ${CORE}, already past ${DOCS}; deploy that commit instead with titan-factory service deploy --expect ${CORE}\n`);
+    expect(machine.mutations()).toEqual([]);
+    expect(machine.serving()).toBe(BASE);
+    expect(machine.record()).toEqual(rolledBack);
   });
 
   it("refuses before the fast-forward when the lockfile changes a native-build package, naming it", async () => {
@@ -689,20 +703,19 @@ describe("titan-factory service deploy", () => {
     expect(machine.record()).toEqual(rolledBack);
   });
 
-  it("after a containing deploy rolls back and the pause is cleared, the older asked sha deploys origin/main and the origin/main re-ask finds it deployed (TP-4083)", async () => {
+  it("after a deploy rolls back and the pause is cleared, an older asked sha is refused and the next asked sha deploys (TP-4083, TP-4279)", async () => {
     const machine = fakeMachine({ crashes: [CORE] });
     await deploy(machine, CORE);
     const afterRollback = { record: machine.record(), head: machine.state.head, serving: machine.serving() };
     machine.files.delete(deployPausePath(STATE));
 
     const reAsk = await deploy(machine, DOCS);
-    const deployed = machine.record();
-    const toMain = await deploy(machine);
+    const next = await deploy(machine, TIP);
 
     expect(afterRollback).toEqual({ record: expect.objectContaining({ outcome: "rolled-back", target: CORE }), head: CORE, serving: BASE });
-    expect(reAsk).toMatchObject({ code: 0, out: expect.stringContaining(`already past ${DOCS}; deploying origin/main at ${TIP} instead`) });
-    expect(deployed).toMatchObject({ outcome: "deployed", target: TIP, from: BASE });
-    expect(toMain).toMatchObject({ code: 0, out: expect.stringContaining(`already deployed: build ${TIP}`) });
+    expect(reAsk).toMatchObject({ code: 1, err: expect.stringContaining(`already past ${DOCS}; deploy that commit instead`) });
+    expect(next).toMatchObject({ code: 0 });
+    expect(machine.record()).toMatchObject({ outcome: "deployed", target: TIP, from: BASE });
     expect(machine.serving()).toBe(TIP);
   });
 
@@ -735,6 +748,81 @@ describe("titan-factory service deploy", () => {
   });
 });
 
+describe("service deploy irreversible step versions (TP-3110)", () => {
+  const LOCK = "products/factory/src/registry/closure.lock.json";
+  const [HASH, NEW_HASH] = ["a".repeat(64), "b".repeat(64)];
+  const lockOf = (merge: { schemaHash: string; bump: number }): string =>
+    JSON.stringify({ "ci-wait": { closure: "c".repeat(64), schemaHash: "d".repeat(64), bump: 0 }, merge: { closure: "e".repeat(64), ...merge } });
+  const locks = (before: { schemaHash: string; bump: number }, after: { schemaHash: string; bump: number }) => ({ [`${BASE}:${LOCK}`]: lockOf(before), [`${TIP}:${LOCK}`]: lockOf(after) });
+  const dbs: Db[] = [];
+  afterEach(() => dbs.splice(0).forEach((db) => db.close()));
+
+  /** One merge intent per element, followed by its result rows in order. */
+  function intentDb(intents: readonly (readonly ("merged" | "failed" | "unknown")[])[]): Db {
+    const db = openDatabase(":memory:");
+    dbs.push(db);
+    runMigrations(db, [mergeLogMigration(1)]);
+    const insert = db.prepare("INSERT INTO merge_op (kind, intent_id, path, repo, pr, head_sha, reason_kind, reason_id, actor, at, outcome, merge_commit) VALUES (?, ?, 'lander', 'acme/widgets', ?, ?, 'item', 'synthetic-item', 'lander', '2026-01-01T00:00:00Z', ?, ?)");
+    intents.forEach((results, pr) => {
+      const id = insert.run("intent", null, pr, CORE, null, null).lastInsertRowid;
+      for (const outcome of results) insert.run("result", id, pr, CORE, outcome, outcome === "merged" ? STRAY : null);
+    });
+    return db;
+  }
+
+  it("a deploy that bumps merge while a merge intent has no result is refused and names the step", async () => {
+    const machine = fakeMachine({ blobs: locks({ schemaHash: HASH, bump: 0 }, { schemaHash: HASH, bump: 1 }), intents: intentDb([[]]) });
+
+    const { code, err } = await deploy(machine);
+
+    expect(code).toBe(1);
+    expect(err).toBe("error: deploy refused: merge changes version (aaaaaaaaaaaa+b0 -> aaaaaaaaaaaa+b1) while 1 intent(s) for it have no result; wait for them to settle (titan-factory shepherd status) and redeploy\n");
+    expect(machine.mutations()).toEqual([]);
+    expect(machine.record()).toBeUndefined();
+  });
+
+  it("the same deploy proceeds once the intent has a merged result", async () => {
+    const machine = fakeMachine({ blobs: locks({ schemaHash: HASH, bump: 0 }, { schemaHash: HASH, bump: 1 }), intents: intentDb([["merged"]]) });
+
+    const { code, err } = await deploy(machine);
+
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(machine.calls).toContain("openIntents merge");
+    expect(machine.record()).toMatchObject({ outcome: "deployed", target: TIP });
+  });
+
+  it("an unknown result keeps the intent open", async () => {
+    const machine = fakeMachine({ blobs: locks({ schemaHash: HASH, bump: 0 }, { schemaHash: NEW_HASH, bump: 0 }), intents: intentDb([["unknown"], ["unknown", "failed"]]) });
+
+    const { code, err } = await deploy(machine);
+
+    expect(code).toBe(1);
+    expect(err).toContain("merge changes version (aaaaaaaaaaaa+b0 -> bbbbbbbbbbbb+b0) while 1 intent(s) for it have no result");
+    expect(machine.mutations()).toEqual([]);
+  });
+
+  it("a deploy that changes no irreversible step's version never reads the db", async () => {
+    const machine = fakeMachine({ blobs: locks({ schemaHash: HASH, bump: 0 }, { schemaHash: HASH, bump: 0 }), intents: intentDb([[]]) });
+
+    const { code } = await deploy(machine);
+
+    expect(code).toBe(0);
+    expect(machine.calls.filter((call) => call.startsWith("openIntents"))).toEqual([]);
+    expect(machine.record()).toMatchObject({ outcome: "deployed" });
+  });
+
+  it("an unreadable factory db refuses a deploy that moves an irreversible step's version", async () => {
+    const machine = fakeMachine({ blobs: locks({ schemaHash: HASH, bump: 0 }, { schemaHash: HASH, bump: 1 }), intents: new Error("unable to open database file") });
+
+    const { code, err } = await deploy(machine);
+
+    expect(code).toBe(1);
+    expect(err).toContain("merge changes version (aaaaaaaaaaaa+b0 -> aaaaaaaaaaaa+b1) and its open intents cannot be read (unable to open database file)");
+    expect(machine.mutations()).toEqual([]);
+  });
+});
+
 describe("service deploy rollback pause", () => {
   const PAUSE = deployPausePath(STATE);
   const kickstarts = (machine: ReturnType<typeof fakeMachine>) => machine.mutations().filter((call) => call.startsWith("launchctl kickstart"));
@@ -761,6 +849,24 @@ describe("service deploy rollback pause", () => {
     expect(machine.record()).toMatchObject({ outcome: "rolled-back", target: TIP, why: expect.stringContaining("1 more run(s) failed or need recovery during the 120 s watch") });
     expect(machine.pause()).toMatchObject({ paused: true, pause: { rollback: "verified" } });
     expect(machine.incidents.map((incident) => incident.kind)).toEqual(["rolled-back"]);
+  });
+
+  it("a restart rollback writes the incident with its target to deploy-incidents.jsonl", async () => {
+    const machine = fakeMachine({ misreports: STRAY });
+
+    await deploy(machine);
+
+    const logged = parseDeployIncidents(machine.files.get(deployIncidentLogPath(STATE)) ?? "");
+    expect(logged).toEqual([expect.objectContaining({ kind: "rolled-back", target: TIP, from: BASE, at: expect.any(String) })]);
+  });
+
+  it("a clean deploy leaves an empty incident log", async () => {
+    const machine = fakeMachine();
+
+    const { code } = await deploy(machine);
+
+    expect(code).toBe(0);
+    expect(machine.files.get(deployIncidentLogPath(STATE))).toBe("");
   });
 
   describe("after a drain that timed out on runs parked behind a stalled train head", () => {
@@ -1163,7 +1269,11 @@ describe("deploy lock", () => {
       pid: DEPLOYER_PID,
       readFile: (path) => map.get(path),
       remove: (path) => void map.delete(path),
-      createExclusive: (path, text) => !map.has(path) && map.set(path, text) !== undefined,
+      createExclusive: (path, text) => {
+        if (map.has(path)) return false;
+        map.set(path, text);
+        return true;
+      },
       rename: (from, to) => {
         beforeRename?.(map);
         const text = map.get(from);
@@ -1242,6 +1352,25 @@ describe("titan-factory service deploy verb", () => {
     expect(code).toBe(1);
     expect(machine.holds().manual).toMatchObject({ set: true, hold: { source: "morning:seat-a:7" } });
     expect(machine.mutations()).toEqual([]);
+  });
+
+  it("repoints the CLI link under the injected deploy home, not the host's", async () => {
+    const home = mkdtempSync(join(tmpdir(), "factory-deploy-home-"));
+    scratch.push(home);
+    const staleBuild = join(home, "tree", "products", "factory", "dist", "bin.js");
+    mkdirSync(join(staleBuild, ".."), { recursive: true });
+    writeFileSync(staleBuild, "stale build");
+    const link = join(home, ".local", "bin", "titan-factory");
+    mkdirSync(join(link, ".."), { recursive: true });
+    symlinkSync(staleBuild, link);
+    const deployedBin = `${CHECKOUT}/products/factory/dist/bin.js`;
+    const machine = fakeMachine({ files: { [plistPath(home)]: `<string>${deployedBin}</string>` } });
+    machine.ports.home = home;
+
+    const code = await cliIn(configured({ deployCheckout: CHECKOUT }), machine);
+
+    expect(code).toBe(0);
+    expect(readlinkSync(link)).toBe(deployedBin);
   });
 
   it("deploys from service.deployCheckout when it is configured", async () => {

@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a stale value is served with no refresh behind it",
+      "file": "apps/console/server/read-cache.ts",
+      "find": "if (kept.stale || age >= times.freshMs) refresh(state, load, now, onRefreshed).catch(() => undefined);",
+      "replace": "if (kept.stale) refresh(state, load, now, onRefreshed).catch(() => undefined);",
+      "kills": [
+        "cachedRead serves a stale value at once and refreshes it behind the read"
+      ]
+    },
+    {
+      "name": "a value of any age is served while it refreshes",
+      "file": "apps/console/server/read-cache.ts",
+      "find": "if (kept === undefined || age >= servedMs(state, times)) return refresh(state, load, now, onRefreshed);",
+      "replace": "if (kept === undefined) return refresh(state, load, now, onRefreshed);",
+      "kills": [
+        "cachedRead waits for a fresh read once the kept value is too old to serve"
+      ]
+    },
+    {
+      "name": "a read running when an invalidate came is kept",
+      "file": "apps/console/server/read-cache.ts",
+      "find": "    if (started.generation !== state.generation) return value;\n",
+      "replace": "",
+      "kills": [
+        "cachedRead reads again after an invalidate, and never keeps a read that was running when it came"
+      ]
+    },
+    {
+      "name": "a keyed invalidate keeps every key",
+      "file": "apps/console/server/read-cache.ts",
+      "find": "      for (const entry of entries.values()) entry.invalidate();\n      entries = new Map();\n",
+      "replace": "",
+      "kills": [
+        "cachedReads reads every key again after an invalidate",
+        "cachedReads never keeps a read that was running when an invalidate came"
+      ]
+    },
+    {
+      "name": "a read that arrives during a refresh after a failure joins it",
+      "file": "apps/console/server/read-cache.ts",
+      "find": "(state.failed && state.running === undefined)",
+      "replace": "state.failed",
+      "kills": [
+        "cachedRead serves the kept value to a read that arrives while a refresh after a failure runs, so only the read that started it waits"
+      ]
+    }
+  ]
+}

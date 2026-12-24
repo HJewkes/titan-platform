@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { FIXTURE_TSCONFIG } from "./incremental.test-helpers.js";
+import { FIXTURE_TSCONFIG, fullIndexSnapshot, openTestStore, readSnapshot } from "./incremental.test-helpers.js";
 import { indexPaths } from "./indexer.js";
-import { openCodeGraph, type CodeGraphStore } from "./store.js";
+import type { CodeGraphStore } from "./store.js";
 
 const A_TS = "export const A = 1;\n";
 const B_TS = `import { A } from "./a.js";
@@ -34,6 +34,18 @@ function count(items: string[]): number {
   return items.length;
 }
 `;
+const GEN_MJS = `import { A } from "./a.js";
+
+export function run(argv) {
+  return argv.includes("--check") ? A : 0;
+}
+`;
+const LEGACY_CJS = `function pad(text) {
+  return text.padStart(4);
+}
+
+module.exports = { pad };
+`;
 const PY = `import json
 
 
@@ -48,7 +60,7 @@ async function makeProject(): Promise<{ root: string; store: CodeGraphStore }> {
   await fs.writeFile(path.join(root, "src/a.ts"), A_TS);
   await fs.writeFile(path.join(root, "src/b.ts"), B_TS);
   await fs.writeFile(path.join(root, "src/index.ts"), INDEX_TS);
-  return { root, store: openCodeGraph(path.join(root, "graph.sqlite3")) };
+  return { root, store: openTestStore(path.join(root, "graph.sqlite3")) };
 }
 
 describe("indexPaths", () => {
@@ -116,8 +128,9 @@ describe("indexPaths", () => {
 
     await fs.writeFile(path.join(root, "src/b.ts"), `${B_TS}export const extra = 2;\n`);
     const structural = await index();
-    // The index.ts barrel re-exports from b.ts, so it re-extracts against b's new surface (TP-3636).
-    expect(structural.reparsed).toBe(2);
+    // The index.ts barrel re-exports only `classify` from b.ts and never names `extra`, so it stays reused (TP-3676).
+    expect(structural.reparsed).toBe(1);
+    expect(readSnapshot(store, structural.snapshotId)).toEqual(await fullIndexSnapshot(root));
     expect(structural.cosmetic).toBe(0);
     const symbols = store.listNodes(structural.snapshotId, { includeSymbols: true });
     expect(symbols.map((n) => n.id)).toContain("src/b.ts#extra");
@@ -141,6 +154,30 @@ describe("indexPaths", () => {
     expect(metric("src/List.tsx", "function_count")).toBe(2);
     expect(metric("src/List.tsx#List", "symbol_cyclomatic")).toBe(4);
     expect(metric("src/List.tsx#count", "symbol_cyclomatic")).toBe(1);
+  });
+
+  // TP-4161: each case goes red if its extension is dropped from code-parser's typescript filter.
+  it("indexes a .mjs script's symbols and its import of a .ts module", async () => {
+    await fs.writeFile(path.join(root, "src/gen.mjs"), GEN_MJS);
+
+    const result = await index();
+
+    const nodes = store.listNodes(result.snapshotId, { includeSymbols: true });
+    expect(nodes.find((n) => n.id === "src/gen.mjs")).toMatchObject({ kind: "file", language: "typescript" });
+    expect(nodes.map((n) => n.id)).toContain("src/gen.mjs#run");
+    expect(store.listEdges(result.snapshotId)).toContainEqual(
+      expect.objectContaining({ srcId: "src/gen.mjs", dstId: "src/a.ts", kind: "imports" }),
+    );
+  });
+
+  it("indexes a .cjs module's function symbol", async () => {
+    await fs.writeFile(path.join(root, "src/legacy.cjs"), LEGACY_CJS);
+
+    const result = await index();
+
+    const nodes = store.listNodes(result.snapshotId, { includeSymbols: true });
+    expect(nodes.find((n) => n.id === "src/legacy.cjs")).toMatchObject({ kind: "file", language: "typescript" });
+    expect(nodes.map((n) => n.id)).toContain("src/legacy.cjs#pad");
   });
 
   it("links a co-located test to its source (linked_test_count)", async () => {
@@ -183,11 +220,24 @@ describe("indexPaths", () => {
     const nodes = store.listNodes(result.snapshotId, { includeSymbols: true });
     expect(nodes.find((n) => n.id === "src/loader.py")).toMatchObject({ kind: "file", language: "python" });
     expect(nodes.map((n) => n.id)).toContain("src/loader.py#load");
-    expect(nodes.find((n) => n.id === "npm:json")).toMatchObject({ kind: "external" });
+    expect(nodes.find((n) => n.id === "python:json")).toMatchObject({ kind: "external" });
 
     const edges = store.listEdges(result.snapshotId);
     expect(edges).toContainEqual(
       expect.objectContaining({ srcId: "src/app.py", dstId: "src/util.py", kind: "imports" }),
     );
+  });
+
+  it("gives a .ts and a .py file with the same stem a module each, in its own language", async () => {
+    await fs.writeFile(path.join(root, "src/sample.ts"), A_TS);
+    await fs.writeFile(path.join(root, "src/sample.py"), PY);
+    const result = await index();
+
+    const nodes = new Map(store.listNodes(result.snapshotId).map((n) => [n.id, n]));
+    const tsFile = nodes.get("src/sample.ts");
+    const pyFile = nodes.get("src/sample.py");
+    expect(tsFile?.parentId).not.toBe(pyFile?.parentId);
+    expect(nodes.get(tsFile!.parentId!)).toMatchObject({ kind: "module", language: "typescript", parentId: "src" });
+    expect(nodes.get(pyFile!.parentId!)).toMatchObject({ kind: "module", language: "python", parentId: "src" });
   });
 });

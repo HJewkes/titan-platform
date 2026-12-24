@@ -8,6 +8,7 @@ import { ownerResolver, presenceReason, resolveGate } from "./gate-resolve.js";
 import { openFactoryHost, type FactoryHost } from "./host.js";
 import { TEST_BRIEF } from "./test-support/brief.js";
 import { fakeOwnerHelper, fakeOwnerSigner } from "./test-support/owner-edges.js";
+import { deadEndParam, deadEndRoutes, deadEndWorkflow } from "./test-support/dead-end.js";
 
 const HEAD = "a".repeat(40);
 const PROOF = "0b6f2c1e-6f1d-4c3a-9e1b-2d4c6a8e0f13";
@@ -253,18 +254,39 @@ describe("gate resolve by a coordinator", () => {
 });
 
 describe("ownerResolver", () => {
-  it("refuses an agent shell without presence, proves it with presence, and asks nothing of the owner's own terminal", async () => {
+  it("refuses an agent shell without a signed hold release, names its record with one, and asks nothing of the owner's own terminal", async () => {
+    const { host } = await pausedMerge();
+    const held = { runId: "run-1", repo: "octo/demo", pr: 1, head: HEAD, ownerHold: { reason: "owner-asked: synthetic", at: new Date(0).toISOString() } };
     const reason = "release the owner-asked hold on octo/demo#1";
-    const refused = fakeOwnerHelper(undefined);
-    const agent = await ownerResolver(AGENT_SHELL, reason);
-    const confirmed = fakeOwnerHelper(PROOF);
-    const proved = await ownerResolver(AGENT_SHELL, reason);
-    const ownShell = fakeOwnerHelper(undefined);
-    const terminal = await ownerResolver({}, reason);
+    const refused = fakeOwnerSigner({ cancel: true });
+    const agent = await ownerResolver(AGENT_SHELL, host.batches, held, reason);
+    const signed = fakeOwnerSigner();
+    const proved = await ownerResolver(AGENT_SHELL, host.batches, held, reason);
+    const ownShell = fakeOwnerSigner();
+    const terminal = await ownerResolver({}, host.batches, held, reason);
 
     expect(agent).toBe(`owner presence was not confirmed, so tc-synthetic, a shell agent-chat launched, is refused: only the owner may ${reason}`);
-    expect(proved).toEqual({ class: "owner-terminal", id: userInfo().username, channel: "factory-cli", confirmEvent: PROOF });
+    expect(proved).toEqual({ class: "owner-terminal", id: userInfo().username, channel: "factory-cli", confirmEvent: expect.stringMatching(/^gate-batch:/) });
     expect(terminal).toEqual({ class: "owner-terminal", id: userInfo().username, channel: "factory-cli" });
-    expect([refused.reasons, confirmed.reasons, ownShell.reasons]).toEqual([[reason], [reason], []]);
+    expect([refused.reasons, signed.reasons, ownShell.reasons]).toEqual([[reason], [reason], []]);
+  });
+});
+
+describe("gate resolve of a dead-end seat gate", () => {
+  it("the owner-terminal resolves sh-dead-end abandon with no evidence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "factory-gate-resolve-"));
+    dirs.push(dir);
+    const host = openFactoryHost({ dbPath: join(dir, "factory.sqlite3"), workflows: [deadEndWorkflow], routes: deadEndRoutes(), gatePollMs: 10 });
+    hosts.push(host);
+    const runId = host.runtime.start("shepherd-pr", { repo: "o/r", pr: "1", deadEnd: deadEndParam([HEAD]) });
+    await vi.waitFor(() => expect(host.gates.get(`${runId}/sh-dead-end`)?.status).toBe("pending"));
+    fakeOwnerSigner();
+    const io = { stdout: () => undefined, stderr: () => undefined, env: AGENT_SHELL };
+
+    const code = await resolveGate(host, io, runId, "sh-dead-end", JSON.stringify({ decision: "abandon", headSha: HEAD }));
+
+    expect(code).toBe(0);
+    expect(host.gates.get(`${runId}/sh-dead-end`)).toMatchObject({ status: "resolved", resolvedBy: { class: "owner-terminal" }, resolvedEvidence: undefined, rule: { table: "shepherd-dead-end" } });
+    await vi.waitFor(() => expect(host.runtime.status(runId)?.status).toBe("completed"));
   });
 });

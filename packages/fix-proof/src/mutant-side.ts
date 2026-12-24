@@ -3,7 +3,7 @@ import * as path from "node:path";
 import type { FixProofConfig } from "./config.js";
 import { git, messageOf, planDiffOnly, RunError, withContext, withSpecSiblings, type Context, type Shas } from "./context.js";
 import type { SpecUnderTest } from "./mutant-classify.js";
-import type { Mutation } from "./mutation.js";
+import type { HeadMutation, Mutation } from "./mutation.js";
 import { normalizeRelative } from "./paths.js";
 import { testOnlyOf } from "./plan.js";
 import { addTree, overlay, prepare, runInTree, testReport, withSandbox, type ExecSideOptions } from "./side.js";
@@ -20,12 +20,12 @@ const MUTANTS_REFUSED = "mutants.refused";
 
 export type ExecMutantsOptions = Omit<ExecSideOptions, "side">;
 
-interface Rebuild {
+export interface Rebuild {
   script: string;
   args: string[];
 }
 
-interface MutantTree {
+export interface MutantTree {
   ctx: Context;
   base: string;
   tree: string;
@@ -35,7 +35,7 @@ interface MutantTree {
   sandboxUser: string | undefined;
 }
 
-async function owningPackage(ctx: Context, base: string, file: string): Promise<string | null> {
+export async function owningPackage(ctx: Context, base: string, file: string): Promise<string | null> {
   const segments = file.split("/").slice(0, -1);
   for (let depth = segments.length; depth > 0; depth -= 1) {
     const dir = segments.slice(0, depth).join("/");
@@ -46,14 +46,14 @@ async function owningPackage(ctx: Context, base: string, file: string): Promise<
 
 // Packages resolve through dist/, so a mutation is only seen once its own package is rebuilt; a pnpm workspace rebuilds
 // just that package, anything else falls back to the full build.
-async function rebuildOf(mt: MutantTree, file: string): Promise<Rebuild> {
+export async function rebuildOf(mt: MutantTree, file: string): Promise<Rebuild> {
   const owner = mt.pnpm ? await owningPackage(mt.ctx, mt.base, file) : null;
   if (owner === null) return { script: mt.config.build ?? toolchainOf(mt.tree).build, args: [] };
   return { script: "pnpm --filter", args: [`./${owner}`, "run", "--if-present", "build"] };
 }
 
 // No sandboxed process outlives its call, so the tree cannot change between this check and the write it guards.
-function writeInTree(tree: string, file: string, text: string): void {
+export function writeInTree(tree: string, file: string, text: string): void {
   const relative = normalizeRelative(file);
   if (relative === null) throw new RunError(`mutants: unsafe mutation path ${file}`);
   const target = path.join(tree, relative);
@@ -67,25 +67,36 @@ function writeInTree(tree: string, file: string, text: string): void {
   }
 }
 
-function mutated(baseText: string, mutation: Mutation): string {
+export function mutated(baseText: string, mutation: HeadMutation): string {
   const at = baseText.indexOf(mutation.find);
   return baseText.slice(0, at) + mutation.replace + baseText.slice(at + mutation.find.length);
 }
 
-async function built(mt: MutantTree, rebuild: Rebuild): Promise<boolean> {
+export async function built(mt: MutantTree, rebuild: Rebuild): Promise<boolean> {
   return (await runInTree(mt.ctx, mt.tree, rebuild.script, rebuild.args, mt.sandboxUser)).status === 0;
+}
+
+// A pnpm workspace file outside every package (a root script) is plain source no dist/ copy holds, and the whole-repo build it
+// would fall back to fails in the sandbox, so it needs no rebuild.
+async function mutantRebuild(mt: MutantTree, file: string): Promise<Rebuild | null> {
+  if (mt.pnpm && (await owningPackage(mt.ctx, mt.base, file)) === null) return null;
+  return rebuildOf(mt, file);
+}
+
+async function rebuilt(mt: MutantTree, rebuild: Rebuild | null): Promise<boolean> {
+  return rebuild === null || built(mt, rebuild);
 }
 
 /** Applies one mutation from the merge-base text, rebuilds, runs the spec's test file, then restores and rebuilds again. */
 async function runMutant(mt: MutantTree, spec: SpecUnderTest, mutation: Mutation, index: number): Promise<MutantRun> {
   const baseText = await readBlob(mt.ctx, mt.base, mutation.file);
   if (baseText === null) throw new RunError(`mutants: ${mutation.file} is missing at the merge base`);
-  const rebuild = await rebuildOf(mt, mutation.file);
+  const rebuild = await mutantRebuild(mt, mutation.file);
   writeInTree(mt.tree, mutation.file, mutated(baseText, mutation));
-  const run: MutantRun = { spec: spec.path, name: mutation.name, built: await built(mt, rebuild) };
+  const run: MutantRun = { spec: spec.path, name: mutation.name, built: await rebuilt(mt, rebuild) };
   if (run.built) run.report = await testReport(mt.ctx, mt.tree, [spec.testFile], mt.command, `mutant-${index}`, mt.sandboxUser);
   writeInTree(mt.tree, mutation.file, baseText);
-  if (!(await built(mt, rebuild))) throw new RunError(`mutants: rebuilding after restoring ${mutation.file} failed`);
+  if (!(await rebuilt(mt, rebuild))) throw new RunError(`mutants: rebuilding after restoring ${mutation.file} failed`);
   return run;
 }
 

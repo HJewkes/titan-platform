@@ -381,6 +381,9 @@ const { candidates, coverage } = await findSimilarCapability(store, snapshotId, 
   keyed by `embedder.model` and the SHA-256 of the text. They are not snapshot-scoped, so
   re-embedding unchanged text costs zero embed calls. `embedSnapshot` throws on a backend
   failure; `tryEmbedSnapshot` reports it.
+- **Stale vectors.** Rows under another model identity (a renamed model or a changed prefix
+  table) are never read. `embedSnapshot` reports them as `staleVectors`;
+  `pruneStaleSymbolVectors(store, embedder.model)` deletes them and returns `{ deleted, models }`.
 - **Query.** `vectorRetriever` over a `BruteForceVectorIndex` from `retrieval`. The query is
   embedded with role `query` and the symbol texts with role `document`; the embedder applies
   the matching prefix (`search_query: ` / `search_document: ` for nomic models).
@@ -389,6 +392,9 @@ const { candidates, coverage } = await findSimilarCapability(store, snapshotId, 
   co-location filter.
 - **Python symbols are not in the corpus yet.** The Python extractor records no signature or
   docstring, so no Python symbol passes the corpus filter.
+- **Width mismatch fails loudly.** If the query embedding's width differs from the stored
+  vectors' (the model changed dimensions without changing its name), `findSimilarCapability`
+  rejects with `vector length mismatch` instead of returning wrong rankings.
 - **Prefixes are part of the cache key.** `embedder.model` includes a hash of the embedder's
   prefix table, so two prefix configurations never share a vector. codewatch used no prefix;
   `new OllamaEmbedder({ prefixes: { document: "", query: "" } })` reproduces its rankings.
@@ -415,7 +421,8 @@ Python, and are written on every function or file, zeros included:
 - Per symbol: `symbol_comment_lines` (rows holding a comment inside the function, docstring
   excluded), `symbol_docstring_lines` (the Python docstring, or a JSDoc block ending on the row
   above the declaration), `symbol_body_lines` (rows holding code), `symbol_comment_ratio`
-  (comment lines over `max(body lines, 1)`), `symbol_narrating_comments` (comments whose words
+  (comment lines over `max(body lines, 1)`, and 0 for a body under `COMMENT_RATIO_MIN_BODY_LINES`
+  (6) code rows, which `computeSourceMetrics` takes as `commentRatioMinBodyLines`), `symbol_narrating_comments` (comments whose words
   share at least 2 tokens, or half their tokens, with the identifiers of the statement they sit
   above or trail), and `symbol_pass_through` (1 when the body is one call that forwards every
   parameter, in order, as a bare argument, skipping a `self` or `cls` receiver; a function
@@ -617,6 +624,15 @@ are leads, not verdicts, and both drop files that `keepNode` rejects:
 
 These differ from `pnpm dead:check`, which reads edges rather than `utilization` and follows
 re-exports transitively from package-manifest entries.
+
+### Class cohesion and cognitive complexity
+
+`computeLcomMetrics(file, fileId)` takes a `ParsedFile` and returns the `class_count` and
+`lcom4_max` metrics for it (LCOM4 over instance methods; 1 is cohesive, above 1 means the class
+could split). A file with no classes yields no rows. `cognitiveComplexityOf(body, language)`
+scores one function body node by the Sonarsource cognitive-complexity rules, and
+`cognitiveSplitOf(body, language)` returns `{ total, markup }`, where `markup` is the share
+charged inside JSX.
 
 ### SCBench complexity rollup
 

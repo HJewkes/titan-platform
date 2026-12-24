@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
 import { parsePort } from "./cli-options.js";
 import { DIRTY_SUFFIX, PROBE_PENDING } from "./build-info.js";
 import { deployBlockOf, type DeployHealth } from "./deploy-health.js";
@@ -9,6 +10,7 @@ import { MANAGED_PLATFORMS, runServiceVerb, type ServiceIo, type ServicePorts } 
 import { SERVICE_CHECK_HEALTH_TIMEOUT_MS } from "./service-ports.js";
 import { describeIndexLock, type IndexLock } from "./stale-lock.js";
 import { judgeTick, type TickStatusRead } from "./tick-status.js";
+import { readPath } from "./narrow.js";
 
 /** The causes in the order `check` tests them; the first that holds is the one reported. `stale CLI` alone is advisory: it leaves the check ok. */
 type Cause = "unreadable" | "not loaded" | "socket down" | "restarting" | "stale pid" | "crash loop" | "unresponsive" | "stale build" | "GitHub down" | "stale index.lock" | "deploy stalled" | "tick failing" | "tick stale" | "no hub seat" | "stale CLI";
@@ -26,6 +28,8 @@ export interface CheckPorts extends ServicePorts {
   tickStatus: () => TickStatusRead;
   /** The service checkout's .git/index.lock, read only: a stale one blocks every later deploy, and only a person removes it. */
   indexLock: () => Promise<IndexLock>;
+  /** The live pid holding the factory deploy lock, or undefined when none does or its holder is dead. */
+  deployer: () => number | undefined;
   /** The config's shepherd.hubSeat, the seat a deploy alarm reaches; undefined when none is set. */
   hubSeat: () => string | undefined;
   /** The bare `titan-factory` on PATH, resolved through symlinks, and the build sha baked into its dist; undefined when none is on PATH. */
@@ -122,7 +126,7 @@ async function isCrashLoop(ports: CheckPorts, job: Job, answersFromJob: boolean)
 }
 
 function runningSha(health: Record<string, unknown> | null): string | undefined {
-  const sha = typeof health?.build === "object" && health.build !== null ? (health.build as Record<string, unknown>).sha : undefined;
+  const sha = readPath(health, "build", "sha");
   return typeof sha === "string" ? sha : undefined;
 }
 
@@ -159,11 +163,38 @@ async function diagnoseService(ports: CheckPorts, port: number): Promise<CheckRe
   const answersFromJob = health?.ok === true && healthPid === job.pid;
   if (await isCrashLoop(ports, job, answersFromJob)) return crashLoop(job, jobName(job, ports), health);
   if (!answersFromJob) return unanswered(job, port, probes, healthPid);
+  return withDeployWait(await judgeAnswering(ports, job, health));
+}
+
+async function judgeAnswering(ports: CheckPorts, job: Job, health: Record<string, unknown>): Promise<CheckResult> {
   const running = await judgeRunning(ports, job, health);
   if (!running.ok) return running;
   const judged = (await withDeploy(running, ports)) ?? withTick(running, ports);
   const configured = judged.ok ? withHubSeat(judged, ports) : judged;
   return configured.ok ? withInstalledCli(configured, ports) : configured;
+}
+
+interface DeployWait {
+  sha: string;
+  why: string;
+  until: string | null;
+}
+
+function deployWaitOf(health: Record<string, unknown> | null): DeployWait | undefined {
+  const pending = health?.deployPending;
+  if (!isObjectLike(pending) || !isObjectLike(pending.waiting)) return undefined;
+  const { sha } = pending;
+  const { why, until } = pending.waiting;
+  if (typeof sha !== "string" || typeof why !== "string") return undefined;
+  return { sha, why, until: typeof until === "string" ? until : null };
+}
+
+/** Whatever the verdict, a deploy the pacer holds says why on the same line, so "main ahead" never reads as stuck (TP-2427). */
+function withDeployWait(result: CheckResult): CheckResult {
+  const wait = deployWaitOf(result.health);
+  if (wait === undefined) return result;
+  const message = `${result.message}; deploy ${wait.sha} waits: ${wait.why}${wait.until === null ? "" : ` until ${wait.until}`}`;
+  return { ...result, message, detail: { ...result.detail, deployWaitSha: wait.sha, deployWaitWhy: wait.why, deployWaitUntil: wait.until } };
 }
 
 function socketDown(job: Job): CheckResult {
@@ -318,15 +349,19 @@ function crashLoop(job: Job, name: string, health: Record<string, unknown> | nul
   return verdict("crash loop", message, job, health, { lastExitCode: job.lastExit ?? null, runs: job.runs ?? null });
 }
 
+/** A deploy that holds the lock is about to restart onto that dist, so the gap is progress, not a fault; any other cause still reports. */
 async function judgeRunning(ports: CheckPorts, job: Job, health: Record<string, unknown>): Promise<CheckResult> {
   const running = runningSha(health);
   const target = await newerRestartTarget(ports, running);
-  if (target !== undefined) {
+  const deployer = target === undefined ? undefined : ports.deployer();
+  if (target !== undefined && deployer === undefined) {
     const message = `the server runs build ${running} but the dist a restart loads is build ${target}, which is newer; run titan-factory service restart`;
     return verdict("stale build", message, job, health, { runningBuild: running ?? null, restartTarget: target });
   }
-  if (health.github !== "ok") return verdict("GitHub down", `/health answers from pid ${job.pid} but its GitHub check is not ok: ${String(health.github)}; run gh auth status`, job, health, { github: String(health.github) });
-  return verdict(null, `ok: /health answers from pid ${job.pid} with github ok`, job, health);
+  const deploying = target === undefined || deployer === undefined ? "" : `; deploy pid ${deployer} is moving the server to build ${target}`;
+  const detail: CheckResult["detail"] = target === undefined || deployer === undefined ? {} : { runningBuild: running ?? null, deployPid: deployer, deployTarget: target };
+  if (health.github !== "ok") return verdict("GitHub down", `/health answers from pid ${job.pid} but its GitHub check is not ok: ${String(health.github)}; run gh auth status${deploying}`, job, health, { github: String(health.github), ...detail });
+  return verdict(null, `ok: /health answers from pid ${job.pid} with github ok${deploying}`, job, health, detail);
 }
 
 async function checkService(ports: CheckPorts, io: ServiceIo, port: number, json: boolean): Promise<number> {

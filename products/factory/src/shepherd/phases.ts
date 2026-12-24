@@ -1,25 +1,21 @@
 import type { AgentIdentity } from "@titan-design/authority";
 import type { GitHubPort, RepoSlug } from "@titan-design/github";
-import type { OwnerBrief, ReviewShape } from "@titan-design/review-panel";
+import type { AuthorityLine, OwnerBrief, ReviewShape } from "@titan-design/review-panel";
 import type { WorkflowContext } from "@titan-design/workflow";
-import type { CleanupPorts } from "./cleanup.js";
-import type { ExitNoticePorts } from "./exit-notice.js";
 import type { FixFirstEntry, FixRound } from "./fix-first-trail.js";
-import type { RemoveDir } from "./review-checkout.js";
 import type { ReviewCause } from "./review-schemas.js";
-import type { RosterReader } from "./roster.js";
-import type { SpawnGate } from "./spawn-gate.js";
 import type { AccountLimitStoreRef } from "./account-store.js";
 import type { ShepherdStoreRef } from "./store.js";
-import type { SuiteRules } from "./suite-host.js";
+import type { GitCachePorts } from "./carry-cache-ports.js";
 import type { PrFilesRead } from "./git-pr-files.js";
 import type { PrSnapshot } from "../workflows/pr-snapshot.js";
 import type { PushWatch } from "./push-signal.js";
-import type { VisualPacketPorts } from "./visual-packet-trigger.js";
-import type { DiagnosisPorts } from "./no-verdict-diagnosis.js";
+import type { DiagnosisPorts, PrVisualFrames, ReplanPorts, VisualPacketPorts } from "./spawn-ports.js";
+import type { CleanupPorts, ExitNoticePorts, RemoveDir, RosterReader, SpawnGate, SuiteRules, TaskClose } from "./ports.js";
+import type { VisualGateMode } from "./visual-gate-config.js";
 
 /** Which PR, which head, and which land round a phase acts for. */
-export interface PhaseTarget {
+interface PhaseTarget {
   repo: RepoSlug;
   pr: number;
   round: number;
@@ -60,9 +56,10 @@ export interface ReviewRequest extends PhaseTarget {
 
 /**
  * Why a review gave no verdict: a refusal or silence, the wait ran out, the hold's reviewer has not answered, a busy broker
- * started nobody, the reviewer's Claude account is out of usage, or the reviewer went silent while the machine stop held.
+ * started nobody, the reviewer's Claude account is out of usage, the reviewer went silent while the machine stop held, or
+ * preflight found a hard error, such as a member planned onto an uninstalled profile, before any reviewer started.
  */
-export type NoVerdictCause = "no-verdict" | "timeout" | "external-hold" | "not-started" | "account-exhausted" | "throttled";
+export type NoVerdictCause = "no-verdict" | "timeout" | "external-hold" | "not-started" | "account-exhausted" | "throttled" | "needs-fixer";
 
 /** What a panel MERGE records beside the correctness member's verdict: each member that gave one, and whether the panel met G10. */
 export interface PanelMerge {
@@ -81,6 +78,10 @@ export interface PanelMember {
   head?: string;
   /** The profile Shepherd spawned the member at. */
   profile?: string;
+  /** The `Attests:` tokens of the member's MERGE; absent attests nothing. */
+  attests?: readonly string[];
+  /** The `Authority:` line of an adversary member's MERGE (TP-5407); absent on any other member, and on one recorded before it was asked. */
+  authority?: AuthorityLine;
 }
 
 /** Shepherd's own MERGE at `head` that a seat reviewer's WAIT, or a seat read that can clear, still held when the seat wait ran out. */
@@ -97,7 +98,14 @@ export type Verdict =
   | { kind: "MERGE"; /** Set only when `review.panel` is `on` and the head's intent recorded a plan. */ panel?: PanelMerge; headSha: string; evidence: unknown; /** The profile Shepherd spawned the reviewer with; absent for an external, resumed or carried verdict. */ reviewerProfile?: string; /** The reviewed head this MERGE was carried from across a clean merge-up of the base. */ mergeUpFrom?: string; /** The reviewer's OWNER-BRIEF block, shown on an approve-merge gate at this head. */ ownerBrief?: OwnerBrief }
   | { kind: "FIX_FIRST"; headSha: string; text: string; closer?: "yes" | "no" }
   | { kind: "NO_REPRO"; headSha: string; result: unknown }
-  | { kind: "none"; cause?: NoVerdictCause; reason?: string; seatHeld?: SeatHeld };
+  | {
+      kind: "none";
+      cause?: NoVerdictCause;
+      reason?: string;
+      seatHeld?: SeatHeld;
+      /** The members of a panel that withheld its verdict, kept when the adversary said MERGE, so that MERGE can still release its hold (TP-6767). */
+      panel?: PanelMerge;
+    };
 
 /** `shepherd.visualSetCarry`: whether a red head failing only its seat's baseline check asks the owner to accept CI's set. */
 export type VisualSetCarry = "off" | "shadow" | "on";
@@ -113,6 +121,8 @@ export interface ShepherdPhases {
 /** What a phase's routes may need; a phase takes only what it reads. */
 export interface ShepherdDeps {
   port: GitHubPort;
+  /** How the carry probes and the restack reach git, its cache fs and the cache dir. */
+  gitCache: GitCachePorts;
   store: ShepherdStoreRef;
   now: () => number;
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -150,14 +160,32 @@ export interface ShepherdDeps {
   stackRestack?: (repo: RepoSlug) => boolean;
   /** `on` repairs a run held only under a g10 class while the hold keeps gating its merge; absent means `off`. */
   heldRepair?: "off" | "on";
+  /** `shepherd.gateReset.lowTierPolicy` (TP-5403): whether a low-tier policy touch is held `g10-review`; absent means `shadow`. */
+  lowTierPolicy?: "off" | "shadow" | "on";
+  /** `shepherd.gateReset.ownerTier` (TP-5406): whether an owner-tier row gates the merge; the config reader turns an absent key into `shadow`, and unwired reads `on`. */
+  ownerTier?: "off" | "shadow" | "on";
+  /** `shepherd.gateReset.ownerValidate` (TP-5411): whether a task tagged owner-validate, or unread, gates the merge without the owner's task approval; unwired reads `on`. */
+  ownerValidate?: "off" | "shadow" | "on";
   /** `on` lets a vacuous fix-proof on a test-only PR with a tests-only diff proceed to review; absent means `off`. */
   noReproProceed?: "off" | "on";
+  /** `record-fact` sends a NO_REPRO on a diff with no source path on to review, recorded on the run (TP-4275); absent means `keep-owner`. */
+  nonSourceNoRepro?: "keep-owner" | "record-fact";
+  /** `last-slice-only` closes a merged PR's task only on its last slice; absent means `keep`. */
+  taskClose?: TaskClose;
+  /** `shepherd.visualGate` (TP-5408): `async` takes visual review off the merge gate; absent means `owner`. */
+  visualGate?: VisualGateMode;
   /** `shepherd.visualPacket`: whether a visual approve-merge gate spawns its review packager; absent means `off`. */
   visualPacket?: VisualPacketPorts;
+  /** Reads the frames the head's pr-visual run rendered (TP-6776); absent checks only the run's conclusion. */
+  prVisualFrames?: PrVisualFrames;
   /** The planner failed rounds with no adversary verdict spawn (TP-3796); absent records a failed spawn, so ops hears instead. */
   diagnosis?: DiagnosisPorts;
+  /** The planner a dead-end gate's replan answer spawns (TP-4759); absent records a refused spawn, so the seat is asked again. */
+  replan?: ReplanPorts;
   /** `shepherd.consoleAnswers` is configured, so each approve-merge gate offers the owner `send-back`; absent means none does. */
   consoleAnswers?: boolean;
   /** The name of the repo seat's `visualBaselines.check`; absent, or undefined for a repo, means no red head is offered for acceptance. */
   visualBaselineCheck?: (repo: string) => string | undefined;
+  /** `shepherd.releaseAppLogin` (TP-5606): only a head it pushed takes the owner's carried release answer; absent means none does. */
+  releaseAppLogin?: string;
 }

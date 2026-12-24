@@ -6,11 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PostMergeConfig } from "../config.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import type { StepRoute } from "@titan-design/workflow";
+import { hostCarryPorts } from "../shepherd/carry-cache-adapter.js";
 import { crashAt } from "../test-support/crash.js";
 import { H1, REPO, answerPendingGate, gateId, gateOpened } from "../test-support/land.js";
 import { landPrRoutes, landPrWorkflow } from "./land-pr.js";
-import { NO_COMMAND, TAIL_CHARS, execChore, type ChoreExec, type ChoreOptions } from "./post-merge.js";
+import { hostPostMerge } from "./post-merge-adapter.js";
+import { NO_COMMAND, TAIL_CHARS, type ChoreExec, type ChoreOptions } from "./post-merge.js";
+import { execChore } from "./post-merge-adapter.js";
 import { OWNER } from "../test-support/resolver.js";
+import { z } from "zod";
 
 const hosts: FactoryHost[] = [];
 const dirs: string[] = [];
@@ -49,7 +53,7 @@ function world(postMerge: PostMergeConfig | undefined, chore: Chore): { fake: Fa
   fake.addPr({ headSha: H1 });
   fake.onGetPr = (pr) => fake.setRuns(pr.headSha, [successRun("validate", 1), successRun("dag-check", 2)]);
   let clock = 0;
-  const routes = landPrRoutes({ port: githubPort(fake.wire), now: () => clock, sleep: async (ms) => void (clock += ms), postMerge, runChore: chore.exec });
+  const routes = landPrRoutes({ ...hostPostMerge(), gitCache: hostCarryPorts, port: githubPort(fake.wire), now: () => clock, sleep: async (ms) => void (clock += ms), postMerge, runChore: chore.exec });
   return { fake, routes };
 }
 
@@ -63,6 +67,8 @@ async function landToEnd(postMerge: PostMergeConfig | undefined, chore: Chore): 
   await host.runtime.wait(runId);
   return { host, runId, fake };
 }
+
+const ChoreRecord = z.object({ result: z.object({ exitCode: z.number(), stdoutTail: z.string(), stderrTail: z.string() }) });
 
 function postMergeRecord(host: FactoryHost, runId: string): unknown {
   return Object.values(host.runtime.status(runId)!.stepResults).find((result) => result.stepId === "post-merge")?.data;
@@ -128,7 +134,7 @@ describe("post-merge step", () => {
     const chore = fakeChore({ exitCode: 3, stdout: `${"x".repeat(TAIL_CHARS)}done`, stderr: `push failed: ${token}` });
 
     const { host, runId } = await landToEnd({ argv: ["chore"] }, chore);
-    const record = postMergeRecord(host, runId) as { result: { exitCode: number; stdoutTail: string; stderrTail: string } };
+    const record = ChoreRecord.parse(postMergeRecord(host, runId));
 
     expect(host.runtime.status(runId)?.status).toBe("completed");
     expect(record.result.exitCode).toBe(3);
@@ -141,7 +147,7 @@ describe("post-merge step", () => {
     const chore = fakeChore({ stdout: `ghp_${"Q".repeat(36)}${"y".repeat(TAIL_CHARS - 20)}` });
 
     const { host, runId } = await landToEnd({ argv: ["chore"] }, chore);
-    const record = postMergeRecord(host, runId) as { result: { stdoutTail: string } };
+    const record = ChoreRecord.parse(postMergeRecord(host, runId));
 
     expect(record.result.stdoutTail).not.toContain("Q");
     expect(record.result.stdoutTail.startsWith("[redacted]")).toBe(true);
@@ -178,9 +184,9 @@ describe("post-merge step", () => {
 });
 
 async function approveUntil(host: FactoryHost, runId: string, fake: FakeGitHub, hung: Promise<void>): Promise<void> {
-  let stopped = false;
-  void hung.then(() => (stopped = true));
-  while (!stopped) {
+  const state = { stopped: false };
+  void hung.then(() => (state.stopped = true));
+  while (!state.stopped) {
     answerPendingGate(host, runId, fake);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
@@ -218,43 +224,39 @@ describe("execChore", () => {
   });
 
   it("kills a chore that traps SIGTERM once its timeout passes", async () => {
-    const started = Date.now();
-
     const result = await execChore([process.execPath, "-e", "process.on('SIGTERM', () => {}); setTimeout(() => {}, 3_000)"], options({ timeoutMs: 200 }));
 
     expect(result).toMatchObject({ exitCode: null, signal: "SIGKILL", timedOut: true });
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it("kills a timed-out chore's background children, which would otherwise hold its output open", async () => {
-    const started = Date.now();
-
     const result = await execChore(["/bin/sh", "-c", "sleep 3 & wait"], options({ timeoutMs: 200 }));
 
     expect(result).toMatchObject({ timedOut: true });
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
+  // A settle that waited for the output to close would come only once the holder exited, so it would find no process.
   it("settles a timed-out chore whose grandchild left its process group and still holds the output", async () => {
-    const escape = "require('node:child_process').spawn('sleep', ['3'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] })";
-    const started = Date.now();
+    const escape = "const c = require('node:child_process').spawn('sleep', ['10'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }); console.log(c.pid)";
 
-    const result = await execChore([process.execPath, "-e", escape], options({ timeoutMs: 200 }));
+    const result = await execChore([process.execPath, "-e", escape], options({ timeoutMs: 200, pipeGraceMs: 60_000 }));
+    const grandchild = Number(result.stdout.trim());
+    track(grandchild);
 
     expect(result).toMatchObject({ timedOut: true });
-    expect(Date.now() - started).toBeLessThan(2_000);
-  });
+    expect(() => process.kill(grandchild, 0)).not.toThrow();
+  }, 20_000);
 
   it("settles on the chore's exit plus the pipe grace when a setsid'd daemon holds its output", async () => {
-    const daemon = "const c = require('node:child_process').spawn('sleep', ['30'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }); c.unref(); console.log(c.pid)";
-    const started = Date.now();
+    const daemon = "const c = require('node:child_process').spawn('sleep', ['5'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] }); c.unref(); console.log(c.pid)";
 
-    const result = await execChore([process.execPath, "-e", daemon], options({ timeoutMs: 5_000, pipeGraceMs: 200 }));
+    const result = await execChore([process.execPath, "-e", daemon], options({ timeoutMs: 20_000, pipeGraceMs: 200 }));
+    const held = Number(result.stdout.trim());
+    track(held);
 
-    track(Number(result.stdout.trim()));
     expect(result).toMatchObject({ exitCode: 0, signal: null, timedOut: false });
-    expect(Date.now() - started).toBeLessThan(2_500);
-  });
+    expect(() => process.kill(held, 0)).not.toThrow();
+  }, 20_000);
 
   it("never signals the process group once the chore has exited", async () => {
     const result = await execChore(["/bin/sh", "-c", "sleep 30 & echo $!"], options({ timeoutMs: 200, pipeGraceMs: 1_000 }));

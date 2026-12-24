@@ -3,7 +3,7 @@ import { EXIT } from "@titan-design/registry";
 import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { z } from "zod";
 import type { FactoryHost } from "../host.js";
-import type { FactoryContext } from "../registry.js";
+import type { FactoryContext } from "../context.js";
 import { SHEPHERD_COMMAND_MAP } from "./commands.js";
 import type { ShepherdServices } from "./services.js";
 import type { TaskKind } from "./store.js";
@@ -75,7 +75,7 @@ export function handoffRef(services: ShepherdServices): HandoffRef {
       };
     },
     async register(request) {
-      const ctx: FactoryContext = { warnings: [], format: "json", host: hostOf(), shepherd: services };
+      const ctx: FactoryContext = { warnings: [], format: "json", host: hostOf(), caller: "agent", shepherd: services };
       const { runId, created } = await command.run(command.args.parse(request), ctx);
       return { runId, created };
     },

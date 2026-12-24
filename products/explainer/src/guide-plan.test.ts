@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { guidePlan } from "./guide-plan.js";
 import { parseSpine } from "./spine-schema.js";
@@ -33,8 +34,8 @@ describe("guidePlan", () => {
 
     expect(guide).toContain("## Write it to be spoken");
     expect(guide).toContain("Contract as people talk");
-    expect(guide).toContain("Put a short sentence beside a long one");
-    expect(guide).toContain("let some sentences run");
+    expect(guide).not.toContain("Vary sentence length");
+    expect(guide).toContain("Let a sentence run as long as its step of reasoning runs");
     expect(guide).toContain('Talk to the viewer as "you"');
     expect(guide).toContain('never as "I"');
     expect(guidePlan("plan")).toContain("## Write it to be spoken");
@@ -43,6 +44,67 @@ describe("guidePlan", () => {
   it("gives the script stage, and only it, the contrast-as-a-sentence craft line", () => {
     expect(guidePlan("script")).toContain("**register-N6**: Narration, a FENCE beat above all, states a contrast as its own sentence");
     expect(guidePlan("plan")).not.toContain("register-N6");
+  });
+
+  it("tells the script stage, and only it, to keep a beat concrete when a number moves to the screen", () => {
+    const script = guidePlan("script");
+
+    const line = /\*\*register-AV3\*\*: (.*)/.exec(script)?.[1] ?? "";
+
+    expect(line).toContain("Each beat names a concrete thing");
+    expect(line).toContain('never say "some" or "many"');
+    expect(line).not.toMatch(/\d/);
+    expect(guidePlan("plan")).not.toContain("register-AV3");
+  });
+
+  it("opens on a puzzle and asks for the promise as the question the video settles", () => {
+    const guide = guidePlan("script");
+
+    expect(guide).toContain("Open on the puzzle in a particular case.");
+    expect(guide).toContain("The promise is the question the video settles");
+  });
+
+  it.each(["long-line-script.md", "style-rules.md"])("keeps every number out of %s, list markers aside", (name) => {
+    const block = readFileSync(new URL(`../doctrine/guides/${name}`, import.meta.url), "utf8");
+
+    expect(block.replace(/^\d+\. /gm, "")).not.toMatch(/\d/);
+  });
+
+  it("appends the long-line and style-rules blocks to the script guide", () => {
+    const guide = guidePlan("script");
+
+    expect(guide).toContain("## Long lines for the ear");
+    expect(guide).toContain("## Style rules");
+    expect(guide).not.toContain("Bold type");
+    expect(guide).toContain("This will be read aloud by one narrator while pictures play.");
+    expect(guide).toContain("Earlier pieces from this workflow were rejected for reading as machine-written.");
+    expect(guide).toContain('Speak as "we", never "I"');
+  });
+
+  // Mutation: restoring talks-S11's short-sentence clause contradicts the long-line block.
+  it("asks the script stage for long lines without also forbidding nested clauses", () => {
+    const stage = "script";
+
+    const guide = guidePlan(stage);
+
+    expect(guide).toContain("## Long lines for the ear");
+    expect(guide).not.toContain("no nested clauses");
+  });
+
+  it("keeps the long-line and style-rules blocks out of the plan guide", () => {
+    const guide = guidePlan("plan");
+
+    expect(guide).not.toContain("This will be read aloud by one narrator while pictures play.");
+    expect(guide).not.toContain("Earlier pieces from this workflow were rejected for reading as machine-written.");
+  });
+
+  it("gives neither guide one-idea sentence advice or a 'be able to' phrase", () => {
+    for (const stage of ["plan", "script"] as const) {
+      const guide = guidePlan(stage);
+
+      expect(guide).not.toContain("one idea");
+      expect(guide).not.toContain("be able to");
+    }
   });
 
   it("states spoken register as direction, with none of the Q-V11 bands", () => {

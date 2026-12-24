@@ -1,5 +1,6 @@
 import { parseResultLine } from "@titan-design/fix-proof";
-import { PROBES_HEADING } from "./briefs/adversary.js";
+import { AUTHORITY_HEADING, PROBES_HEADING } from "./briefs/adversary.js";
+import { ATTESTS_HEADING, attestRule, type AttestClaim } from "./briefs/attest.js";
 import { quoteLines } from "./briefs/quotes.js";
 import { fixProofLines, unverifiedLines, waivedLines, workflowCiLines, type FixProofUnverified, type WorkflowCiInput } from "./briefs/tests.js";
 import type { VerdictBlockRefusal } from "@titan-design/session-read";
@@ -7,6 +8,9 @@ import { ciTableLines, CI_REVIEWER_TEST_RULE, type CiCheckRow } from "./briefs/c
 import { OWNER_PICK_CONTRADICTED } from "./fix-first-findings.js";
 import { DEFECT_CLASS_HEADING, EARLIER_FINDINGS_HEADING, earlierFindingLines, type EarlierFinding } from "./briefs/earlier-findings.js";
 import { FOLLOW_UPS_HEADING, MAX_FOLLOW_UPS } from "./follow-ups.js";
+import { CHECK_CANDIDATES_HEADING } from "./check-candidates.js";
+import { checkCandidatesLines } from "./briefs/check-candidates.js";
+import { NIT_POLICY_RULE } from "./briefs/nit-policy.js";
 import { CLASS_TAG, IMPORTANT_TAG, scopeLines, scopedDiffLine, shellSafe, usableScope, type ReviewScope } from "./briefs/scoped-rereview.js";
 
 type RepoSlug = string;
@@ -20,7 +24,7 @@ export const OWNER_BRIEF_END = "END-OWNER-BRIEF";
 export type ScopeRefusal = "scope_untagged" | "repeated_finding";
 
 /** Why a reviewer's final message was no verdict: the parser refused its block, the block named another repo, PR or head, or a MERGE's CI-policy line was off-format. */
-export type MalformedRefusal = VerdictBlockRefusal | "wrong_target" | "ci_policy_malformed" | "probes_missing" | ScopeRefusal;
+export type MalformedRefusal = VerdictBlockRefusal | "wrong_target" | "ci_policy_malformed" | "ci_policy_prose" | "probes_missing" | "authority_missing" | ScopeRefusal;
 
 /** The name a reviewer extracts into: `review-<pr>-<first 12 hex of the head sha>`. */
 export function reviewCheckoutName(pr: number, head: string): string {
@@ -46,6 +50,7 @@ export const CI_POLICY_RULE =
 
 export { DEFECT_CLASS_HEADING, EARLIER_FINDINGS_END, EARLIER_FINDINGS_HEADING, EARLIER_FINDINGS_START, type EarlierFinding } from "./briefs/earlier-findings.js";
 export { CI_REVIEWER_TEST_RULE, MAX_CI_CHECK_ROWS, type CiCheckRow } from "./briefs/ci.js";
+export { CHECK_CANDIDATES_RULE } from "./briefs/check-candidates.js";
 
 /** Everything a reviewer brief may carry; it has no field for task or implementer text, so none can reach the prompt. */
 export interface ReviewerBriefInput extends WorkflowCiInput {
@@ -60,9 +65,9 @@ export interface ReviewerBriefInput extends WorkflowCiInput {
   fixFirsts?: number;
   /** True when this run's verdict will reach the owner; the brief then also asks for an OWNER-BRIEF block. */
   ownerBrief?: boolean;
-  /** The reviewer test rule for the host serve runs on; absent means `CI_REVIEWER_TEST_RULE`, and `ciChecks` replaces it. */
+  /** The reviewer test rule for the host serve runs on; absent means `CI_REVIEWER_TEST_RULE`. `ciChecks` replaces it unless it hides a required row, when the rule still applies (TP-3478). */
   testRule?: string;
-  /** The check-runs Shepherd read at this head; when set they replace `testRule`, so the reviewer judges CI from them and reads none itself. */
+  /** The check-runs Shepherd read at this head; when set they replace `testRule`, so the reviewer judges CI from them and reads none itself. When they hide a required row, `testRule` still applies and the reviewer reads CI itself (TP-3478). */
   ciChecks?: readonly CiCheckRow[];
   /** The raw `fix-proof/v1` result line; it is parsed and checked against the head, and only counts and the verdict reach the prompt. */
   fixProof?: string;
@@ -80,6 +85,8 @@ export interface ReviewerBriefInput extends WorkflowCiInput {
   ownerPicks?: readonly OwnerPick[];
   /** The absolute checkout git runs against with `-C`; set when the reviewer starts in its run dir rather than in the checkout. */
   sourceCheckout?: string;
+  /** The attestation rows this PR adds; read from a file its author wrote, so only grammar-valid ones reach the prompt. */
+  attestClaims?: readonly AttestClaim[];
 }
 
 /** One recorded owner answer: the question it settles and the choice the owner made. */
@@ -161,7 +168,7 @@ function convergenceLines(convergence: boolean | undefined): string[] {
   return [
     "",
     "This is a convergence review. This PR's FIX_FIRST rounds did not converge, and Shepherd wakes no further fixer for it. Judge whether this head can merge as it is.",
-    `Whatever your verdict, before the verdict lines add a section that starts with a line \`${CONVERGENCE_HEADING}\`, with one line per finding still open, from the earlier rounds or your own: \`- Important: <item>\`, \`- Nit: <item>\` or \`- Pre-existing: <item>\`.`,
+    `Whatever your verdict, before the verdict lines add a section that starts with a line \`${CONVERGENCE_HEADING}\`, with one line per finding still open, from the earlier rounds or your own: \`- Important: <item>\`, \`- Nit: <item>\` or \`- Pre-existing: <item>\`. This section lists the Nit and Pre-existing items the rule above leaves out of the rest of your review.`,
     "Important is a defect this PR adds or leaves unfixed that would make merging it wrong. Nit is style, polish, or a re-roll of a point an earlier round already answered. Pre-existing was on the base before this PR.",
     `In the same section, add a line \`${DEFECT_CLASS_HEADING} <class>\` naming the bug class the rounds kept finding.`,
     "Give MERGE when no Important finding remains, whatever Nits or Pre-existing items are left. Give FIX_FIRST only for an Important finding; it sends the task to its planner to redesign or split.",
@@ -171,7 +178,8 @@ function convergenceLines(convergence: boolean | undefined): string[] {
 /** Lets a reviewer defer a nit to a task instead of a FIX_FIRST round; the template's placeholders never parse as an item. */
 export const FOLLOW_UPS_RULE =
   `Optionally, for work that should not hold this PR, add before the verdict lines a section that starts with a line \`${FOLLOW_UPS_HEADING}\`, then one line per proposed task, at most ${MAX_FOLLOW_UPS}: ` +
-  "`- <title> | <done_when> | <low, medium or high>`. Follow-ups never block MERGE and are filed as tasks for later; anything blocking goes in your review as FIX_FIRST, never here. Write no section when you have none.";
+  "`- <title> | <done_when> | <low, medium or high>`. Follow-ups never block MERGE and are filed as tasks for later; anything blocking goes in your review as FIX_FIRST, never here. " +
+  "Never propose a low-severity cosmetic follow-up. Write no section when you have none.";
 
 /** A run handed earlier findings is a re-review even when its count lags them. */
 const fixFirstCount = (input: ReviewerBriefInput): number => Math.max(input.fixFirsts ?? 0, input.earlierFindings?.length ?? 0);
@@ -218,6 +226,17 @@ function checkoutLines(runDir: string, { repo, pr, head, sourceCheckout }: Revie
 
 const HANDS_OFF = "Do not push, merge, comment or edit anything.";
 
+/** Labels are read from the final message only, so a reviewer that cleans up after its verdict and repeats a bare block loses its Attests line. */
+const FINAL_MESSAGE_IS_REVIEW = `Your final message is your whole review and verdict, including any \`${ATTESTS_HEADING}\`, \`${FOLLOW_UPS_HEADING}\` and \`${CHECK_CANDIDATES_HEADING}\` lines; send no message after it.`;
+
+const ATTESTS_IN_FINAL_ONLY = `An \`${ATTESTS_HEADING}\` line counts only in your final message.`;
+
+/** The final-message rule rides with the attest rule, so a brief with no valid claim gains no line. */
+function attestLines(claims: readonly AttestClaim[]): string[] {
+  const rule = attestRule(claims);
+  return rule.length === 0 ? [] : [...rule, ATTESTS_IN_FINAL_ONLY];
+}
+
 const probeLine = (runDir: string, where: string): string =>
   `Run a probe that may use git, network or destructive commands only in a scratch repo under \`"${runDir}/probe"\` whose origin is a local bare repo under \`"${runDir}"\` (git init --bare); ${where}never against a real remote, and never piped to a shell outside \`"${runDir}"\`.`;
 
@@ -227,7 +246,7 @@ function handsOffLines(runDir: string, sourceCheckout: string | undefined, scope
   return [
     HANDS_OFF,
     probeLine(runDir, "never in your starting directory, which is a real checkout, "),
-    `After you write your verdict, remove your checkouts, head and base together, with the literal path \`${runDir}\` in double quotes, not \`$dir\`, which a later Bash call may not have set: \`rm -rf "${runDir}"\`. Remove exactly that directory.`,
+    `When your review is done and before you write your final message, remove your checkouts, head and base together, with the literal path \`${runDir}\` in double quotes, not \`$dir\`, which a later Bash call may not have set: \`rm -rf "${runDir}"\`. Remove exactly that directory. ${FINAL_MESSAGE_IS_REVIEW}`,
   ];
 }
 
@@ -238,7 +257,7 @@ function runDirHandsOffLines(runDir: string, sourceCheckout: string, scoped: boo
     HANDS_OFF,
     `Your starting directory is \`"${runDir}"\`. \`"${sourceCheckout}"\` is a real checkout: run only the \`git -C\` ${allowed} above against it, never a probe, a push or a pipe to a shell.`,
     probeLine(runDir, ""),
-    `After you write your verdict, remove your checkouts with literal paths in double quotes, not \`$dir\`, which a later Bash call may not have set: \`rm -rf "${runDir}/head" "${runDir}/base" "${runDir}/probe"\`. Leave \`"${runDir}"\` itself: it is your starting directory, and Shepherd removes it after your verdict.`,
+    `When your review is done and before you write your final message, remove your checkouts with literal paths in double quotes, not \`$dir\`, which a later Bash call may not have set: \`rm -rf "${runDir}/head" "${runDir}/base" "${runDir}/probe"\`. Leave \`"${runDir}"\` itself: it is your starting directory, and Shepherd removes it after your verdict. ${FINAL_MESSAGE_IS_REVIEW}`,
   ];
 }
 
@@ -248,10 +267,13 @@ function verdictRuleLines(input: ReviewerBriefInput, scope: ReviewScope | undefi
     ...ownerPickLines(input.ownerPicks ?? []),
     "MERGE means you would merge this head as it is. Anything blocking means FIX_FIRST.",
     CI_POLICY_RULE,
+    ...attestLines(input.attestClaims ?? []),
     `For FIX_FIRST, list every blocking item, then add a section that starts with a line \`${DEFECT_CLASS_HEADING}\` naming the defect class the items share and the boundary where one fix covers it.`,
     ...recurringLines(fixFirstCount(input), input.earlierFindings ?? [], scope),
+    NIT_POLICY_RULE,
     ...convergenceLines(input.convergence),
     FOLLOW_UPS_RULE,
+    ...checkCandidatesLines(),
   ];
 }
 
@@ -309,7 +331,9 @@ export const REFUSAL_SENTENCES: Record<MalformedRefusal, string> = {
   bad_head: "its Head line was not 40 lowercase hex characters",
   wrong_target: "its block named another repo, PR or head",
   ci_policy_malformed: "its CI-policy line held more than the exact form",
+  ci_policy_prose: "a prose line used the CI-policy label, or the exact line was not right after Head",
   probes_missing: "it had no Probes line above the Verdict line",
+  authority_missing: "it had no exact `Authority:` line, or another line started with the word Authority",
   scope_untagged: `a blocking item cites only lines outside the fix's ranges and lacks \`${IMPORTANT_TAG}\` and a \`${CLASS_TAG}\` line`,
   repeated_finding: "a blocking item restates an earlier finding",
 };
@@ -329,6 +353,12 @@ const lastLine = (refusal: MalformedRefusal): string =>
 const probesReminder = (refusal: MalformedRefusal): string[] =>
   refusal === "probes_missing" ? [`Above the verdict lines add \`${PROBES_HEADING} <input> -> <what the code did>; ...\` for each probe you ran.`] : [];
 
+/** Prose led by Authority reads malformed by design; the reword rule rides here, costing room only when a line is quoted. */
+const AUTHORITY_QUOTES_HEADING = "Reword each line below so it does not start with Authority:";
+
+const authorityReminder = (refusal: MalformedRefusal): string[] =>
+  refusal === "authority_missing" ? [`Above the verdict lines keep one \`${AUTHORITY_HEADING}\` line: unchanged, tightened or widened.`] : [];
+
 interface CorrectionPromptInput {
   repo: RepoSlug;
   pr: number;
@@ -343,7 +373,8 @@ interface CorrectionPromptInput {
 /** Built only from code-chosen strings, since it travels in argv; the verdict line is a placeholder, so it never parses as a verdict. */
 export function correctionPrompt(input: CorrectionPromptInput): string {
   const base = correctionLines(input);
-  const quoted = input.quotes ? quoteLines(input.quotes, MAX_CORRECTION_PROMPT_CHARS - base.join("\n").length - 1) : [];
+  const room = MAX_CORRECTION_PROMPT_CHARS - base.join("\n").length - 1;
+  const quoted = input.quotes ? quoteLines(input.quotes, room, ...(input.refusal === "authority_missing" ? [AUTHORITY_QUOTES_HEADING] : [])) : [];
   if (quoted.length === 0) return base.join("\n");
   return [base[0]!, ...quoted, ...base.slice(1)].join("\n");
 }
@@ -354,6 +385,7 @@ function correctionLines(input: CorrectionPromptInput): string[] {
     refusalLine(input.refusal),
     CI_POLICY_REMINDER,
     ...probesReminder(input.refusal),
+    ...authorityReminder(input.refusal),
     "Do not review again from scratch. Send one message that holds your whole review again, every blocking item included if your verdict is FIX_FIRST, and end it with exactly these three lines, the verdict filled in and " +
       (input.ownerBrief ? "followed only by the CI-policy line and the owner block described below:" : "nothing after them but the CI-policy line:"),
     "",

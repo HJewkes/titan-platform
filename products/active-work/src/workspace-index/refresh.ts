@@ -3,12 +3,14 @@ import { z } from 'zod';
 import type { WorkspaceGraph } from '../session-index/graph.js';
 import { getActiveRoot } from '../utils/paths.js';
 import { parseFrontmatter } from '../utils/gray-matter-io.js';
+import { flipWorkspaceSpans, pendingBackfillSources } from './backfill.js';
 import { rebuildEdges, type EdgeCounts, type NoteFacts } from './edges.js';
+import { collectMentionTexts } from './mention-texts.js';
 import { readRecord, type WorkspaceRecord } from './read.js';
 import { scanWorkspace, type WorkspaceClass, type WorkspaceFile } from './scan.js';
 import { clearDocumentFrequency } from '../search/document-frequency.js';
 import { toAbsolute } from './refs.js';
-import { WorkspaceWriter } from './write.js';
+import { spanSourceId, WorkspaceWriter } from './write.js';
 
 /**
  * One pass over the whole active root: every initiative, not one.
@@ -27,11 +29,14 @@ export interface WorkspaceRefreshSummary {
   malformed: { path: string; reason: string }[];
   rows: Record<WorkspaceClass, number>;
   edges: EdgeCounts;
+  /** Source bodies over 256 KB, left out of the mentions pass. */
+  oversizedSources: number;
   /**
-   * Fraction of FTS rows with no span behind them, across both halves of the
-   * database.
+   * Fraction of `search_fts` rows with no span behind them. `workspace_fts`
+   * deletes its rows with its spans, so this measures the transcript table,
+   * which also keeps the dead rows of the workspace spans the cutover removed.
    *
-   * It is not zero after a deletion and it cannot be. The kit's FTS5 table is
+   * It is not zero after a deletion and it cannot be. That FTS5 table is
    * `content=''` without `contentless_delete`, so SQLite refuses a plain
    * DELETE and the only supported removal needs the row's original text — which
    * is exactly what a contentless index does not keep. Purging a span therefore
@@ -43,12 +48,16 @@ export interface WorkspaceRefreshSummary {
    * clearing the index and re-streaming every surviving span.
    */
   orphanRatio: number;
+  /** Legacy spans this pass retired by flipping readers to `workspace_span`; 0 on every other pass. */
+  legacySpansRetired: number;
 }
 
-export interface WorkspaceRefreshOptions {
+interface WorkspaceRefreshOptions {
   activeRoot?: string;
   /** Re-read every file, ignoring the watermarks. Callers reset the tables first. */
   full?: boolean;
+  /** Reads one note file for the edge pass; injected so a test can count body reads. */
+  readNote?: (absolutePath: string) => Promise<string>;
 }
 
 /**
@@ -62,7 +71,11 @@ export interface WorkspaceRefreshOptions {
  * so a reset followed by a size check alone would report every file unchanged.
  */
 function isUnchanged(
-  row: { lastOffset: number; fileSize: number | null; fileMtime: string | null },
+  row: {
+    lastOffset: number;
+    fileSize: number | null;
+    fileMtime: string | null;
+  },
   file: WorkspaceFile,
 ): boolean {
   return row.lastOffset > 0 && row.fileSize === file.size && row.fileMtime === file.mtime;
@@ -171,41 +184,140 @@ function removeVanished(
  * because filing one new task makes an existing note's `TP-40` resolve. 556
  * small files is the price of a full rebuild and an incremental sequence
  * producing the same edges.
+ *
+ * Only the edges are recomputed over the whole corpus; the bodies are not. A
+ * body is cached per graph by path with the same `mtime` and `size` pair that
+ * gates indexing, so a pass reads just the notes that changed or are new, and
+ * the cache is rebuilt from the surviving rows so removed notes drop out.
  */
-async function collectNoteFacts(activeRoot: string, graph: WorkspaceGraph): Promise<NoteFacts[]> {
+const bodyCaches = new WeakMap<WorkspaceGraph, Map<string, CachedBody>>();
+
+interface CachedBody {
+  mtime: string;
+  size: number;
+  body: string;
+}
+
+interface NoteBodySource {
+  readNote: (absolutePath: string) => Promise<string>;
+  files: ReadonlyMap<string, WorkspaceFile>;
+  full: boolean;
+}
+
+async function cachedBody(
+  activeRoot: string,
+  relativePath: string,
+  previous: ReadonlyMap<string, CachedBody>,
+  next: Map<string, CachedBody>,
+  source: NoteBodySource,
+): Promise<string> {
+  const file = source.files.get(relativePath);
+  const hit = previous.get(relativePath);
+  if (!source.full && file && hit && hit.mtime === file.mtime && hit.size === file.size) {
+    next.set(relativePath, hit);
+    return hit.body;
+  }
+  const body = await readNoteBody(toAbsolute(activeRoot, relativePath), source.readNote);
+  if (file && body !== null) next.set(relativePath, { mtime: file.mtime, size: file.size, body });
+  return body ?? '';
+}
+
+async function collectNoteFacts(
+  activeRoot: string,
+  graph: WorkspaceGraph,
+  source: NoteBodySource,
+): Promise<NoteFacts[]> {
+  const previous = bodyCaches.get(graph) ?? new Map<string, CachedBody>();
+  const next = new Map<string, CachedBody>();
   const rows = graph.db
-    .prepare('SELECT path, note_ref, initiative, tags FROM note ORDER BY path')
-    .all() as { path: string; note_ref: string; initiative: string; tags: string | null }[];
+    .prepare<
+      [],
+      {
+        path: string;
+        note_ref: string;
+        initiative: string;
+        tags: string | null;
+      }
+    >('SELECT path, note_ref, initiative, tags FROM note ORDER BY path')
+    .all();
   const facts = await Promise.all(
     rows.map(async (row) => ({
       ref: row.note_ref,
       initiative: row.initiative,
-      tags: (JSON.parse(row.tags ?? '[]') as string[]) ?? [],
-      body: await readBody(toAbsolute(activeRoot, row.path)),
+      tags: parseTags(row.tags),
+      body: await cachedBody(activeRoot, row.path, previous, next, source),
     })),
   );
+  bodyCaches.set(graph, next);
   return facts;
 }
 
-/** The body, not the file: frontmatter is metadata, and `mentions` is defined over prose. */
-async function readBody(absolutePath: string): Promise<string> {
+const TagsSchema = z.array(z.string());
+
+/** A note whose stored tags do not parse is indexed as untagged; its edges still come from the body. */
+function parseTags(stored: string | null): string[] {
+  if (stored === null) return [];
   try {
-    return parseFrontmatter(await fs.readFile(absolutePath, 'utf8')).content;
+    const tags = TagsSchema.safeParse(JSON.parse(stored));
+    return tags.success ? tags.data : [];
   } catch {
-    return '';
+    return [];
+  }
+}
+
+/** The body, not the file: frontmatter is metadata, and `mentions` is defined over prose. A failed read is null so it is never cached. */
+async function readNoteBody(
+  absolutePath: string,
+  readNote: (absolutePath: string) => Promise<string>,
+): Promise<string | null> {
+  try {
+    return parseFrontmatter(await readNote(absolutePath)).content;
+  } catch {
+    return null;
   }
 }
 
 function countRows(graph: WorkspaceGraph): Record<WorkspaceClass, number> {
   const count = (table: string): number =>
-    (graph.db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n;
+    graph.db.prepare<[], { n: number }>(`SELECT COUNT(*) AS n FROM "${table}"`).get()?.n ?? 0;
   return {
     initiative: count('initiative'),
     note: count('note'),
     task: count('workspace_task'),
     session: count('session_record'),
     source: count('source'),
+    plan: count('plan_record'),
   };
+}
+
+interface Changed {
+  file: WorkspaceFile;
+  watermarkId: number;
+}
+
+/**
+ * Which files this pass reads. A file still waiting for the backfill counts as
+ * changed whatever its watermark says, so an interrupted backfill picks up
+ * after the last committed batch: a file already moved is skipped like any
+ * other unchanged file.
+ */
+function classifyFiles(
+  graph: WorkspaceGraph,
+  files: WorkspaceFile[],
+  full: boolean,
+): { changed: Changed[]; unchanged: number } {
+  const pending = pendingBackfillSources(graph.db);
+  const changed: Changed[] = [];
+  let unchanged = 0;
+  graph.db.transaction(() => {
+    for (const file of files) {
+      const row = graph.workspaceFiles.ensure(file.path);
+      const current = isUnchanged(row, file) && !pending.has(spanSourceId(row.sourceId));
+      if (!full && current) unchanged++;
+      else changed.push({ file, watermarkId: row.sourceId });
+    }
+  })();
+  return { changed, unchanged };
 }
 
 /** Bring the workspace half of the graph up to date with the active root. */
@@ -218,16 +330,7 @@ export async function refreshWorkspace(
   const files = await scanWorkspace(activeRoot);
   const malformed: { path: string; reason: string }[] = [];
   let indexed = 0;
-  let unchanged = 0;
-
-  const changed: { file: WorkspaceFile; watermarkId: number }[] = [];
-  graph.db.transaction(() => {
-    for (const file of files) {
-      const row = graph.workspaceFiles.ensure(file.path);
-      if (!options.full && isUnchanged(row, file)) unchanged++;
-      else changed.push({ file, watermarkId: row.sourceId });
-    }
-  })();
+  const { changed, unchanged } = classifyFiles(graph, files, options.full ?? false);
 
   for (let start = 0; start < changed.length; start += BATCH) {
     const batch = await Promise.all(
@@ -236,13 +339,26 @@ export async function refreshWorkspace(
     applyBatch(graph, writer, batch);
     indexed += batch.filter((a) => a.record !== null).length;
     for (const failed of batch.filter((a) => a.record === null)) {
-      malformed.push({ path: failed.file.path, reason: failed.reason ?? 'unreadable' });
+      malformed.push({
+        path: failed.file.path,
+        reason: failed.reason ?? 'unreadable',
+      });
     }
   }
 
   const removed = removeVanished(graph, writer, new Set(files.map((f) => f.path)));
+  // Reached only when no batch threw, so every file is in the new table by now.
+  const legacySpansRetired = flipWorkspaceSpans(graph);
+  writer.spansChanged += legacySpansRetired;
   if (writer.spansChanged > 0) clearDocumentFrequency(graph.db.name);
-  const edges = rebuildEdges(graph, await collectNoteFacts(activeRoot, graph));
+  const readNote = options.readNote ?? ((p: string) => fs.readFile(p, 'utf8'));
+  const source = {
+    readNote,
+    files: new Map(files.map((f) => [f.path, f])),
+    full: options.full ?? false,
+  };
+  const { texts, oversizedSources } = await collectMentionTexts(activeRoot, graph);
+  const edges = rebuildEdges(graph, await collectNoteFacts(activeRoot, graph, source), texts);
   return {
     files: files.length,
     indexed,
@@ -251,6 +367,8 @@ export async function refreshWorkspace(
     malformed,
     rows: countRows(graph),
     edges,
+    oversizedSources,
     orphanRatio: graph.spans.orphanRatio(),
+    legacySpansRetired,
   };
 }

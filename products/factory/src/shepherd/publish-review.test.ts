@@ -1,5 +1,4 @@
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub, type GitHubPort } from "@titan-design/github";
-import type { SourceTextLocator } from "@titan-design/session-read";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { REPO, gateId, gateOpened } from "../test-support/land.js";
@@ -9,9 +8,13 @@ import type { ShepherdPhases } from "./phases.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
 import { REVIEW_CHECK_NAME } from "./publish-review.js";
+import { attestationsFileOf } from "./attest-read.js";
 import type { AwaitVerdictInput, ReviewerAgent, ReviewerDispatch, ReviewerReader } from "@titan-design/review-panel";
 import { reviewPhase } from "./review.js";
 import { shepherdStoreRef } from "./store.js";
+import { readPath } from "../narrow.js";
+import { fakeLocator } from "../test-support/fakes.js";
+import { z } from "zod";
 
 const A = fakeSha("publish-review-a");
 const B = fakeSha("publish-review-b");
@@ -23,7 +26,7 @@ const hosts: FactoryHost[] = [];
 afterEach(() => hosts.splice(0).forEach((host) => host.close()));
 
 const locatorIn = (nativeId: string) =>
-  ({ source: { conversation: { nativeId } }, selector: { kind: "subrecord-text", path: ["message", "content", 0, "text"] } }) as unknown as SourceTextLocator;
+  fakeLocator({ source: { conversation: { nativeId } }, selector: { kind: "subrecord-text", path: ["message", "content", 0, "text"] } });
 
 /** Every spawned reviewer is live at once with a started session. */
 function liveDispatch(): ReviewerDispatch {
@@ -81,7 +84,7 @@ const posted = (fake: FakeGitHub) => fake.createdCheckRuns.map(({ request }) => 
 
 function publishResults(host: FactoryHost, runId: string): Record<string, unknown>[] {
   const results = Object.values(host.runtime.status(runId)!.stepResults).filter((result) => result.stepId.startsWith("sh-publish-review:"));
-  return results.map((result) => (result.data as { result: Record<string, unknown> }).result);
+  return results.map((result) => z.record(z.string(), z.unknown()).parse(readPath(result.data, "result")));
 }
 
 describe("sh-publish-review", () => {
@@ -90,7 +93,7 @@ describe("sh-publish-review", () => {
     let moved = false;
     const moveOnce = (head: string) => void (head === A && !moved && ((moved = true), fake.pushHead(1, B)));
 
-    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE", moveOnce), reviewCheck: githubPort(fake.wire) });
+    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE", moveOnce), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
 
     expect(posted(fake).slice(0, 2)).toEqual([
       { name: REVIEW_CHECK_NAME, headSha: A, conclusion: "success" },
@@ -103,15 +106,29 @@ describe("sh-publish-review", () => {
     const fake = fakeGitHub();
     fake.addPr = ((orig) => (fields) => orig({ ...fields, autoMerge: true }))(fake.addPr);
 
-    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire) });
+    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
 
     expect(posted(fake)[0]).toEqual({ name: REVIEW_CHECK_NAME, headSha: A, conclusion: "action_required" });
+  });
+
+  it("posts the MERGE again as action_required once its evidence finds an attestation unmet", async () => {
+    const fake = fakeGitHub();
+    const row = { step: "ci-wait", closure: fakeSha("publish-review-closure"), pr: 1 };
+    fake.files.set(`${A}:${attestationsFileOf(1)}`, { content: JSON.stringify([row]), blobSha: "attest-a" });
+
+    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
+
+    expect(posted(fake).slice(0, 2)).toEqual([
+      { name: REVIEW_CHECK_NAME, headSha: A, conclusion: "success" },
+      { name: REVIEW_CHECK_NAME, headSha: A, conclusion: "action_required" },
+    ]);
+    expect(fake.createdCheckRuns[1]!.request.title).toBe(`Attestation unmet at ${A.slice(0, 12)}: ci-wait`);
   });
 
   it("posts a FIX_FIRST as failure at the reviewed head", async () => {
     const fake = fakeGitHub();
 
-    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "FIX_FIRST"), reviewCheck: githubPort(fake.wire), gate: "sh-sent-back" });
+    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "FIX_FIRST"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }), gate: "sh-sent-back" });
 
     expect(posted(fake)).toEqual([{ name: REVIEW_CHECK_NAME, headSha: A, conclusion: "failure" }]);
   });
@@ -122,7 +139,7 @@ describe("sh-publish-review", () => {
     const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE") });
 
     expect(fake.createdCheckRuns).toEqual([]);
-    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: false, reason: "no shepherd.reviewCheck App is configured" }]);
+    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: false, reason: "no shepherd.reviewCheck App is configured", review: { reviewError: "no shepherd.reviewCheck App is configured" } }]);
   });
 
   it("records a failed post without failing the run, and carries checkRunUrl only when published", async () => {
@@ -132,15 +149,46 @@ describe("sh-publish-review", () => {
 
     const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: failing });
 
-    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: false, reason: "the check run post failed: HTTP 401" }]);
+    const [approval] = fake.reviews.get(1) ?? [];
+    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: false, reason: "the check run post failed: HTTP 401", review: { approved: approval!.id } }]);
   });
 
   it("carries the check run URL in the step output when published", async () => {
     const fake = fakeGitHub();
 
-    const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire) });
+    const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
 
     const [id] = fake.createdCheckRuns.map((run) => run.id);
-    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: true, checkRunId: id, checkRunUrl: `https://github.com/${REPO}/runs/${id}` }]);
+    const [approval] = fake.reviews.get(1) ?? [];
+    expect(publishResults(host, runId)).toEqual([{ headSha: A, conclusion: "success", published: true, checkRunId: id, checkRunUrl: `https://github.com/${REPO}/runs/${id}`, review: { approved: approval!.id } }]);
+  });
+
+  it("a MERGE at the head approves the PR at that head under the App, beside the success check", async () => {
+    const fake = fakeGitHub();
+
+    await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
+
+    expect(fake.reviews.get(1)?.map(({ state, commitId, login }) => ({ state, commitId, login }))).toEqual([{ state: "APPROVED", commitId: A, login: fake.appLogin }]);
+  });
+
+  it("a FIX_FIRST posts no approval and records no review in the step result", async () => {
+    const fake = fakeGitHub();
+
+    const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "FIX_FIRST"), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }), gate: "sh-sent-back" });
+
+    expect(fake.reviews.get(1) ?? []).toEqual([]);
+    expect(publishResults(host, runId).map((result) => "review" in result)).toEqual([false]);
+  });
+
+  it("a head moved after the MERGE dismisses the approval at the reviewed head when the new head publishes action_required", async () => {
+    const fake = fakeGitHub();
+    let moved = false;
+    const moveOnce = (head: string) => void (head === A && !moved && ((moved = true), fake.pushHead(1, B)));
+
+    const { host, runId } = await gatedRun({ fake, reader: (clock) => verdictReader(clock, () => "MERGE", moveOnce), reviewCheck: githubPort(fake.wire, { login: fake.appLogin }) });
+
+    const [approval] = fake.reviews.get(1) ?? [];
+    expect(approval).toMatchObject({ commitId: A, state: "DISMISSED" });
+    expect(publishResults(host, runId).slice(0, 2).map((result) => result.review)).toEqual([{ approved: approval!.id }, { dismissed: [approval!.id] }]);
   });
 });

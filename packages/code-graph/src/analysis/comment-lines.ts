@@ -13,8 +13,24 @@ export interface CommentLineStats {
   commentRatio: number;
 }
 
-/** `fn` is the function node, `body` its body, `lines` the file's content split on newlines. */
-export function commentLineStats(fn: Node, body: Node, lines: readonly string[]): CommentLineStats {
+/**
+ * Body lines a function needs before its comment ratio is scored (TP-350). On a shorter
+ * body a single provenance note (a cited source, a reference command) outweighs the code
+ * and reads as narration, so the ratio is 0 there. Five rows still let a three-line
+ * citation over a test that wraps one call across rows score 0.6.
+ */
+export const COMMENT_RATIO_MIN_BODY_LINES = 6;
+
+/**
+ * `fn` is the function node, `body` its body, `lines` the file's content split on newlines.
+ * `minBodyLines` is the body-line floor under which `commentRatio` is 0.
+ */
+export function commentLineStats(
+  fn: Node,
+  body: Node,
+  lines: readonly string[],
+  minBodyLines: number = COMMENT_RATIO_MIN_BODY_LINES,
+): CommentLineStats {
   const docstring = pythonDocstring(body);
   const comments = functionComments(fn, body);
   const commentLines = rowsOf(comments).size;
@@ -23,14 +39,14 @@ export function commentLineStats(fn: Node, body: Node, lines: readonly string[])
     commentLines,
     docstringLines: docstring ? rowSpan(docstring) : jsDocLines(fn),
     bodyLines,
-    commentRatio: commentLines / Math.max(bodyLines, 1),
+    commentRatio: bodyLines < minBodyLines ? 0 : commentLines / Math.max(bodyLines, 1),
   };
 }
 
 /** The leading string statement of a Python block, which Python binds to `__doc__`. */
 export function pythonDocstring(body: Node): Node | null {
   if (body.type !== "block") return null;
-  const first = body.namedChildren.find((c) => c !== null && c.type !== "comment");
+  const first = body.namedChildren.find((c) => c.type !== "comment");
   if (first?.type !== "expression_statement" || first.namedChildCount !== 1) return null;
   return first.namedChildren[0]?.type === "string" ? first : null;
 }
@@ -39,7 +55,7 @@ export function pythonDocstring(body: Node): Node | null {
 export function bodyStatements(body: Node, docstring: Node | null = pythonDocstring(body)): Node[] {
   if (body.type !== "block" && body.type !== "statement_block") return [body];
   return body.namedChildren.filter(
-    (c): c is Node => c !== null && c.type !== "comment" && c.id !== docstring?.id,
+    (c) => c.type !== "comment" && c.id !== docstring?.id,
   );
 }
 
@@ -54,7 +70,7 @@ export function descendantsOfType(root: Node, type: string): Node[] {
   const out: Node[] = [];
   const visit = (node: Node): void => {
     if (node.type === type) out.push(node);
-    for (const child of node.namedChildren) if (child) visit(child);
+    for (const child of node.namedChildren) visit(child);
   };
   visit(root);
   return out;

@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/test-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Typed test doubles: partialFake builds a T from only the fields a test uses, without a cast",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./git": {
+      "types": "./dist/git.d.ts",
+      "import": "./dist/git.js"
     }
   },
   "files": [
@@ -29,6 +33,17 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependencies": {
+    "vitest": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vitest": "^4.1.11"
   },
   "scripts": {
     "build": "tsup",

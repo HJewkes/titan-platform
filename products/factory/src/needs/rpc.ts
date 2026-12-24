@@ -1,12 +1,11 @@
-import { ITEM_KINDS, LENSES, type OwnerItem, type QueueSource } from "@titan-design/owner-queue";
+import { ITEM_KINDS, LENSES, type OwnerItem } from "@titan-design/owner-queue";
 import { defineCommand } from "@titan-design/registry";
 import { z } from "zod";
-import type { FactoryContext } from "../registry.js";
+import type { FactoryContext, NeedsSources } from "../context.js";
+import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
+import { inventoryAllowList, type AgentAllowList } from "./agent-allow-list.js";
 import { ownerQueueSources } from "./command.js";
 import { collectNeeds } from "./merged.js";
-
-/** The owner-queue adapters a needs read merges; `personal` asks the active-work source for charter-personal initiatives too. */
-export type NeedsSources = (options: { personal: boolean }) => readonly QueueSource[] | Promise<readonly QueueSource[]>;
 
 const needsFilterSchema = z.object({
   kind: z.enum(ITEM_KINDS).optional(),
@@ -17,10 +16,18 @@ const needsFilterSchema = z.object({
 
 type NeedsFilter = z.infer<typeof needsFilterSchema>;
 
+const needsListSchema = needsFilterSchema.extend({
+  fyi: z.enum(["include", "count"]).optional().describe("count leaves open `lens: fyi` items out and returns only how many there were; include, the default, lists them"),
+});
+
+type NeedsListArgs = z.infer<typeof needsListSchema>;
+
 interface NeedsListResult {
   items: OwnerItem[];
   /** One line per source that could not be read, so an outage is never an empty queue. */
   gaps: string[];
+  /** Set only under `fyi: "count"`: the fyi items left out, which outnumber the asks by far and which the console only counts. */
+  fyiCount?: number;
 }
 
 interface NeedsCountResult {
@@ -31,6 +38,7 @@ interface NeedsCountResult {
 }
 
 const liveSources = (ctx: FactoryContext): NeedsSources => ({ personal }) => ownerQueueSources(process.env, ctx.host.gates, { includePersonal: personal });
+const liveAllowed = (): AgentAllowList => inventoryAllowList(activeWorkOrigin(process.env));
 
 function matches(item: OwnerItem, filter: NeedsFilter): boolean {
   return (filter.kind === undefined || item.kind === filter.kind)
@@ -40,7 +48,8 @@ function matches(item: OwnerItem, filter: NeedsFilter): boolean {
 
 async function readNeeds(filter: NeedsFilter, ctx: FactoryContext): Promise<NeedsListResult> {
   const personal = filter.personal === true;
-  const list = await collectNeeds(await (ctx.needsSources ?? liveSources(ctx))({ personal }), { personal });
+  const sources = await (ctx.needsSources ?? liveSources(ctx))({ personal });
+  const list = await collectNeeds(sources, { caller: ctx.caller, personal, allowed: ctx.needsAllowed ?? liveAllowed() });
   return { items: list.items.filter((item) => matches(item, filter)), gaps: list.gaps };
 }
 
@@ -50,12 +59,22 @@ function countBy(items: readonly OwnerItem[], field: "kind" | "lens"): Record<st
   return counts;
 }
 
-const list = defineCommand<NeedsFilter, NeedsListResult, FactoryContext>({
+/** Matches what the console counts: an answered fyi item still travels, since consolidate reads answers. */
+const isOpenFyi = (item: OwnerItem): boolean => item.lens === "fyi" && item.status === "open";
+
+async function listNeeds({ fyi, ...filter }: NeedsListArgs, ctx: FactoryContext): Promise<NeedsListResult> {
+  const read = await readNeeds(filter, ctx);
+  if (fyi !== "count") return read;
+  const sent = read.items.filter((item) => !isOpenFyi(item));
+  return { items: sent, gaps: read.gaps, fyiCount: read.items.length - sent.length };
+}
+
+const list = defineCommand<NeedsListArgs, NeedsListResult, FactoryContext>({
   name: "needs.list",
-  description: "Everything waiting on the owner as merged OwnerItem[], the set `titan-factory needs --json` prints, filtered by kind, lens or initiative; personal initiatives only when asked",
-  args: needsFilterSchema,
+  description: "Everything waiting on the owner as merged OwnerItem[], the set `titan-factory needs --json` prints, filtered by kind, lens or initiative; personal initiatives only when asked; `fyi: count` leaves fyi items out and counts them",
+  args: needsListSchema,
   result: z.custom<NeedsListResult>(),
-  run: readNeeds,
+  run: listNeeds,
 });
 
 const count = defineCommand<NeedsFilter, NeedsCountResult, FactoryContext>({

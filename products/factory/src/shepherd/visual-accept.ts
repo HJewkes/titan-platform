@@ -1,11 +1,10 @@
 import type { StepRoute } from "@titan-design/workflow";
 import { z } from "zod";
-import { configPath, loadConfig } from "../config.js";
 import { stepIdMatches, type StepDeclaration } from "../definition.js";
 import { visualAcceptDecision } from "../gate-brief.js";
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
 import { unhandledSendBack } from "./gate-route.js";
-import type { GateRun } from "./gates.js";
+import type { GateRun } from "./run-state.js";
 import { OWNER_SEND_BACK_KIND, ownerSendBackOf, type OwnerSendBackPayload } from "./owner-send-back.js";
 import type { VisualSetCarry } from "./phases.js";
 import { askAtHead } from "./stale-gates.js";
@@ -13,7 +12,7 @@ import { askAtHead } from "./stale-gates.js";
 const OFFER_STEP = "sh-visual-accept-offer";
 export const VISUAL_ACCEPT_GATE = "sh-visual-accept";
 export const VISUAL_ACCEPT_STEPS: readonly StepDeclaration[] = [
-  { id: OFFER_STEP, kind: "dispatch", orphanSafe: true },
+  { id: OFFER_STEP, kind: "dispatch" },
   { id: VISUAL_ACCEPT_GATE, kind: "assisted" },
 ];
 
@@ -48,15 +47,6 @@ type BeforeAsk = (stepId: string, prompt: string) => Promise<void>;
 
 /** `wake` goes to the fixer through the review wake; `left` ends the ci-failed route with that outcome. */
 type VisualAccept = { kind: "not-offered" } | { kind: "wake"; payload: OwnerSendBackPayload } | { kind: "left"; outcome: LandOutcome | undefined };
-
-/** `shepherd.visualSetCarry` as the config file reads now; a config that does not parse offers nothing. */
-export function configuredVisualSetCarry(env: NodeJS.ProcessEnv = process.env): VisualSetCarry {
-  try {
-    return loadConfig(configPath(env)).shepherd?.visualSetCarry ?? "off";
-  } catch {
-    return "off";
-  }
-}
 
 /**
  * The flag is read only where the run is live and recorded with the seat's check, so a replay rebuilds the gate it

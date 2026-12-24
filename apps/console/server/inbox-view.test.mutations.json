@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a factory-config-set deposit gets a console tap before its effect lands",
+      "file": "apps/console/server/inbox-view.ts",
+      "find": "new Set([\"merge-at-head\", \"retire-agent\", \"close-pr\", \"deploy-pause-clear\", \"plan-bet-select\", \"plan-outcome-edit\", \"plan-freeze-set\"]);",
+      "replace": "new Set([\"merge-at-head\", \"retire-agent\", \"close-pr\", \"deploy-pause-clear\", \"plan-bet-select\", \"plan-outcome-edit\", \"plan-freeze-set\", \"factory-config-set\"]);",
+      "kills": [
+        "a deposit's typed op stays on the terminal for a kind with no console tap yet"
+      ]
+    },
+    {
+      "name": "an inbox item never carries its live row's gate strip",
+      "file": "apps/console/server/inbox-view.ts",
+      "find": "...(gates !== undefined && { gates })",
+      "replace": "",
+      "kills": [
+        "inbox.list on a fixture factory joins each gate on a live PR to its gate strip at that head",
+        "inbox.list on a fixture factory shows a gate's unreadable sources as unknown unmet rows without failing the list"
+      ]
+    },
+    {
+      "name": "the inbox reads its flow without Shepherd's live heads",
+      "file": "apps/console/server/inbox-view.ts",
+      "find": "readFlow(sources, liveRead.then((read) => liveHeads(read.value))),",
+      "replace": "readFlow(sources),",
+      "kills": [
+        "inbox.list on a fixture factory drops a deposit pinned to an old head of a PR Shepherd watches at a newer one"
+      ]
+    },
+    {
+      "name": "a gate on a replay-diverged row is held to the terminal again",
+      "file": "apps/console/server/inbox-view.ts",
+      "find": "if (row?.pr == null || row.headSha === null) return terminal(",
+      "replace": "if (row?.pr == null || row.headSha === null || /^replay diverged/.test(row.stalled?.reason ?? \"\")) return terminal(",
+      "kills": [
+        "actionFor taps a gate on a replay-diverged run at its row's head, since the diverged sweep merges on that answer"
+      ]
+    },
+    {
+      "name": "a g10 release-hold op needs the row's exact class again",
+      "file": "apps/console/server/inbox-view.ts",
+      "find": "op.holdClass === \"g10\" ? isG10Class(holdClass) : holdClass === op.holdClass",
+      "replace": "holdClass === op.holdClass",
+      "kills": [
+        "a deposit's typed op maps a g10 hold op onto a hold-release for whichever g10 class the row is held in"
+      ]
+    }
+  ]
+}

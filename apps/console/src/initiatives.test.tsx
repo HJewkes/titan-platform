@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { RpcProvider, embedSnapshot, pageDataSource } from "@titan-design/react-app";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { embedSnapshot, pageDataSource } from "@titan-design/react-app";
 import { errorEnvelope, successEnvelope } from "@titan-design/registry";
 import { SNAPSHOT_FORMAT, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
 import { fixtureActiveWork, type FixtureOptions } from "../server/fixtures.js";
 import { readInitiative, readPortfolio } from "../server/work.js";
-import { App } from "./App.js";
+import { renderPage } from "./render-page.test-helpers.js";
 
 afterEach(cleanup);
 
@@ -25,14 +25,9 @@ async function recorded(options: FixtureOptions = {}): Promise<Snapshot> {
   };
 }
 
-function renderConsole(hash: string, snapshot: Snapshot): void {
+function renderConsole(hash: string, snapshot: Snapshot, { inApp = false } = {}): void {
   const page = new DOMParser().parseFromString(embedSnapshot("<html><head></head><body></body></html>", snapshot), "text/html");
-  window.location.hash = hash;
-  render(
-    <RpcProvider source={pageDataSource({ doc: page })}>
-      <App />
-    </RpcProvider>,
-  );
+  renderPage(pageDataSource({ doc: page }), hash, { inApp });
 }
 
 const row = (slug: string): HTMLElement => screen.getByTestId(`initiative-row-${slug}`);
@@ -66,7 +61,7 @@ describe("the initiatives view", () => {
   });
 
   it("opens an initiative's detail from its row", async () => {
-    renderConsole("#/initiatives", await recorded());
+    renderConsole("#/initiatives", await recorded(), { inApp: true });
     fireEvent.click(within(await screen.findByTestId("initiative-row-orbit-relay")).getByRole("link"));
     await waitFor(() => expect(window.location.hash).toBe("#/initiatives/orbit-relay"));
     expect(await screen.findByText("Why this exists")).toBeTruthy();
@@ -107,13 +102,35 @@ describe("an initiative's detail", () => {
     expect(screen.getByText("1 nested file under sources/ is counted here and not listed.")).toBeTruthy();
   });
 
+  it("opens the filtered Tasks page from the Tasks tab, naming the full open count when capped", async () => {
+    const capped = await recorded();
+    capped.calls[snapshotKey("work.initiative", { slug: "orbit-relay" })] = successEnvelope(await readInitiative(fixtureActiveWork(), "orbit-relay", { taskLimit: 2 }));
+    renderConsole("#/initiatives/orbit-relay", capped, { inApp: true });
+    fireEvent.click(await screen.findByRole("link", { name: "Open in Tasks (3)" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/tasks?initiative=orbit-relay"));
+  });
+
+  it("opens a note's knowledge record from its title", async () => {
+    renderConsole("#/initiatives/orbit-relay", await recorded(), { inApp: true });
+    fireEvent.click(await screen.findByText("Notes (2)"));
+    fireEvent.click(await screen.findByRole("link", { name: "Cap the backoff at thirty seconds" }));
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toMatch(/^#\/knowledge\/note:orbit-relay\//));
+  });
+
+  it("opens a source's knowledge record from its title", async () => {
+    renderConsole("#/initiatives/orbit-relay", await recorded(), { inApp: true });
+    fireEvent.click(await screen.findByText("Sources (2)"));
+    fireEvent.click(await screen.findByRole("link", { name: "Handshake rewrite" }));
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toBe("#/knowledge/source:orbit-relay/pr-41-handshake.md"));
+  });
+
   it("flags a personal initiative", async () => {
     renderConsole("#/initiatives/garden-plan", await recorded());
     expect(await screen.findByText("personal")).toBeTruthy();
   });
 
   it("returns to the portfolio from the breadcrumb", async () => {
-    renderConsole("#/initiatives/orbit-relay", await recorded());
+    renderConsole("#/initiatives/orbit-relay", await recorded(), { inApp: true });
     fireEvent.click(await screen.findByRole("link", { name: "Initiatives" }));
     await waitFor(() => expect(window.location.hash).toBe("#/initiatives"));
   });

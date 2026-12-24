@@ -24,7 +24,6 @@ Before adding code:
 | [`chat-protocol`](#cap-chat-protocol) | 0 | You store, render or forward a conversation on an agent-chat surface and need the one canonical message shape. |
 | [`cluster`](#cap-cluster) | 0 | You have high-volume semi-structured text (tool results, stack traces, log lines) and want a stable handful of templates with no model. |
 | [`code-parser`](#cap-code-parser) | 0 | You want tree-sitter syntax trees for TypeScript, TSX or Python and nothing else. |
-| [`egress-scan`](#cap-egress-scan) | 0 | Text is about to leave the machine for a public repo and you must refuse absolute home paths, active-work data directory paths, terms from a private list or credential tokens (GitHub, Anthropic, AWS, Slack, PEM private keys), reporting only `file:line`, the rule id and the token kind. |
 | [`embed`](#cap-embed) | 0 | You need embedding vectors and a model download must not be a hard requirement. |
 | [`eslint-plugin`](#cap-eslint-plugin) | 0 | You want ESLint to enforce the titan code-quality limits in a repo: `max-function-lines` (at most 30 non-blank lines per function), the opt-in `max-line-length` (no code line over 200 characters), `no-commented-code` (no code in comments), `no-chained-type-assertions` (no `as unknown as T`), `no-internal-module-mock` (tests mock only external dependencies), the opt-in `no-wall-clock-motion` (no wall clock or unseeded randomness in beat and motion code) and `todo-needs-issue` (every TODO names a task id). |
 | [`evidence`](#cap-evidence) | 0 | A model returns cited evidence (file and line claims) and code must verify the citations, group overlapping findings or score planted controls before trusting it. |
@@ -32,27 +31,38 @@ Before adding code:
 | [`locator`](#cap-locator) | 0 | You read an append-mostly file (a transcript, a log, a JSONL export) incrementally and need to resume exactly where you stopped, or to point back at the bytes that produced a row. |
 | [`openai-account`](#cap-openai-account) | 0 | You need token-free Codex account state from an explicit CODEX_HOME: parse `codex login status`, validate rollout token_count rate_limits evidence and refuse admission when its observation freshness cannot be verified. |
 | [`owner-proof`](#cap-owner-proof) | 0 | You must accept an action only when the owner signed a statement for it with an ECDSA P-256 key (such as the Secure Enclave key behind Touch ID). |
+| [`png-delta`](#cap-png-delta) | 0 | You hold two untrusted PNG screenshots, a base and a head, and need to know how much of the rendered content changed (`snapshotShare`), see which pixels moved (`pixelDelta`, drawn by pixelmatch, then `encodePng`), or decode one PNG under a hard pixel cap (`decodePngBounded`). |
+| [`review-burden`](#cap-review-burden) | 0 | You need to say how much a pull request asks of its reviewer, or whether a revert would undo it, from facts alone with no model call. |
 | [`rpc-protocol`](#cap-rpc-protocol) | 0 | You write a daemon client or server and need the shared envelope, exit codes, routes and SSE vocabulary. |
+| [`seat-spec`](#cap-seat-spec) | 0 | You launch a standing seat and the owner's definition, not the requester, must decide its profile, account, permission mode, surface, cwd, depth and Remote Control. |
 | [`store-sqlite`](#cap-store-sqlite) | 0 | You are storing anything in SQLite and want an edge graph, a contentless FTS5 index, a content-hash cache, an ingest watermark or migrations, without writing the DDL yourself. |
 | [`test-kit`](#cap-test-kit) | 0 | A test needs a value of an interface type but the code under test reads only a few of its fields: `partialFake<T>({ ... })` builds it without an `as unknown as T` double cast. |
 | [`tool-guard`](#cap-tool-guard) | 0 | A hook or guard must see what a Bash command string would actually run: every simple command through `;`, `&&`, pipes, subshells, substitutions, `bash -c`, `eval`, wrappers and package runners, with redirect targets, heredoc bodies, decoded ANSI-C strings and literal variables kept. |
 | [`agent`](#cap-agent) | 1 | You trigger one headless Claude Code or Codex run from code and want a typed result or typed failure under a hard budget. |
-| [`agent-dispatch`](#cap-agent-dispatch) | 1 | Code must start an agent-chat agent through the `agent-chat` CLI (brief on stdin, never argv), resume an ended agent's session with a message, read the agent roster, retire an agent, park an exited agent's worktree, put a question to the human from a process that is not a Claude session and read the answer back later, or run any binary by absolute path with a minimal environment. |
+| [`agent-dispatch`](#cap-agent-dispatch) | 1 | Code must start an agent-chat agent through the `agent-chat` CLI (brief on stdin, never argv), resume an ended agent's session with a message, read the agent roster, retire an agent, park an exited agent's worktree, put a question to the human from a process that is not a Claude session and read the answer back later, or run any binary by absolute path with a minimal environment, or build a token-budgeted boot packet (git state, task card, plan slice, touch-point excerpts, readiness) for an implementer's first turn. |
 | [`agent-lifecycle`](#cap-agent-lifecycle) | 1 | You need a durable record of which process owns a running agent execution, with fenced ownership so a stale owner cannot overwrite a newer one. |
 | [`agent-surface`](#cap-agent-surface) | 1 | A host must present a long-lived agent somewhere: detached and headless, or in an iTerm2 pane, tab or window it can later close and confirm closed. |
 | [`daemon`](#cap-daemon) | 1 | You want a registry reachable over loopback HTTP and MCP with health, SSE, file watching and a pid file, or just one of those utilities. |
-| [`frame-capture`](#cap-frame-capture) | 1 | You need deterministic PNG frames, or an MP4, of a web page that animates on a timeline: the page publishes `window.__titanMotion` (`seek(t)`, `ready()`, `duration`) and `captureFrames` drives it under a virtual clock (`VIRTUAL_TIME_SCRIPT`) across parallel Playwright browsers, failing on any page error or unloaded font face; `startEncoder` and `mixAudio` wrap ffmpeg. |
-| [`github`](#cap-github) | 1 | Code must read or change GitHub (refs, files, pull requests, required checks, check runs, job logs, merges, reruns, branch deletes) over REST through the caller's `gh` login, with every write safe to repeat after a crash and polling paced by ETags and a shared rate budget. |
+| [`egress-scan`](#cap-egress-scan) | 1 | Text is about to leave the machine for a public repo and you must refuse absolute home paths, active-work data directory paths, terms from a private list or credential tokens (GitHub, Anthropic, AWS, Slack, PEM private keys), reporting only `file:line`, the rule id and the token kind. |
+| [`frame-capture`](#cap-frame-capture) | 1 | You need deterministic PNG frames, or an MP4, of a web page that animates on a timeline: the page publishes `window.__titanMotion` (`seek(t)`, `ready()`, `duration`) and `captureFrames` drives it under a virtual clock (`VIRTUAL_TIME_SCRIPT`) across parallel Playwright browsers, failing on any page error or unloaded font face; `stills` takes true-size PNGs of one page at chosen seconds, with no encode; `startEncoder` and `mixAudio` wrap ffmpeg; `checkPops` walks a grid of `t` and flags sudden visual pops (a mount, a cut, a jump) that fast smooth motion would not cause. |
+| [`github`](#cap-github) | 1 | Code must read or change GitHub (refs, files, pull requests, required checks, check runs, App-posted pull request approvals and their dismissal, job logs, merges, reruns, branch deletes) over REST through the caller's `gh` login, with every write safe to repeat after a crash and polling paced by ETags and a shared rate budget. |
 | [`health`](#cap-health) | 1 | You emit or read a health route's payload and want one open contract: `healthReportSchema` for health/v1 (pass, warn or fail with named checks, after draft-inadarei-api-health-check) and `parseHealthReport` to read any payload, legacy `ok`-only ones included, without ever reading better than its worst check. |
 | [`hitl`](#cap-hitl) | 1 | A step must pause for a human decision and resume, possibly in another process, after a restart. |
 | [`matrix-bus`](#cap-matrix-bus) | 1 | You talk to a Matrix homeserver without an SDK: appservice sends, the queue item codec, or bootstrapping the `#queue` room. |
+| [`media-replay`](#cap-media-replay) | 1 | You keep a versioned set of audio or video clips for a bench and need a licence-carrying manifest (`ClipSchema`, `ManifestSchema`, `parseManifest`, `ReplayEventSchema`, times in integer microseconds), a sha256 content-addressed blob layout with streaming verification (`clipPath`, `verifyClip`, `sha256File`), or test-audio DSP: noise mixed at an SNR measured over the speech span only (`mixAtSnr`, with a recorded clipping scale), phrases joined with sample-exact turn labels (`concatWithGaps`), `speechBounds`, and `toInt16`/`toFloat`. |
 | [`messaging`](#cap-messaging) | 1 | A program must text a human over iMessage (BlueBubbles) or Telegram, or validate their inbound webhooks, without caring which channel. |
 | [`registry`](#cap-registry) | 1 | You define a command once and want it served as a CLI, an MCP tool and an HTTP route. |
 | [`retrieval`](#cap-retrieval) | 1 | You need search over a store-sqlite corpus that fuses FTS, vectors and graph hops and keeps answering when one retriever is down. |
 | [`rpc-client`](#cap-rpc-client) | 1 | Browser or Node code calls a registry-backed daemon, live over HTTP and SSE or from a static snapshot export, with typed commands. |
+| [`service-supervisor`](#cap-service-supervisor) | 1 | You need the text of a systemd user unit or a launchd LaunchAgent plist for a long-running job (argv, environment, log files, restart policy). |
 | [`speech-g2p`](#cap-speech-g2p) | 1 | You turn English text into misaki 0.9.4 phoneme tokens without Python, for Kokoro or for vetting pronunciations: `misakiEnglish()` gives per-token phonemes, the joined string and a cache `version`, honours `[word](/phonemes/)` overrides, and `ttsTokens` hands them to speech-tts. |
+| [`speech-keyword`](#cap-speech-keyword) | 1 | You need on-device keyword spotting on 16 kHz float audio (`keywordSpotter` takes plain phrases, tokenises them with the model's own SentencePiece model and returns hits that carry the phrase), or speaker embeddings for a same-speaker check (`speakerEmbedder`, `cosine`, `enrol`). |
 | [`speech-stt`](#cap-speech-stt) | 1 | You compare a script with what a recogniser heard, or port Python that calls `difflib`: a CPython-parity `SequenceMatcher` and `roundHalfEven` (Python's `round`), `align` to time script words from a transcript, `diff` and `normalize` to score a take, the `Word` and `Transcript` schemas, and a pure TS `resample` (24 kHz to 16 kHz without ffmpeg). |
 | [`speech-tts`](#cap-speech-tts) | 1 | You need speech audio and the engine must differ per deployment: an in-process model, a GPU box behind a command or ssh, or a hosted HTTP API. |
+| [`speech-vad`](#cap-speech-vad) | 1 | You need a per-frame speech probability from Silero VAD v4 or v6.3 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath, version })`, `version: "v6"` for the v6.3 graph; recurrent state, and for v6.3 the 64-sample audio context, carried between frames; `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). |
+| [`test-timing`](#cap-test-timing) | 1 | You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). |
+| [`text-ingest`](#cap-text-ingest) | 1 | You need to clean a transcript before indexing it (drop um, uh, you know, immediate repeats, caller-supplied sponsor segments and near-duplicate paragraphs) and still point every surviving byte at its original position in the source. |
+| [`turn-detect`](#cap-turn-detect) | 1 | You need to decide from audio alone whether a speaker has finished their turn: `smartTurn({ modelPath })` loads the Smart Turn v3 ONNX classifier once, and `predict(samples16k)` scores the last 8 s of 16 kHz audio to `{ probability, complete }`, with the Whisper log-mel front end built in TypeScript over transformers.js and onnxruntime-node as optional peers. |
 | [`worktree`](#cap-worktree) | 1 | You give each headless agent its own git worktree and branch under a per-repository budget, and must never lose its commits: allocation adopts a crashed agent's branch, release and park refuse a tree with uncommitted or unpushed work, and a sweep finds trees nobody released. |
 | [`autoresearch`](#cap-autoresearch) | 2 | An agent loop should propose changes to a system, measure each against a frozen evaluator, and keep only those that beat the best by more than run-to-run noise, with the metric, guards and gates read from the target's own config. |
 | [`code-graph`](#cap-code-graph) | 2 | A tool reasons about code structure (layering checks, dead code, impact analysis, metrics, findings) over TypeScript, TSX or Python. |
@@ -63,10 +73,11 @@ Before adding code:
 | [`graph-layout`](#cap-graph-layout) | 2 | A product draws a code-graph snapshot as boxes and routed edges: collapse files to packages, directories or one focused package, then lay the result out with ELK layered (flat or nested), with the same coordinates for any input order. |
 | [`memory`](#cap-memory) | 2 | An agent must carry lessons between sessions in a rule playbook whose confidence decays with evidence and stays small without manual curation. |
 | [`owner-queue`](#cap-owner-queue) | 2 | You gather the things only the owner can answer from several stores of record (chat questions, hitl gates, task notes, review rounds) into one list and need one `OwnerItem` shape, a `QueueSource` port for adapters, a merge that joins duplicates only on an exact shared key including a PR's head sha, a deterministic rank, and pure stale rules that label an item gone elsewhere from source facts (PR merged, head moved, task done, asker retired), and `buildOwnerRounds`, which turns open Decide items into titan-review round@2 manifests with `Principle:` batching and shadow-mode picks revealed only after the answer, plus `fromRoundQuestions`/`answeredFromFeedback` to read a round's questions and feedback back as OwnerItems, and `ask:`/`component:`/`token:`/`topic:` relation keys that relate items without merging them, and `consolidate`, which turns the open queue into the approvals Flow (per-PR and topic groups, influence order, holds, and a per-PR `shipBlockedBy` from open change requests), and an optional `audience` (owner or operator) with the `forAudience` reader filter, and owner card fields (`class`, `irreversible`, `shown`, `default`, `onSilence`, option `consequence`) checked by `cardLint`/`ownerCardSchema`. |
-| [`pm`](#cap-pm) | 2 | You need to validate or type an active-work task record (id, title, priority, status, dates and the optional severity, estimate, done_when, tags, notes, parent, dep, deliverables, kind, cos, area and due), read a task's parent and dep edges with `readEdges`, check a proposed edge change for unknown ids and cycles with `checkEdges`, validate a task's kind, status, cos and area against the category registry with `CategoryRegistrySchema` and `checkCategories`, or validate the platform-wide deliverable registry with `DeliverableSchema` and `parseDeliverableRegistry`, or gate a repo review on every recommendation and P1 or P2 topic having a task, dup, fold, drop or pending-owner row with `summaryRecommendations`, `prioritizedTopics`, `parseDispositions` and `checkDispositions`. |
+| [`pm`](#cap-pm) | 2 | You need to validate or type an active-work task record (id, title, priority, status, dates and the optional severity, estimate, done_when, tags, notes, parent, dep, deliverables, kind, cos, area and due), read a task's parent and dep edges with `readEdges`, check a proposed edge change for unknown ids and cycles with `checkEdges`, validate a task's kind, status, cos and area against the category registry with `CategoryRegistrySchema` and `checkCategories`, or validate the platform-wide deliverable registry with `DeliverableSchema` and `parseDeliverableRegistry`, or gate a repo review on every recommendation and P1 or P2 topic having a task, dup, fold, drop or pending-owner row with `summaryRecommendations`, `prioritizedTopics`, `parseDispositions` and `checkDispositions`, or decide whether an agent-facing reader may serve an initiative with `isAgentVisible` (a missing, unparsable or undeclared brief `visibility` is owner-only), or type an initiative's planning records (success statements, weekly bets with predictions, freezes with end conditions, out-of-scope rulings) with `OutcomeSchema`, `BetSchema`, `FreezeSchema` and `OutOfScopeSchema`, or type one owner-intent line (id `<initiative>/I<n>`, section, date, a one-line quote and its `msg:<id>` reference; a line without a quote or a date is refused) with `IntentLineSchema`, or read an owner-intent digest (`titan-intent-digest/v1`: six closed sections of dated, quoted, referenced `<slug>/I<n>` lines, each validated by `IntentLineSchema`) with `parseIntentDigest`, which refuses the whole file on any malformed bullet and returns line-numbered errors. |
 | [`queue-mirror`](#cap-queue-mirror) | 2 | A local queue of human decisions (approvals, hitl gates) should also be answerable from a Matrix room, with verdicts folded back. |
+| [`render-qa`](#cap-render-qa) | 2 | You need to check a rendered page's layout at chosen moments (overlaps, off-frame, small or low-contrast text, wraps, frame rules) and separate held errors from transient ones before encoding, sample a whole video on a fixed 2 Hz grid with a settled sample per beat (`sweepMoments`), measure text line boxes, clipping ancestors and content boxes at moments (`probeMoments`), count changed pixels per frame of an MP4 (`frameDiffs`, through ffmpeg), or find an MP4's black, silent (2 s and more) and frozen stretches (`mediaScan`, through ffmpeg). |
 | [`review-panel`](#cap-review-panel) | 2 | You start reviewers for a pull request and read their verdicts, and want Shepherd's panel types (`PrFacts`, `PrClass`, `PanelPlan`, `PanelVerdict`), `classifyPr` to class a PR from its paths and kind, `planPanel` to pick its reviewers by shape, profile and blocking flag, the reviewer ports (`ReviewerDispatch`, `ReviewerReader`) your adapters satisfy, `acceptVerdict` to decide whether a reviewer's final message is its verdict for this PR at this head, `aggregate` to turn the members' verdicts into one fail-closed panel verdict, and `reviewPullRequest` to run the whole panel for one head over those ports. |
-| [`review-workflow`](#cap-review-workflow) | 2 | You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data, and `healOnce`, one bounded heal pass over the ports. |
+| [`review-workflow`](#cap-review-workflow) | 2 | You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data. |
 | [`session-analytics`](#cap-session-analytics) | 2 | You need cost, session class, role, episodes or a spend report over mined sessions, or the timeline read model behind a session view (turns, minute buckets, token and cost series). |
 | [`session-graph`](#cap-session-graph) | 2 | You query a growing corpus of Claude Code and Codex sessions repeatedly and want it folded into an incrementally maintained SQLite graph. |
 | [`session-read`](#cap-session-read) | 2 | You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage. |
@@ -83,11 +94,15 @@ Before adding code:
 | [`evals`](#cap-evals) | product | You need a stable content hash for a unit of work, a workflow variant, an eval case, a suite or a scorecard key, or strict and loose zod parsing of those specs. |
 | [`explainer`](#cap-explainer) | product | You are building a step of the explainer video pipeline and need its file contracts or its pure helpers. |
 | [`factory`](#cap-factory) | product | You want code, not a coordinating agent, to own a software workflow's transitions, retries, human gates and evidence, and to resume it after a crash. |
+| [`fleet-panel`](#cap-fleet-panel) | product | You want to watch the agent-chat fleet from inside Claude Code: a docked pane of running |
+| [`perception`](#cap-perception) | product | You need the perception test corpus: generated speech, turn, noise, quiet and box-motion video clips with exact labels, built from rule files under `corpus/spec/` and stored by sha256 (`titan-perception corpus build\|verify\|push\|fetch`). |
 | [`retrieval-eval`](#cap-retrieval-eval) | product | You change retrieval behaviour and need recall measured before and after, against the `active-work-search` row, today's shipped ranker. |
 | [`session-miner`](#cap-session-miner) | product | You want a working end-to-end example of the DAG, or to index and search your own Claude Code transcripts from a checkout. |
 | [`titan`](#cap-titan) | product | You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. |
+| [`yt-scout`](#cap-yt-scout) | product | You are working on the owner's scheduled AI-video scout (Y-15): the YouTube watch list (`WatchlistSchema`, `loadWatchlist`, line-numbered `WatchlistError`), the `videos` state table (`openScoutDb`, `VIDEO_STATES`) and the one-off seen-set import (`importSeen`), behind the `titan-yt-scout` CLI. |
 | [`codewatch`](#cap-codewatch) | product | You want codewatch's layered code report, or a reference app that consumes react-app and code-read. |
 | [`titan-console`](#cap-console) | product | You want a view over active-work, the agent-chat broker or the session graph: add it here as a route and a command, not as a new app or a new daemon. |
+| [`titan-docs`](#cap-docs) | product | You want a titan-platform docs page rendered with react-ui: add it here as a route. |
 
 ## Proven runtime paths
 
@@ -120,7 +135,6 @@ under its task instead of inside a product. Edit the list in `scripts/capabiliti
 | TP-171 | `registry` | Six exports agent-chat needs: JSON Schema io and override, invalid-args formatter, CLI value names, variadic positionals, option defaults |
 | TP-246 | `registry` | No byte-budget head and tail truncator for tool output |
 | TP-194 | `store-sqlite` | No driver-neutral SQLite seam; packages call better-sqlite3 directly |
-| TP-220 | `store-sqlite` | `CacheBlobTable` has no delete, eviction or TTL |
 | TP-283 | `store-postgres` | No Postgres store package |
 | TP-285 | `scheduler` | No engine-neutral scheduler or outbox |
 | TP-240 | `md-chunk` | No byte-range markdown and JSON chunker for embeddings |
@@ -146,7 +160,7 @@ Domain-free building blocks. No titan dependencies.
 
 ### [`agent-protocol`](https://hjewkes.github.io/titan-platform/reference/agent-protocol)
 
-Tier 0, `@titan-design/agent-protocol@0.9.1`. Harness-neutral identity and usage contracts for execution and session readers
+Tier 0, `@titan-design/agent-protocol@0.10.0`. Harness-neutral identity and usage contracts for execution and session readers
 
 **Use this when:**
 
@@ -162,13 +176,16 @@ HarnessPricingPort describes an event-time quote with optional readonly normaliz
 
 For shared dated pricing and cost arithmetic, import `./pricing`; its existing Claude TTL/long-prompt and Codex inclusive-token accounting engines preserve compatibility entrypoints without native account reads or stored-cost rewrites.
 
+For zod schemas of agent-chat's spawn, resume, retire, agents and surface frames and the records they carry, import `./wire`.
+
 Key exports:
 
 - `lifecycle`: `EXECUTION_PHASES`, `TERMINAL_EXECUTION_PHASES`
-- `lifecycle-correlations`: `CORRELATION_KEY_PATTERN`, `MAX_CORRELATION_VALUE_LENGTH`, `correlationKey`, `validateCorrelations`
+- `lifecycle-correlations`: `CORRELATION_KEY_PATTERN`, `correlationKey`, `validateCorrelations`
 - `lifecycle-validation`: `ExecutionTransitionError`
 - `lifecycle-reducer`: `isTerminalExecutionPhase`, `reduceExecutionTransition`
 - `usage-fold`: `foldUsage`
+- `canonical-json`: `canonicalJson`
 - `index`: `conversationRef`, `conversationItemRef`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/agent-protocol)
 
@@ -176,18 +193,20 @@ Key exports:
 
 ### [`anthropic-account`](https://hjewkes.github.io/titan-platform/reference/anthropic-account)
 
-Tier 0, `@titan-design/anthropic-account@0.3.0`. Anthropic account state: usage readings, token-free login state, account labels and secret redaction, with a ./node subpath for profiles, the 0600-gated credentials read, the usage file, the usage poller and the locked, atomic token refresh
+Tier 0, `@titan-design/anthropic-account@0.4.1`. Anthropic account state: usage readings, token-free login state, account labels and secret redaction, with a ./node subpath for profiles, the 0600-gated credentials read, the usage file, the usage poller and the locked, atomic token refresh
 
 **Use this when:**
 
-You need to read a Claude Code account's state without touching a token: parse a status-line usage reading with `parseUsageReading`, map the OAuth usage endpoint's response into that shape with `usageFromOAuthResponse`, turn a parsed `.credentials.json` object into a token-free `LoginState` with `loginStateFromCredentials` and `needsRefresh`, name an account from its config dir with `accountLabel`, or scrub tokens from a log line or an Error with `redactSecrets`. The root is pure code. The `./node` subpath does the file work: `discoverProfiles` lists the config dirs, `readLoginState` reads a credentials file only when it is a regular file of mode 0600 or narrower owned by the caller, `readUsage` and `writeReading` read the newest reading and atomically write `usage-poll.json`, and `pollUsage` and `pollAll` fetch a fresh reading from the OAuth usage endpoint through an injected `fetch`, never refreshing a token. `refreshIfNeeded` is the one writer of credentials: it renews a due access token under Claude Code's refresh lock, replaces `.credentials.json` atomically without overwriting another writer, and hands each failure to an `onFailure` callback as an owner-queue deposit. The `anthropic-account` bin runs `poll [--write [--refresh]]` from a systemd user timer (templates in `systemd/`, installed by hand) and `status [--json|--statusline]` for the status line and the pace pass; an expired or refused login exits 2, and `poll` skips a profile with no login or one backing off after a 429. For the harness-neutral usage and cost types of an agent run use `agent-protocol` instead.
+You need to read a Claude Code account's state without touching a token: parse a status-line usage reading with `parseUsageReading`, map the OAuth usage endpoint's response into that shape with `usageFromOAuthResponse`, turn a parsed `.credentials.json` object into a token-free `LoginState` with `loginStateFromCredentials` and `needsRefresh`, name an account from its config dir with `accountLabel`, or scrub tokens from a log line or an Error with `redactSecrets`. The root is pure code. The `./node` subpath does the file work: `discoverProfiles` lists the config dirs, `readLoginState` reads a credentials file only when it is a regular file of mode 0600 or narrower owned by the caller (on darwin it and `pollUsage` read the config dir's macOS Keychain item read-only through an injected `security` runner, and never refresh), `readUsage` and `writeReading` read the newest reading and atomically write `usage-poll.json`, and `pollUsage` and `pollAll` fetch a fresh reading from the OAuth usage endpoint through an injected `fetch`, never refreshing a token. `refreshIfNeeded` is the one writer of credentials: it renews a due access token under Claude Code's refresh lock, replaces `.credentials.json` atomically without overwriting another writer, and hands each failure to an `onFailure` callback as an owner-queue deposit. The `anthropic-account` bin runs `poll [--write [--refresh]]` from a systemd user timer (templates in `systemd/`, installed by hand) and `status [--json|--statusline]` for the status line and the pace pass; an expired or refused login exits 2, and `poll` skips a profile with no login or one backing off after a 429. For the harness-neutral usage and cost types of an agent run use `agent-protocol` instead.
 
 Key exports:
 
-- `usage`: `POLL_SESSION_ID`, `POLL_SOURCE`, `parseUsageReading`, `usageFromOAuthResponse`, `OAuthUsageOptions`, `UsageReading`
+- `usage`: `POLL_SESSION_ID`, `POLL_SOURCE`, `parseObservedReading`, `parseUsageReading`, `usageFromOAuthResponse`
 - `login`: `loginStateFromCredentials`, `needsRefresh`
 - `profile`: `DEFAULT_LABEL`, `accountLabel`
-- `redact`: `REDACTED`, `redactSecrets`
+- `redact`: `redactSecrets`
+- `identity`: `groupByIdentity`
+- `merge`: `mergeAccountReadings`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/anthropic-account)
 
 <a id="cap-app-paths"></a>
@@ -202,13 +221,13 @@ You need an app's per-user data, config, cache or log directory (`appDirs`, the 
 
 Key exports:
 
-- `app-paths`: `ACTIVE_WORK`, `activeWorkGraphPath`, `activeWorkRoot`, `appDataRoot`, `appDirs`, `AppDirs`, `AppSpec`, `PathOptions`
+- `app-paths`: `ACTIVE_WORK`, `activeWorkGraphPath`, `activeWorkRoot`, `appDataRoot`, `appDirs`, `consoleAnswersPath`, `consoleInboxDir`, `scorecardStorePath`, `AppDirs`, `AppSpec`, `PathOptions`
 
 <a id="cap-authority"></a>
 
 ### [`authority`](https://hjewkes.github.io/titan-platform/reference/authority)
 
-Tier 0, `@titan-design/authority@0.5.0`. The authority decision table as data: who may merge, release, read secrets, spawn or actuate hardware, with a pure evaluator
+Tier 0, `@titan-design/authority@0.7.0`. The authority decision table as data: who may merge, release, read secrets, spawn or actuate hardware, with a pure evaluator
 
 **Use this when:**
 
@@ -216,9 +235,10 @@ Code must decide whether an owner, agent or automation process may merge, releas
 
 Key exports:
 
-- `vocabulary`: `ACTION_CLASSES`, `ACTOR_CLASSES`, `CONDITION_KINDS`, `DELEGATE_RESOLVER_CLASSES`, `EVIDENCE_KINDS`, `MERGE_CONDITION_KINDS`, `QUESTION_CONDITION_KINDS`
+- `vocabulary`: `ACTION_CLASSES`, `ACTOR_CLASSES`, `CONDITION_KINDS`, `DELEGATE_RESOLVER_CLASSES`, `EVIDENCE_KINDS`, `MERGE_CONDITION_KINDS`
 - `conditions`: `isCarryFencedPath`, `unmetConditions`
 - `schema`: `policyTableSchema`
+- `taint`: `taintSourceSchema`
 - `evaluate`: `evaluate`, `canResolve`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/authority)
 
@@ -226,7 +246,7 @@ Key exports:
 
 ### [`chat-protocol`](https://hjewkes.github.io/titan-platform/reference/chat-protocol)
 
-Tier 0, `@titan-design/chat-protocol@0.3.0`. The canonical chat message document and envelope every agent-chat surface speaks
+Tier 0, `@titan-design/chat-protocol@0.3.1`. The canonical chat message document and envelope every agent-chat surface speaks
 
 **Use this when:**
 
@@ -241,7 +261,7 @@ Key exports:
 
 ### [`cluster`](https://hjewkes.github.io/titan-platform/reference/cluster)
 
-Tier 0, `@titan-design/cluster@0.2.0`. Deterministic Drain template mining with pluggable line masking
+Tier 0, `@titan-design/cluster@0.3.0`. Deterministic Drain template mining with pluggable line masking
 
 **Use this when:**
 
@@ -255,16 +275,16 @@ Key exports:
 - `registry`: `DrainTreeRegistry`
 - `anchors`: `DEFAULT_ANCHOR_CONFIGS`
 - `signature`: `extractSignature`, `hasErrorSignal`
-- `masks`: `DEFAULT_MASK_CONFIGS`, `applyMasks`
+- `masks`: `applyMasks`
 - `template-id`: `templateId`
-- `clusterer`: `Clusterer`
+- `clusterer`: `Clusterer`, `parseClustererSnapshot`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/cluster)
 
 <a id="cap-code-parser"></a>
 
 ### [`code-parser`](https://hjewkes.github.io/titan-platform/reference/code-parser)
 
-Tier 0, `@titan-design/code-parser@0.2.0`. Tree-sitter WASM parsing for TypeScript, TSX and Python, plus the source-file filter and the Extractor contract
+Tier 0, `@titan-design/code-parser@0.3.0`. Tree-sitter WASM parsing for TypeScript, TSX and Python, plus the source-file filter and the Extractor contract
 
 **Use this when:**
 
@@ -272,34 +292,17 @@ You want tree-sitter syntax trees for TypeScript, TSX or Python and nothing else
 
 Key exports:
 
-- `types`: `Extractor`, `ParsedFile`
+- `types`: `Extractor`
 - `parser`: `getSupportedLanguages`, `parseFile`
 - `file-filter`: `getLanguageFromPath`, `isExcludedDir`, `shouldIncludeFile`
-
-<a id="cap-egress-scan"></a>
-
-### [`egress-scan`](https://hjewkes.github.io/titan-platform/reference/egress-scan)
-
-Tier 0, `@titan-design/egress-scan@0.6.7`. Scan git diff text for home paths, private-workspace paths, private terms and credential tokens, reporting location and rule id only
-
-**Use this when:**
-
-Text is about to leave the machine for a public repo and you must refuse absolute home paths, active-work data directory paths, terms from a private list or credential tokens (GitHub, Anthropic, AWS, Slack, PEM private keys), reporting only `file:line`, the rule id and the token kind. The library scans git patch text you supply and spawns nothing; the `titan-egress-scan` bin runs git for a pre-push hook (`install-hook`) or a CI range. To mask secrets for display, use the redactors in queue-mirror instead.
-
-Key exports:
-
-- `rules`: `matchesAwDataPath`, `locateRules`, `matchesHomePath`, `matchRules`
-- `diff`: `parseCommit`, `parseDiff`
-- `allow`: `AllowFileError`, `isAllowed`, `parseAllow`
-- `terms`: `parseTerms`, `TermFileError`
-- `scan`: `scan`
-- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/egress-scan)
+- `complexity-kinds`: `cyclomaticOf`, `nestingDepthOf`, `PY_BRANCH_TYPES`, `PY_NESTING_TYPES`, `TS_BRANCH_TYPES`, `TS_NESTING_TYPES`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/code-parser)
 
 <a id="cap-embed"></a>
 
 ### [`embed`](https://hjewkes.github.io/titan-platform/reference/embed)
 
-Tier 0, `@titan-design/embed@0.2.0`. Local embedding runtime (local/Ollama/remote) with a zero-download hash fallback
+Tier 0, `@titan-design/embed@0.2.1`. Local embedding runtime (local/Ollama/remote) with a zero-download hash fallback
 
 **Use this when:**
 
@@ -310,16 +313,16 @@ Key exports:
 - `prefixes`: `defaultPrefixesFor`, `vectorSpaceId`
 - `hash-embedder`: `HashEmbedder`
 - `ollama-embedder`: `OllamaEmbedder`
-- `local-embedder`: `LocalEmbedder`
+- `local-embedder`: `LocalEmbedder`, `loadTransformersPipeline`
 - `create`: `createEmbedder`, `instantiateEmbedder`
-- `vector`: `cosineSimilarity`, `dot`, `fromFloat32Buffer`, `norm`, `normalize`
+- `vector`: `cosineSimilarity`, `dot`, `fromFloat32Buffer`, `norm`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/embed)
 
 <a id="cap-eslint-plugin"></a>
 
 ### [`eslint-plugin`](https://hjewkes.github.io/titan-platform/reference/eslint-plugin)
 
-Tier 0, `@titan-design/eslint-plugin@0.3.0`. ESLint rules that enforce the titan code-quality limits: functions of at most 30 non-blank lines, opt-in code lines of at most 200 characters, opt-in no wall clock in beat and motion code, comments that hold code, and TODO comments without a tracking task
+Tier 0, `@titan-design/eslint-plugin@0.4.0`. ESLint rules that enforce the titan code-quality limits: functions of at most 30 non-blank lines, opt-in code lines of at most 200 characters, opt-in no wall clock in beat and motion code, comments that hold code, and TODO comments without a tracking task
 
 **Use this when:**
 
@@ -332,15 +335,18 @@ Key exports:
 - `no-chained-type-assertions`: `noChainedTypeAssertions`
 - `no-commented-code`: `noCommentedCode`
 - `no-internal-module-mock`: `noInternalModuleMock`
-- `no-wall-clock-motion`: `DEFAULT_MOTION_PATHS`, `noWallClockMotion`
+- `no-test-clock-budget`: `noTestClockBudget`
+- `no-wall-clock-motion`: `noWallClockMotion`
+- `recipe-step-in-loop`: `recipeStepInLoop`
 - `todo-needs-issue`: `todoNeedsIssue`
 - `index`: `recommended`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/eslint-plugin)
 
 <a id="cap-evidence"></a>
 
 ### [`evidence`](https://hjewkes.github.io/titan-platform/reference/evidence)
 
-Tier 0, `@titan-design/evidence@0.4.0`. Citation verification, overlap grouping, planted-control scoring and small-sample statistics for model-judged evidence
+Tier 0, `@titan-design/evidence@0.5.0`. Citation verification, overlap grouping, planted-control scoring and small-sample statistics for model-judged evidence
 
 **Use this when:**
 
@@ -349,37 +355,37 @@ A model returns cited evidence (file and line claims) and code must verify the c
 Key exports:
 
 - `line-source`: `lineSourceFromTexts`, `splitLines`
-- `citation`: `quoteFragments`, `quoteInRange`, `quoteInText`, `verifyCitation`, `verifyRange`
+- `citation`: `citationHolds`, `citationsIn`, `quoteFragments`, `quoteInRange`, `quoteInText`, `verifyCitation`, `verifyRange`
 - `anchor`: `isAnchorForm`, `isFullSha`, `parseAnchor`
-- `anchor-check`: `verifyAnchorText`
-- `overlap`: `groupByOverlap`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/evidence)
 
 <a id="cap-fix-proof"></a>
 
 ### [`fix-proof`](https://hjewkes.github.io/titan-platform/reference/fix-proof)
 
-Tier 0, `@titan-design/fix-proof@0.8.0`. Proves a fix PR's new tests fail on the merge base and pass at head: diff plan, vitest report classification, fix-proof/v1 result line
+Tier 0, `@titan-design/fix-proof@0.9.0`. Proves a fix PR's new tests fail on the merge base and pass at head: diff plan, vitest report classification, fix-proof/v1 result line
 
 **Use this when:**
 
-You must decide whether a fix pull request's added or changed tests fail on the merge base and pass at head. It plans the overlay from a `git diff -M --name-status` and the base config, classifies two vitest JSON reports per test into a `reproduced`, `unproven`, `vacuous`, `no-tests` or `error` verdict, and encodes it as a 4 KB `fix-proof/v1` line. For a tests-only diff it also tells test material from source (`testOnlyOf`) and parses `*.mutations.json` specs, and `classifyMutants` decides whether every declared mutation was killed, which the judge adds to the line as `mutants`. Its `fix-proof exec` bin builds and tests one side in a git worktree and writes encoded reports, and `exec --side mutants` runs each declared mutation against the merge base in the sandbox; `fix-proof judge` (also `dist/judge.js`) decodes them, runs only git and prints that line, so CI can keep PR-head code out of the job that prints the verdict. To decide who may merge afterwards, use authority.
+You must decide whether a fix pull request's added or changed tests fail on the merge base and pass at head. It plans the overlay from a `git diff -M --name-status` and the base config, classifies two vitest JSON reports per test into a `reproduced`, `unproven`, `vacuous`, `no-tests` or `error` verdict, and encodes it as a 4 KB `fix-proof/v1` line. For a tests-only diff it also tells test material from source (`testOnlyOf`) and parses `*.mutations.json` specs, and `classifyMutants` decides whether every declared mutation was killed, which the judge adds to the line as `mutants`. Its `fix-proof exec` bin builds and tests one side in a git worktree and writes encoded reports, and `exec --side mutants` runs each declared mutation against the merge base in the sandbox; `fix-proof judge` (also `dist/judge.js`) decodes them, runs only git and prints that line, so CI can keep PR-head code out of the job that prints the verdict. To read where a fix-proof read leaves a head (proved, NO_REPRO, unverified, unproven or none), call `proofStanding` and ask it `endsReview` or `needsTestsSeat`; do not parse the line again. `execHeadMutants` runs generated mutations (`HeadMutation`, no `kills`) against head, each against its owning package's suite, and classifies each as `survived`, `caught`, `caught-error`, `load-error` or `timeout`, for audits that look for covered but untested code. To decide who may merge afterwards, use authority.
+
+A package compiles globs or other untrusted patterns to a RegExp: construct a `LinearRegExp` from `@titan-design/fix-proof/linear-regexp` in place of `new RegExp`, so matching cannot backtrack polynomially; its tests count `linearRegExpSteps()` instead of timing it.
 
 Key exports:
 
 - `config`: `isHarnessPath`, `parseFixProofConfig`
 - `glob`: `compileGlobs`, `expandBraces`
+- `linear-regexp`: `LinearRegExp`, `linearRegExpSteps`
 - `plan`: `planFixProof`, `testOnlyOf`, `testOnlyReading`
 - `mutation`: `checkMutation`, `parseMutationSpec`
-- `mutant-classify`: `classifyMutants`, `testFileOfSpec`
-- `classify`: `classifyReports`
+- `mutant-classify`: `classifyMutants`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/fix-proof)
 
 <a id="cap-locator"></a>
 
 ### [`locator`](https://hjewkes.github.io/titan-platform/reference/locator)
 
-Tier 0, `@titan-design/locator@0.2.1`. Byte-offset provenance locators and raw-mirror durability helpers
+Tier 0, `@titan-design/locator@0.2.2`. Byte-offset provenance locators and raw-mirror durability helpers
 
 **Use this when:**
 
@@ -398,7 +404,7 @@ Key exports:
 
 ### [`openai-account`](https://hjewkes.github.io/titan-platform/reference/openai-account)
 
-Tier 0, `@titan-design/openai-account@0.1.0`. Read-only Codex account state: login status, rollout quota readings, freshness and admission
+Tier 0, `@titan-design/openai-account@0.1.1`. Read-only Codex account state: login status, rollout quota readings, freshness and admission
 
 **Use this when:**
 
@@ -428,15 +434,51 @@ Key exports:
 
 - `statement`: `canonical`, `keyIdOf`, `keyRing`, `verifySigned`, `Envelope`, `KeyRing`, `ProofInput`, `Refusal`, `StatementKind`, `Verified`
 
+<a id="cap-png-delta"></a>
+
+### `png-delta`
+
+Tier 0, private, `packages/png-delta`. Bounded PNG decode, pixelmatch share and delta image, and a small RGBA PNG encoder for untrusted screenshot pairs
+
+**Use this when:**
+
+You hold two untrusted PNG screenshots, a base and a head, and need to know how much of the rendered content changed (`snapshotShare`), see which pixels moved (`pixelDelta`, drawn by pixelmatch, then `encodePng`), or decode one PNG under a hard pixel cap (`decodePngBounded`). For capturing frames of a page use `frame-capture`; for per-frame change counts across an MP4 use `render-qa`.
+
+Key exports:
+
+- `png-bounded`: `decodePngBounded`, `overPixels`, `Decoded`
+- `png-encode`: `encodePng`
+- `delta`: `DEFAULT_PIXEL_TOLERANCE`, `contentBox`, `pixelDelta`, `snapshotShare`, `ContentBox`, `PixelDelta`, `SnapshotShareOptions`
+
+<a id="cap-review-burden"></a>
+
+### [`review-burden`](https://hjewkes.github.io/titan-platform/reference/review-burden)
+
+Tier 0, `@titan-design/review-burden@0.1.0`. Pure review-burden score for a pull request: path classes, one-way door facts and the merge-danger footer parser
+
+**Use this when:**
+
+You need to say how much a pull request asks of its reviewer, or whether a revert would undo it, from facts alone with no model call. `burdenScore` turns a numstat-shaped file list, the `$tiers` map, the changed `package.json` sides and the PR body into a 0 to 100 score with every part shown; `doorFacts` lists the one-way facts (migration path, major changeset, authority-protected path, removed `exports`/`bin`/`name` key, deleted stored-data path); `parseFooter` reads the author's `` footer. It does no git or GitHub I/O, so a CLI and Shepherd compute the same number; to decide who may merge, use authority.
+
+Key exports:
+
+- `config`: `resolveConfig`
+- `git-diff`: `parseNameStatus`
+- `path-class`: `classifyPath`, `pathClassifier`
+- `footer`: `hasContract`, `parseFooter`
+- `door`: `doorFacts`, `effectiveDoor`, `underDeclared`
+- `score`: `burdenFacts`, `burdenScore`, `scoreParts`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/review-burden)
+
 <a id="cap-rpc-protocol"></a>
 
 ### [`rpc-protocol`](https://hjewkes.github.io/titan-platform/reference/rpc-protocol)
 
-Tier 0, `@titan-design/rpc-protocol@0.3.0`. Dependency-free wire contract between a titan daemon and its clients: envelope, exit codes, routes, SSE vocabulary, CommandMap
+Tier 0, `@titan-design/rpc-protocol@0.4.0`. Dependency-free wire contract between a titan daemon and its clients: envelope, exit codes, routes, SSE vocabulary, CommandMap
 
 **Use this when:**
 
-You write a daemon client or server and need the shared envelope, exit codes, routes and SSE vocabulary.
+You write a daemon client or server and need the shared envelope, exit codes, routes and SSE vocabulary. The `./narrow` subpath holds `isRecord`, `isObjectLike` and `errorCode`, for reading a field off an `unknown` from parsed JSON or a `catch` without a cast; for a whole shape, use a zod schema.
 
 Key exports:
 
@@ -445,11 +487,31 @@ Key exports:
 - `sse`: `SSE_EVENTS`, `SSE_HEARTBEAT_MS`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/rpc-protocol)
 
+<a id="cap-seat-spec"></a>
+
+### [`seat-spec`](https://hjewkes.github.io/titan-platform/reference/seat-spec)
+
+Tier 0, `@titan-design/seat-spec@0.1.0`. Owner-held seat definitions: the titan-seat/v1 schema, parseSeat, fail-closed file checks and the pure launch resolver
+
+**Use this when:**
+
+You launch a standing seat and the owner's definition, not the requester, must decide its profile, account, permission mode, surface, cwd, depth and Remote Control. `loadSeat` takes what a thin reader saw (lstat facts and bytes for the `titan-seat/v1` file, the seat index and the pinned prompt) and refuses with a named code on any unreadable file, unsafe owner or mode, unknown or missing field, bypass mode, headless surface, prompt hash mismatch or unlisted `ownerOnlyRead`; `resolveLaunch` then builds the launch from the definition alone and lists the requester fields it overrode. It does no I/O. For an autonomy coordinator's `autonomy-seat/v1` front matter use coordinator.
+
+Key exports:
+
+- `schema`: `SEAT_SCHEMA`, `SEAT_INDEX_SCHEMA`, `seatSchema`, `SeatDefinition`, `SeatIndex`
+- `refusal`: `SeatRefusal`
+- `parse`: `parseSeat`, `parseSeatIndex`
+- `file-checks`: `checkOwnerFile`
+- `load`: `loadSeat`, `SEAT_FILE_SUFFIX`
+- `resolve`: `resolveLaunch`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/seat-spec)
+
 <a id="cap-store-sqlite"></a>
 
 ### [`store-sqlite`](https://hjewkes.github.io/titan-platform/reference/store-sqlite)
 
-Tier 0, `@titan-design/store-sqlite@0.4.0`. SQLite table-factory kit: bi-temporal edges, current-state entities with soft expiry, content-addressed cache, contentless FTS5, watermark, migrations
+Tier 0, `@titan-design/store-sqlite@0.5.0`. SQLite table-factory kit: bi-temporal edges, current-state entities with soft expiry, content-addressed cache, contentless FTS5, watermark, migrations
 
 **Use this when:**
 
@@ -458,29 +520,35 @@ You are storing anything in SQLite and want an edge graph, a contentless FTS5 in
 Key exports:
 
 - `open`: `SchemaTooNewError`, `assertSchemaVersion`, `hasColumn`, `hasTable`, `nowIso`, `openDatabase`, `quoteIdent`
-- `migrations`: `MigrationIdentityError`, `appliedVersions`, `runMigrations`
-- `ref`: `isRef`, `parseRef`
+- `migrations`: `MigrationDriftError`, `MigrationIdentityError`, `appliedVersions`, `definitionHash`, `runMigrations`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/store-sqlite)
 
 <a id="cap-test-kit"></a>
 
 ### [`test-kit`](https://hjewkes.github.io/titan-platform/reference/test-kit)
 
-Tier 0, `@titan-design/test-kit@0.1.0`. Typed test doubles: partialFake builds a T from only the fields a test uses, without a cast
+Tier 0, `@titan-design/test-kit@0.2.0`. Typed test doubles: partialFake builds a T from only the fields a test uses, without a cast
 
 **Use this when:**
 
 A test needs a value of an interface type but the code under test reads only a few of its fields: `partialFake<T>({ ... })` builds it without an `as unknown as T` double cast. For a whole fake service with behaviour, use the package's own fake (for example `fakeGitHub()` in `github`).
 
+A test must show an operation is linear or bounded, typically a glob or regex matcher that could backtrack: `linearWork` with `hostileGlobs` and a step meter, or `countCalls` with a cap, asserts counted work, never a time.
+
+A test runs real git against scratch repositories: `@titan-design/test-kit/git` copies a per-file template (`seedRepo`, `seedRepoWithOrigin`), writes multi-commit history in one process (`withHistory`), and runs git without session hooks or host config (`fixtureEnv`, `gitIn`).
+
 Key exports:
 
+- `count-calls`: `callMeter`, `countCalls`, `CallMeter`, `CountedMethod`
+- `hostile-globs`: `hostileGlobs`, `HostileGlob`
+- `linear-work`: `GROWTH`, `LINEAR_WORK_LIMIT`, `linearWork`, `WorkGrowth`, `WorkOptions`
 - `partial-fake`: `partialFake`
 
 <a id="cap-tool-guard"></a>
 
 ### [`tool-guard`](https://hjewkes.github.io/titan-platform/reference/tool-guard)
 
-Tier 0, `@titan-design/tool-guard@0.5.3`. Classifies Claude Code tool calls into guarded authority actions, with a POSIX shell tokenizer
+Tier 0, `@titan-design/tool-guard@0.6.1`. Classifies Claude Code tool calls into guarded authority actions, with a POSIX shell tokenizer
 
 **Use this when:**
 
@@ -507,11 +575,11 @@ Reusable machinery over the primitives.
 
 ### [`agent`](https://hjewkes.github.io/titan-platform/reference/agent)
 
-Tier 1, `@titan-design/agent@0.6.2`. Headless agent triggering over the Claude Agent SDK with env-scrub, failure taxonomy, and hard budgets
+Tier 1, `@titan-design/agent@0.7.0`. Headless agent triggering over the Claude Agent SDK with env-scrub, failure taxonomy, and hard budgets
 
 **Use this when:**
 
-You trigger one headless Claude Code or Codex run from code and want a typed result or typed failure under a hard budget. The default SDK harness needs `CLAUDE_CODE_OAUTH_TOKEN`; `harness: "claude-print"` runs one-turn structured calls on the CLI login instead (see Proven runtime paths). For retries, fan-out or durability, use workflow.
+You trigger one headless Claude Code or Codex run from code and want a typed result or typed failure under a hard budget. The default SDK harness needs `CLAUDE_CODE_OAUTH_TOKEN`; `harness: "claude-print"` runs one-turn structured calls on the CLI login instead (see Proven runtime paths). `images` attaches PNG or JPEG files to a claude-print run (proven on a subscription login, 2026-11-20); Codex exec takes them as `native.images` (one `-i` each), which is unverified against a live Codex. For retries, fan-out or durability, use workflow.
 
 Key exports:
 
@@ -527,25 +595,26 @@ Key exports:
 
 ### [`agent-dispatch`](https://hjewkes.github.io/titan-platform/reference/agent-dispatch)
 
-Tier 1, `@titan-design/agent-dispatch@0.9.0`. Start and resume agent-chat agents through the agent-chat CLI, with the brief kept out of argv
+Tier 1, `@titan-design/agent-dispatch@0.10.0`. Start and resume agent-chat agents through the agent-chat CLI, with the brief kept out of argv
 
 **Use this when:**
 
-Code must start an agent-chat agent through the `agent-chat` CLI (brief on stdin, never argv), resume an ended agent's session with a message, read the agent roster, retire an agent, park an exited agent's worktree, put a question to the human from a process that is not a Claude session and read the answer back later, or run any binary by absolute path with a minimal environment. It shells out and spawns nothing itself; to run one headless Claude turn in-process, use agent instead. Its `./limits` subpath holds the per-pool, per-profile and per-seat spend limits a budget gate reads, with time-boxed overrides that expire by themselves.
+Code must start an agent-chat agent through the `agent-chat` CLI (brief on stdin, never argv), resume an ended agent's session with a message, read the agent roster, retire an agent, park an exited agent's worktree, put a question to the human from a process that is not a Claude session and read the answer back later, or run any binary by absolute path with a minimal environment, or build a token-budgeted boot packet (git state, task card, plan slice, touch-point excerpts, readiness) for an implementer's first turn. It shells out and spawns nothing itself; to run one headless Claude turn in-process, use agent instead. Its `./limits` subpath holds the per-pool, per-profile and per-seat spend limits a budget gate reads, with time-boxed overrides that expire by themselves. Its `./routing` subpath holds the workflow table that picks an implementer profile (lite or full) from a task's estimate, tags and owned files.
 
 Key exports:
 
 - `dispatch`: `BrokerUnavailableError`, `DispatchError`, `DispatchTimeoutError`, `agentChatEnv`, `buildSpawnArgs`, `dispatchToAgentChat`
+- `spawn-as-caller`: `callerEnv`, `spawnAsCaller`
 - `call-timing`: `observeAgentChatCalls`
 - `profile-guard`: `assertInstalledHeadless`, `installedProfilesDir`
-- `exec`: `ExecError`, `ExecTimeoutError`, `execSafe`
+- `exec`: `ExecError`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/agent-dispatch)
 
 <a id="cap-agent-lifecycle"></a>
 
 ### [`agent-lifecycle`](https://hjewkes.github.io/titan-platform/reference/agent-lifecycle)
 
-Tier 1, `@titan-design/agent-lifecycle@0.1.9`. Durable agent execution state and fenced ownership
+Tier 1, `@titan-design/agent-lifecycle@0.1.10`. Durable agent execution state and fenced ownership
 
 **Use this when:**
 
@@ -561,7 +630,7 @@ Key exports:
 
 ### [`agent-surface`](https://hjewkes.github.io/titan-platform/reference/agent-surface)
 
-Tier 1, `@titan-design/agent-surface@0.3.1`. Where a spawned agent is presented (headless or an iTerm2 pane, tab or window), and the launcher that execs its plan
+Tier 1, `@titan-design/agent-surface@0.4.0`. Where a spawned agent is presented (headless or an iTerm2 pane, tab or window), and the launcher that execs its plan
 
 **Use this when:**
 
@@ -581,7 +650,7 @@ Key exports:
 
 ### [`daemon`](https://hjewkes.github.io/titan-platform/reference/daemon)
 
-Tier 1, `@titan-design/daemon@0.8.0`. hono host: /rpc + /mcp + SSE events, file watch, and process lifecycle
+Tier 1, `@titan-design/daemon@0.9.0`. hono host: /rpc + /mcp + SSE events, file watch, and process lifecycle
 
 **Use this when:**
 
@@ -597,22 +666,40 @@ Key exports:
 - `lifecycle`: `daemonPaths`, `getProcessCommand`, `getProcessStartTime`, `isProcessAlive`, `probeHealth`, `readPidFile`, `removePidFile`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/daemon)
 
+<a id="cap-egress-scan"></a>
+
+### [`egress-scan`](https://hjewkes.github.io/titan-platform/reference/egress-scan)
+
+Tier 1, `@titan-design/egress-scan@0.7.0`. Scan git diff text for home paths, private-workspace paths, private terms and credential tokens, reporting location and rule id only
+
+**Use this when:**
+
+Text is about to leave the machine for a public repo and you must refuse absolute home paths, active-work data directory paths, terms from a private list or credential tokens (GitHub, Anthropic, AWS, Slack, PEM private keys), reporting only `file:line`, the rule id and the token kind. The root export scans git patch text you supply and spawns nothing; the `titan-egress-scan` bin runs git for a pre-push hook (`install-hook`) or a CI range; `/hooks` writes a spawn-time hooks dir whose pre-push scans with the scanner on a baked PATH and, for no-rewrite agents, refuses the deletes, main updates and non-fast-forwards git hands it. To mask secrets for display, use the redactors in queue-mirror instead.
+
+Key exports:
+
+- `rules`: `matchesAwDataPath`, `locateRules`, `matchesHomePath`, `matchRules`
+- `diff`: `parseCommit`, `parseDiff`
+- `allow`: `AllowFileError`, `isAllowed`, `parseAllow`
+- `terms`: `parseTerms`, `TermFileError`
+- `scan`: `scan`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/egress-scan)
+
 <a id="cap-frame-capture"></a>
 
 ### [`frame-capture`](https://hjewkes.github.io/titan-platform/reference/frame-capture)
 
-Tier 1, `@titan-design/frame-capture@0.1.0`. Deterministic frame capture of any page that speaks the __titanMotion protocol
+Tier 1, `@titan-design/frame-capture@0.2.0`. Deterministic frame capture of any page that speaks the __titanMotion protocol
 
 **Use this when:**
 
-You need deterministic PNG frames, or an MP4, of a web page that animates on a timeline: the page publishes `window.__titanMotion` (`seek(t)`, `ready()`, `duration`) and `captureFrames` drives it under a virtual clock (`VIRTUAL_TIME_SCRIPT`) across parallel Playwright browsers, failing on any page error or unloaded font face; `startEncoder` and `mixAudio` wrap ffmpeg. It does not know what a beat or a timeline is: the motion runtime that publishes the protocol is titan-design's react-ui `/motion`, and composing a video is a product's job.
+You need deterministic PNG frames, or an MP4, of a web page that animates on a timeline: the page publishes `window.__titanMotion` (`seek(t)`, `ready()`, `duration`) and `captureFrames` drives it under a virtual clock (`VIRTUAL_TIME_SCRIPT`) across parallel Playwright browsers, failing on any page error or unloaded font face; `stills` takes true-size PNGs of one page at chosen seconds, with no encode; `startEncoder` and `mixAudio` wrap ffmpeg; `checkPops` walks a grid of `t` and flags sudden visual pops (a mount, a cut, a jump) that fast smooth motion would not cause. It does not know what a beat or a timeline is: the motion runtime that publishes the protocol is titan-design's react-ui `/motion`, and composing a video is a product's job.
 
 Key exports:
 
-- `protocol`: `TITAN_MOTION_GLOBAL`, `TitanMotionApi`
-- `virtual-time`: `VIRTUAL_TIME_SCRIPT`, `VirtualTimeApi`
-- `capture`: `captureFrame`, `launch`, `openCapturePage`, `settleFonts`, `CapturePage`
+- `capture`: `captureFrame`, `FontLoadError`, `launch`, `openCapturePage`, `screenshotFrame`, `settleFonts`, `withBrowser`, `withCapturePage`
 - `frames`: `captureFrames`
+- `stills`: `stills`
 - `encode`: `mixAudio`, `startEncoder`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/frame-capture)
 
@@ -620,26 +707,28 @@ Key exports:
 
 ### [`github`](https://hjewkes.github.io/titan-platform/reference/github)
 
-Tier 1, `@titan-design/github@0.11.0`. GitHub REST port over the gh CLI: validated paths, required checks from branch rules, and an in-memory fake
+Tier 1, `@titan-design/github@0.13.0`. GitHub REST port over the gh CLI: validated paths, required checks from branch rules, and an in-memory fake
 
 **Use this when:**
 
-Code must read or change GitHub (refs, files, pull requests, required checks, check runs, job logs, merges, reruns, branch deletes) over REST through the caller's `gh` login, with every write safe to repeat after a crash and polling paced by ETags and a shared rate budget. `mergeReadiness` decides, without I/O, whether a PR may merge at an approved head. A long-running service uses `octokitWire()` on `sharedOctokit()`: the same port, with one throttled, GET-only-retry budget per process. Use `fakeGitHub()` in tests instead of stubbing `gh`. `formatSquashMessage` (and the `titan-squash-message` bin) builds a deterministic, trailer- and email-free squash commit message from a PR and its commits. `ciVerdict` and `ciWait` (and `titan-gh ci-wait`) judge or wait on a sha's CI over the base branch's required contexts. A shell or agent reading one PR uses `titan-gh pr-status` and `titan-gh pr-context` instead of `gh pr view --json` piped to `jq`.
+Code must read or change GitHub (refs, files, pull requests, required checks, check runs, App-posted pull request approvals and their dismissal, job logs, merges, reruns, branch deletes) over REST through the caller's `gh` login, with every write safe to repeat after a crash and polling paced by ETags and a shared rate budget. `mergeReadiness` decides, without I/O, whether a PR may merge at an approved head. A long-running service uses `octokitWire()` on `sharedOctokit()`: the same port, with one throttled, GET-only-retry budget per process. Use `fakeGitHub()` in tests instead of stubbing `gh`. `formatSquashMessage` (and the `titan-squash-message` bin) builds a deterministic, trailer- and email-free squash commit message from a PR and its commits. `ciVerdict` and `ciWait` (and `titan-gh ci-wait`) judge or wait on a sha's CI over the base branch's required contexts. A shell or agent reading one PR uses `titan-gh pr-status` and `titan-gh pr-context` instead of `gh pr view --json` piped to `jq`. `gitDiffPin` and `diffCarry` are I2's diff hash and its two carry exclusions.
 
 Key exports:
 
 - `port`: `FileListTruncatedError`, `GitHubConflictError`, `githubPort`
 - `write-read-back`: `WriteRetriesExhaustedError`
+- `file-bytes`: `BlobTooLargeError`
 - `force-pushes`: `ForcePushesTruncated`
+- `pr-outcome`: `PrOutcomeMalformed`
 - `backstop-read`: `BackstopTruncated`, `graphqlPoints`, `readBackstopSnapshot`, `snapshotRequests`
-- `checks`: `isPassing`, `isPassingConclusion`, `isSucceeded`
+- `checks`: `isConcluded`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/github)
 
 <a id="cap-health"></a>
 
 ### [`health`](https://hjewkes.github.io/titan-platform/reference/health)
 
-Tier 1, `@titan-design/health@0.2.0`. health/v1 contract, probes, append-only sample store and uptime
+Tier 1, `@titan-design/health@0.2.1`. health/v1 contract, probes, append-only sample store and uptime
 
 **Use this when:**
 
@@ -657,7 +746,7 @@ Key exports:
 
 ### [`hitl`](https://hjewkes.github.io/titan-platform/reference/hitl)
 
-Tier 1, `@titan-design/hitl@0.9.1`. Human-in-the-loop gate()/resolve() primitive
+Tier 1, `@titan-design/hitl@0.10.1`. Human-in-the-loop gate()/resolve() primitive
 
 **Use this when:**
 
@@ -674,7 +763,7 @@ Key exports:
 
 ### [`matrix-bus`](https://hjewkes.github.io/titan-platform/reference/matrix-bus)
 
-Tier 1, `@titan-design/matrix-bus@0.2.1`. Matrix client-server API over fetch: appservice client, io.titan.item codec, owner resolution fold, #queue bootstrap
+Tier 1, `@titan-design/matrix-bus@0.2.2`. Matrix client-server API over fetch: appservice client, io.titan.item codec, owner resolution fold, #queue bootstrap
 
 **Use this when:**
 
@@ -690,11 +779,28 @@ Key exports:
 - `room`: `bootstrapQueueRoom`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/matrix-bus)
 
+<a id="cap-media-replay"></a>
+
+### `media-replay`
+
+Tier 1, private, `packages/media-replay`. Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches
+
+**Use this when:**
+
+You keep a versioned set of audio or video clips for a bench and need a licence-carrying manifest (`ClipSchema`, `ManifestSchema`, `parseManifest`, `ReplayEventSchema`, times in integer microseconds), a sha256 content-addressed blob layout with streaming verification (`clipPath`, `verifyClip`, `sha256File`), or test-audio DSP: noise mixed at an SNR measured over the speech span only (`mixAtSnr`, with a recorded clipping scale), phrases joined with sample-exact turn labels (`concatWithGaps`), `speechBounds`, and `toInt16`/`toFloat`. For WAV encode and decode use `speech-tts`; for resampling and transcript scoring use `speech-stt`.
+
+Key exports:
+
+- `schemas`: `ClipSchema`, `LabelsSchema`, `ManifestSchema`, `ReplayEventSchema`, `parseManifest`
+- `store`: `clipPath`, `sha256File`, `verifyClip`
+- `dsp`: `concatWithGaps`, `mixAtSnr`, `speechBounds`, `toFloat`
+- More in `packages/media-replay/src/index.ts`
+
 <a id="cap-messaging"></a>
 
 ### [`messaging`](https://hjewkes.github.io/titan-platform/reference/messaging)
 
-Tier 1, `@titan-design/messaging@0.4.2`. Runtime-neutral messaging transport: contract, BlueBubbles iMessage and Telegram Bot API adapters, mock, inbound validators, liveness
+Tier 1, `@titan-design/messaging@0.5.0`. Runtime-neutral messaging transport: contract, BlueBubbles iMessage and Telegram Bot API adapters, mock, inbound validators, liveness
 
 **Use this when:**
 
@@ -713,7 +819,7 @@ Key exports:
 
 ### [`registry`](https://hjewkes.github.io/titan-platform/reference/registry)
 
-Tier 1, `@titan-design/registry@0.5.0`. zod command registry projected to CLI, MCP, and HTTP surfaces
+Tier 1, `@titan-design/registry@0.6.0`. zod command registry projected to CLI, MCP, and HTTP surfaces
 
 **Use this when:**
 
@@ -732,11 +838,11 @@ Key exports:
 
 ### [`retrieval`](https://hjewkes.github.io/titan-platform/reference/retrieval)
 
-Tier 1, `@titan-design/retrieval@0.3.1`. FTS + vector + graph retrieval with RRF fusion, rerank cascade, and fail-open
+Tier 1, `@titan-design/retrieval@0.4.0`. FTS + vector + graph retrieval with RRF fusion, rerank cascade, and fail-open
 
 **Use this when:**
 
-You need search over a store-sqlite corpus that fuses FTS, vectors and graph hops and keeps answering when one retriever is down. `fuseByRRF` and `gatherFailOpen` work over your own retrievers too.
+You need search over a store-sqlite corpus that fuses FTS, vectors and graph hops and keeps answering when one retriever is down. `fuseByRRF` and `gatherFailOpen` work over your own retrievers too. `engine.retrieve` takes one zod-validated request: `mode: "list"` is `search`, and `mode: "context"` turns the same ranking into a token-budgeted, tiered context block via `planContext`.
 
 Key exports:
 
@@ -746,14 +852,14 @@ Key exports:
 - `retrievers/vector`: `BruteForceVectorIndex`, `vectorRetriever`
 - `retrievers/graph`: `expandGraph`, `graphRetriever`
 - `retrievers/walk`: `defaultHubDegree`, `walkGraph`
-- `rerank`: `crossEncoderReranker`
+- `retrievers/tree`: `collapsedTreeRetriever`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/retrieval)
 
 <a id="cap-rpc-client"></a>
 
 ### [`rpc-client`](https://hjewkes.github.io/titan-platform/reference/rpc-client)
 
-Tier 1, `@titan-design/rpc-client@0.4.1`. Browser-safe typed client for titan daemons, with live (HTTP + SSE) and static (snapshot file) data sources
+Tier 1, `@titan-design/rpc-client@0.4.2`. Browser-safe typed client for titan daemons, with live (HTTP + SSE) and static (snapshot file) data sources
 
 **Use this when:**
 
@@ -769,11 +875,25 @@ Key exports:
 - `client/sse-parser`: `createSseParser`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/rpc-client)
 
+<a id="cap-service-supervisor"></a>
+
+### [`service-supervisor`](https://hjewkes.github.io/titan-platform/reference/service-supervisor)
+
+Tier 1, `@titan-design/service-supervisor@0.0.0`. Render systemd user units and launchd plists for a long-running job
+
+**Use this when:**
+
+You need the text of a systemd user unit or a launchd LaunchAgent plist for a long-running job (argv, environment, log files, restart policy). It renders and escapes; it never writes a file or runs `systemctl` or `launchctl`, so installing and starting the job stays with the caller. For the escaping helpers alone, or a PATH for the job, use `daemon/service`.
+
+Key exports:
+
+- `render`: `LaunchdProcessType`, `RestartPolicy`, `ServiceSpec`, `renderLaunchAgentPlist`, `renderSystemdUserService`
+
 <a id="cap-speech-g2p"></a>
 
 ### [`speech-g2p`](https://hjewkes.github.io/titan-platform/reference/speech-g2p)
 
-Tier 1, `@titan-design/speech-g2p@0.1.0`. English text to misaki phoneme tokens in pure TypeScript: lexicon G2P, spaCy-compatible tokenizer, compromise POS tagger
+Tier 1, `@titan-design/speech-g2p@0.2.0`. English text to misaki phoneme tokens in pure TypeScript: lexicon G2P, spaCy-compatible tokenizer, compromise POS tagger
 
 **Use this when:**
 
@@ -785,11 +905,29 @@ Key exports:
 - `misaki-english`: `misakiEnglish`, `ttsTokens`, `G2p`, `MisakiEnglishOptions`, `TtsReadyToken`
 - `misaki-to-ipa`: `misakiToIpa`, `MisakiToIpaOptions`
 
+<a id="cap-speech-keyword"></a>
+
+### `speech-keyword`
+
+Tier 1, private, `packages/speech-keyword`. Keyword spotting and speaker embeddings over the optional sherpa-onnx-node addon, with cosine scoring and enrolment
+
+**Use this when:**
+
+You need on-device keyword spotting on 16 kHz float audio (`keywordSpotter` takes plain phrases, tokenises them with the model's own SentencePiece model and returns hits that carry the phrase), or speaker embeddings for a same-speaker check (`speakerEmbedder`, `cosine`, `enrol`). Both run over the optional `sherpa-onnx-node` addon, imported lazily. For transcripts and transcript scoring use `speech-stt`; for scoring a replay run use `media-replay`.
+
+Key exports:
+
+- `cosine`: `cosine`, `enrol`
+- `kws`: `keywordSpotter`, `tokeniseKeywords`, `KeywordHit`, `KeywordSpotter`, `KeywordSpotterOptions`
+- `sentencepiece`: `TokenisedPhrase`
+- `speaker`: `speakerEmbedder`, `SpeakerEmbedder`, `SpeakerEmbedderOptions`
+- `sherpa-loader`: `ModuleImporter`
+
 <a id="cap-speech-stt"></a>
 
 ### [`speech-stt`](https://hjewkes.github.io/titan-platform/reference/speech-stt)
 
-Tier 1, `@titan-design/speech-stt@0.1.0`. Speech-recognition helpers: a transformers.js Whisper recogniser with an audio-hash cache, a wav2vec2 phone recogniser with CTC logits, a CPython-parity SequenceMatcher, script alignment, transcript diff, Word and Transcript schemas, and a resampler
+Tier 1, `@titan-design/speech-stt@0.1.1`. Speech-recognition helpers: a transformers.js Whisper recogniser with an audio-hash cache, a wav2vec2 phone recogniser with CTC logits, a CPython-parity SequenceMatcher, script alignment, transcript diff, Word and Transcript schemas, and a resampler
 
 **Use this when:**
 
@@ -810,7 +948,7 @@ Key exports:
 
 ### [`speech-tts`](https://hjewkes.github.io/titan-platform/reference/speech-tts)
 
-Tier 1, `@titan-design/speech-tts@0.1.0`. Swappable text-to-speech provider contract, registry and command/HTTP adapters
+Tier 1, `@titan-design/speech-tts@0.1.1`. Swappable text-to-speech provider contract, registry and command/HTTP adapters
 
 **Use this when:**
 
@@ -823,11 +961,76 @@ Key exports:
 - `wav`: `decodeWav`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/speech-tts)
 
+<a id="cap-speech-vad"></a>
+
+### `speech-vad`
+
+Tier 1, private, `packages/speech-vad`. Silero v4 and v6.3 voice activity sessions and a hysteresis speech segmenter over its per-frame probabilities
+
+**Use this when:**
+
+You need a per-frame speech probability from Silero VAD v4 or v6.3 on 16 kHz int16 PCM in 512-sample frames (`createSileroVad({ modelPath, version })`, `version: "v6"` for the v6.3 graph; recurrent state, and for v6.3 the 64-sample audio context, carried between frames; `reset()` to zero it), or you need to turn a stream of per-frame probabilities and their PCM into utterance buffers with enter/exit hysteresis, hangover, a minimum speech length, a hard cap and pre-roll (`SpeechSegmenter`). The caller fetches the model. For transcription use `speech-stt`; for scoring a VAD run against labelled turns use `media-replay`.
+
+Key exports:
+
+- `silero-v4`: `VAD_FRAME_SAMPLES`, `Vad`
+- `segmenter`: `SpeechSegmenter`, `SegmenterOpts`
+- `index`: `SileroVadOpts`, `createSileroVad`
+
+<a id="cap-test-timing"></a>
+
+### [`test-timing`](https://hjewkes.github.io/titan-platform/reference/test-timing)
+
+Tier 1, `@titan-design/test-timing@0.1.0`. titan.test-timing/v1 per-file vitest timing record and its SQLite corpus store
+
+**Use this when:**
+
+You keep vitest per-file timing over many runs: `timingArtifactSchema` validates the `titan.test-timing/v1` record a reporter writes (unknown keys refused) and `parseTimingArtifact` reads one (unknown keys kept). `openTimingStore` and `ingestArtifact` keep each record as one `runs` row and a `files` row per test file in SQLite, idempotent on the run id, with a `runner_class` per row so a CI runner is never compared with a bigger host. `ingestRecord`, `ingestGhArtifact` and `ingestSpool` archive each record gzipped with a checksum before storing it, from a downloaded CI artifact or a local spool. `timingReport` and `slowerSince` read it back as suite anomalies, growth and per-project trends, and `renderReportMarkdown` renders them. For service health samples use health; for the SQLite primitives use store-sqlite.
+
+Key exports:
+
+- `artifact`: `parseTimingArtifact`, `timingArtifactReadSchema`, `timingArtifactSchema`
+- `store`: `ingestArtifact`, `openTimingStore`, `runnerClass`, `storeStats`
+- `archive`: `archiveRaw`, `fileSafeId`
+- `ingest`: `ghRunFetched`, `ingestGhArtifact`, `ingestRecord`
+- More in the [reference page](https://hjewkes.github.io/titan-platform/reference/test-timing)
+
+<a id="cap-text-ingest"></a>
+
+### [`text-ingest`](https://hjewkes.github.io/titan-platform/reference/text-ingest)
+
+Tier 1, `@titan-design/text-ingest@0.0.0`. 
+
+**Use this when:**
+
+You need to clean a transcript before indexing it (drop um, uh, you know, immediate repeats, caller-supplied sponsor segments and near-duplicate paragraphs) and still point every surviving byte at its original position in the source. For the byte-range pointer itself use `locator`; for ranking what was indexed use `retrieval`.
+
+Key exports:
+
+- `clean`: `cleanTranscript`, `ByteRange`, `CleanOptions`, `CleanResult`, `RemovalKind`, `RemovedSpan`
+
+<a id="cap-turn-detect"></a>
+
+### `turn-detect`
+
+Tier 1, private, `packages/turn-detect`. End-of-turn detection: Smart Turn v3.2 over onnxruntime-node with a transformers.js Whisper feature front end
+
+**Use this when:**
+
+You need to decide from audio alone whether a speaker has finished their turn: `smartTurn({ modelPath })` loads the Smart Turn v3 ONNX classifier once, and `predict(samples16k)` scores the last 8 s of 16 kHz audio to `{ probability, complete }`, with the Whisper log-mel front end built in TypeScript over transformers.js and onnxruntime-node as optional peers. It decides nothing about silence: pair it with a voice-activity detector that says when to ask, and use `speech-stt` for transcripts.
+
+Key exports:
+
+- `features`: `loadWhisperFeatures`, `SAMPLE_RATE`, `WINDOW_SAMPLES`, `FeatureExtractor`
+- `ort-session`: `loadOrtSession`, `ScoreSession`
+- `peer-loader`: `ModuleImporter`
+- `smart-turn`: `DEFAULT_THRESHOLD`, `smartTurn`, `SmartTurnOptions`, `TurnDetector`, `TurnPrediction`
+
 <a id="cap-worktree"></a>
 
 ### [`worktree`](https://hjewkes.github.io/titan-platform/reference/worktree)
 
-Tier 1, `@titan-design/worktree@0.3.0`. Git worktree mechanics for headless agents: budgeted allocation, release safety, park, re-create and sweep
+Tier 1, `@titan-design/worktree@0.4.0`. Git worktree mechanics for headless agents: budgeted allocation, release safety, park, re-create and sweep
 
 **Use this when:**
 
@@ -855,7 +1058,7 @@ Modules that know about a subject: transcripts, code, rules.
 
 ### [`autoresearch`](https://hjewkes.github.io/titan-platform/reference/autoresearch)
 
-Tier 2, `@titan-design/autoresearch@0.0.0`. Target-agnostic autoresearch engine: planner queue, Thompson selection, fidelity ladder and a noise-banded keep rule over ports
+Tier 2, `@titan-design/autoresearch@0.1.1`. Target-agnostic autoresearch engine: planner queue, Thompson selection, fidelity ladder and a noise-banded keep rule over ports
 
 **Use this when:**
 
@@ -874,7 +1077,7 @@ Key exports:
 
 ### [`code-graph`](https://hjewkes.github.io/titan-platform/reference/code-graph)
 
-Tier 2, `@titan-design/code-graph@0.18.2`. TypeScript/Python code graph: ts-morph + tree-sitter extraction with incremental reuse, on the store kit
+Tier 2, `@titan-design/code-graph@0.19.0`. TypeScript/Python code graph: ts-morph + tree-sitter extraction with incremental reuse, on the store kit
 
 **Use this when:**
 
@@ -888,14 +1091,14 @@ Key exports:
 - `index-source`: `workingTreeSource`
 - `git-tree-source`: `gitTreeSource`
 - `@titan-design/code-parser`: `getLanguageFromPath`, `getSupportedLanguages`, `parseFile`, `shouldIncludeFile`
-- `extractors/dispatch`: `LanguageExtractor`
+- `incremental`: `hashContent`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/code-graph)
 
 <a id="cap-code-read"></a>
 
 ### [`code-read`](https://hjewkes.github.io/titan-platform/reference/code-read)
 
-Tier 2, `@titan-design/code-read@0.3.4`. Versioned read API over code-graph snapshots: a contract, a per-snapshot ReadModel, browser-safe query functions, and registry commands
+Tier 2, `@titan-design/code-read@0.3.5`. Versioned read API over code-graph snapshots: a contract, a per-snapshot ReadModel, browser-safe query functions, and registry commands
 
 **Use this when:**
 
@@ -915,7 +1118,7 @@ Key exports:
 
 ### [`coordinator`](https://hjewkes.github.io/titan-platform/reference/coordinator)
 
-Tier 2, `@titan-design/coordinator@0.5.3`. Seat config and charter policy schemas for the autonomy coordinator (pure code: zod schemas and inferred types).
+Tier 2, `@titan-design/coordinator@0.7.3`. Seat config and charter policy schemas for the autonomy coordinator (pure code: zod schemas and inferred types).
 
 **Use this when:**
 
@@ -934,7 +1137,7 @@ Key exports:
 
 ### [`decider`](https://hjewkes.github.io/titan-platform/reference/decider)
 
-Tier 2, `@titan-design/decider@0.6.6`. Decision ledger: v2 row schema, outcome classifier, exclusion, append-only store and the AskUserQuestion transcript source
+Tier 2, `@titan-design/decider@0.7.0`. Decision ledger: v2 row schema, outcome classifier, exclusion, append-only store and the AskUserQuestion transcript source
 
 **Use this when:**
 
@@ -953,7 +1156,7 @@ Key exports:
 
 ### [`dispatch-ledger`](https://hjewkes.github.io/titan-platform/reference/dispatch-ledger)
 
-Tier 2, `@titan-design/dispatch-ledger@0.1.0`. Burndown claim ledger: zod schema, phase edges, and burndown.json parse and export.
+Tier 2, `@titan-design/dispatch-ledger@0.1.1`. Burndown claim ledger: zod schema, phase edges, and burndown.json parse and export.
 
 **Use this when:**
 
@@ -971,7 +1174,7 @@ Key exports:
 
 ### [`graph-layout`](https://hjewkes.github.io/titan-platform/reference/graph-layout)
 
-Tier 2, `@titan-design/graph-layout@0.1.0`. Level collapses and deterministic ELK layered layouts (flat and compound) over a code-graph snapshot
+Tier 2, `@titan-design/graph-layout@0.2.0`. Level collapses and deterministic ELK layered layouts (flat and compound) over a code-graph snapshot
 
 **Use this when:**
 
@@ -995,7 +1198,7 @@ Key exports:
 
 ### [`memory`](https://hjewkes.github.io/titan-platform/reference/memory)
 
-Tier 2, `@titan-design/memory@0.3.0`. Decaying rule playbook: bullets, feedback, deterministic curation, recall
+Tier 2, `@titan-design/memory@0.3.1`. Decaying rule playbook: bullets, feedback, deterministic curation, recall
 
 **Use this when:**
 
@@ -1014,7 +1217,7 @@ Key exports:
 
 ### [`owner-queue`](https://hjewkes.github.io/titan-platform/reference/owner-queue)
 
-Tier 2, `@titan-design/owner-queue@0.5.0`. The owner queue core: one OwnerItem schema across every store of record, the QueueSource port, merge-by-keys and rank as pure functions
+Tier 2, `@titan-design/owner-queue@0.8.2`. The owner queue core: one OwnerItem schema across every store of record, the QueueSource port, merge-by-keys and rank as pure functions
 
 **Use this when:**
 
@@ -1033,26 +1236,26 @@ Key exports:
 
 ### [`pm`](https://hjewkes.github.io/titan-platform/reference/pm)
 
-Tier 2, `@titan-design/pm@0.4.0`. Project-management schemas: the zod task schema and its type, as active-work stores tasks
+Tier 2, `@titan-design/pm@0.11.0`. Project-management schemas: the zod task schema and its type, as active-work stores tasks, with a ./node subpath for the planning-record file store
 
 **Use this when:**
 
-You need to validate or type an active-work task record (id, title, priority, status, dates and the optional severity, estimate, done_when, tags, notes, parent, dep, deliverables, kind, cos, area and due), read a task's parent and dep edges with `readEdges`, check a proposed edge change for unknown ids and cycles with `checkEdges`, validate a task's kind, status, cos and area against the category registry with `CategoryRegistrySchema` and `checkCategories`, or validate the platform-wide deliverable registry with `DeliverableSchema` and `parseDeliverableRegistry`, or gate a repo review on every recommendation and P1 or P2 topic having a task, dup, fold, drop or pending-owner row with `summaryRecommendations`, `prioritizedTopics`, `parseDispositions` and `checkDispositions`. Pure code; it reads no files, so parse the task, registry and deliverable YAML in the host and hand the objects over. For a seat's front matter use `coordinator` instead.
+You need to validate or type an active-work task record (id, title, priority, status, dates and the optional severity, estimate, done_when, tags, notes, parent, dep, deliverables, kind, cos, area and due), read a task's parent and dep edges with `readEdges`, check a proposed edge change for unknown ids and cycles with `checkEdges`, validate a task's kind, status, cos and area against the category registry with `CategoryRegistrySchema` and `checkCategories`, or validate the platform-wide deliverable registry with `DeliverableSchema` and `parseDeliverableRegistry`, or gate a repo review on every recommendation and P1 or P2 topic having a task, dup, fold, drop or pending-owner row with `summaryRecommendations`, `prioritizedTopics`, `parseDispositions` and `checkDispositions`, or decide whether an agent-facing reader may serve an initiative with `isAgentVisible` (a missing, unparsable or undeclared brief `visibility` is owner-only), or type an initiative's planning records (success statements, weekly bets with predictions, freezes with end conditions, out-of-scope rulings) with `OutcomeSchema`, `BetSchema`, `FreezeSchema` and `OutOfScopeSchema`, or type one owner-intent line (id `<initiative>/I<n>`, section, date, a one-line quote and its `msg:<id>` reference; a line without a quote or a date is refused) with `IntentLineSchema`, or read an owner-intent digest (`titan-intent-digest/v1`: six closed sections of dated, quoted, referenced `<slug>/I<n>` lines, each validated by `IntentLineSchema`) with `parseIntentDigest`, which refuses the whole file on any malformed bullet and returns line-numbered errors. The root is pure code; it reads no files, so parse the task, registry and deliverable YAML in the host and hand the objects over. The `./node` subpath is the one file store for planning records: `readPlanRecord`, `loadPlanRecords` and `writePlanRecord` read and validate-then-atomically-write `<activeRoot>/<initiative>/plan/<kind>/<id suffix>.yml` (intent lines under `plan/intent/`), and `withPlanLock` holds the initiative's `plan/.lock`, so every plan writer (active-work's verbs, the console's owner ops) shares one layout and one lock. It also holds the one reader for an initiative's task files: `readInitiativeTasks(activeRoot, slug, { archive })` reads `<slug>/tasks/*.yml` (and `tasks/archive/` on request) in filename order, validates each with `TaskSchema`, and returns unparsable files with a reason instead of throwing; it reads only the slug it is given and makes no visibility decision. For a seat's front matter use `coordinator` instead.
 
 Key exports:
 
-- `task`: `TaskSchema`
-- `deliverable`: `DeliverableSchema`, `deliverablePath`, `deliverablesDir`, `parseDeliverableRegistry`
-- `edges`: `checkEdges`, `readEdges`
-- `dispositions`: `DispositionRowSchema`, `checkDispositions`, `parseDispositions`
-- `review-summary`: `prioritizedTopics`, `summaryRecommendations`
+- `task`: `TaskSchema`, `isoDate`
+- `visibility`: `InitiativeVisibilitySchema`, `agentAccess`, `isAgentVisible`
+- `task-key`: `resolveTaskKey`
+- `provenance`: `betProblem`, `TaskRequireSchema`
+- `planning`: `BetSchema`, `FreezeEndConditionSchema`, `FreezeSchema`, `IntentLineSchema`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/pm)
 
 <a id="cap-queue-mirror"></a>
 
 ### [`queue-mirror`](https://hjewkes.github.io/titan-platform/reference/queue-mirror)
 
-Tier 2, `@titan-design/queue-mirror@0.4.6`. Projects a local queue of human-actionable items into a Matrix room and folds the owner's verdicts back
+Tier 2, `@titan-design/queue-mirror@0.4.7`. Projects a local queue of human-actionable items into a Matrix room and folds the owner's verdicts back
 
 **Use this when:**
 
@@ -1070,11 +1273,31 @@ Key exports:
 - `edit`: `encodeEdit`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/queue-mirror)
 
+<a id="cap-render-qa"></a>
+
+### `render-qa`
+
+Tier 2, private, `packages/render-qa`. Render QA gate: in-page geometry inspection, cue moments and the persistence rule over any __titanMotion page
+
+**Use this when:**
+
+You need to check a rendered page's layout at chosen moments (overlaps, off-frame, small or low-contrast text, wraps, frame rules) and separate held errors from transient ones before encoding, sample a whole video on a fixed 2 Hz grid with a settled sample per beat (`sweepMoments`), measure text line boxes, clipping ancestors and content boxes at moments (`probeMoments`), count changed pixels per frame of an MP4 (`frameDiffs`, through ffmpeg), or find an MP4's black, silent (2 s and more) and frozen stretches (`mediaScan`, through ffmpeg). It drives any `__titanMotion` page through `frame-capture`; for the capture and encode themselves use `frame-capture`, and for the pure checks over boxes already measured use the explainer's `clippedText` and `contentFill`.
+
+Key exports:
+
+- `inspect`: `inspectScript`
+- `held`: `addLateFill`, `classify`, `countByKind`, `isErrorKind`
+- `moments`: `buildMoments`, `sweepMoments`
+- `session`: `inspectAt`, `openQaPage`
+- `crops`: `writeCrops`
+- `framediff`: `changedShare`, `decodeArgs`
+- More in `packages/render-qa/src/index.ts`
+
 <a id="cap-review-panel"></a>
 
 ### [`review-panel`](https://hjewkes.github.io/titan-platform/reference/review-panel)
 
-Tier 2, `@titan-design/review-panel@0.8.1`. Review-panel types and the reviewer ports a caller satisfies
+Tier 2, `@titan-design/review-panel@0.9.1`. Review-panel types and the reviewer ports a caller satisfies
 
 **Use this when:**
 
@@ -1092,29 +1315,33 @@ Key exports:
 
 ### [`review-workflow`](https://hjewkes.github.io/titan-platform/reference/review-workflow)
 
-Tier 2, `@titan-design/review-workflow@0.0.0`. PR review as a resumable workflow over ports: preflight, heals, a failure taxonomy with a retry policy, and a typed outcome
+Tier 2, `@titan-design/review-workflow@0.1.2`. PR review as a resumable workflow over ports: preflight, heals, a failure taxonomy with a retry policy, and a typed outcome
 
 **Use this when:**
 
-You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data, and `healOnce`, one bounded heal pass over the ports. The recipe, preflight and fixer arrive in later releases; to run a panel in memory today use review-panel's `reviewPullRequest`.
+You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data. `reviewHead` runs it over your step engine, with `REVIEW_STEP_BODIES` as the step bodies; `reviewRunner` runs it standalone as a version-pinned durable workflow. To run a panel in memory with no durable steps, use review-panel's `reviewPullRequest`.
 
 Key exports:
 
-- `types`: `DEFAULT_REVIEW_STEP_IDS`, `FAILURE_CLASSES`
-- `heal`: `applyHeal`, `healOnce`
+- `plan-for-head`: `planForHead`
+- `preflight`: `preflight`
+- `preflight-read`: `preflightRead`
+- `heal`: `applyHeal`
 - `fixer`: `fixerBrief`, `fixerFingerprint`, `fixerName`, `requestFixer`, `resolveFingerprint`
-- `fixer-report`: `FIXER_FIXES`, `FIXER_REPORT_END`, `readFixerReport`
+- `fixer-report`: `readFixerReport`
+- `failure`: `classifyFailure`
+- `recipe`: `reviewHead`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/review-workflow)
 
 <a id="cap-session-analytics"></a>
 
 ### [`session-analytics`](https://hjewkes.github.io/titan-platform/reference/session-analytics)
 
-Tier 2, `@titan-design/session-analytics@0.17.4`. Pricing, session classification, banding, the cost report and the session timeline over mined session data
+Tier 2, `@titan-design/session-analytics@0.19.0`. Pricing, session classification, banding, the cost report and the session timeline over mined session data
 
 **Use this when:**
 
-You need cost, session class, role, episodes or a spend report over mined sessions, or the timeline read model behind a session view (turns, minute buckets, token and cost series). Also for agent-chat operations: it reads agent-chat's events.db through a connection the caller opened, parses broker.log lines, transcript denials and seat journals the caller reads, and reports blocked merges, dark agents and review fill. Also for a coordinator duty meter over seat transcript lines the caller reads. Session parsing is session-read; storage is session-graph.
+You need cost, session class, role, episodes or a spend report over mined sessions, or the timeline read model behind a session view (turns, minute buckets, token and cost series). Also for agent-chat operations: it reads agent-chat's events.db through a connection the caller opened, parses broker.log lines, transcript denials and seat journals the caller reads, and reports blocked merges, dark agents and review fill. Also for a coordinator duty meter over seat transcript lines the caller reads, and for the per-task ticket scorecard core (task rows, weekly cells, the rule pick and red flags) over rows the caller reads. Session parsing is session-read; storage is session-graph.
 
 Key exports:
 
@@ -1132,7 +1359,7 @@ Key exports:
 
 ### [`session-graph`](https://hjewkes.github.io/titan-platform/reference/session-graph)
 
-Tier 2, `@titan-design/session-graph@0.18.0`. Fold session events into the activity graph on store-sqlite
+Tier 2, `@titan-design/session-graph@0.19.0`. Fold session events into the activity graph on store-sqlite
 
 **Use this when:**
 
@@ -1146,15 +1373,15 @@ Key exports:
 - `facet`: `backfillFacets`
 - `apply`: `applyDelta`
 - `purge`: `purgeTranscript`
-- `rollup`: `reconcile`, `rollupSessions`
-- `refresh`: `indexTranscript`
+- `drain`: `ingestDrain`, `listTemplates`
+- `rollup`: `reconcile`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-graph)
 
 <a id="cap-session-read"></a>
 
 ### [`session-read`](https://hjewkes.github.io/titan-platform/reference/session-read)
 
-Tier 2, `@titan-design/session-read@0.16.1`. Claude Code and Codex transcript parse: JSONL lines to typed session events with byte-offset locators
+Tier 2, `@titan-design/session-read@0.17.0`. Claude Code and Codex transcript parse: JSONL lines to typed session events with byte-offset locators
 
 **Use this when:**
 
@@ -1165,14 +1392,15 @@ Key exports:
 - `line-reader`: `LineReader`
 - `fold`: `EventFolder`, `foldEvents`
 - `read`: `TranscriptParseError`, `extractTranscript`, `readTranscriptEvents`
-- `refs`: `agentRef`, `artifactRef`, `branchRef`, `fileRef`, `parseFileRef`, `prRef`
+- `distinct-requests`: `distinctRequests`
+- `refs`: `agentRef`, `artifactRef`, `branchRef`, `fileRef`, `parseFileRef`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-read)
 
 <a id="cap-speech-vet"></a>
 
 ### [`speech-vet`](https://hjewkes.github.io/titan-platform/reference/speech-vet)
 
-Tier 2, `@titan-design/speech-vet@0.1.0`. Speech text vetting: pronunciation override markup, heteronym reading checks, lexicon.v1, initialism spelling, number normalization and phone-level pronunciation verdicts
+Tier 2, `@titan-design/speech-vet@0.1.1`. Speech text vetting: pronunciation override markup, heteronym reading checks, lexicon.v1, initialism spelling, number normalization and phone-level pronunciation verdicts
 
 **Use this when:**
 
@@ -1190,7 +1418,7 @@ Key exports:
 
 ### [`style-analyzer`](https://hjewkes.github.io/titan-platform/reference/style-analyzer)
 
-Tier 2, `@titan-design/style-analyzer@0.1.6`. Tree-sitter style extractors that turn source files into observations, and the aggregator that turns observations into a style profile with confidence and stability
+Tier 2, `@titan-design/style-analyzer@0.1.7`. Tree-sitter style extractors that turn source files into observations, and the aggregator that turns observations into a style profile with confidence and stability
 
 **Use this when:**
 
@@ -1213,7 +1441,7 @@ Key exports:
 
 ### [`style-checker`](https://hjewkes.github.io/titan-platform/reference/style-checker)
 
-Tier 2, `@titan-design/style-checker@0.4.4`. Run external lint tools (ruff, ESLint) against configs generated from a style profile, normalize their output into one diagnostic shape, and diff observations against a profile
+Tier 2, `@titan-design/style-checker@0.4.5`. Run external lint tools (ruff, ESLint, pyright, vulture, pydoclint, import-linter) against configs generated from a style profile, normalize their output into one diagnostic shape, and diff observations against a profile
 
 **Use this when:**
 
@@ -1238,7 +1466,7 @@ Key exports:
 
 ### [`style-profile`](https://hjewkes.github.io/titan-platform/reference/style-profile)
 
-Tier 2, `@titan-design/style-profile@0.4.1`. Declare one code-style profile and export it as enforcement artifacts: ESLint and ruff configs, EditorConfig, Claude rules, hooks, a skill, and markdown
+Tier 2, `@titan-design/style-profile@0.4.2`. Declare one code-style profile and export it as enforcement artifacts: ESLint and ruff configs, EditorConfig, Claude rules, hooks, a skill, and markdown
 
 **Use this when:**
 
@@ -1257,7 +1485,7 @@ Key exports:
 
 ### [`throughput`](https://hjewkes.github.io/titan-platform/reference/throughput)
 
-Tier 2, `@titan-design/throughput@0.3.1`. Per-class throughput model: recency-weighted quantiles of agent-hours and cost over task actuals
+Tier 2, `@titan-design/throughput@0.3.2`. Per-class throughput model: recency-weighted quantiles of agent-hours and cost over task actuals
 
 **Use this when:**
 
@@ -1278,7 +1506,7 @@ Key exports:
 
 ### [`workflow`](https://hjewkes.github.io/titan-platform/reference/workflow)
 
-Tier 2, `@titan-design/workflow@0.13.1`. Durable imperative workflows: memoized steps, agent dispatch, human gates, replay on restart
+Tier 2, `@titan-design/workflow@0.15.0`. Durable imperative workflows: memoized steps, agent dispatch, human gates, replay on restart
 
 **Use this when:**
 
@@ -1286,7 +1514,8 @@ Multi-step agent work (branches, loops, fan-out with `mapItems`, human gates) mu
 
 Key exports:
 
-- `types`: `AuthorityDeniedError`, `AuthorityRefusedError`, `StepFailedError`, `StepOutputInvalidError`, `WorkflowCancelledError`, `WorkflowNonDeterminismError`, `WorkflowNotOwnedError`, `WorkflowRecoveryRequiredError`, `WorkflowSchemaDriftError`, `workflowStepRequestKey`
+- `types`: `WorkflowCancelledError`, `WorkflowNonDeterminismError`, `WorkflowNotOwnedError`, `WorkflowRecoveryRequiredError`, `WorkflowSchemaDriftError`, `workflowStepRequestKey`
+- `step-errors`: `AuthorityDeniedError`, `AuthorityRefusedError`, `StepFailedError`, `StepOutputInvalidError`
 - `signals`: `createSignalParser`, `createSignalSetParser`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/workflow)
 
@@ -1298,7 +1527,7 @@ React bindings for the daemon wire. The design system, react-ui, is listed here 
 
 ### [`react-app`](https://hjewkes.github.io/titan-platform/reference/react-app)
 
-Tier ui, `@titan-design/react-app@0.1.4`. React hooks over @titan-design/rpc-client and a Vite preset for daemon-backed apps
+Tier ui, `@titan-design/react-app@0.2.0`. React hooks over @titan-design/rpc-client and a Vite preset for daemon-backed apps
 
 **Use this when:**
 
@@ -1307,8 +1536,8 @@ A React front end is served by a daemon or shipped as an offline report and need
 Key exports:
 
 - `hooks/provider`: `RpcProviderProps`, `RpcProvider`
-- `hooks/hooks`: `InvalidateOnOptions`, `QueryArgs`, `QueryResult`, `RpcHooks`, `createRpcHooks`
-- `hooks/query-store`: `QueryStatus`
+- `hooks/hooks`: `InvalidateOnOptions`, `QueryArgs`, `QueryResult`, `createRpcHooks`
+- `hooks/hash-route`: `safeDecode`, `useHashRoute`
 - `hooks/embedded-snapshot`: `SNAPSHOT_ELEMENT_ID`, `embedSnapshot`, `pageDataSource`, `readEmbeddedSnapshot`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/react-app)
 
@@ -1330,7 +1559,7 @@ Thin compositions of the tiers. A linked product is published; the rest are priv
 
 ### [`active-work`](https://hjewkes.github.io/titan-platform/reference/active-work)
 
-Tier product, `@titan-design/active-work@0.24.4`. Durable workspace state for engineering work — CLI, MCP, and Claude skill for tracking initiatives across sessions
+Tier product, `@titan-design/active-work@0.31.1`. Durable workspace state for engineering work — CLI, MCP, and Claude skill for tracking initiatives across sessions
 
 **Use this when:**
 
@@ -1370,7 +1599,7 @@ You need a stable content hash for a unit of work, a workflow variant, an eval c
 Key exports:
 
 - `spec`: `CheckSpecSchema`, `EvalCaseSchema`, `ScorecardSchema`, `SuiteSpecSchema`, `UnitSpecSchema`, `TrialRecordSchema`, `VariantSpecSchema`, `parseSpec`, `parseTrialRecord`
-- `hash`: `canonicalJson`, `caseHash`, `hashCanonical`
+- `hash`: `caseHash`, `hashCanonical`, `judgesHash`
 - More in `products/evals/src/index.ts`
 
 <a id="cap-explainer"></a>
@@ -1388,11 +1617,14 @@ You are building a step of the explainer video pipeline and need its file contra
 `buildPacket` builds one beat builder's packet (throws on a code beat with no excerpt and on a packet over its byte cap), and
 `attributeFindings` maps gate findings to the beat each names by beat number.
 `claimsCheckWith(facts)` (Q-E20) checks each pull request, task and count a script names against the gathered facts.
-Only `explainer eval l1`, `l2`, `cold`, `items` and `smoke` and `explainer rewrite` (and `rewrite measure`) call a model, through the judge a config file names.
+`spokenTokenCheckWith(lexicon)` (Q-V14) fails a spoken line with a print device, or a path, code token, unit or acronym that no lexicon entry or phoneme override voices.
+`assertionCheckWith(tagger)` (Q-D7) fails a beat headline with no subject and finite verb, over ten words, or written after its narration.
+`explainer eval sheet --sheets <dir>` judges a contact-sheet directory (four critique passes and a planted-glow canary) and prints the scores, caps, top three fixes and the usd spent.
+Only `explainer eval l1`, `l2`, `cold`, `items`, `sheet` and `smoke`, `explainer eval writing --judge` and `explainer rewrite` (and `rewrite measure`) call a model, through the judge a config file names.
 `explainer rewrite` (`rewriteScript`) rewrites a drafted script's spoken lines toward the Q-V11 register bands, one call per chapter a round,
 keeps a beat's rewrite only when `guardBeat` accepts it,
 moves extra numbers to `visual.labels`, and
-with `--speech-vet` lets a vetted 26-32 word sentence through.
+with `--speech-vet` refuses a long sentence speech-vet finds unclean to speak.
 `explainer rewrite measure` runs it n times per input and reports each target row's mean, sd and n against the revised done-when, under a spend cap.
 Only these touch the filesystem:
 the eval store,
@@ -1412,6 +1644,7 @@ Motion primitives and beat components live in `@titan-design/react-ui`, not here
 `lintMapBeats`, `lintMapCues` and `compileMapTimeline` check and time the repo-map track (`visual.map_state`, optional per beat), and
 `toDiagramMapTimeline` turns it into titan-design's `MapTimeline` keyframes.
 `cameraStation` fits a 16:9 camera box around focus ids, clear of the 83 % caption keep-out.
+`cameraPathFromMap` and `cameraPathRows` check a sampled camera track with no render: velocity and jerk spikes, key boxes in frame and above the captions, and reveals not seen whole before their cue. `eval l0 --camera-track <file>` runs them on an `explainer.camera-track/v1` file (`readCameraTrack`).
 `ScriptSchema` parses a two-track `script/v1` script (with optional layer, framing, anchor, scene, structure and signature-layer fields),
 `parseScript` also rejects a `structure` the registry lacks,
 `deriveEvalView` derives the view evals read from it, and
@@ -1441,12 +1674,23 @@ For an owner's blind read, `prepareOwnerSession` writes two-track storyboards un
 `beatSpecFor` rejects an unknown beat,
 `parseBeatSlots` rejects bad slots and duplicate emphasis ids,
 `cueElement` resolves a cue target to exactly one emphasis element, and
+`fillScript` maps each template beat of a script/v1 and its resolved row to slot props its spec's schema accepts (derived < resolver slots < `visual.slots`), falling back to a list it records and listing every refusal in a `FillError`,
 `checkBeatSpecs` reports vocabulary, slot-ref, duration, recipe-length and emphasis-target issues.
+`chartFrameProblems` refuses a chart or replot slot set with bars off a zero baseline or on a broken axis, a colour scale whose lightness (`lightness`, CIELAB L*) is out of order (`isMonotonicScale`), or a legend where direct labels fit, behind the resolve `chart-integrity` gate.
 `loadBeatSystems` reads the beat-system registry (`doctrine/beat-systems/*.yaml`: nine ordered beat patterns, such as the CL order and BLUF, that a profile binds inside a structure's blocks) and rejects a system or step beat outside the vocabulary,
 `beatSystemFor` rejects an unknown system, and
 `placeBeatSystem` lands a system's steps in order in a profile's blocks.
 `loadStylePacks` reads the style packs (`doctrine/style-packs/*.yaml`: four selections of existing titan-design tokens by slot) and rejects a pack naming a token outside the pinned `tokens.css` names, the wrong kind of token for a slot, or a channel whose look it would copy,
 while each profile names the packs it allows and its voice band (Kokoro voice id and rate), and a render variant's `stylePack` puts the pack's content hash in the render key.
+For a `sim` beat, a `SimModel` in `SIM_MODELS` simulates from the seed's generator only (`runPure` refuses `Math.random` and clocks with `SimPurityError`),
+`sweepSim` runs it over one swept param and an optional facet with a seed per point, and
+`freezeSim` seals the runs as an `explainer.sim-trace/v1` trace (`SimTraceSchema`) keyed by its canonical-JSON sha256.
+`loadSims` reads the sim-model registry (`doctrine/sims/*.yaml`) and
+`checkSims` reports a model with no doctrine file, a file with no model, and a doctrine statistic the model never emits.
+`simCheck` passes a sim beat only when its run reproduces a gathered number fact within the doctrine tolerance, refusing a tolerance under 3 se, over a tenth of the claim, or on a fitted statistic, and
+`runSimPass` sweeps, freezes and checks every sim beat at resolve, which cuts the failing ones before tts behind the `sim-cut-orphan` gate.
+`reviewRounds` is the pilot model (`review-rounds`: round 1 passes with chance p1, later rounds with chance q, emitting mean reviews and the 5+ share, refusing a q under `MIN_LATER_PASS` or a prs over `MAX_REVIEW_PRS`), and
+`fitLaterRoundPass` solves q from a gathered 5+ share, which the doctrine lists in `fittedFrom`.
 `explainer guide types` writes each type's planner guide to `doctrine/guides/planner/<type>.md`.
 `explainer eval l1` and `l2` run the L1 judge and L2 viewer through a configured claude-print or codex judge, void any score without a verbatim quote, plant canaries in every call, and key rows by an `eval_version` over rubric, judge and fixtures.
 For pace evals, `fromScriptV1` and `fromSpikeScript` project a script to `PaceBeat`s (the items each beat puts on screen, their role from `CUE_KIND_ROLES`, and which are new),
@@ -1461,10 +1705,16 @@ Q-E12 (`seatRoutes`) and Q-E14 (`explainRoutes`) only route beats to the L1 judg
 `runItems` is that L1 item judge: one call per chapter over `itemRoutes` (explain, seat and list routes, nothing else), asking whether each routed item is explained, each routed beat seated, and which listed item is the odd one out;
 it voids any verdict without a verbatim quote, plants a name-only canary beat per call, and
 `explainer eval items` runs it three times by default under eval id `L1-items`.
+`varietyScriptCheck` (in `L0_CHECKS`) adds the script-only variety lints as warnings: `variety:hook-formula`, `variety:connector-share` (the share of beats opening on so, but, then, and or now, report-only by the owner's override in `doctrine/writing-gate.json`), `variety:cue-action` (one cue action across the script) and `variety:framing-run` when beats author `visual.framing`; `resolvedVarietyRows` holds the resolver's choices to the profile's component, template and framing limits at `checks:resolve`.
 `explainer eval pace` runs only those lints on a spike or script/v1 file, with heard durations from `--timing`, appends their rows and prints items a minute per chapter, then the reused beats to re-voice when there are any.
 To calibrate checks against labels, `LabelsSchema` parses a `labels/v1` labelled set (the v4 one is `fixtures/spike/redesign-explainer-v4/labels.json`) and
 `calibrate` scores structure rows against it: precision and recall per check, with borderline labels counting as neither, and recall on the owner-named beats over error-severity rows.
 `explainer eval calibrate` prints that report.
+`explainer eval writing-calibrate` derives `doctrine/writing-check.json` from a corpus manifest: per-row AUC, human false-positive rate and status per length bucket, numbers only.
+`explainer eval writing` scores a script against that table at the script's own length: per row its value, band, human standing, status, verdict and offending spans, exit 1 only when a gate row fails.
+It also prints the writing gate of `doctrine/writing-gate.json` (TP-5721): `writing:short-register` (an error), `writing:sentence-mean` and `writing:long-share` (warnings), `writing:first-person` and `writing:beat-length-cv` (report-only), and the text hallmark rows; an error row fails the verdict as a gate row does.
+`writingGateCheck` (Q-V16, `writing:short-register`) and `hallmarkCheck` (Q-V17, one `hallmark:*` row a hallmark: naming refrain, frame refrain, staccato runs, colon tricolons, teasers, parallel recaps, label-first lines; Q-V18, `hallmark:named-before-defined`) carry the same rows in `L0_CHECKS`. Thresholds and severities are data in `doctrine/writing-gate.json`, with the human false-positive rate behind each; the naming refrain and named-before-defined are errors, the rest warnings, and every row but named-before-defined only reports under 150 spoken words.
+`explainer eval writing --judge <config>` adds the model-measured rows (`runWritingJudge`, TP-5721 S5): one hallmark-judge call and one term-extractor call through `createJudgeHarness` (claude-print on the host's CLI keychain login, or codex), quotes verified against the text, a naming-refrain canary after the piece. `writing:hallmark-marks` (distinct marked passages per 1,000 words; error over 28, warning over 20) gates; `writing:words-per-term` (under 60, one term always allowed) only warns until a larger human calibration exists; `writing:terms-first-400` reports only. A failed call or an unmarked canary leaves both rows unmeasured, and an unmeasured hallmark row fails the verdict.
 For a repo explainer, `gatherReview` reads a finished repo review (pinned clone, final label, `unread=0`) into a `review-bundle/v1` and schema-checked `ExplainerFact`s, tour kinds included (plus docs-skim and lifetime-history facts when the review has them), and refuses with coded diagnostics (`GATHER_CODES`) rather than throwing.
 `renderCompanion` renders a repo run's companion doc (the martini-glass bowl) from those facts, one section per repo-tour block (`COMPANION_SECTIONS`), with each chapter's link into it and warnings rather than throws (`W-NO-SUMMARY`).
 `companionChapters` maps script chapters to the blocks their spine rows play, so a digest cut links into the tour's doc; the script stage writes both as `companion` and `chapter-links`.
@@ -1473,7 +1723,7 @@ When the review index has no snapshot at the pin, the fresh index covers only th
 For a PR video, `gatherPr` writes the pr-overview profile's `facts.jsonl` from the PR diff, its reviews and comments (through `gh`) and the code-graph calls between changed files at the head commit, with stable content-derived ids and coded refusals (`PR_GATHER_CODES`).
 `explainer pr trigger` (`runPrVideoTrigger`, `autoBriefTargets`) starts a decision-brief run (the `gather` stage, then the audition;
 with `--through script`, the script too, on the spine the audition writes from its pick, `pickSpine`, as pr-overview's `spine: { from: audition-pick }` declares)
-only for PRs Shepherd holds at the owner's visual gate (`visual-gate2`) on a head still current right before the start, with `--dry-run`, and
+for PRs Shepherd holds at the owner's visual gate (`visual-gate2`) and, with a repeatable `--visual-path <glob>`, for every open non-draft PR whose changed files (read through `gh pr diff --name-only`) match a glob (brief trigger `visual-path`), each on a head still current right before the start, with `--dry-run`, and
 `explainer pr gather` runs it on request.
 For the daily briefing, `gatherDaily` reads one UTC day into a `digest.json` and a `facts.md` whose ids come from their sources
 (PRs through `gh pr list`, sessions through `session-read`,
@@ -1493,14 +1743,31 @@ trued beat lengths,
 `words.json` with absolute word times,
 `voice.json`, and
 a per-beat take cache),
-then render, QA and contact sheets through a host bridge file of today's template commands (marked as bridged in every report row),
+then the render stage in process (`runRenderStage`: the template fill to a storyboard under beat-NN ids from `storyboardIds`, `compileTimeline`, the composition page with the style pack's CSS, `renderVideo` behind the run type's gate profile, a `duration-agreement` gate over the manifest and a reported `two-run` check, behind a `RenderEngine` seam),
+then the qa stage in process (`runQaStage`: render-qa's gate at the cue moments and the 2 Hz sweep in Chromium behind a `QaEngine` seam, the `doctrine/qa/gate-profile.yaml` verdict through `loadQaGate`, the probe and framediff behind the motion-happened, clipped-text, content-fill and stage-empty checks, the DIRECTION timing gates of `timing-gates.ts` with thresholds from the type profile's `pacing`, render-qa's `mediaScan` behind the reported black-frames, silence-2s and frozen-frames checks, and `qa.json` as `explainer.qa/v1` with findings by beat and anchor),
+then the sheets stage in process (`runSheetsStage`: ffprobe and ffmpeg through `ffmpegMedia`, `buildSidecar` for the theater's `video-meta@1` sidecar with an `explainer` block of video id, run ids, profile, script sha and fingerprint, and the poster),
+`fingerprintOf` and `layoutKey` give each beat its `component/slots/anchors` layout key for the variety lints,
 then a hard-linked export to the theater;
 every stage but export is its own `explainer.<stage>` child workflow behind a stage cache keyed on the input shas it reads, its settings and variant file, and a sample index;
+resolve builds each `layer: "custom"` beat's layer through claude-print by default, behind an esbuild compile gate and import allowlist, repairs a layer that fails the gate in one agent-chat round priced from the agent's transcript (when the host passes a repairer), and reuses an earlier run's build of an unchanged packet,
 `explainer stage` runs one stage from stored shas,
 `--from`/`--to`/`--pin` start and stop mid-pipeline,
 `--budget-usd` is a resumable hard stop,
 follow-up runs join the same video, and
 `explainer run report [--compare <runId>]` writes `run-report.md` with per-stage wall time, usd, tokens, retries, cache hits, output shas and the video's linked-run total.
+For an owner edit of a finished run, `SlotEditSchema` parses an `explainer.slot-edit/v1` (slot and tune fields per template beat, over a base run's script and render), and
+`applyEdit` applies it to the base script, refusing a stale base, an unknown or custom-layer beat and a slot change that drops an element a cue targets, and returns the new script and a field diff.
+`explainer edit check` prints that verdict with the slot-overrides gate, the template fill and the emphasis-target gate, and writes nothing,
+`explainer edit apply [--start]` stores the script and the ledger row `<dataDir>/edits/<editId>.json` and launches the linked run from resolve (script and custom layers pinned, a $0.25 backstop), and
+`explainer edit list` lists a render's or a video's edits with their linked run's status.
+`explainer props --mp4-sha <sha>` reads the run that exported a render and gives each kept template beat its slot JSON Schema, filled value with overrides, overridden fields, cue-locked ids, span and still time, plus whether a save can change the render (it can, now render draws from the fill).
+`compileTimeline` turns a storyboard and an optional words.json (its only reader) into the page's `timeline.json`: heard durations or planned ones with `provisional: true`, beat-local cue seconds for `word` or `word#n`, and slots parsed by `BEAT_SLOTS` until `@titan-design/beats` publishes; `writeTimeline` writes it as canonical JSON.
+`renderVideo` renders a served `__titanMotion` page for a `RenderTimeline` through `@titan-design/frame-capture` to `<stem>.mp4` (H.264 + AAC), `captions.vtt` and `render-manifest.json`,
+mixing narration with `mixAudio` or, with none, a sample-exact `silentMix` and `draft: true`.
+`assertDurationAgreement` refuses a page and mix whose lengths differ by more than `DURATION_TOLERANCE_S`; `renderVideo` then deletes the mp4 and writes no manifest.
+`renderVideo` with `qa: { mode: "gate" }` runs render-qa's cue-moment gate (`src/qa/cue-gate.ts`, shared with the qa stage) before mixing; held errors write `qa.json` and throw `QaRefused`, leaving no mix, mp4 or manifest.
+`RenderManifestSchema` is `explainer.render-manifest/v1`: workers, frames, durations, draft, `qaGate` (`absent` with no `qa` option, `passed` with `qa: { heldErrors: 0, gateProfile }`, or `skipped`), a strict `RenderHostSchema` host with no hostname or paths (`collectRenderHost`), and the timeline, page, mix, mp4, vtt and words shas.
+`toVtt` and `captionCues` write WebVTT from timed words (42 characters or 8 words a cue, broken at sentence ends, held 0.3 s).
 
 Key exports:
 
@@ -1521,12 +1788,14 @@ Tier product, private, `products/factory`. Code-driven software-factory workflow
 
 **Use this when:**
 
-You want code, not a coordinating agent, to own a software workflow's transitions, retries, human gates and evidence, and to resume it after a crash. The engine is `workflow`; this product holds the policy, the step router and the pilots. It requests agent dispatch through agent-chat, via `@titan-design/agent-dispatch`, for three kinds of agent: the Shepherd reviewer, the main-red fixer and the successor implementer. It also starts one process that is not an agent, the detached deployer. Relay and agent-chat keep every other dispatch.
+You want code, not a coordinating agent, to own a software workflow's transitions, retries, human gates and evidence, and to resume it after a crash. The engine is `workflow`; this product holds the policy, the step router and the pilots. It requests agent dispatch through agent-chat, via `@titan-design/agent-dispatch`, for five kinds of agent: the Shepherd reviewer, the main-red fixer, the successor implementer, and build-surface's slice implementer and slice reviewer. It also starts one process that is not an agent, the detached deployer. Relay and agent-chat keep every other dispatch.
 
 - **Reviewer.** Spawned when a registered pull request needs an independent review of its current head, and resumed for a later head. It runs under the agent-chat profile set by `review.profile` in the factory config (the profile is its tool grant) and under `review.configDir` when set, else agent-chat's default account. It starts in the repo's configured checkout, reads the head at that exact commit, changes nothing, and ends its final message with `Verdict: MERGE|FIX_FIRST`, `PR:` and `Head:` lines. After a FIX_FIRST on a repeat round it also names the defect class.
 - **Fixer.** Spawned once per red-main episode, when main CI goes red after a merge and Shepherd freezes merges into the repo. Shepherd files a high-severity fix task in active-work first, and the fixer is named for the episode so a retry never starts a second one. It runs headless under the `bd-implementer` profile and under `shepherd.fixer.configDir` when set, else agent-chat's default account. It branches from main, opens a PR, registers it with Shepherd against the fix task, and ends with a `Head: <full sha>` line. Only that PR may merge while the freeze holds. With no agent-chat configured, nothing is spawned and the owner gets the red main.
 - **Successor.** Spawned when Shepherd must wake an implementer (CI red, FIX_FIRST review, conflict, or a failed fix-proof check) and no agent of that lineage is live or resumable. A live implementer is messaged and an exited one is resumed; neither is a new dispatch. The successor runs headless under the `bd-implementer` profile and under `shepherd.fixer.configDir` when set, else agent-chat's default account. It continues on the PR's head branch, does not open a new PR, registers as the PR's implementer, and ends with a `Head: <full sha>` line.
 - **Deployer.** Not an agent and not an agent-chat dispatch. After a merge into the factory's own repo, Shepherd starts `service deploy` for the merge sha as a detached process that outlives the service, and skips it if the service already runs that sha. It reports only through its log file in the state directory. Merges into any other repo start no deployer.
+- **Build-surface implementer.** Spawned once per slice of a `build-surface` run (`titan-factory build-surface start <owner/repo> --spec <path>`), under the profile the repo's build spec names (`bd-implementer` by default), with `--role implementer` and the slice's task on its roster row. It starts in the spec's clone, works on the slice branch the workflow created, pushes, and ends its final message with a fenced JSON report that the workflow reads from its transcript. Each fix round resumes the same session, and the PR is registered with Shepherd under its name, so Shepherd's wake and successor logic follow that lineage.
+- **Build-surface reviewer.** Spawned per gated head of a slice under the spec's read-only reviewer profile, with `--role reviewer`, never in the implementer's lineage. It reviews that exact head, changes nothing, and ends with a fenced JSON verdict that a validator checks before it counts.
 - **Audit steps.** Not an agent-chat dispatch. Each agent step of `measurement-audit` (`titan-factory audit <area>`) is one `claude -p` turn through `@titan-design/agent`. The turn runs with no tools, on the CLI login, under the model the step's manifest names. It gets the inventory as data and answers with JSON that the step's schema checks.
 
 Key exports:
@@ -1535,6 +1804,43 @@ Key exports:
 - `definition`: `assertDistinctStepIds`, `declarationFor`, `defineWorkflow`, `dispatchStepIds`, `guardedContext`, `stepIdMatches`
 - `evidence`: `evidenceRecord`
 - More in `products/factory/src/index.ts`
+
+<a id="cap-fleet-panel"></a>
+
+### `fleet-panel`
+
+Tier product, private, `products/fleet-panel`. Claude Code mod: a live panel of running agent-chat agents, their accounts, context and spend
+
+**Use this when:**
+
+You want to watch the agent-chat fleet from inside Claude Code: a docked pane of running
+agents with their account, context fill, spend and last Status report, plus per-account
+usage. For a browser view of the same broker use agent-chat's own dashboard; for spend
+reports over past sessions use `session-analytics`.
+
+Key exports:
+
+- `inputs`: `accountUsageOf`, `parseRoster`, `parseSlots`, `parseStatusLine`
+- `events`: `EventBook`, `SseParser`, `statusReportOf`
+- `snapshot`: `accountChip`, `buildSnapshot`
+- `view-model`: `fleetView`
+- `feed`: `Feed`, `ReconcileSchedule`
+- More in `products/fleet-panel/src/index.ts`
+
+<a id="cap-perception"></a>
+
+### `perception`
+
+Tier product, private, `products/perception`. Perception test corpus: generated clips, a content-addressed store and the replay bench
+
+**Use this when:**
+
+You need the perception test corpus: generated speech, turn, noise, quiet and box-motion video clips with exact labels, built from rule files under `corpus/spec/` and stored by sha256 (`titan-perception corpus build|verify|push|fetch`). The manifest and clip schemas, the blob store and the SNR and gap DSP are `media-replay`; text to speech is `speech-tts`.
+
+Key exports:
+
+- `cli`: `runCli`
+- `paths`: `corpusRoot`, `CORPUS_DIR_ENV`
 
 <a id="cap-retrieval-eval"></a>
 
@@ -1549,8 +1855,9 @@ You change retrieval behaviour and need recall measured before and after, agains
 Key exports:
 
 - `pairs`: `formatPairs`, `labelKeys`, `parsePairs`, `scopePair`
-- `corpus/transcripts`: `defaultTranscriptRoots`, `discoverTranscripts`, `readHead`, `streamToolUses`, `textOf`, `transcriptId`
-- `mine/labels`: `dedupeLabels`, `labelledPathOf`
+- `corpus/transcripts`: `readHead`, `streamToolUses`, `textOf`, `transcriptId`
+- `mine/labels`: `dedupeLabels`, `labelledPathOf`, `normaliseLabel`
+- `mine/frontmatter`: `listOfMaps`
 - More in `products/retrieval-eval/src/index.ts`
 
 <a id="cap-session-miner"></a>
@@ -1582,11 +1889,30 @@ Tier product, private, `products/titan`. The titan host CLI: health sampling of 
 
 **Use this when:**
 
-You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
+You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. `titan heartbeat idle` wakes a Claude Code session once it has gone a set time without a turn, read from its own transcript tail, with an optional max interval and a stop command, instead of a fixed `CronCreate` heartbeat. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
 
 Key exports:
 
 - `cli`: `runCli`, `CliIo`
+
+<a id="cap-yt-scout"></a>
+
+### `yt-scout`
+
+Tier product, private, `products/yt-scout`. Scheduled AI-video scout: watch list, seen-set and video state for poll, transcribe, score and digest
+
+**Use this when:**
+
+You are working on the owner's scheduled AI-video scout (Y-15): the YouTube watch list (`WatchlistSchema`, `loadWatchlist`, line-numbered `WatchlistError`), the `videos` state table (`openScoutDb`, `VIDEO_STATES`) and the one-off seen-set import (`importSeen`), behind the `titan-yt-scout` CLI. Detect, transcribe and score are typed seams only (`Detector`, `Transcriber`, `Scorer`); full-text search over transcripts is `corpus-query`, and the durable step runner is `workflow`.
+
+Key exports:
+
+- `config`: `isOnTrial`, `SourceSchema`, `WatchlistSchema`
+- `paths`: `configPath`, `dbPath`, `ytRoot`
+- `seen-import`: `formatSeenImport`, `importSeen`, `mergeRecords`, `sourceResolver`
+- `seen-sources`: `readSeenSources`
+- `store`: `countByState`
+- More in `products/yt-scout/src/index.ts`
 
 <a id="cap-codewatch"></a>
 
@@ -1611,6 +1937,20 @@ Tier product, private, `apps/console`. The titan console: one read-only loopback
 **Use this when:**
 
 You want a view over active-work, the agent-chat broker or the session graph: add it here as a route and a command, not as a new app or a new daemon. It is also the reference for a react-ui `AppShell` app served by one loopback daemon.
+
+Key exports:
+
+No library entry point.
+
+<a id="cap-docs"></a>
+
+### `titan-docs`
+
+Tier product, private, `apps/docs`. The titan-platform docs site on react-ui, prerendered to static HTML and hydrated in the browser
+
+**Use this when:**
+
+You want a titan-platform docs page rendered with react-ui: add it here as a route. It is also the reference for prerendering a react-ui app to static HTML and hydrating it without a mismatch.
 
 Key exports:
 

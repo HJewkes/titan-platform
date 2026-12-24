@@ -1,15 +1,21 @@
 import { PEER_NAME_PATTERN, dataFence } from "@titan-design/agent-dispatch";
 import { CONFIG_PATH, DEFAULT_CARRY_GLOBS, parseFixProofConfig } from "@titan-design/fix-proof";
-import { isPassing, type CheckRun, type GitHubPort, type PullRequest, type RepoSlug, type ReviewComment } from "@titan-design/github";
+import { type CheckRun, type GitHubPort, type PullRequest, type RepoSlug, type ReviewComment } from "@titan-design/github";
+import { PROMPT_LINE_BREAK, promptLine } from "@titan-design/owner-queue";
 import type { WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import { AWAIT_VERDICT_STEP } from "./await-verdict.js";
 import { noRunWake } from "./ci-norun.js";
 import { failureOf } from "./error-class.js";
 import { boundedFindings, findingsText } from "@titan-design/review-panel";
-import { FixFirstEntrySchema, defectClassSection, fixFirstEntry, sameClassAsEarlier, type FixFirstEntry } from "./fix-first-trail.js";
+import { FixFirstEntrySchema, defectClassSection, fixFirstEntry, ordinal, sameClassAsEarlier, type FixFirstEntry } from "./fix-first-trail.js";
+import type { MergeBaseException } from "./merge-base-exception.js";
+export { withMergeBaseException } from "./merge-base-exception.js";
+import { staleBaseWake } from "./stale-base.js";
 import { MAC_SUITE_RULES } from "./suite-host.js";
+import { failingRunsAt } from "../workflows/skip-hidden.js";
 import { ownerSendBackWake } from "./owner-send-back.js";
+import { attestDeclinedWake } from "./attest-send-back.js";
 import { CARRY_UNREADABLE, FLAKE_FIX_ASK, MUTANTS_ASK, MUTANTS_REASON, NO_REPRO_REASON, REPRO_ASK, UNCOVERED_LABEL } from "./no-repro-brief.js";
 
 /** A branch name that reaches a brief outside a fence, so it may hold nothing that could read as markup or a new line. */
@@ -29,7 +35,7 @@ export const fixFirstCount = (ctx: Pick<WorkflowContext, "iteration">): number =
 /** Recorded once per fixer wake of any kind, so the run's repair budget survives a replay and a new head. */
 export const REPAIR_STEP = "sh-repair";
 /** The FIX_FIRST at which the fixer gets a structural brief instead of another patch round. */
-export const STRUCTURAL_FIX_FIRST = 2;
+const STRUCTURAL_FIX_FIRST = 2;
 export const LOG_TAIL_LINES = 150;
 /** The most CI log the wake carries across every failing job, headers included. */
 export const LOG_BUDGET_BYTES = 8 * 1024;
@@ -45,7 +51,7 @@ const DEAD_CHECK_FINDING = /^\s*(?:NEW|GROWN)\s{2,}\S/;
  * regenerating. The per-package reference pages and .codewatch/check.json are hand-edited, so they are not listed.
  */
 const REGISTRY_FILES: ReadonlySet<string> = new Set(["CAPABILITIES.md", "site/guides/capabilities.md", "site/reference/index.md", "site/.vitepress/reference-sidebar.json"]);
-export const isRegistry = (path: string): boolean => REGISTRY_FILES.has(path);
+const isRegistry = (path: string): boolean => REGISTRY_FILES.has(path);
 
 /** What a wake is about: the brief reads nothing else. */
 export interface WakeFacts {
@@ -58,11 +64,8 @@ export interface WakeFacts {
   fixFirst?: number;
   /** The run whose step records hold the verdict, named when a review wake has no findings to hand over. */
   runId?: string;
-}
-
-/** The failing jobs' log tails, split evenly so one noisy job cannot crowd out the rest. */
-async function failingRuns(port: GitHubPort, input: WakeFacts): Promise<CheckRun[]> {
-  return (await port.latestCheckRuns(input.repo, input.headSha)).filter((run) => run.status === "completed" && !isPassing(run));
+  /** A planner's leave for this run's fix rounds to merge the base; absent means a ci-red fixer is told not to. */
+  mergeBase?: Pick<MergeBaseException, "reason" | "actor">;
 }
 
 /**
@@ -164,11 +167,6 @@ const FixFirst = z.looseObject({ text: z.string().optional(), earlier: z.array(F
 
 export { defectClassSection };
 
-function ordinal(n: number): string {
-  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
-  return `${n}${suffix}`;
-}
-
 const STRUCTURAL = "Do not patch the items one by one: fix the defect class at the one boundary where a single change covers every instance, then check that each blocking item in the findings is covered by it.";
 const NO_CLASS = "The reviewer named no defect class. Name the class these items share and the boundary where one fix covers it in your final message, then fix it there.";
 
@@ -191,7 +189,7 @@ function earlierFence(entry: FixFirstEntry, index: number): string {
 
 /** A repeat FIX_FIRST carries every earlier round's findings and class, then the reviewer's defect class and the findings whole, so no blocking item is summarised away. */
 function reviewWake(input: WakeFacts): { reason: string; payload: string } {
-  const owner = ownerSendBackWake(input.headSha, input.payload);
+  const owner = ownerSendBackWake(input.headSha, input.payload) ?? attestDeclinedWake(input.headSha, input.payload);
   if (owner) return owner;
   const { text = "", earlier = [] } = FixFirst.parse(input.payload);
   if (findingsText(text) === "") return noFindingsWake(input, text);
@@ -213,13 +211,11 @@ const COMMENTS_INTRO = "The PR's unresolved review comments follow, grouped by r
 /** Any account can comment on a public repo; only these associations speak for it. */
 const TRUSTED_ASSOCIATIONS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 /** A line a verdict parser, or a reader, could take for one of the verdict block's lines, behind any markdown or invisible prefix, with an ASCII or look-alike colon. */
-const VERDICT_LIKE = /^[\s>*+\-#_`~|\u200B-\u200D\u2060\uFEFF]*(?:verdict|pr|head)[\s*_`]*[:\uFF1A\uFE55\uFE13\u2236]/i;
-/** Every break a renderer or reader may start a new line at, not only the parser's `\n`. */
-const LINE_BREAK = /\r\n|[\n\r\u0085\u2028\u2029]/;
+const VERDICT_LIKE = /^[\s>*+\-#_`~|]*(?:verdict|pr|head)[\s*_`]*[:\uFF1A\uFE55\uFE13\u2236]/i;
 const COMMENTS_UNREADABLE = "The PR's review comments could not be read, so none are included.";
 
-/** Comment text is public and untrusted, so no line of it may read as a verdict block's line. */
-const neutralise = (text: string): string[] => text.split(LINE_BREAK).map((line) => (VERDICT_LIKE.test(line) ? `[quoted] ${line.trim()}` : line));
+/** Comment text is public and untrusted: it is split at every break a reader may see, cleaned, and no line of it may read as a verdict block's line. */
+const neutralise = (text: string): string[] => text.split(PROMPT_LINE_BREAK).map((line) => promptLine(line)).map((line) => (VERDICT_LIKE.test(line) ? `[quoted] ${line.trim()}` : line));
 
 function capped(body: string): string {
   const chars = [...body];
@@ -283,9 +279,19 @@ const BASE_IS_SHEPHERDS = "Do not merge the base branch to re-run CI or to bring
 /** Workers cannot force-push, so a rebased or reset branch strands the round: its plain push is refused and the retry exits with no new head. */
 export const NO_REWRITE_RULE = "Never rebase or reset a pushed branch. To take an updated base or a sibling PR, `git merge` it and push a new commit with a plain `git push`. A refused push means merge, not retry.";
 
+/** The planner's words are outside text, so they stay in the fence and the rule itself is fixed. */
+const MERGE_BASE_ALLOWED = "A planner allowed this run's fix rounds to merge the base branch, because the fix needs code that has landed there; who allowed it and why are in the fenced merge-base exception below. If your fix needs that code, merge the base: `git fetch origin`, `git merge origin/<base>`, and push with a plain `git push`. Do not merge it for any other reason.";
+
+/** A conflict wake already asks for the merge, so only the other kinds carry the planner's leave. */
+function withMergeBase(input: WakeFacts, wake: { reason: string; payload: string }): { reason: string; payload: string } {
+  if (input.mergeBase === undefined || input.kind === "conflict") return wake;
+  const fence = dataFence("merge-base exception", `allowed by: ${input.mergeBase.actor}\nreason: ${input.mergeBase.reason}`);
+  return { reason: `${wake.reason} ${MERGE_BASE_ALLOWED}`, payload: `${wake.payload}\n\n${fence}` };
+}
+
 /** Why the agent is woken, and the data that shows it, fenced; `testRule` is the fixer rule for the host serve runs on. Every wake kind passes here, so the history rule is appended once. */
 export async function describeWake(port: GitHubPort, input: WakeFacts, pr: PullRequest, testRule: string = MAC_SUITE_RULES.fixer): Promise<{ reason: string; payload: string }> {
-  const wake = await wakeBody(port, input, pr);
+  const wake = withMergeBase(input, await wakeBody(port, input, pr));
   return { ...wake, reason: `${wake.reason}\n\n${NO_REWRITE_RULE}\n\n${testRule}` };
 }
 
@@ -295,12 +301,15 @@ async function wakeBody(port: GitHubPort, input: WakeFacts, pr: PullRequest): Pr
     case "ci-red": {
       const noRun = noRunWake(head, input.payload);
       if (noRun) return noRun;
-      const failing = await failingRuns(port, input);
-      return { reason: `CI failed at head ${head}.${failingJobsLine(failing)} The failing jobs' log tails follow. ${BASE_IS_SHEPHERDS}`, payload: dataFence("CI log", await ciLogs(port, input, failing)) };
+      const failing = await failingRunsAt(port, input.repo, input.headSha);
+      const baseRule = input.mergeBase === undefined ? ` ${BASE_IS_SHEPHERDS}` : "";
+      return { reason: `CI failed at head ${head}.${failingJobsLine(failing)} The failing jobs' log tails follow.${baseRule}`, payload: dataFence("CI log", await ciLogs(port, input, failing)) };
     }
     case "review":
       return withReviewComments(port, input, reviewWake(input));
     case "conflict": {
+      const stale = staleBaseWake(head, pr.baseRef, input.payload);
+      if (stale) return stale;
       const conflict = await conflictFiles(port, input, pr);
       return { reason: conflictReason(input, conflict), payload: `${dataFence("base branch", pr.baseRef)}\n\n${dataFence("conflict candidates", conflictList(conflict))}` };
     }

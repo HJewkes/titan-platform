@@ -1,18 +1,23 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { BrokerUnavailableError, DispatchError, DispatchTimeoutError, type AgentRow } from "@titan-design/agent-dispatch";
+import { BrokerUnavailableError, DispatchError, DispatchTimeoutError, type AgentLineage, type AgentRow } from "@titan-design/agent-dispatch";
+import type { ReviewerAgent, ReviewerDispatch, ReviewTarget } from "@titan-design/review-panel";
 import { agentChatAgents } from "./agents.js";
-import { agentChatRoster, type RosterReader } from "./roster.js";
-import { ReviewerBrokerBusy, ReviewerBrokerDown, type ReviewerAgent, type ReviewerDispatch, type ReviewTarget } from "./review.js";
+import type { Lineage } from "./lineage.js";
+import { agentChatLineage, agentChatRoster } from "./roster.js";
+import { ReviewerBrokerBusy, ReviewerBrokerDown } from "./review.js";
 import { reviewerRoleFor, type ReviewerRoles } from "./reviewer-roles.js";
 import { toPresence } from "./presence.js";
 import { HOME_PREFIXES } from "./seats.js";
-import { ReviewerAskTimedOut, ReviewerMachineHold, ReviewerSpawnQueued } from "./review-wait.js";
-import { SpawnDeferred, type ReviewAsk, type SpawnGate } from "./spawn-gate.js";
+import { ReviewerAskTimedOut, ReviewerGateRosterUnread, ReviewerMachineHold, ReviewerSpawnQueued } from "./review-wait.js";
+import { SpawnDeferred } from "./spawn-gate.js";
+import type { ReviewAsk, RosterReader, SpawnGate } from "./ports.js";
 
-export const DEFAULT_ROSTER_TIMEOUT_MS = 10_000;
-export const DEFAULT_SPAWN_TIMEOUT_MS = 90_000;
+const DEFAULT_ROSTER_TIMEOUT_MS = 10_000;
+/** The lineage read lists every retired generation too, many times the live roster, so it outlasts the roster's timeout on a busy broker (TP-4731). */
+const DEFAULT_LINEAGE_TIMEOUT_MS = 90_000;
+const DEFAULT_SPAWN_TIMEOUT_MS = 90_000;
 
 /**
  * A roster row plus its transcript fields. `predecessor` is present only when agent-chat reports it, so a row without it
@@ -34,10 +39,15 @@ export interface AgentChatReviewerDispatchOptions {
   cwdFor: (repo: string) => string | undefined;
   /** Claude config directory for the reviewer; absent means agent-chat's default. */
   configDir?: string;
+  /** Read per spawn: the accounts a spawn refused at `configDir`'s account limit moves to, in order; absent means none. */
+  fallbackConfigDirs?: () => readonly string[];
   rosterTimeoutMs?: number;
+  lineageTimeoutMs?: number;
   spawnTimeoutMs?: number;
   /** The serve process's shared roster reader; absent means one of this dispatch's own. */
   roster?: RosterReader;
+  /** The reader of the roster with retired generations; absent means one of this dispatch's own. */
+  lineage?: RosterReader<AgentLineage>;
   /** Admits each spawn; a deferral is a busy refusal, asked again on the step's next wait. */
   gate?: SpawnGate;
   /** True for the PR that fixes its repo's red main, whose review the gate admits ahead of the others; absent means none is. */
@@ -47,7 +57,10 @@ export interface AgentChatReviewerDispatchOptions {
 }
 
 export interface AgentChatReviewerDispatch extends ReviewerDispatch {
+  /** Agents a reviewer can be chosen, resumed or found among; a retired generation is never one of them. */
   roster(): Promise<readonly ReviewerRosterRow[]>;
+  /** Every generation, retired ones included, for the independence proof only. */
+  lineage(): Promise<Lineage>;
 }
 
 /** Expands a leading home prefix only, without a shell; every other character stays literal. */
@@ -100,6 +113,7 @@ function busyReason(message: string): { reason: string; code?: string } | undefi
 /**
  * Only an unreachable broker or a refusal that clears with time is safe to ask again. A timeout gets its own class, because
  * the call may have landed: the review layer looks for the reviewer before asking again. Every other failure stays a refusal.
+ * A timeout of the gate's own roster read arrives as ReviewerGateRosterUnread, because nothing was launched.
  */
 async function askBroker<T>(ask: () => T | Promise<T>, onMachineHold?: AgentChatReviewerDispatchOptions["onMachineHold"]): Promise<T> {
   try {
@@ -128,23 +142,35 @@ function lastWrittenAt(transcriptPath: string | null): { lastWrittenAt?: number 
   }
 }
 
-/** agent-dispatch checks only a row's required strings, so the optional fields are narrowed here. */
-function rosterRow(row: AgentRow): ReviewerRosterRow {
-  const transcriptPath = typeof row.transcriptPath === "string" ? row.transcriptPath : null;
+/** The identity and parent links a lineage walk reads; a retired row needs no transcript stat. */
+function lineageRow(row: AgentRow): ReviewerAgent {
   return {
     name: row.name,
     agentId: row.agentId,
     sessionId: row.sessionId,
     presence: toPresence(row.presence),
     spawnedBy: typeof row.spawnedBy === "string" ? row.spawnedBy : null,
+    ...(row.predecessor !== undefined && { predecessor: row.predecessor }),
+  };
+}
+
+/** agent-dispatch checks only a row's required strings, so the optional fields are narrowed here. */
+function rosterRow(row: AgentRow): ReviewerRosterRow {
+  const transcriptPath = typeof row.transcriptPath === "string" ? row.transcriptPath : null;
+  return {
+    ...lineageRow(row),
     transcriptPath,
     transcriptExists: row.transcriptExists === true,
-    ...(row.predecessor !== undefined && { predecessor: row.predecessor }),
     ...(row.profile !== "" && { profile: row.profile }),
     ...(row.cwd !== "" && { cwd: row.cwd }),
     ...lastWrittenAt(transcriptPath),
   };
 }
+
+/** The plain `agent ls` returns no retired row; the filter keeps that true if the reader ever asks for them. */
+const rosterRows = (rows: readonly AgentRow[]): ReviewerRosterRow[] => rows.filter((row) => row.retired !== true).map(rosterRow);
+
+const toLineage = ({ rows, complete }: AgentLineage): Lineage => ({ rows: rows.map(lineageRow), complete });
 
 const REVIEWER_NAME = /^rv-/;
 
@@ -173,41 +199,61 @@ function runningReviewers(rows: readonly ReviewerRosterRow[], now: number): stri
   return rows.filter((row) => REVIEWER_NAME.test(row.name) && holdsLiveSession(row, now)).map((row) => row.name);
 }
 
+/** A gate roster read that timed out started nobody, since the launch runs only after it; any other failure is left as it was (TP-5295). */
+const notLaunched = (error: unknown): unknown =>
+  error instanceof DispatchTimeoutError ? new ReviewerGateRosterUnread(`spawn gate: ${error.message}`, { cause: error }) : error;
+
 /** Reads the roster for the gate and tells it what was read, or why nothing was, so `shepherd status` never shows an unread roster as 0. */
 async function readRunningReviews(roster: RosterReader, gate: SpawnGate, firstSeen: Map<string, number>): Promise<number[]> {
   let rows: ReviewerRosterRow[];
   try {
-    rows = (await roster.rows()).map(rosterRow);
+    rows = rosterRows(await roster.rows());
   } catch (error) {
     gate.noteReviewers({ rosterError: error instanceof Error ? error.message : String(error) });
-    throw error;
+    throw notLaunched(error);
   }
   const now = Date.now();
   gate.noteReviewers({ running: runningReviewers(rows, now) });
   return runningReviewStarts(rows, firstSeen, now);
 }
 
-/** A resume names only the reviewer, so its PR is known only when this process spawned it. */
+/** Each start waits its turn in the gate's one queue, which reads the running reviewers as it admits; with no gate it launches at once. */
+function queuedStart(gate: SpawnGate | undefined, roster: RosterReader) {
+  const firstSeen = new Map<string, number>();
+  return (name: string, review: ReviewAsk, launch: () => Promise<void>, signal?: AbortSignal): Promise<void> =>
+    gate ? gate.queueReview(name, review, { running: () => readRunningReviews(roster, gate, firstSeen), launch, ...(signal && { signal }) }) : launch();
+}
+
+/** A spawn's ask carries the head it reviews, which the gate drops it on once the PR lists another. */
 function reviewAsk(target: ReviewTarget | undefined, isFixer: AgentChatReviewerDispatchOptions["isFixer"], intentAt?: number): ReviewAsk {
-  return target === undefined ? { fixer: false } : { fixer: isFixer?.(target) ?? false, target: { repo: target.repo, pr: target.pr }, ...(intentAt !== undefined && { intentAt }) };
+  return target === undefined ? { fixer: false } : { fixer: isFixer?.(target) ?? false, target: { repo: target.repo, pr: target.pr, head: target.head }, ...(intentAt !== undefined && { intentAt }) };
+}
+
+/** A resume names only the reviewer, so its PR is known only when this process spawned it, and the head of that spawn is usually stale by the resume's review. */
+function resumeAsk(target: ReviewTarget | undefined, isFixer: AgentChatReviewerDispatchOptions["isFixer"]): ReviewAsk {
+  const ask = reviewAsk(target, isFixer);
+  return ask.target === undefined ? ask : { ...ask, target: { repo: ask.target.repo, pr: ask.target.pr } };
 }
 
 /** Shepherd's reviewer port over the `agent-chat` CLI: the brief of a spawn travels on stdin and the reviewer starts in the repo's checkout. */
 export function agentChatReviewerDispatch(options: AgentChatReviewerDispatchOptions): AgentChatReviewerDispatch {
   const { agentChatBin, roles, cwdFor, configDir } = options;
   const roster = options.roster ?? agentChatRoster(agentChatBin, { timeoutMs: options.rosterTimeoutMs ?? DEFAULT_ROSTER_TIMEOUT_MS });
-  const firstSeen = new Map<string, number>();
-  const runningReviews = async () => (options.gate ? readRunningReviews(roster, options.gate, firstSeen) : []);
-  const spawnTimeoutMs = options.spawnTimeoutMs ?? DEFAULT_SPAWN_TIMEOUT_MS;
-  const agents = agentChatAgents(agentChatBin, { configDir, timeoutMs: spawnTimeoutMs, roster, gate: options.gate });
+  const lineage = options.lineage ?? agentChatLineage(agentChatBin, { timeoutMs: options.lineageTimeoutMs ?? DEFAULT_LINEAGE_TIMEOUT_MS });
+  const queued = queuedStart(options.gate, roster);
+  // The gate admits each review from its queue, so the adapter that launches it is ungated.
+  const agents = agentChatAgents(agentChatBin, { configDir, timeoutMs: options.spawnTimeoutMs ?? DEFAULT_SPAWN_TIMEOUT_MS, roster });
   const targets = new Map<string, ReviewTarget>();
-  const spawn = async (name: string, brief: string, target: ReviewTarget, profile: string, intentAt?: number) => {
+  const spawn = async (name: string, brief: string, target: ReviewTarget, profile: string, intentAt?: number, signal?: AbortSignal) => {
     targets.set(name, target);
-    await agents.spawn({ name, profile, brief, cwd: checkoutDir(target.repo, cwdFor), review: reviewAsk(target, options.isFixer, intentAt), ...(options.gate && { runningReviews: await runningReviews() }) });
+    const cwd = checkoutDir(target.repo, cwdFor);
+    const fallbackConfigDirs = options.fallbackConfigDirs?.() ?? [];
+    await queued(name, reviewAsk(target, options.isFixer, intentAt), () => agents.spawn({ name, profile, brief, cwd, fallbackConfigDirs }), signal);
   };
   return {
-    roster: () => askBroker(async () => (await roster.rows()).map(rosterRow)),
-    spawn: (name, brief, target, facts = {}) => askBroker(() => spawn(name, brief, target, facts.profile ?? reviewerRoleFor(facts, roles), facts.intentAt), options.onMachineHold),
-    resume: (name, brief) => askBroker(async () => agents.resume(name, brief, options.gate && (await runningReviews()), reviewAsk(targets.get(name), options.isFixer)), options.onMachineHold),
+    roster: () => askBroker(async () => rosterRows(await roster.rows())),
+    lineage: () => askBroker(async () => toLineage(await lineage.rows())),
+    spawn: (name, brief, target, facts = {}, signal) => askBroker(() => spawn(name, brief, target, facts.profile ?? reviewerRoleFor(facts, roles), facts.intentAt, signal), options.onMachineHold),
+    resume: (name, brief, signal) => askBroker(() => queued(name, resumeAsk(targets.get(name), options.isFixer), () => agents.resume(name, brief), signal), options.onMachineHold),
   };
 }

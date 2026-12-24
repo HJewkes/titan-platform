@@ -1,18 +1,22 @@
 import { join } from "node:path";
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
 import { cloneIfAbsent, serviceRunsFromCheckout } from "./deploy-bootstrap.js";
 import { DIRTY_SUFFIX } from "./build-info.js";
 import { closureDirs, FACTORY_PACKAGE, nativeBuildChanges, readWorkspace, touchedPaths } from "./deploy-closure.js";
 import { changedPaths, runtimeTouched, showAt } from "./deploy-range.js";
+import { versionRefusal, type IntentPorts } from "./deploy-intents.js";
 import { announce, resolveAlarms, type NoticePorts } from "./deploy-notices.js";
+import { ensureDeployIncidentLog, recordDeployIncident } from "./deploy-incident-log.js";
 import { deployLockPath, releaseLock, takeLock, type LockPorts } from "./deploy-lock.js";
 import { deployHeld } from "./deploy-hold-gate.js";
 import { writeDeployPause, type DeployPause } from "./deploy-pause.js";
 import { buildLog, detail, writeBuildLog, writeUnreadableHold, writeWindowRecord } from "./deploy-output.js";
 import { buildShaOf, DEFAULT_WATCH_WINDOW, answerOf, watchServe, type Probe, type WatchHeld, type WatchIntent, type WatchWindow } from "./deploy-watch-window.js";
-import { restartService, type CommandResult, type RestartDrain, type ServiceIo, type ServicePorts } from "./service-control.js";
+import type { CommandResult } from "./run-command.js";
+import { restartService, type RestartDrain, type ServiceIo, type ServicePorts } from "./service-control.js";
 
 /** Every effect the deployer has beyond the service verbs'; tests pass fakes, so none of them reaches git, pnpm or launchd. */
-export interface DeployPorts extends ServicePorts, LockPorts, NoticePorts {
+export interface DeployPorts extends ServicePorts, LockPorts, NoticePorts, IntentPorts {
   /** `/health` with a longer timeout than `health`'s, for reads that must not mistake a slow answer for none. */
   healthWithin: (port: number, timeoutMs: number) => Promise<Probe>;
   /** `git clone --branch main <remote> <dest>`, run from the parent of `dest`; only called when the checkout is absent. */
@@ -47,7 +51,7 @@ export interface DeployOptions {
 }
 
 /** A refusal is printed, never recorded, so it cannot overwrite a rolled-back hold. */
-export type DeployOutcome = "deployed" | "skipped" | "rolled-back" | "held";
+type DeployOutcome = "deployed" | "skipped" | "rolled-back" | "held";
 
 /** What `/health` shows as `lastDeploy`. */
 export interface DeployRecord {
@@ -91,11 +95,13 @@ const LOCKFILE = "pnpm-lock.yaml";
 export const deployRecordPath = (stateDir: string): string => join(stateDir, "deploy.json");
 const backupRoot = (stateDir: string): string => join(stateDir, "deploy-backup");
 
+const isDeployRecord = (value: unknown): value is DeployRecord => isObjectLike(value) && typeof value.outcome === "string" && typeof value.target === "string";
+
 export function parseDeployRecord(text: string | undefined): DeployRecord | undefined {
   if (text === undefined) return undefined;
   try {
-    const value = JSON.parse(text) as Partial<DeployRecord> | null;
-    return typeof value?.outcome === "string" && typeof value.target === "string" ? (value as DeployRecord) : undefined;
+    const value: unknown = JSON.parse(text);
+    return isDeployRecord(value) ? value : undefined;
   } catch {
     return undefined;
   }
@@ -104,6 +110,8 @@ export function parseDeployRecord(text: string | undefined): DeployRecord | unde
 /** Fast-forward, build and restart the service checkout to `expect` or origin/main; never resets, so a rollback restores `dist` only. */
 export async function deployService(ports: DeployPorts, io: ServiceIo, options: DeployOptions): Promise<number> {
   ports.mkdir(options.stateDir);
+  const unlogged = ensureDeployIncidentLog(ports, options.stateDir);
+  if (unlogged !== undefined) io.stderr(`warning: the deploy incident log could not be created: ${unlogged}\n`);
   const lock = deployLockPath(options.stateDir);
   const held = takeLock(ports, lock);
   if (held !== undefined) {
@@ -145,20 +153,7 @@ async function planDeploy(deploy: Deploy): Promise<Plan> {
   if (fetched.code !== 0) return refuse(`git fetch origin main failed: ${detail(fetched)}`);
   const target = await resolveTarget(ports, deploy.options.expect);
   if (typeof target !== "object") return refuse(target);
-  const prepareOnly = !serviceRunsFromCheckout(ports, deploy.options.checkout);
-  const plan = await planFor(deploy, target.sha, prepareOnly);
-  return prepareOnly ? plan : widenSkip(deploy, plan);
-}
-
-/** A skip records the asked sha as answered, so factory commits main already holds past it would wait for a merge that may never come. */
-async function widenSkip(deploy: Deploy, plan: Plan): Promise<Plan> {
-  if (plan.kind !== "go" || plan.go.touched.length > 0 || cleanSha(plan.go.running) === undefined) return plan;
-  const main = (await deploy.ports.git(["rev-parse", "--verify", "--quiet", `${ORIGIN_MAIN}^{commit}`])).stdout.trim();
-  if (main === "" || main === plan.go.target) return plan;
-  const wider = await planFor(deploy, main, false);
-  if (wider.kind !== "go" || wider.go.touched.length === 0) return plan;
-  deploy.io.stdout(`${plan.go.target} reaches no factory path, but ${ORIGIN_MAIN} at ${main} does; deploying ${main} instead\n`);
-  return wider;
+  return planFor(deploy, target.sha, !(await serviceRunsFromCheckout(ports, deploy.options.checkout)));
 }
 
 async function ensureCheckout({ ports, options }: Deploy): Promise<Stop | undefined> {
@@ -220,23 +215,21 @@ async function planFor(deploy: Deploy, target: string, prepareOnly: boolean): Pr
   const from = cleanSha(running);
   if (!prepareOnly && from !== undefined && (await isAncestor(ports, target, from))) return { kind: "stop", code: 0, message: `already deployed: build ${from} contains ${target}` };
   const head = (await ports.git(["rev-parse", "HEAD"])).stdout.trim();
-  if (head !== target && (await isAncestor(ports, target, head))) return pastTarget(deploy, head, target, prepareOnly);
+  if (head !== target && (await isAncestor(ports, target, head))) return pastTarget(ports, head, target);
   const closure = closureDirs(readWorkspace({ readFile: (path) => ports.readFile(join(options.checkout, path)), listDirs: (dir) => ports.listDirs(join(options.checkout, dir)) }));
   const changed = from === undefined ? undefined : await changedPaths(ports.git, from, target);
+  const versions = await versionRefusal(ports, from, target);
+  if (versions !== undefined) return refuse(versions);
   const go = { target, running, closure, touched: await runtimeTouched(ports.git, touchedPaths(changed, closure), from, target), prepareOnly };
   const native = go.touched.length === 0 ? undefined : await nativeBuildRefusal(ports, head, target);
   return native === undefined ? { kind: "go", go } : refuse(native);
 }
 
-/** A rollback restores dist but not the checkout's main, so refusing would strand every older ask; origin/main holds both. */
-async function pastTarget(deploy: Deploy, head: string, target: string, prepareOnly: boolean): Promise<Plan> {
-  const { ports } = deploy;
+/** Only the asked sha deploys, since the pacer checked its CI and no other sha's (TP-4279); deploy-health reads this refusal as superseded. */
+async function pastTarget(ports: DeployPorts, head: string, target: string): Promise<Plan> {
   const past = `the checkout's main is at ${head}, already past ${target}`;
   if (!(await isAncestor(ports, head, ORIGIN_MAIN))) return refuse(`${past} with commits that are not on ${ORIGIN_MAIN}; push or remove them from the checkout's main, then rerun`);
-  const main = (await ports.git(["rev-parse", "--verify", "--quiet", `${ORIGIN_MAIN}^{commit}`])).stdout.trim();
-  if (main === "") return refuse(`${past}, and ${ORIGIN_MAIN} does not resolve`);
-  deploy.io.stdout(`${past}; deploying ${ORIGIN_MAIN} at ${main} instead\n`);
-  return planFor(deploy, main, prepareOnly);
+  return refuse(`${past}; deploy that commit instead with titan-factory service deploy --expect ${head}`);
 }
 
 /** setupEnv pins ignore_scripts, so a changed native addon would install uncompiled and a dist rollback could not undo it. */
@@ -356,7 +349,10 @@ async function rollBackRestart(deploy: Deploy, go: Go, backup: string, why: stri
   const lost = pause(deploy, go, why, unverified === undefined ? "verified" : "failed") ?? pauseFailure;
   const told = `${why}${unverified === undefined ? "" : `; ${unverified}`}${lost === undefined ? "" : `; the deploy pause could not be written: ${lost}`}`;
   if (unverified !== undefined || lost !== undefined) deploy.io.stderr(`ALERT: the rollback of ${go.target} needs a person: ${told}\n`);
-  await announce(deploy.ports, deploy.io, { kind, target: go.target, from: go.running ?? UNKNOWN, why: told, at: new Date(deploy.ports.now()).toISOString() });
+  const incident = { kind, target: go.target, from: go.running ?? UNKNOWN, why: told, at: new Date(deploy.ports.now()).toISOString() } as const;
+  const unrecorded = recordDeployIncident(deploy.ports, deploy.options.stateDir, incident);
+  if (unrecorded !== undefined) deploy.io.stderr(`warning: the incident for ${go.target} could not be written to the incident log: ${unrecorded}\n`);
+  await announce(deploy.ports, deploy.io, incident);
   return finish(deploy, go, "rolled-back", told);
 }
 

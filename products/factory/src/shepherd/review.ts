@@ -1,13 +1,14 @@
-import type { AgentIdentity } from "@titan-design/authority";
-import { OVERLAY_SHAPES, type AcceptedVerdict as PanelAcceptedVerdict, type AwaitVerdictInput, type PanelPolicy, type ReviewTarget, type ReviewerAgent, type ReviewerDispatch, type ReviewerMessage, type ReviewerReader } from "@titan-design/review-panel";
+import { OVERLAY_SHAPES, type AcceptedVerdict as PanelAcceptedVerdict, type AwaitVerdictInput, type PanelPolicy, type ReviewTarget, type ReviewerAgent, type ReviewerDispatch, type ReviewerReader } from "@titan-design/review-panel";
 import type { OwnerOverride } from "./override-stats.js";
 import type { StepDeclaration } from "../definition.js";
 import type { StepRoute } from "@titan-design/workflow";
 import { z } from "zod";
-import { codeRoute, step } from "../workflows/land.js";
+import { codeRoute, repeatAwareRoute, step } from "../workflows/land.js";
 import type { StepClock } from "../workflows/deadline.js";
 import { CORRECT_VERDICT_STEP, CorrectVerdictInputSchema, correctVerdict, type CorrectVerdictInput, type CorrectedResult } from "./correct-verdict.js";
 import { reviewBrief, type CodewatchEvidence, type CodewatchReader } from "./codewatch-questions.js";
+import { attestJudge, type AttestSkewWiring } from "./attest-evidence.js";
+import { briefClaimsAt } from "./attest-read.js";
 import { AWAIT_VERDICT_STEP, HEAD, awaitLateVerdict, parseAwaitVerdictInput, type AwaitVerdictTiming } from "./await-verdict.js";
 import { awaitVerdictStep } from "./await-verdict-step.js";
 import { ACCOUNT_STEPS, accountHeld, accountRoutes, billIntent, dispatchFor } from "./account-hold.js";
@@ -15,37 +16,45 @@ import { DEFAULT_ACCOUNT, type ReviewAccounts } from "./account-limit.js";
 import { consoleTextOf, failureOf } from "./error-class.js";
 import { seatVetoed } from "./external-review.js";
 import { ownerIn } from "./seat-tie.js";
-import { checkoutRootOf, dropCheckout, holdContextOf, thenDropCheckout } from "./review-member.js";
-import { Dispatched, Intended, ReviewCauseSchema } from "./review-schemas.js";
+import { checkoutRootOf, dropCheckout, holdContextOf, memberDispatch, thenDropCheckout } from "./review-member.js";
+import { Intended, ReviewCauseSchema } from "./review-schemas.js";
 import { MERGE_EVIDENCE_STEPS } from "./merge-evidence-gate.js";
-import { MERGE_EVIDENCE_STEP, mergeEvidence, noFreezeStoreUntilTp523, registeredKind, type IsFrozen, type MergeEvidenceInput } from "./merge-facts.js";
+import { MERGE_EVIDENCE_STEP, mergeEvidence, noFreezeStoreUntilTp523, registeredKind, type IsFrozen, type MergeEvidenceInput, type OldPathWiring } from "./merge-facts.js";
+import { runVisualGate } from "./registered-kind.js";
+import type { OwnerValidateTasksWiring } from "./g10-owner-validate-read.js";
 import type { ShepherdDeps, ShepherdPhases } from "./phases.js";
 import { PUBLISH_REVIEW_STEPS, publishReviewRoute } from "./publish-review.js";
-import { DEFAULT_BUSY_WAIT_MS, ReviewerAskTimedOut, busyWaits, clearReviewWait, notStarted, noteReviewWait, rosterUnread, startedSession, timedOutUnseen, whileBrokerBusy, whileBrokerDown, whileRosterSlow, type BusyTiming, type BusyWaits, type NotStarted } from "./review-wait.js";
+import { DEFAULT_BROKER_DOWN_WAIT_MS, DEFAULT_BUSY_WAIT_MS, ReviewerAskTimedOut, ReviewerBrokerStillDown, busyWaits, clearReviewWait, notStarted, notStartedInTime, noteReviewWait, rosterUnread, rosterUnreadAfterAsk, patientRoster, startedSession, timedOutUnseen, whileBrokerBooting, whileBrokerBusy, type BrokerDownTiming, type BusyTiming, type BusyWaits, type NotStarted } from "./review-wait.js";
 import { CARRY_STEP, carryRoute, type CarryOptions } from "./tree-carry.js";
+import { OWN_DIFF_STEP, ownDiffOn, ownDiffRoute, recordOwnDiff, type OwnDiffWiring } from "./own-diff.js";
 import { reviewerRoleFor, type ReviewerFacts, type ReviewerRoles } from "./reviewer-roles.js";
 import { spawnFacts } from "./spawn-facts.js";
-import { withReviewerProfile, type TwoMergeMode } from "./g10-release.js";
-import { chooseReviewer } from "./reviewer-choice.js";
+import type { TwoMergeMode } from "./g10-release.js";
+import { chooseReviewer, lineageFor } from "./reviewer-choice.js";
+import type { Lineage } from "./lineage.js";
 import { isRepoKey } from "./seats.js";
 import { REVIEW_REQUEST_STEPS, reviewPendingAt, reviewRequestRoute } from "./review-request.js";
-import { fixFirstCount } from "./wake-brief.js";
-import { convergenceFields } from "./fix-first-trail.js";
-import { SCOPED_REREVIEW_INPUT, scopeModeOf, scopedBriefFields, scopedRereviewOf, scopedResultFields, type ScopedRereviewWiring } from "./review-scope-round.js";
-import { SCOPE_CHECK_STEPS, scopeCheckModeOf, scopeCheckRoute, scopeRoundOf, type ScopeCheckWiring } from "./scope-check-round.js";
-import { FIX_PROOF_STEPS, readFixProofAt, workflowCiFieldOf } from "./fix-proof.js";
+import { SCOPED_REREVIEW_INPUT, scopeModeOf, scopedBriefFields, scopedResultFields, type ScopedRereviewWiring } from "./review-scope-round.js";
+import { SCOPE_CHECK_STEPS, scopeCheckModeOf, scopeCheckRoute, type ScopeCheckWiring } from "./scope-check-round.js";
+import { FIX_PROOF_STEPS, readFixProofAt } from "./fix-proof.js";
 import { PROOF_WAIVER_STEPS, fixProofRoutes, proofStandingAt } from "./proof-waiver.js";
 import type { MachineStopWatch } from "./machine-stop.js";
+import type { VisualReadsWiring } from "./visual-tier-guard.js";
 import { REVIEW_STEP } from "./review-steps.js";
+import { FOLLOW_UPS_STEPS, followUpsRoute, type FollowUpsWiring } from "./follow-ups-step.js";
+import { CHECK_CANDIDATES_STEPS, checkCandidatesRoute, type CheckCandidatesWiring } from "./check-candidates-step.js";
 import { REVIEW_STOP_STEPS, reviewStopRoute } from "./review-stop.js";
-import { withoutPlan, type HoldMember, type PanelMode } from "./review-panel-plan.js";
-import { PANEL_STEPS, panelOn, panelReview, panelVerdictRoute, plannedPanel, type MemberBase, type PanelOnPlan, type ProfileCheck } from "./review-panel-step.js";
+import type { HoldMember, PanelMode } from "./review-panel-plan.js";
+import { PANEL_STEPS, PROOF_PLAN_FIELDS, panelVerdictRoute, plannedPanel, proofPlanFields, type PanelOnPlan, type ProfileCheck } from "./review-panel-step.js";
 import { CI_UNREAD_STEPS, ciUnreadRoute } from "./ci-unread.js";
-import { LATE_VERDICT_STEP, SEAT_RECHECK_STEP, asksOwnerBrief, mergeVerdict, recheckSeat, takeVerdict } from "./take-verdict.js";
+import { LATE_VERDICT_STEP, SEAT_RECHECK_STEP, mergeVerdict, recheckSeat, takeVerdict } from "./take-verdict.js";
 import { NO_REVIEWER_STEPS, noReviewerRoutes } from "./no-reviewer-hold.js";
 import { notReviewed } from "./not-reviewed.js";
 import { ciChecksAt } from "./green-checks.js";
 import { heldMerge, recordsRecheck } from "./seat-recheck.js";
+import { REVIEW_SHADOW_STEP, recordShadow, reviewShadowRoute, shadowOn } from "./review-shadow.js";
+import { dispatchedRound } from "./review-round.js";
+import { preflightOn, preflightPlan, preflightRefused, type ReviewWorkflowWiring } from "./review-preflight.js";
 
 export const REVIEW_INTENT_STEP = "sh-review-intent";
 export { AWAIT_VERDICT_STEP, LATE_VERDICT_STEP, REVIEW_STEP, mergeVerdict };
@@ -60,6 +69,7 @@ export const REVIEW_STEPS: readonly StepDeclaration[] = [
   { id: SEAT_RECHECK_STEP, kind: "dispatch" },
   ...MERGE_EVIDENCE_STEPS,
   { id: CARRY_STEP, kind: "dispatch" },
+  { id: OWN_DIFF_STEP, kind: "dispatch" },
   ...PUBLISH_REVIEW_STEPS,
   ...ACCOUNT_STEPS,
   ...REVIEW_REQUEST_STEPS,
@@ -67,7 +77,8 @@ export const REVIEW_STEPS: readonly StepDeclaration[] = [
   ...CI_UNREAD_STEPS,
   ...PANEL_STEPS,
   ...NO_REVIEWER_STEPS,
-  ...SCOPE_CHECK_STEPS,
+  ...SCOPE_CHECK_STEPS, { id: REVIEW_SHADOW_STEP, kind: "dispatch" },
+  ...FOLLOW_UPS_STEPS, ...CHECK_CANDIDATES_STEPS,
 ];
 
 export const DEFAULT_VERDICT_TIMEOUT_MS = 30 * 60_000;
@@ -77,20 +88,19 @@ export const DEFAULT_SESSION_START_TIMEOUT_MS = 5 * 60_000;
 /** How long Shepherd's own MERGE waits on a seat reviewer's WAIT at the same head before the round is held. */
 const DEFAULT_SEAT_WAIT_MS = 30 * 60_000;
 export { MAX_RESUME_FILL_TOKENS } from "./reviewer-choice.js";
-const DEFAULT_POLL_MS = 30_000;
+export const DEFAULT_POLL_MS = 30_000;
 export { BUSY_FIRST_WAIT_MS, BUSY_LONGEST_WAIT_MS, DEFAULT_BUSY_WAIT_MS, ReviewerBrokerBusy, ReviewerBrokerDown } from "./review-wait.js";
 export { DEFAULT_DETACH_GRACE_MS, DEFAULT_EXIT_GRACE_MS, awaitVerdict, parseAwaitVerdictInput } from "./await-verdict.js";
 export { FIX_FIRST_TRUNCATED, MAX_FIX_FIRST_TEXT_CHARS, acceptVerdict } from "@titan-design/review-panel";
-export type { AwaitVerdictInput, ReviewTarget, ReviewerAgent, ReviewerDispatch, ReviewerMessage, ReviewerReader };
 
-export type ReviewInput = z.infer<typeof ReviewInputSchema>;
+type ReviewInput = z.infer<typeof ReviewInputSchema>;
 
 /** Which reviewer a head gets, recorded first so a repeat reads the same name and `at`; only a message written after `at` can be the verdict. */
 export type ReviewIntent = z.infer<typeof ReviewIntentSchema>;
-/** `refused` is the failure class of a dispatch the broker or port refused outright, which no retry at once can fix. */
-type NoReview = { kind: "none"; reason: string; exhausted?: string; refused?: string };
+/** `refused` is the failure class of a dispatch the broker or port refused outright, which no retry at once can fix; `fixer` is preflight's refusal. */
+type NoReview = { kind: "none"; reason: string; exhausted?: string; refused?: string; fixer?: { fingerprint: string; failure: string } };
 export type ReviewIntentResult = ({ kind: "intent" } & ReviewIntent & Partial<PanelOnPlan>) | NoReview | NotStarted;
-export type ReviewDispatchInput = z.infer<typeof ReviewDispatchInputSchema>;
+type ReviewDispatchInput = z.infer<typeof ReviewDispatchInputSchema>;
 export type ReviewDispatchResult = ({ kind: "dispatched"; agentId: string; sessionId: string; startedAt: number; codewatch?: CodewatchEvidence } & ReviewIntent & BusyWaits & { profile?: string }) | NoReview | NotStarted;
 
 /** The package's accepted verdict, plus the seat disagreement only Shepherd records. */
@@ -103,8 +113,7 @@ type AcceptedVerdict = PanelAcceptedVerdict & {
 export type AwaitVerdictResult = (AcceptedVerdict & { verdict: "MERGE" }) | (AcceptedVerdict & { verdict: "FIX_FIRST"; text: string; closer?: "yes" | "no" }) | { kind: "none"; reason?: string; notice?: string; resetsAt?: number };
 const HeadSchema = z.string().regex(HEAD, "must be 40 lowercase hex characters");
 const ReviewTargetSchema = z.object({ repo: z.string().refine(isRepoKey, "must be owner/repo"), pr: z.number().int().positive(), head: HeadSchema });
-/** `testOnlyProof` marks a test-only head proceeding on its vacuous proof, so the panel plans a tests member to answer it. */
-const ReviewInputSchema = ReviewTargetSchema.extend({ runId: z.string().min(1), fresh: z.boolean().optional(), cause: ReviewCauseSchema.optional(), testOnlyProof: z.literal(true).optional() });
+const ReviewInputSchema = ReviewTargetSchema.extend({ runId: z.string().min(1), fresh: z.boolean().optional(), cause: ReviewCauseSchema.optional(), ...PROOF_PLAN_FIELDS });
 /**
  * `at` is epoch milliseconds. `agentId` is known only for a resume; a spawned agent gets its id from the broker. `external` starts nobody.
  * `account` is the Claude config directory the reviewer bills, set only when review accounts are wired.
@@ -122,7 +131,7 @@ const ReviewDispatchInputSchema = ReviewTargetSchema.extend({
   fixFirsts: z.number().int().positive().optional(),
   ownerBrief: z.boolean().optional(),
   fixProof: z.string().optional(),
-  fixProofUnverified: z.enum(["error", "untrusted", "unread", "no-repro-test-only"]).optional(),
+  fixProofUnverified: z.enum(["error", "refused", "untrusted", "unread", "no-repro-test-only", "no-repro-non-source"]).optional(),
   fixProofWaivedAt: HeadSchema.optional(),
   workflowCiProof: z.object({ mergeBase: HeadSchema, head: HeadSchema }).optional(),
   shape: z.enum(OVERLAY_SHAPES).optional(),
@@ -137,14 +146,14 @@ type Timing = Pick<AwaitVerdictTiming, "now" | "sleep" | "pollMs">;
  * Spawns or resumes the intent's reviewer, waiting out a broker that is down or busy; the watch row names a busy wait while it lasts, and `waits` keeps each one.
  * A timed-out ask may have landed, so it is `timed-out`, looked for like any ask, and never asked again blind (TP-2804).
  */
-async function startReviewer(dispatch: ReviewerDispatch, intent: ReviewIntent, target: ReviewTarget, facts: ReviewerFacts, brief: string, timing: BusyTiming & Timing, signal: AbortSignal, waits: string[]): Promise<"asked" | "timed-out"> {
-  const ask = () => (intent.mode === "resume" ? dispatch.resume(intent.reviewer, brief) : dispatch.spawn(intent.reviewer, brief, target, facts));
+async function startReviewer(dispatch: ReviewerDispatch, intent: ReviewIntent, target: ReviewTarget, facts: ReviewerFacts, brief: string, timing: BusyTiming & BrokerDownTiming, signal: AbortSignal, waits: string[]): Promise<"asked" | "timed-out"> {
+  const ask = () => (intent.mode === "resume" ? dispatch.resume(intent.reviewer, brief, signal) : dispatch.spawn(intent.reviewer, brief, target, facts, signal));
   const note = (text: string) => {
     waits.push(text);
     noteReviewWait(target.repo, target.pr, `waiting for reviewer admission (the broker has not started ${intent.reviewer}): ${text}`);
   };
   try {
-    await whileBrokerBusy(timing, signal, note, () => whileBrokerDown(timing, signal, ask));
+    await whileBrokerBusy(timing, signal, note, () => whileBrokerBooting(timing, signal, ask));
     return "asked";
   } catch (error) {
     if (error instanceof ReviewerAskTimedOut) return "timed-out";
@@ -161,15 +170,13 @@ const holds = (intent: ReviewIntent) => (agent: ReviewerAgent) => (intent.agentI
 const resumedSince = (intent: ReviewIntent) => (agent: ReviewerAgent) =>
   holds(intent)(agent) && (agent.presence !== "exited" || (agent.lastWrittenAt !== undefined && agent.lastWrittenAt >= intent.at));
 
-function notStartedInTime(intent: ReviewIntent, rosterError: string | undefined): NoReview {
-  const cause = rosterError === undefined ? "" : `; the last roster read failed: ${rosterError}`;
-  return { kind: "none", reason: `reviewer ${intent.reviewer} did not start one session in time${cause}` };
-}
-
-export interface ReviewWiring extends ProfileCheck, ScopedRereviewWiring, ScopeCheckWiring {
+export interface ReviewWiring
+  extends ProfileCheck, ScopedRereviewWiring, ScopeCheckWiring, AttestSkewWiring, OldPathWiring, OwnerValidateTasksWiring, VisualReadsWiring, FollowUpsWiring, CheckCandidatesWiring, OwnDiffWiring {
   reader: ReviewerReader;
   /** Absent means no reviewer is dispatched and the owner gate decides. */
   dispatch?: ReviewerDispatch;
+  /** Every generation, retired ones included, that proves a reviewer independent; absent means the dispatch's roster stands for it. */
+  lineage?: () => Promise<Lineage>;
   /** Questions chosen by code for this PR and added to the reviewer brief. */
   questions?: (target: ReviewTarget) => Promise<readonly string[]>;
   /** The head's codewatch report questions, which go ahead of `questions`; absent, or undefined for a target, records nothing. */
@@ -181,6 +188,8 @@ export interface ReviewWiring extends ProfileCheck, ScopedRereviewWiring, ScopeC
   seatWaitMs?: number;
   /** How long a busy broker is asked again before its refusal stands; absent means `DEFAULT_BUSY_WAIT_MS`. */
   busyWaitMs?: number;
+  /** How long an unreachable broker is waited out before the run is held; absent means `DEFAULT_BROKER_DOWN_WAIT_MS`. */
+  brokerDownWaitMs?: number;
   exitGraceMs?: number;
   detachGraceMs?: number;
   isFrozen?: IsFrozen;
@@ -189,7 +198,7 @@ export interface ReviewWiring extends ProfileCheck, ScopedRereviewWiring, ScopeC
   /** The profile each class of PR is spawned with; a spawned reviewer's profile travels with its verdict. */
   roles?: ReviewerRoles;
   /** How the `sh-carry` probe reaches git; absent means the system git against the factory's cache. */
-  carry?: Omit<CarryOptions, "signal">;
+  carry?: Omit<CarryOptions, "signal" | "ports">;
   /** The reviewer accounts in failover order; absent means no account is checked before a spawn, and a limit holds the one default account. */
   accounts?: ReviewAccounts;
   /** The stops the spawn gate and the broker saw; absent means a silent reviewer is a timeout whatever the machine did. */
@@ -204,10 +213,16 @@ export interface ReviewWiring extends ProfileCheck, ScopedRereviewWiring, ScopeC
   adversaryDispatch?: ReviewerDispatch;
   /** `shepherd.gateReset.twoMergeRelease` other than off: whether two MERGEs release a g10-adversary hold or only record that they would. */
   twoMergeRelease?: TwoMergeMode;
+  /** `review.workflow`, recorded on the intent: `shadow` records each round's would-action, `on:preflight` refuses a head preflight fails. Absent means `off`. */
+  workflow?: ReviewWorkflowWiring;
 }
 
 type Wired = ReviewWiring & { dispatch: ReviewerDispatch };
 const brokerTiming = (deps: ShepherdDeps): Timing => ({ now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? DEFAULT_POLL_MS });
+const bootTiming = (deps: ShepherdDeps, wired: Wired): BrokerDownTiming => ({ ...brokerTiming(deps), brokerDownWaitMs: wired.brokerDownWaitMs ?? DEFAULT_BROKER_DOWN_WAIT_MS });
+
+/** A broker that stayed down says so in the stored reason, from its budget alone; any other refusal carries only its class. */
+const refusalOf = (error: unknown): string => (error instanceof ReviewerBrokerStillDown ? error.message : failureOf(error));
 
 type BrokerStepBody<I, T> = (deps: ShepherdDeps, wired: Wired, input: I, signal: AbortSignal, repeat: boolean, clock?: StepClock) => Promise<T>;
 
@@ -222,7 +237,7 @@ const brokerStep = <I, T extends object>(deps: ShepherdDeps, wiring: ReviewWirin
     if (!dispatch) return { kind: "none", reason: "no reviewer dispatch is wired" };
     return body(deps, { ...wiring, dispatch }, input, signal, repeat, clock).catch((error: unknown) => {
       signal.throwIfAborted();
-      const failure = failureOf(error);
+      const failure = refusalOf(error);
       console.warn(`shepherd: the reviewer dispatch was refused (${failure}): ${consoleTextOf(error)}`);
       return { kind: "none", reason: `the reviewer dispatch was refused: ${failure}`, refused: failure };
     });
@@ -234,21 +249,23 @@ const brokerStep = <I, T extends object>(deps: ShepherdDeps, wiring: ReviewWirin
  */
 const reviewIntent: BrokerStepBody<ReviewInput, ReviewIntentResult> = async (deps, wired, input, signal) => {
   const { dispatch, accounts } = wired;
-  const timing = brokerTiming(deps);
+  const timing = bootTiming(deps, wired);
   const budgetMs = wired.sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS;
-  const roster = await whileRosterSlow(timing, signal, budgetMs, () => whileBrokerDown(timing, signal, () => dispatch.roster())).catch(rosterUnread);
+  const roster = await patientRoster(timing, signal, budgetMs, () => dispatch.roster()).catch(rosterUnread);
   if ("kind" in roster) return roster;
   const store = deps.store.get();
   const registration = store.byRun(input.runId);
-  const billed = billIntent(deps, accounts, input.runId, chooseReviewer(input, registration, roster, input.fresh), () => chooseReviewer(input, registration, roster, true));
+  const lineage = await lineageFor(wired.lineage, registration, roster);
+  const billed = billIntent(deps, accounts, input.runId, chooseReviewer(input, registration, roster, lineage, input.fresh), () => chooseReviewer(input, registration, roster, lineage, true));
   if ("exhausted" in billed) return { kind: "none", reason: "every review account is exhausted", exhausted: billed.exhausted };
+  const plan = () => plannedPanel(deps, wired, { ...input, reviewer: billed.choice.reviewer, mode: billed.choice.mode }, roster);
+  const preflight = billed.choice.mode !== "external" && preflightOn(wired.workflow) ? await preflightPlan(plan, wired.profileInstalled) : undefined;
+  if (preflight?.kind === "none") return preflight;
   const requested = billed.choice.mode !== "external" && reviewPendingAt(registration, input.head) && store.takeReviewRequest(input.runId, input.head);
-  const intent = { kind: "intent" as const, head: input.head, ...billed.choice, at: deps.now(), ...(billed.account && { account: billed.account }), ...(input.cause && { cause: input.cause }), ...(requested && { requested: true }), ...scopeModeOf(wired.scopedRereview), ...scopeCheckModeOf(wired.scopeCheck) };
-  return billed.choice.mode === "external" ? intent : { ...intent, ...(await plannedPanel(deps, wired, { ...input, reviewer: intent.reviewer, mode: intent.mode }, roster)) };
+  const intent = { kind: "intent" as const, head: input.head, ...billed.choice, at: deps.now(), ...(billed.account && { account: billed.account }), ...(input.cause && { cause: input.cause }), ...(requested && { requested: true }), ...scopeModeOf(wired.scopedRereview), ...scopeCheckModeOf(wired.scopeCheck), ...(wired.workflow && { workflow: wired.workflow }), ...(wired.ownDiff && { ownDiff: true }) };
+  if (billed.choice.mode === "external") return intent;
+  return { ...intent, ...(preflight === undefined ? await plan() : preflight.planned) };
 };
-
-/** An adversary member runs under `review.adversaryConfigDir` when one is set; every other reviewer under the intent's account. */
-const memberDispatch = (wired: Wired, shape: string | undefined): ReviewerDispatch | undefined => (shape === "adversary" ? wired.adversaryDispatch : undefined);
 
 /**
  * The body of the sh-review step; `repeat` means a crash interrupted an earlier run. The brief is built from the target alone, so no registration text can
@@ -257,42 +274,39 @@ const memberDispatch = (wired: Wired, shape: string | undefined): ReviewerDispat
  */
 const dispatchReview: BrokerStepBody<ReviewDispatchInput, ReviewDispatchResult> = async (deps, wired, { intent, runId, fixFirsts, ownerBrief, fixProof, fixProofUnverified, fixProofWaivedAt, workflowCiProof, shape, profile, convergence, earlierFindings, scopedRereview, ...target }, signal, repeat, clock) => {
   const { dispatch, questions, codewatch, sessionStartTimeoutMs, busyWaitMs, roles } = wired;
-  const timing = { ...brokerTiming(deps), timeoutMs: sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS, busyWaitMs: busyWaitMs ?? DEFAULT_BUSY_WAIT_MS };
-  const roster = await whileBrokerDown(timing, signal, () => dispatch.roster());
+  const timing = { ...bootTiming(deps, wired), timeoutMs: sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS, busyWaitMs: busyWaitMs ?? DEFAULT_BUSY_WAIT_MS };
+  const roster = await patientRoster(timing, signal, timing.timeoutMs, () => dispatch.roster()).catch(rosterUnread);
+  if ("kind" in roster) return roster;
   // A held name was spawned by an earlier run, and a refused spawn holds none; a repeat that crashed before its resume landed asks again.
   const asked = roster.some(intent.mode === "resume" ? (agent) => repeat && resumedSince(intent)(agent) : holds(intent));
   const waits: string[] = [];
   const facts = { ...(await spawnFacts(deps, runId, intent, target, roles)), ...(profile !== undefined && { profile }) };
   const holdContext = shape === "adversary" ? holdContextOf(deps, runId) : undefined;
-  const ciChecks = asked ? undefined : await ciChecksAt(deps.port, target.repo, target.pr, target.head);
-  const asking = asked ? undefined : await reviewBrief({ ...target, checkoutRoot: checkoutRootOf(deps, shape), fixFirsts, ownerBrief, fixProof, fixProofUnverified, fixProofWaivedAt, workflowCiProof, testRule: deps.suiteRules?.reviewer, ...(ciChecks && { ciChecks }), ...(convergence && { convergence, earlierFindings }), ...scopedBriefFields(scopedRereview), ...(shape !== undefined && { shape }), ...(holdContext && { holdContext }) }, codewatch, questions);
+  const [ciChecks, claims] = asked ? [undefined, {}] : await Promise.all([ciChecksAt(deps.port, target.repo, target.pr, target.head), briefClaimsAt(deps.port, target)]);
+  const asking = asked ? undefined : await reviewBrief({ ...target, checkoutRoot: checkoutRootOf(deps, shape), fixFirsts, ownerBrief, fixProof, fixProofUnverified, fixProofWaivedAt, workflowCiProof, testRule: deps.suiteRules?.reviewer, ...(ciChecks && { ciChecks }), ...(convergence && { convergence, earlierFindings }), ...scopedBriefFields(scopedRereview), ...(shape !== undefined && { shape }), ...(holdContext && { holdContext }), ...claims }, codewatch, questions);
   const outcome = asking && (await startReviewer(memberDispatch(wired, shape) ?? dispatchFor(wired.accounts, wired.dispatch, intent.account), intent, target, facts, asking.brief, timing, signal, waits).catch((error: unknown) => notStarted(error, waits)));
   if (typeof outcome === "object") {
     await dropCheckout(deps, target, shape);
     return outcome;
   }
-  const { agent: started, rosterError } = await startedSession(() => dispatch.roster(), holds(intent), { ...timing, startedAt: asked ? clock?.firstStartedAtMs : undefined }, signal);
+  const { agent: started, rosterError, onlyTimedOut } = await startedSession(() => dispatch.roster(), holds(intent), { ...timing, startedAt: asked ? clock?.firstStartedAtMs : undefined }, signal);
   if (!started) {
     await dropCheckout(deps, target, shape);
     // An unseen timed-out ask started nobody, so the review is retried now rather than held as no-reviewer.
-    return outcome === "timed-out" ? timedOutUnseen(timing.timeoutMs, waits) : notStartedInTime(intent, rosterError);
+    if (outcome === "timed-out") return timedOutUnseen(timing.timeoutMs, waits);
+    // The ask went through but no roster read ever answered, so nothing is known about the session; retry rather than count a round.
+    return onlyTimedOut ? rosterUnreadAfterAsk(timing.timeoutMs, waits) : notStartedInTime(intent.reviewer, rosterError);
   }
   const spawnedAs = profile ?? (roles && reviewerRoleFor(facts, roles));
-  return { kind: "dispatched", ...intent, agentId: started.agentId, sessionId: started.sessionId, startedAt: deps.now(), ...(intent.mode === "spawn" && spawnedAs !== undefined && { profile: spawnedAs }), ...busyWaits(waits), ...(asking?.codewatch && { codewatch: asking.codewatch }), ...scopedResultFields(scopedRereview) };
+  return { kind: "dispatched", ...intent, agentId: started.agentId, sessionId: started.sessionId, startedAt: deps.now(), ...(intent.mode === "spawn" && spawnedAs !== undefined && { profile: spawnedAs }), ...busyWaits(waits), ...(asking?.codewatch && { codewatch: asking.codewatch }), ...scopedResultFields(scopedRereview, shape) };
 };
 
 /** The body of the sh-correct-verdict step, with the same session-start and busy budgets as sh-review; an adversary is resumed under its own account. */
 const correctReviewer: BrokerStepBody<CorrectVerdictInput, CorrectedResult> = (deps, wired, input, signal, repeat) => {
   const { dispatch, sessionStartTimeoutMs, busyWaitMs } = wired;
-  const timing = { ...brokerTiming(deps), timeoutMs: sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS, busyWaitMs: busyWaitMs ?? DEFAULT_BUSY_WAIT_MS };
+  const timing = { ...bootTiming(deps, wired), timeoutMs: sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS, busyWaitMs: busyWaitMs ?? DEFAULT_BUSY_WAIT_MS };
   return correctVerdict(memberDispatch(wired, input.shape) ?? dispatch, input, timing, signal, repeat);
 };
-
-/** `codeRoute` for a body that must know it ran before: a first run is attempt 0 with no restarts, and only the recovery of an interrupted step raises either. */
-function repeatAwareRoute<I>(match: string, now: () => number, fn: (input: I, signal: AbortSignal, clock: StepClock, repeat: boolean) => Promise<object>): StepRoute {
-  const routeFor = (repeat: boolean) => codeRoute(match, now, (input: I, signal, clock) => fn(input, signal, clock, repeat));
-  return { ...routeFor(false), runner: { run: (step) => routeFor(step.attempt > 0 || (step.restarts ?? 0) > 0).runner.run(step) } };
-}
 
 /** With no reader wired the verdict step answers `none` at once, so the owner gate decides. */
 export const reviewRoutes = (deps: ShepherdDeps, wiring?: ReviewWiring): readonly StepRoute[] => {
@@ -306,8 +320,9 @@ export const reviewRoutes = (deps: ShepherdDeps, wiring?: ReviewWiring): readonl
     codeRoute(LATE_VERDICT_STEP, deps.now, (raw: unknown, signal, clock) => seatVetoed(wiring, (late: unknown, lateSignal) => lateVerdict(deps, wiring, parseAwaitVerdictInput(late), lateSignal, clock.firstStartedAtMs), deps.now, seatWait, ownerIn(deps.store))(raw, signal)),
     repeatAwareRoute(CORRECT_VERDICT_STEP, deps.now, brokerStep(deps, wiring, CorrectVerdictInputSchema, correctReviewer)),
     codeRoute(SEAT_RECHECK_STEP, deps.now, seatVetoed(wiring, async (raw: unknown) => heldMerge(raw), deps.now, seatWait, ownerIn(deps.store))),
-    codeRoute(MERGE_EVIDENCE_STEP, deps.now, async (input: MergeEvidenceInput, signal: AbortSignal) => mergeEvidence(deps.port, input, wiring?.isFrozen ?? noFreezeStoreUntilTp523, registeredKind(deps.store, input.runId), { sleep: (ms) => deps.sleep(ms, signal) }, wiring?.reviewAppId)),
-    carryRoute(deps.now, wiring?.carry),
+    codeRoute(MERGE_EVIDENCE_STEP, deps.now, async (input: MergeEvidenceInput, signal: AbortSignal) => { const visualGate = runVisualGate(deps.store, input.runId, deps.visualGate); return mergeEvidence(deps.port, input, wiring?.isFrozen ?? noFreezeStoreUntilTp523, registeredKind(deps.store, input.runId, visualGate), { sleep: (ms) => deps.sleep(ms, signal) }, { reviewAppId: wiring?.reviewAppId, visualGate, threshold: wiring?.visualThreshold?.(input.repo), tier: wiring?.visualTier?.(input.repo), ownerTier: deps.ownerTier, ownerValidate: deps.ownerValidate, ownerValidateTasks: wiring?.ownerValidateTasks, oldPath: wiring?.oldPath, attest: attestJudge(deps.port, deps.store, wiring ?? {}, { timing: { ...brokerTiming(deps), brokerDownWaitMs: wiring?.brokerDownWaitMs ?? DEFAULT_BROKER_DOWN_WAIT_MS }, budgetMs: wiring?.sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS, signal }) }); }),
+    carryRoute(deps.now, { ports: deps.gitCache, ...wiring?.carry }),
+    ownDiffRoute(deps.now, deps.port, { ports: deps.gitCache, ...wiring?.carry }),
     publishReviewRoute(deps),
     ...accountRoutes(deps, wiring?.accounts),
     reviewRequestRoute(deps),
@@ -316,6 +331,8 @@ export const reviewRoutes = (deps: ShepherdDeps, wiring?: ReviewWiring): readonl
     panelVerdictRoute(deps),
     ...noReviewerRoutes(deps, wiring?.accounts?.alert),
     scopeCheckRoute(deps.now),
+    reviewShadowRoute(deps.now, wiring),
+    followUpsRoute(deps.now, wiring?.followUps), checkCandidatesRoute(deps, wiring),
   ];
 };
 
@@ -329,7 +346,7 @@ async function lateVerdict(deps: ShepherdDeps, wiring: ReviewWiring | undefined,
 }
 
 /**
- * Read the head's fix-proof result, record which reviewer this head gets, start or adopt it, wait for its verdict, and take a
+ * Read the head's fix-proof result, record which reviewer this head gets and, where the intent says so, the head's own-diff id, start or adopt it, wait for its verdict, and take a
  * MERGE through the evidence step. A vacuous or test-less proof ends the review as NO_REPRO before any reviewer is started, unless
  * the owner waived it at this head: then the review proceeds and its MERGE goes only to the owner gate. An
  * unverified one goes to the reviewer marked unverified, and its MERGE records that standing but keeps the policy's grant (decision 303).
@@ -343,25 +360,12 @@ export const reviewPhase: ShepherdPhases["review"] = async (ctx, request) => {
   if ("ended" in gated) return gated.ended;
   const { standing } = gated;
   if (request.seatHeld?.head === target.head && recordsRecheck(ctx, target.head)) return recheckSeat(ctx, target, request.seatHeld, standing);
-  const intent = await step(ctx, `${REVIEW_INTENT_STEP}:${target.head}`, { ...target, runId: ctx.runId, ...(request.fresh && { fresh: true }), ...(request.cause && { cause: request.cause }), ...(standing.unverified === "no-repro-test-only" && { testOnlyProof: true }) }, Intended);
-  if (intent.kind !== "intent") return typeof intent.exhausted === "string" ? accountHeld(ctx, target, { account: intent.exhausted }) : notReviewed(ctx, target, intent);
+  const intent = await step(ctx, `${REVIEW_INTENT_STEP}:${target.head}`, { ...target, runId: ctx.runId, ...(request.fresh && { fresh: true }), ...(request.cause && { cause: request.cause }), ...proofPlanFields(proof, target.head, standing) }, Intended);
+  if (intent.kind !== "intent" && typeof intent.exhausted === "string") return accountHeld(ctx, target, { account: intent.exhausted });
+  if (intent.kind !== "intent") return preflightRefused(ctx, target, intent) ?? notReviewed(ctx, target, intent);
+  if (ownDiffOn(intent)) await recordOwnDiff(ctx, target);
   if (intent.mode === "external") return takeVerdict(ctx, target, { ...target, external: intent.reviewer }, undefined, DEFAULT_ACCOUNT, standing);
-  const fixFirsts = fixFirstCount(ctx);
-  const base: MemberBase = { ...target, runId: ctx.runId, ...(fixFirsts > 0 && { fixFirsts }), ...(proof.kind === "result" && { fixProof: proof.line }), ...(standing.unverified && { fixProofUnverified: standing.unverified }), ...(standing.waivedAt !== undefined && { fixProofWaivedAt: standing.waivedAt }), ...workflowCiFieldOf(proof) };
-  const { scopedRereview } = await scopedRereviewOf(ctx, request, intent);
-  const dispatched = await step(ctx, `${REVIEW_STEP}:${target.head}`, { ...target, runId: ctx.runId, intent: withoutPlan(intent), ...(fixFirsts > 0 && { fixFirsts }), ...(asksOwnerBrief(ctx) && { ownerBrief: true }), ...(base.fixProof !== undefined && { fixProof: base.fixProof }), ...(standing.unverified && { fixProofUnverified: standing.unverified }), ...(base.fixProofWaivedAt !== undefined && { fixProofWaivedAt: base.fixProofWaivedAt }), ...workflowCiFieldOf(proof), ...convergenceFields(request.convergence), ...(scopedRereview && { scopedRereview }) }, Dispatched);
-  if (dispatched.kind !== "dispatched") return notReviewed(ctx, target, dispatched);
-  const dispatchedReviewer: AgentIdentity = { agentId: dispatched.agentId, sessionId: dispatched.sessionId };
-  const awaiting: AwaitVerdictInput & { reviewerProfile?: string } = {
-    ...target,
-    reviewerAgentId: dispatched.agentId,
-    reviewerSessionId: dispatched.sessionId,
-    dispatchedAt: dispatched.at,
-    ...(dispatched.startedAt !== undefined && { startedAt: dispatched.startedAt }),
-    ...(dispatched.profile !== undefined && { reviewerProfile: dispatched.profile }),
-  };
-  const account = typeof intent.account === "string" ? intent.account : DEFAULT_ACCOUNT;
-  const scope = scopeRoundOf(intent, scopedRereview);
-  const reviewed = panelOn(intent) ? await panelReview(ctx, intent, base, awaiting, dispatchedReviewer, account, standing, scope) : await takeVerdict(ctx, target, awaiting, dispatchedReviewer, account, standing, scope);
-  return withReviewerProfile(reviewed, dispatched.profile);
+  const { dispatched, verdict } = await dispatchedRound(ctx, request, { target, proof, standing, intent });
+  if (shadowOn(intent)) await recordShadow(ctx, { target, proof, intent, dispatched, verdict });
+  return verdict;
 };

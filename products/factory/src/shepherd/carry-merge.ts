@@ -11,23 +11,28 @@ import { registeredOwners } from "./seat-tie.js";
 import { registeredKind } from "./merge-facts.js";
 import { everG10Held } from "./registration-hold.js";
 import type { ShepherdDeps, Verdict } from "./phases.js";
-import { mergeVerdict, type ReviewWiring } from "./review.js";
+import { DEFAULT_POLL_MS, DEFAULT_SESSION_START_TIMEOUT_MS, mergeVerdict, type ReviewWiring } from "./review.js";
+import { DEFAULT_BROKER_DOWN_WAIT_MS, patientRoster, type BrokerDownTiming } from "./review-wait.js";
 import { CiPolicySchema } from "./review-schemas.js";
 import { FIX_CARRY_STEP, fixCarryRoute } from "./fix-carry.js";
 import { REVIEW_SCOPE_STEP, reviewScopeRoute } from "./review-scope.js";
 import { OWN_MERGE_UP_STEP, ownMergeUpRoute } from "./own-merge-up.js";
 import { MERGE_UP_STEP, mergeUpRoute, recordMergeUp, treeCarries } from "./merge-up-carry.js";
-import { REMERGE_STEP, remergeRoute, remergeStep, type CarryRule, type RemergeResult } from "./remerge-carry.js";
+import { REMERGE_STEP, remergeRoute, remergeStep, requiredContextsOf, type CarryRule, type RemergeResult } from "./remerge-carry.js";
 import { carryStep, type CarryInput, type CarryResult } from "./tree-carry.js";
 import { SET_CARRY_STEP, setCarryRoute } from "./approved-set-carry.js";
+import { CARRYING_KINDS } from "./carry-kinds.js";
+import { readClaims } from "./attest-read.js";
 
 const CARRY_SCOPE_STEP = "sh-carry-scope";
 const CARRY_SEAT_STEP = "sh-carry-seat";
+const CARRY_CLAIMS_STEP = "sh-carry-claims";
 /** Records an approve-merge answer that followed a head to its remerge-clean update or tree-equal merge-up, so the ledger shows why no gate opened. */
 export const APPROVAL_CARRY_STEP = "sh-approval-carry";
 export const CARRY_SCOPE_STEPS: readonly StepDeclaration[] = [
   { id: CARRY_SCOPE_STEP, kind: "dispatch" },
   { id: CARRY_SEAT_STEP, kind: "dispatch" },
+  { id: CARRY_CLAIMS_STEP, kind: "dispatch" },
   { id: REMERGE_STEP, kind: "dispatch" },
   { id: FIX_CARRY_STEP, kind: "dispatch" },
   { id: REVIEW_SCOPE_STEP, kind: "dispatch" },
@@ -36,9 +41,6 @@ export const CARRY_SCOPE_STEPS: readonly StepDeclaration[] = [
   { id: APPROVAL_CARRY_STEP, kind: "dispatch" },
   { id: MERGE_UP_STEP, kind: "dispatch" },
 ];
-
-/** Kinds whose reviewed MERGE a tree-equal update may reuse; a security change always gets a fresh reviewer. */
-export const CARRYING_KINDS: ReadonlySet<string> = new Set(["correctness", "feature", "refactor"]);
 
 /**
  * Kinds whose owner approve-merge answer may follow Shepherd's own disjoint clean merge-up and nothing else (G10): the
@@ -97,6 +99,31 @@ function carryScopeRoute(deps: Pick<ShepherdDeps, "port" | "store" | "now">): St
     g10Held: everG10Held(deps.store.get(), input.runId),
     baseRef: (await deps.port.getPr(input.repo, input.pr)).baseRef,
   }));
+}
+
+interface ClaimsInput extends CarryTarget {
+  baseRef: string;
+  head: string;
+}
+
+/** How many attestation rows the head claims against the base, or why the file could not be read. */
+const ClaimsResult = z.looseObject({ claimed: z.number().int().nonnegative().optional(), unread: z.string().optional() });
+
+/** The claims read the merge guard's attestation judge makes, so the carry and the judge agree on which heads claim rows. */
+function carryClaimsRoute(deps: Pick<ShepherdDeps, "port" | "now">): StepRoute {
+  return codeRoute(CARRY_CLAIMS_STEP, deps.now, async (input: ClaimsInput) => {
+    const read = await readClaims(deps.port, { repo: input.repo, base: input.baseRef, head: input.head });
+    return "unread" in read ? read : { claimed: read.claimed.length };
+  });
+}
+
+/**
+ * A carried verdict meets no attestation (registry/attest.ts), so a head that claims rows takes a fresh review whose brief
+ * asks about them rather than a carry that gates the owner (TP-4740). An unread file or an unknown answer does not carry.
+ */
+async function claimsNoRows(ctx: WorkflowContext, input: ClaimsInput, read: string): Promise<boolean> {
+  const claims = await step(ctx, `${CARRY_CLAIMS_STEP}:${input.head}:${read}`, input, ClaimsResult);
+  return claims.claimed === 0;
 }
 
 const SeatResult = z.looseObject({ clear: z.boolean() });
@@ -172,17 +199,20 @@ async function seatHeads(port: ShepherdDeps["port"], input: SeatInput): Promise<
  * at that head would have. An unreadable roster, transcript, commit list or force-push list refuses too. With no dispatch wired there is no
  * roster to read. The store, when given, names the registered owners that tie a seat reviewer whose transcript shows nothing.
  */
-export function carrySeatRoute(deps: Pick<ShepherdDeps, "now" | "port"> & Partial<Pick<ShepherdDeps, "store">>, wiring: ReviewWiring | undefined): StepRoute {
-  return codeRoute(CARRY_SEAT_STEP, deps.now, async (input: SeatInput) => {
+export function carrySeatRoute(deps: Pick<ShepherdDeps, "now" | "sleep" | "pollMs" | "port"> & Partial<Pick<ShepherdDeps, "store">>, wiring: ReviewWiring | undefined): StepRoute {
+  return codeRoute(CARRY_SEAT_STEP, deps.now, async (input: SeatInput, signal: AbortSignal) => {
     const dispatch = wiring?.dispatch;
     if (!dispatch) return { clear: true };
+    const timing: BrokerDownTiming = { now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? DEFAULT_POLL_MS, brokerDownWaitMs: wiring.brokerDownWaitMs ?? DEFAULT_BROKER_DOWN_WAIT_MS };
+    const budgetMs = wiring.sessionStartTimeoutMs ?? DEFAULT_SESSION_START_TIMEOUT_MS;
     const walked = await seatHeads(deps.port, input);
     if ("reason" in walked) return { clear: false, reason: walked.reason };
     for (const head of walked.heads) {
       const target = { repo: input.repo, pr: input.pr, head };
       const owners = deps.store && registeredOwners(deps.store, target);
-      const check = await seatFixFirst(() => dispatch.roster(), wiring.reader, { ...target, ...owners });
-      if (check.kind !== "clear") return { clear: false, reason: check.kind === "none" ? check.reason : `a seat reviewer said FIX_FIRST at ${head}` };
+      const check = await seatFixFirst(() => patientRoster(timing, signal, budgetMs, () => dispatch.roster()), wiring.reader, { ...target, ...owners }, undefined, deps.now);
+      if (check.kind === "none") return { clear: false, reason: check.reason, ...(check.retry && { retry: true }) };
+      if (check.kind !== "clear") return { clear: false, reason: `a seat reviewer said FIX_FIRST at ${head}` };
     }
     return { clear: true };
   });
@@ -197,7 +227,7 @@ const Evidence = z.looseObject({
     dispatchedReviewer: z.looseObject({ agentId: z.string().min(1), sessionId: z.string().min(1) }),
     seatGrants: z.array(z.string()),
   }),
-  record: z.looseObject({ verdictLocator: z.looseObject({}), proofUnverified: z.string().optional() }),
+  record: z.looseObject({ verdictLocator: z.looseObject({}), proofUnverified: z.string().optional(), proofBase: z.string().optional() }),
   ciPolicy: CiPolicySchema,
   grantWithheld: z.object({ policy: z.string().nullable(), proof: z.string().nullable() }).optional(),
 });
@@ -249,7 +279,7 @@ export async function carriedVerdict(ctx: WorkflowContext, target: CarryTarget, 
   if (!source) return undefined;
   const fromHead = source.merge.verdict.head;
   const scope = await carryingScope(ctx, target, String(scopeRead), vouchedHeads(reviews, fromHead, headSha));
-  if (scope === undefined) return undefined;
+  if (scope === undefined || !(await claimsNoRows(ctx, { ...target, baseRef: scope.baseRef, head: headSha }, String(scopeRead)))) return undefined;
   const carry = await carryRule(ctx, { repo: target.repo, baseRef: scope.baseRef, fromHead, head: headSha }, reviews, scope.patchCarries);
   if (!carry) return undefined;
   const heads = [...new Set([fromHead, ...reviews.keys(), headSha])];
@@ -268,20 +298,23 @@ export async function carriedVerdict(ctx: WorkflowContext, target: CarryTarget, 
     ...(source.ciPolicy && { ciPolicy: source.ciPolicy }),
     ...(source.grantWithheld && { grantWithheld: source.grantWithheld }),
     ...(source.record.proofUnverified !== undefined && { proofUnverified: source.record.proofUnverified }),
+    ...(source.record.proofBase !== undefined && { proofBase: source.record.proofBase }),
   });
   return mergeUp && verdict.kind === "MERGE" ? { ...verdict, mergeUpFrom: fromHead } : verdict;
 }
 
 /** The routes the carry steps dispatch to; the remerge probe reaches git as the tree probe does. */
-export function carryRoutes(deps: Pick<ShepherdDeps, "port" | "store" | "now">, wiring: ReviewWiring | undefined): StepRoute[] {
+export function carryRoutes(deps: Pick<ShepherdDeps, "port" | "store" | "now" | "sleep" | "pollMs" | "gitCache">, wiring: ReviewWiring | undefined): StepRoute[] {
+  const carry = { ports: deps.gitCache, ...wiring?.carry };
   return [
     carryScopeRoute(deps),
     carrySeatRoute(deps, wiring),
-    remergeRoute(deps.now, wiring?.carry),
-    fixCarryRoute(deps.now, wiring?.carry),
-    reviewScopeRoute(deps.now, wiring?.carry),
-    ownMergeUpRoute(deps.now, wiring?.carry),
-    setCarryRoute(deps.now, wiring?.carry),
+    carryClaimsRoute(deps),
+    remergeRoute(deps.now, { ...carry, requiredContexts: requiredContextsOf(deps.port) }),
+    fixCarryRoute(deps.now, carry),
+    reviewScopeRoute(deps.now, carry),
+    ownMergeUpRoute(deps.now, carry),
+    setCarryRoute(deps.now, carry),
     codeRoute(APPROVAL_CARRY_STEP, deps.now, async (input: object) => input),
     mergeUpRoute(deps.now),
   ];

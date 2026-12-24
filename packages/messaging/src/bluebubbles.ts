@@ -1,7 +1,9 @@
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
 import type {
   ChannelCapabilities,
   InteractionResult,
   InteractiveTransport,
+  MediaSendResult,
   SendError,
   SendInput,
   SendResult,
@@ -42,15 +44,16 @@ interface Envelope {
 /** A BlueBubbles envelope: `{ status, message, data }`, or `error.message` on failure. Undefined when unreadable. */
 async function readEnvelope(response: Response): Promise<Envelope | undefined> {
   try {
-    const body = (await response.json()) as {
-      message?: unknown;
-      error?: { message?: unknown };
-      data?: { guid?: unknown };
-    };
-    const message = body.error?.message ?? body.message;
+    const body: unknown = await response.json();
+    // A null body is unreadable, where any other non-object body is an envelope with no fields.
+    if (body === null) return undefined;
+    const top = isObjectLike(body) ? body : {};
+    const error = isObjectLike(top.error) ? top.error : {};
+    const data = isObjectLike(top.data) ? top.data : {};
+    const message = error.message ?? top.message;
     return {
       message: typeof message === "string" ? message : undefined,
-      guid: typeof body.data?.guid === "string" ? body.data.guid : undefined,
+      guid: typeof data.guid === "string" ? data.guid : undefined,
     };
   } catch {
     return undefined;
@@ -83,6 +86,7 @@ const BLUEBUBBLES_CAPABILITIES: ChannelCapabilities = {
   drafts: false,
   draftStreaming: false,
   threads: false,
+  media: false,
 };
 
 function unsupported(
@@ -95,6 +99,17 @@ function unsupported(
       kind: "unsupported",
       capability,
       message: `iMessage over BlueBubbles cannot ${what} without the Private API`,
+    },
+  };
+}
+
+function mediaUnsupported(what: string): MediaSendResult {
+  return {
+    ok: false,
+    error: {
+      kind: "unsupported",
+      capability: "media",
+      message: `This BlueBubbles adapter cannot ${what}; it sends text only`,
     },
   };
 }
@@ -126,6 +141,15 @@ export class BlueBubblesTransport implements InteractiveTransport {
 
   async answerAction(): Promise<InteractionResult> {
     return unsupported("buttons", "answer a button tap");
+  }
+
+  /** Attachments go through a different endpoint this adapter does not implement yet, so no request is made. */
+  async sendVoice(): Promise<MediaSendResult> {
+    return mediaUnsupported("send a voice note");
+  }
+
+  async sendPhoto(): Promise<MediaSendResult> {
+    return mediaUnsupported("send a photo");
   }
 
   /** `buttons` is ignored: iMessage has no inline keyboards, so only the text goes. */

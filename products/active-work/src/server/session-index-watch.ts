@@ -9,23 +9,20 @@
  */
 import { existsSync } from 'node:fs';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { setImmediate as nextMacrotask } from 'node:timers/promises';
 import { claudeTranscriptRoots } from '@titan-design/session-read';
 import { watchTree, type TreeWatcher } from '@titan-design/daemon';
 import { watchChangedPaths } from '../session-index/watch-paths.js';
 import { createDirtySet, type DirtySet, type DrainedDirtySet } from '../session-index/dirty-set.js';
 import { transcriptsFromDirty } from '../session-index/delta-pass.js';
 import { indexFreshness } from '../session-index/freshness.js';
-import { openGraph, type WorkspaceGraph } from '../session-index/graph.js';
-import { readMachinePressure, shouldHold } from '../utils/machine-pressure.js';
-import { readerGate } from '../session-index/reader-gate.js';
-import {
-  readRefreshLockHolder,
-  runRefresh,
-  withRefreshLock,
-  type RefreshOptions,
-  type RefreshSummary,
-} from '../session-index/refresh.js';
+import type { WorkspaceGraph } from '../session-index/graph.js';
+import { openLiveGraph, type LiveGraph } from '../session-index/live-graph.js';
+import { shouldHold } from '../utils/machine-pressure.js';
+import { BACKOFF_OPTIONS, deltaBackoffLog } from './delta-backoff-log.js';
+import { startWorkspaceFreshness, type WorkspaceFreshness } from './workspace-freshness.js';
+import { readRefreshLockHolder, withRefreshLock } from '../session-index/refresh-lock.js';
+import type { RefreshOptions, RefreshSummary } from '../session-index/refresh.js';
+import { WATCH_DEPS, yieldToReaders, type WatchDeps } from './watch-deps.js';
 import {
   DEFAULT_GATE_RECHECK_MS,
   DEFAULT_MIN_INTERVAL_MS,
@@ -44,6 +41,8 @@ export interface SessionIndexWatcher {
   close(): Promise<void>;
 }
 
+export { yieldToReaders } from './watch-deps.js';
+
 interface WatchLogger {
   info(obj: object, msg: string): void;
   warn(obj: object, msg: string): void;
@@ -52,6 +51,7 @@ interface WatchLogger {
 export interface SessionIndexWatchOptions {
   /** Starts the backstop poll and returns its stop; injectable so a test can fire it by hand. */
   startPoll?: (tick: () => void, intervalMs: number) => () => void;
+  deps?: Partial<WatchDeps>;
 }
 
 /** Coalesces a burst of watcher events into one dirty-set update. */
@@ -70,29 +70,6 @@ function startIntervalPoll(tick: () => void, intervalMs: number): () => void {
   return () => clearInterval(timer);
 }
 
-/** The longest a pass waits on in-flight related requests before it resumes anyway. */
-export const IDLE_CAP_MS = 5_000;
-
-/** Settles with `work`, or rejects with the abort reason as soon as `signal` fires. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
-  });
-}
-
-/**
- * The daemon pass's yield point: let I/O in, then hold while a related request runs (TP-343).
- * An aborted `signal` ends the pass here, between chunks, so shutdown loses nothing committed (TP-791).
- */
-export async function yieldToReaders(signal?: AbortSignal): Promise<void> {
-  await nextMacrotask();
-  const idle = readerGate.idle(IDLE_CAP_MS);
-  await (signal ? untilAborted(idle, signal) : idle);
-}
-
 /** A held lock is routine on a busy machine; log the first skip and then one in this many. */
 const LOCK_SKIP_LOG_EVERY = 60;
 
@@ -106,9 +83,12 @@ function passLogLine(summary: RefreshSummary, maxStallMs: number): object {
     scanned: summary.scanned,
     filesOpened: summary.filesOpened,
     bytesRead: summary.bytesRead,
+    rowsWritten: summary.rowsWritten,
+    dbBytes: summary.dbBytes,
     durationMs: summary.durationMs,
     maxStallMs,
     phases: summary.phases,
+    prsPolled: summary.prsPolled,
     errors: summary.errors.slice(0, LOGGED_ERRORS),
     errorCount: summary.errors.length,
   };
@@ -200,7 +180,7 @@ function watchRoot(
   }
 }
 
-export interface PassRunner {
+interface PassRunner {
   run(
     kind: PassKind,
     onIndexed?: () => void,
@@ -213,26 +193,29 @@ export interface PassRunner {
  * Both kinds drain the dirty set only once the lock is held, and put it back if
  * the pass fails, so no reported change is lost. A delta pass never waits on the
  * lock: a reader is waiting on it, and the next pass picks the paths up.
+ * `currentGraph` is asked inside the lock, where a `miner rebuild` swap cannot
+ * be halfway done.
  */
 export function passRunner(
-  graph: WorkspaceGraph,
+  currentGraph: () => Promise<WorkspaceGraph>,
   dirty: DirtySet,
   log: WatchLogger,
   signal: AbortSignal,
+  deps: Pick<WatchDeps, 'refresh' | 'gate'> = WATCH_DEPS,
 ): PassRunner {
   let lastMaxLoopStallMs: number | null = null;
   const sweep = episodeSweepPolicy();
   const measured = async (options: RefreshOptions): Promise<RefreshSummary> => {
     const { result, maxStallMs } = await measureLoopStall(() =>
-      runRefresh({ graph, yieldPoint: () => yieldToReaders(signal), ...options }),
+      deps.refresh({ yieldPoint: () => yieldToReaders(signal, deps.gate), ...options }),
     );
     lastMaxLoopStallMs = maxStallMs;
     log.info(passLogLine(result, maxStallMs), 'session index pass');
     return result;
   };
-  const full = async (drained: DrainedDirtySet): Promise<RefreshSummary> => {
+  const full = async (graph: WorkspaceGraph, drained: DrainedDirtySet): Promise<RefreshSummary> => {
     try {
-      const result = await measured({ episodeSweep: sweep.next(), dirtyPaths: drained.paths });
+      const result = await measured({ graph, episodeSweep: sweep.next(), dirtyPaths: drained.paths });
       sweep.settle(result.episodeBacklog);
       return result;
     } catch (err) {
@@ -250,10 +233,11 @@ export function passRunner(
         onLockWait?.(false);
         const drained = dirty.drain();
         try {
-          if (kind === 'full') return await full(drained);
+          const graph = await currentGraph();
+          if (kind === 'full') return await full(graph, drained);
           const roots = claudeTranscriptRoots();
           const transcripts = await transcriptsFromDirty(graph, drained, roots);
-          return await measured({ mode: 'delta', transcripts, onIndexed });
+          return await measured({ graph, mode: 'delta', transcripts, onIndexed });
         } catch (err) {
           dirty.restore(drained);
           throw err;
@@ -264,23 +248,34 @@ export function passRunner(
   return { run, lastMaxLoopStallMs: () => lastMaxLoopStallMs };
 }
 
-function createScheduler(
+/** A release that carries a reason is the hold cap letting a pass through, not the gate opening. */
+const releaseMessage = (reason?: string): string =>
+  reason ? `session index released: ${reason}` : 'session index resumed';
+
+type SchedulerSeams = Pick<
+  NonNullable<ConstructorParameters<typeof RefreshScheduler>[1]>,
+  'now' | 'sleep'
+> & { readPressure?: WatchDeps['readPressure'] };
+
+export function createScheduler(
   runner: PassRunner,
   dirty: DirtySet,
   log: WatchLogger,
   signal: AbortSignal,
+  seams: SchedulerSeams = {},
 ): RefreshScheduler {
+  const { readPressure = WATCH_DEPS.readPressure, ...clock } = seams;
+  const delta = deltaBackoffLog(log, signal);
   return new RefreshScheduler(
-    (kind, onIndexed, onLockWait) => runner.run(kind, onIndexed, onLockWait),
+    delta.wrap(runner.run),
     {
-      onError: (err) => {
-        if (!signal.aborted) log.warn({ err }, 'session index refresh failed');
-      },
+      ...clock,
+      onError: delta.onError,
+      ...BACKOFF_OPTIONS,
       minIntervalMs: envInt('AW_INDEX_MIN_INTERVAL_MS', DEFAULT_MIN_INTERVAL_MS),
-      gate: async () => shouldHold(await readMachinePressure()),
+      gate: async () => shouldHold(await readPressure()),
       gateRecheckMs: envInt('AW_INDEX_GATE_RECHECK_MS', DEFAULT_GATE_RECHECK_MS),
-      onHoldChange: (held, reason) =>
-        log.info({ reason }, held ? `session index paused: ${reason}` : 'session index resumed'),
+      onHoldChange: (held, reason) => log.info({ reason }, held ? `session index paused: ${reason}` : releaseMessage(reason)),
       hasUndrained: () => dirty.size > 0,
       onLockSkip: (skips) => {
         if (skips % LOCK_SKIP_LOG_EVERY === 1) {
@@ -297,12 +292,17 @@ function createScheduler(
 }
 
 /** Readers refresh before they read; nothing to index and nothing running means already fresh. */
-function installFreshness(scheduler: RefreshScheduler, dirty: DirtySet): () => void {
-  return indexFreshness.install((budgetMs) =>
-    dirty.size === 0 && !scheduler.status().running
+export function installFreshness(
+  scheduler: Pick<RefreshScheduler, 'runNow' | 'status'>,
+  dirty: DirtySet,
+  workspace: WorkspaceFreshness,
+): () => void {
+  return indexFreshness.install((budgetMs, scope) => {
+    if (scope === 'workspace') return workspace.ensure(budgetMs);
+    return dirty.size === 0 && !scheduler.status().running
       ? Promise.resolve('fresh')
-      : scheduler.runNow(budgetMs),
-  );
+      : scheduler.runNow(budgetMs);
+  });
 }
 
 export function startSessionIndexWatch(
@@ -314,9 +314,12 @@ export function startSessionIndexWatch(
     return null;
   }
 
-  let graph: WorkspaceGraph;
+  let live: LiveGraph;
   try {
-    graph = openGraph();
+    live = openLiveGraph({
+      onCheckpointerError: (err) =>
+        log.warn({ err }, 'session index checkpoint worker failed; checkpointing on the loop'),
+    });
   } catch (err) {
     log.warn({ err }, 'session index unavailable; transcript indexing disabled');
     return null;
@@ -324,15 +327,24 @@ export function startSessionIndexWatch(
 
   const dirty = createDirtySet();
   const abort = new AbortController();
-  const runner = passRunner(graph, dirty, log, abort.signal);
-  const scheduler = createScheduler(runner, dirty, log, abort.signal);
-  const uninstall = installFreshness(scheduler, dirty);
+  const deps: WatchDeps = { ...WATCH_DEPS, ...options.deps };
+  const runner = passRunner(live.current, dirty, log, abort.signal, deps);
+  const scheduler = createScheduler(runner, dirty, log, abort.signal, {
+    readPressure: deps.readPressure,
+  });
+  const { workspace, watcher: workspaceWatcher } = startWorkspaceFreshness(
+    live.current,
+    abort.signal,
+    log,
+  );
+  const uninstall = installFreshness(scheduler, dirty, workspace);
 
   // The watcher only records what changed; a reader or the poll runs the pass.
   const watchers = claudeTranscriptRoots().flatMap(({ root }) => {
     const watcher = watchRoot(root, () => {}, log, dirty);
     return watcher ? [watcher] : [];
   });
+  if (workspaceWatcher) watchers.push(workspaceWatcher);
 
   const startPoll = options.startPoll ?? startIntervalPoll;
   const stopPoll = startPoll(
@@ -351,8 +363,8 @@ export function startSessionIndexWatch(
       abort.abort(new Error('session index watcher closed'));
       stopPoll();
       for (const watcher of watchers) watcher.close();
-      await scheduler.close();
-      graph.db.close();
+      await Promise.all([scheduler.close(), workspace.idle()]);
+      await live.close();
     },
   };
 }

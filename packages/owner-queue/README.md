@@ -15,8 +15,11 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   `DEPOSIT_LENS[kind]`. A repeated `depositId` from one asker yields the same item id.
 - `op` (`ownerOpSchema`, optional on an item and a deposit) is the typed target of an owner
   action, a strict union by `kind`: `resolve-gate`, `release-hold` (`HOLD_CLASSES`),
-  `merge-at-head`, `close-pr`, `factory-config-set`, `deploy-pause-clear` and `retire-agent`.
-  It names a target and grants nothing: whoever acts re-reads the live state. `fromDeposit`
+  `merge-at-head`, `close-pr`, `factory-config-set`, `deploy-pause-clear`, `retire-agent`, and the
+  owner's planning ops `plan-bet-select` (an initiative, an ISO week and the bet ids), `plan-outcome-edit`
+  (an outcome id, the new `statement` or `measure`, and the `from` text the owner read back) and
+  `plan-freeze-set` (set a freeze, with its tag or selector, reason, pm `end_condition` and owner-intent
+  reference, or end one by id). It names a target and grants nothing: whoever acts re-reads the live state. `fromDeposit`
   appends the keys `opKeys(op)` implies, `pr:<repo>#<n>@<head>` for a PR op, so the deposit
   merges with that PR's item at the same head. No op yields a `gate:` key.
 - `audience` (`AUDIENCES`: `owner` or `operator`) is optional on an item and a deposit; absent
@@ -50,6 +53,13 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   with given keys. Each withdraw and restore appends to `withdrawals.jsonl`, recording the asker
   (`by`) and the `actor` who ran it. A refusal throws
   `WithdrawRefusedError` (`unknown` or `refused`).
+- Sittings: a `do` deposit may carry `steps` (1 to 20, each `{ title, command, op?, verify? }`),
+  one item however many steps it holds. `@titan-design/owner-queue/sitting`:
+  `recordStep(dir, id, n, { outcome, as, actor })` writes `<id>.step-<n>` once (asker only; the
+  first outcome stands) and logs to `sittings.jsonl`; when every step is done or skipped it
+  writes the answer `sitting complete: <n> done, <n> skipped` (by class `asker`, channel
+  `inbox-step`). `withStepOutcomes(dir, item)` reads the outcomes onto the item's steps. A
+  refusal throws `StepRefusedError` (`unknown` or `refused`).
 - `collapseRepeats(items)` folds open items one asker filed with the same `alarm:<source>` key
   (`alarmKey`) into the newest, with `repeats` set to the count.
 - Code anchors: an item and each option may carry `anchors` (`head/<path>#L10-L20`,
@@ -78,6 +88,12 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   canonical PR merge key.
 - `rank(items)` orders one-way items and blocking items routed `owner-now` first, then by how
   many keys an answer unblocks, then oldest first; ties group by initiative, then by id.
+- `promptLine(text, { lineBreak })` is the one cleaner for author- or agent-written text bound
+  for an owner prompt, terminal or decisions file: it drops ANSI escape sequences, C0 and C1
+  controls and every format character (bidi overrides, embeddings, marks and isolates,
+  zero-width and tag characters), turns a tab into a space and each line break (CR, LF, CRLF,
+  NEL, U+2028, U+2029) into `lineBreak`, a space by default. Split on `PROMPT_LINE_BREAK` first
+  to keep the text's own lines.
 - `recheck(open, answered)` re-checks open items against answers already given and returns
   `{ open, dropped, flags }`, sorted so input order never changes it. An item is dropped as
   `gone-elsewhere`, with a `cite` of the newest settling answer, when an answer sharing its
@@ -133,6 +149,15 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   `maxQuestions` or `firstRound` below 1) throw, and each manifest is parsed with `RoundSchema`
   before it is returned. A `binding` maps each question id to its item ids and each
   shown option label back to the item's option id.
+- Plan rounds: `buildPlanRound({ unit, round, task, repo, asks, storybookUrl?, supersedes? })`
+  returns the round.json a coordinator files with `titan-console decisions file -`: a
+  questions-only round@2 manifest plus the console's `planApprovals` (and `supersedes` when
+  given). Each ask `{ gate, scope, title, context }` (gate `ci-policy`, `skill` or `visual`)
+  becomes one pick-one in its own section, with options `Approve this <gate> change for <task>
+  as pinned below` and `Revise: send the plan back for <task>`, and one binding whose
+  `approve` is the first. The owner's approve pick records the task, repo, gate and scope
+  verbatim as a TP-4284 plan approval. No question carries a recommendation, because the
+  planner does not recommend its own approval. An empty `asks` or a non-loopback `storybookUrl` throws.
 - `fromRoundQuestions(manifest, roundId, { openedAt, bindings? })` reads each question of a
   round@2 manifest as an open OwnerItem: id `round:<roundId>/<questionId>`, source
   `round:<roundId>#<questionId>`, the question's `ask:` key, and for a merge-bound pick-one the

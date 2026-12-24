@@ -4,10 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { checkAreas, loadAreas } from "./areas.mjs";
+import { classProblems, loadRuleClasses, renderRegistry } from "./checks-registry.mjs";
 import { metricsCoverageGaps } from "./metrics-check.mjs";
 import {
   checkAgentsMatchesClaude,
+  checkBotTokenReaders,
   checkLayersMatchTiers,
+  checkNoCarryImports,
   checkNoFileDependencies,
   checkNoNpmToken,
   checkNoPython,
@@ -15,12 +18,15 @@ import {
   checkNoWarnSeverity,
   checkPnpmPin,
   checkProductIsolation,
+  checkRootHasNoWorkspaceDependencies,
   checkRootLintCoversWorkspaces,
   checkScaffold,
   checkTurboBuildContract,
   checkWorkspaceImportsDeclared,
   checkZodIsPeer,
 } from "./structure-rules.mjs";
+
+import { compileGlobs as realCompileGlobs } from "../packages/fix-proof/dist/index.js";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const fixture = (name) => join(REPO, "scripts", "fixtures", "structure", name);
@@ -53,6 +59,12 @@ function driftedScriptRoot() {
   return root;
 }
 
+function workspaceDepRoot() {
+  const root = tempRoot("structure-root-dep-");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { "@titan-design/a": "workspace:*", vitest: "^3" } }));
+  return root;
+}
+
 function uncoveredWorkspaceRoot() {
   const root = tempRoot("structure-lint-");
   writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/*"\n  - "apps/*"\n');
@@ -64,7 +76,21 @@ function uncoveredWorkspaceRoot() {
   return root;
 }
 
-function undeclaredImportRoot() {
+function carryImportRoot(files) {
+  const root = tempRoot("structure-carry-");
+  mkdirSync(join(root, ".github"), { recursive: true });
+  writeFileSync(join(root, ".github/fix-proof.json"), JSON.stringify({ tests: ["**/*.test.ts"], carry: ["**/fixtures/**"] }));
+  mkdirSync(join(root, "packages/a/src/fixtures"), { recursive: true });
+  for (const [path, text] of Object.entries(files)) writeFileSync(join(root, "packages/a", path), text);
+  return root;
+}
+
+const CARRY_IMPORT = 'import data from "./fixtures/data.js";\nexport { data };\n';
+function carryImportViolationRoot() {
+  return carryImportRoot({ "src/fixtures/data.ts": "export default 1;\n", "src/use.ts": CARRY_IMPORT });
+}
+
+function undeclaredImportRoot(source = 'import { c } from "@titan-design/c";\n') {
   const root = tempRoot("structure-imports-");
   writeFileSync(join(root, "pnpm-workspace.yaml"), 'packages:\n  - "packages/*"\n');
   const members = {
@@ -76,7 +102,17 @@ function undeclaredImportRoot() {
     mkdirSync(join(root, "packages", dir, "src"), { recursive: true });
     writeFileSync(join(root, "packages", dir, "package.json"), JSON.stringify(pkg));
   }
-  writeFileSync(join(root, "packages/a/src/x.test.ts"), 'import { b } from "@titan-design/b";\nimport { c } from "@titan-design/c";\n');
+  writeFileSync(join(root, "packages/a/src/x.test.ts"), `import { b } from "@titan-design/b";\n${source}`);
+  return root;
+}
+
+function botTokenReaderRoot() {
+  const root = tempRoot("structure-bot-token-");
+  const src = join(root, "products", "factory", "src");
+  mkdirSync(src, { recursive: true });
+  writeFileSync(join(src, "bot-identity.ts"), "import { parseGitHubToken } from \"@titan-design/github\";\n");
+  writeFileSync(join(src, "sneaky.ts"), "import { parseGitHubToken } from \"@titan-design/github\";\n");
+  writeFileSync(join(src, "mention.ts"), "// parseGitHubToken is named only in this comment\n");
   return root;
 }
 
@@ -204,10 +240,34 @@ const cases = [
     message: "`packages/a` runs a process in its build config. Add a `turbo.json` that extends `//` and sets `tasks.build.cache` to false.",
   },
   {
+    rule: "R54 the root has no workspace dependency",
+    check: checkRootHasNoWorkspaceDependencies,
+    root: () => workspaceDepRoot(),
+    message: "The root `package.json` depends on `@titan-design/a`, which keys every turbo task on it.",
+  },
+  {
     rule: "R58 a member declares every workspace package it imports",
     check: checkWorkspaceImportsDeclared,
     root: undeclaredImportRoot,
     message: "`packages/a/src/x.test.ts` imports `@titan-design/c`, which `@titan-design/a` does not declare.",
+  },
+  {
+    rule: "R58 a vi.mock of an undeclared workspace package is an import",
+    check: checkWorkspaceImportsDeclared,
+    root: () => undeclaredImportRoot('vi.mock("@titan-design/c", () => ({}));\n'),
+    message: "`packages/a/src/x.test.ts` imports `@titan-design/c`, which `@titan-design/a` does not declare.",
+  },
+  {
+    rule: "R58 a template-literal import() of an undeclared workspace package is an import",
+    check: checkWorkspaceImportsDeclared,
+    root: () => undeclaredImportRoot("const c = await import(`@titan-design/c`);\n"),
+    message: "`packages/a/src/x.test.ts` imports `@titan-design/c`, which `@titan-design/a` does not declare.",
+  },
+  {
+    rule: "R60 no source file imports a fix-proof test or carry path",
+    check: checkNoCarryImports,
+    root: carryImportViolationRoot,
+    message: "`packages/a/src/use.ts` imports `packages/a/src/fixtures/data.ts`, which `.github/fix-proof.json` lists as a test or carry path.",
   },
   {
     rule: "R59 no Python file in a package or product",
@@ -222,12 +282,49 @@ const cases = [
     message: "`products/explainer` script `align` runs python, pip, uv or another Python runner.",
   },
   {
+    rule: "TP-3412 only bot-identity reads the bot token file or imports its reader",
+    check: checkBotTokenReaders,
+    root: botTokenReaderRoot,
+    message: "`products/factory/src/sneaky.ts` reads the bot token file or imports its reader. Only `products/factory/src/bot-identity.ts` may",
+  },
+  {
     rule: "R10 no lint rule at warn severity",
     check: checkNoWarnSeverity,
     root: () => fixture("warn-severity"),
     message: "Rule `no-debugger` is set to warn in `eslint.config.js`. Set it to error or remove it. Warnings are not allowed.",
   },
 ];
+
+describe("R60 who may import a carried path", () => {
+  it("lets a test file import a carried helper", async () => {
+    const root = carryImportRoot({ "src/fixtures/data.ts": "export default 1;\n", "src/use.test.ts": CARRY_IMPORT });
+    expect(await checkNoCarryImports(root)).toEqual([]);
+  });
+
+  it("lets a carried file import another carried file", async () => {
+    const root = carryImportRoot({ "src/fixtures/data.ts": "export default 1;\n", "src/fixtures/more.ts": 'import "./data.js";\n' });
+    expect(await checkNoCarryImports(root)).toEqual([]);
+  });
+
+  it("compiles the globs once and matches only paths that have a relative import to judge", async () => {
+    const root = carryImportRoot({ "src/a.ts": "export {};\n", "src/b.ts": "export {};\n", "src/c.ts": 'import "zod";\n', "src/use.ts": CARRY_IMPORT, "src/fixtures/data.ts": "export default 1;\n" });
+    let compiles = 0;
+    const matched = [];
+    const compileGlobs = (globs) => {
+      compiles += 1;
+      const matches = realCompileGlobs(globs);
+      return (path) => (matched.push(path), matches(path));
+    };
+    await checkNoCarryImports(root, { compileGlobs });
+    expect(compiles).toBe(1);
+    expect(matched).toEqual(["packages/a/src/fixtures/data.ts", "packages/a/src/use.ts"]);
+  });
+
+  it("ignores a source import of another source file and of a package", async () => {
+    const root = carryImportRoot({ "src/other.ts": "export {};\n", "src/use.ts": 'import "./other.js";\nimport { x } from "zod";\n' });
+    expect(await checkNoCarryImports(root)).toEqual([]);
+  });
+});
 
 describe("R47 a package that ships a bin", () => {
   it("may list zod under dependencies, because npx runs the bin with no host to supply the peer", () => {
@@ -297,6 +394,26 @@ describe("R59 Python invocations in scripts", () => {
   it.each(["tsup", "vitest run python-fixtures", "node scripts/pipeline.mjs"])("allows script %s", (command) => {
     const root = pythonRoot("structure-py-ok-", { scripts: { build: command } });
     expect(checkNoPython(root)).toEqual([]);
+  });
+});
+
+describe("TP-3412 the token path counts as a read", () => {
+  it("rejects a module that imports the code-fixed path constant", () => {
+    const root = botTokenReaderRoot();
+    writeFileSync(join(root, "products/factory/src/sneaky.ts"), "export {};\n");
+    writeFileSync(join(root, "products/factory/src/pathy.ts"), "import { BOT_TOKEN_PATH } from \"./bot-token-path.js\";\n");
+    expect(checkBotTokenReaders(root)).toEqual([expect.stringContaining("products/factory/src/pathy.ts")]);
+  });
+});
+
+describe("TP-6483 every rule names the class keys it covers", () => {
+  it("every titan/*, structure and check.json rule names class keys from the vocabulary", async () => {
+    expect(classProblems(await loadRuleClasses(REPO))).toEqual([]);
+  });
+
+  it("checks-registry.json is up to date", async () => {
+    const committed = readFileSync(join(REPO, "checks-registry.json"), "utf8");
+    expect(committed, "Run `pnpm checks:registry` and commit checks-registry.json.").toBe(renderRegistry(await loadRuleClasses(REPO)));
   });
 });
 

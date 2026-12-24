@@ -66,7 +66,7 @@ const ShepherdRun = z.object({
 });
 const ShepherdStats = z.object({ perRun: z.array(ShepherdRun) });
 
-function readShepherdRuns(file: string): ShepherdRunRecord[] {
+export function readShepherdRuns(file: string): ShepherdRunRecord[] {
   if (!existsSync(file)) throw Object.assign(new Error(`no Shepherd runs file at ${file}`), { code: EXIT.NOINPUT });
   const parsed = ShepherdStats.safeParse(JSON.parse(readFileSync(file, "utf8")));
   if (!parsed.success) throw Object.assign(new Error(`invalid Shepherd runs file ${file}: ${z.prettifyError(parsed.error)}`), { code: EXIT.DATAERR });
@@ -99,15 +99,15 @@ export const throughputReview = defineCommand<ReviewArgs, ThroughputReviewResult
     },
   },
   async run(args, ctx) {
-    const result = review(args, ctx);
+    const result = await review(args, ctx);
     return ctx.format === "human" ? renderReview(result).join("\n") : result;
   },
 });
 
-function review(args: ReviewArgs, ctx: MinerContext): ThroughputReviewResult {
+async function review(args: ReviewArgs, ctx: MinerContext): Promise<ThroughputReviewResult> {
   const cachePath = prDiffCachePath(ctx.config.stateDir);
   const shepherdRuns = args.shepherdRuns === undefined ? undefined : readShepherdRuns(args.shepherdRuns);
-  const loaded = loadRows(ctx, args.cap, { prDiffs: readPrDiffCache(cachePath), shepherdRuns });
+  const loaded = await loadRows(ctx, args.cap, { prDiffs: readPrDiffCache(cachePath), shepherdRuns });
   if (!placeable(loaded.rows)) throw Object.assign(new Error(`no row carries PR features; run throughput pr-backfill to fill ${cachePath}`), { code: EXIT.DATAERR });
   const config = { halfLifeDays: args.halfLife, minN: args.minN, minerIndexedAt: loaded.minerIndexedAt ?? undefined };
   const table = reviewTable(loaded.rows, { ...config, asOf: args.asOf, key: "diff" });

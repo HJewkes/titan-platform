@@ -77,7 +77,7 @@ export interface TelegramCallback {
 export type TelegramInbound = ({ kind: "text" } & TelegramTextUpdate) | TelegramCallback;
 
 /** Why an update yields nothing: an unknown shape, or a known one missing a field this package needs. */
-export type InboundReadResult =
+type InboundReadResult =
   | { ok: true; inbound: TelegramInbound }
   | { ok: false; reason: "malformed" | "not-text" };
 
@@ -138,9 +138,9 @@ function readButtons(
 ): ButtonRow[] | undefined {
   const rows = (markup?.inline_keyboard ?? [])
     .map((row) =>
-      row
-        .filter((button) => button.callback_data !== undefined)
-        .map((button) => ({ label: button.text, data: button.callback_data as string })),
+      row.flatMap((button) =>
+        button.callback_data === undefined ? [] : [{ label: button.text, data: button.callback_data }],
+      ),
     )
     .filter((row) => row.length > 0);
   return rows.length > 0 ? rows : undefined;

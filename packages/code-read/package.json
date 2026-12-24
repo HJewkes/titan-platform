@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/code-read",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Versioned read API over code-graph snapshots: a contract, a per-snapshot ReadModel, browser-safe query functions, and registry commands",
   "type": "module",
   "main": "./dist/index.js",
@@ -49,6 +49,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@titan-design/daemon": "workspace:^",
+    "@titan-design/test-kit": "workspace:*",
     "esbuild": "^0.27.0",
     "zod": "^4.4.3"
   }

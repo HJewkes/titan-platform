@@ -1,7 +1,9 @@
-import { fuseByRRF } from '@titan-design/retrieval';
+import { fuseByRRF, meaningfulTerms, orExpression, selectTerms } from '@titan-design/retrieval';
 import type { LoadedNote } from '../notes/note-file.js';
-import { defaultGraphPath, openGraph } from '../session-index/graph.js';
-import { meaningfulTerms, orExpression } from '../search/terms.js';
+import type { SpanHit } from '@titan-design/store-sqlite';
+import { defaultGraphPath, openGraph, type WorkspaceGraph } from '../session-index/graph.js';
+import { graphTermStatistics } from '../search/document-frequency.js';
+import { workspaceSpanReader } from '../search/workspace-spans.js';
 
 /**
  * Which notes the bootstrap shows, and in what order.
@@ -25,7 +27,7 @@ export interface NoteRanking {
   ranked: boolean;
 }
 
-export interface ForeignNote {
+interface ForeignNote {
   initiative: string;
   title: string;
   ref: string;
@@ -107,38 +109,51 @@ export type NoteRelevance = (terms: string[]) => NoteHit[];
  * narrower question — the bootstrap wants notes, not the best of six classes —
  * and because it needs the BM25 score itself, which fusion discards.
  */
-export function graphNoteRelevance(dbPath?: string): NoteRelevance {
+export function graphNoteRelevance(dbPath?: string, shared?: WorkspaceGraph): NoteRelevance {
   return (terms) => {
-    const graph = openGraph(dbPath ?? defaultGraphPath());
+    const graph = shared ?? openGraph(dbPath ?? defaultGraphPath());
     try {
-      const expression = orExpression(terms);
-      const titleOf = graph.db.prepare('SELECT title FROM note WHERE note_ref = ? LIMIT 1');
-      const seen = new Set<string>();
-      const hits: NoteHit[] = [];
-      for (const span of graph.spans.search(expression, SEARCH_DEPTH, { ownerPrefix: 'note:' })) {
-        if (seen.has(span.ownerRef)) continue;
-        seen.add(span.ownerRef);
-        const row = titleOf.get(span.ownerRef) as { title: string } | undefined;
-        // SQLite's bm25() is negative, with better matches more negative.
-        hits.push({
-          ref: span.ownerRef,
-          scorePerTerm: -span.rank / terms.length,
-          ...(row ? { title: row.title } : {}),
-        });
-      }
-      return hits;
+      const { df, maxDfFor } = graphTermStatistics(graph);
+      const expression = orExpression(selectTerms(terms, df, { maxDf: maxDfFor(['notes']) }));
+      const spans = workspaceSpanReader(graph);
+      return noteHits(graph, spans.search(expression, SEARCH_DEPTH, { ownerPrefix: 'note:' }), terms);
     } finally {
-      graph.db.close();
+      if (shared === undefined) graph.db.close();
     }
   };
 }
 
-export interface RankNotesInput {
+/** One hit per note, in rank order, titled from the note table. */
+function noteHits(graph: WorkspaceGraph, spans: SpanHit[], terms: string[]): NoteHit[] {
+  const titleOf = graph.db.prepare('SELECT title FROM note WHERE note_ref = ? LIMIT 1');
+  const seen = new Set<string>();
+  const hits: NoteHit[] = [];
+  for (const span of spans) {
+    if (seen.has(span.ownerRef)) continue;
+    seen.add(span.ownerRef);
+    const row = titleOf.get(span.ownerRef) as { title: string } | undefined;
+    // SQLite's bm25() is negative, with better matches more negative. Divided by
+    // every subject term, not only the capped ones the floor was never measured on:
+    // the dropped common terms carried little bm25, so the total barely moves.
+    hits.push({
+      ref: span.ownerRef,
+      scorePerTerm: -span.rank / terms.length,
+      ...(row ? { title: row.title } : {}),
+    });
+  }
+  return hits;
+}
+
+interface RankNotesInput {
   notes: LoadedNote[];
   slug: string;
   subject: string;
   /** Injectable for tests; defaults to a query against the live graph. */
   relevance?: NoteRelevance;
+  /** An open graph the default relevance queries and leaves open. */
+  graph?: WorkspaceGraph;
+  /** Foreign notes only from initiatives this allows; required so no caller can forget it (TP-5453 P6). */
+  isVisible: (initiative: string) => boolean;
 }
 
 /** `note:<initiative>/<filename>` — how the indexer keys a note. */
@@ -182,14 +197,14 @@ export function rankNotes(input: RankNotesInput): NoteRanking {
 
   let hits: NoteHit[];
   try {
-    hits = (input.relevance ?? graphNoteRelevance())(terms);
+    hits = (input.relevance ?? graphNoteRelevance(undefined, input.graph))(terms);
   } catch {
     return dateOrder;
   }
   if (hits.length === 0) return dateOrder;
 
   const foreign = hits
-    .filter((hit) => initiativeOf(hit.ref) !== input.slug)
+    .filter((hit) => initiativeOf(hit.ref) !== input.slug && input.isVisible(initiativeOf(hit.ref)))
     .filter((hit) => hit.scorePerTerm >= FOREIGN_FLOOR_PER_TERM)
     .slice(0, FOREIGN_CAP)
     .map((hit) => ({

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { RpcProvider, embedSnapshot, pageDataSource } from "@titan-design/react-app";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { embedSnapshot, pageDataSource } from "@titan-design/react-app";
 import { errorEnvelope, successEnvelope } from "@titan-design/registry";
 import { SNAPSHOT_FORMAT, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
 import type { ConsoleCommands } from "../server/commands.js";
-import { App } from "./App.js";
+import { renderPage } from "./render-page.test-helpers.js";
 
 afterEach(() => {
   cleanup();
@@ -96,14 +96,9 @@ function recorded(overrides: Snapshot["calls"] = {}): Snapshot {
 const listWith = (result: ListResult): Snapshot["calls"] => ({ [snapshotKey("sessions.list", { limit: 50 })]: successEnvelope(result) });
 const timelineWith = (result: TimelineResult): Snapshot["calls"] => ({ [snapshotKey("sessions.timeline", { sessionId: NEWEST })]: successEnvelope(result) });
 
-function renderConsole(hash: string, data: Snapshot): void {
+function renderConsole(hash: string, data: Snapshot, { inApp = false } = {}): void {
   const page = new DOMParser().parseFromString(embedSnapshot("<html><head></head><body></body></html>", data), "text/html");
-  window.location.hash = hash;
-  render(
-    <RpcProvider source={pageDataSource({ doc: page })}>
-      <App />
-    </RpcProvider>,
-  );
+  renderPage(pageDataSource({ doc: page }), hash, { inApp });
 }
 
 const cells = (testId: string): string[] => within(screen.getByTestId(testId)).getAllByRole("cell").map((cell) => cell.textContent ?? "");
@@ -112,9 +107,18 @@ describe("the sessions list", () => {
   it("shows each session's agent, tasks, PR, duration, tokens and cost", async () => {
     renderConsole("#/sessions", recorded());
     await screen.findByTestId(`session-row-${NEWEST}`);
-    const [agent, tasks, pr, , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
-    expect([agent, tasks, pr, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "example/orbit#41 ↗", "1h 05m", "250K", "$3.40"]);
-    expect(cells(`session-row-${OLDER}`).slice(4)).toEqual(["45s", "250K", "$3.40"]);
+    const [agent, , tasks, , , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
+    expect([agent, tasks, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "1h 05m", "250K", "$3.40"]);
+    expect(within(screen.getByTestId(`session-row-${NEWEST}`)).getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
+    expect(cells(`session-row-${OLDER}`).slice(5)).toEqual(["45s", "250K", "$3.40"]);
+  });
+
+  it("shows a titled session's title and a dash for an untitled one", async () => {
+    const untitled = row(OLDER, "2031-03-04T08:00:00.000Z", "2031-03-04T08:00:45.000Z", { title: null });
+    renderConsole("#/sessions", recorded(listWith({ ...FIRST_PAGE, sessions: [row(NEWEST, "2031-03-04T09:00:00.000Z", "2031-03-04T10:05:00.000Z"), untitled] })));
+    await screen.findByTestId(`session-row-${NEWEST}`);
+    expect(cells(`session-row-${NEWEST}`)[1]).toBe("Retry a dropped handshake");
+    expect(cells(`session-row-${OLDER}`)[1]).toBe("–");
   });
 
   it("says how fresh the index is", async () => {
@@ -126,12 +130,12 @@ describe("the sessions list", () => {
     renderConsole("#/sessions", recorded());
     fireEvent.click(await screen.findByText("Load more"));
     expect(await screen.findByTestId(`session-row-${OLDEST}`)).toBeTruthy();
-    expect(cells(`session-row-${OLDEST}`)[1]).toBe("OR-9OR-10");
+    expect(cells(`session-row-${OLDEST}`)[2]).toBe("OR-9OR-10");
     await waitFor(() => expect(screen.queryByText("Load more")).toBeNull());
   });
 
   it("filters by the agent in the query string and clears it from the chip", async () => {
-    renderConsole("#/sessions?agent=kiln-reviewer", recorded());
+    renderConsole("#/sessions?agent=kiln-reviewer", recorded(), { inApp: true });
     expect(await screen.findByText("agent: kiln-reviewer")).toBeTruthy();
     expect(screen.getAllByTestId(/^session-row-/)).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /remove|delete|dismiss/i }));
@@ -139,14 +143,14 @@ describe("the sessions list", () => {
   });
 
   it("filters to an agent from its cell", async () => {
-    renderConsole("#/sessions", recorded());
+    renderConsole("#/sessions", recorded(), { inApp: true });
     fireEvent.click(within(await screen.findByTestId(`session-row-${OLDER}`)).getByText("kiln-reviewer"));
     await waitFor(() => expect(window.location.hash).toBe("#/sessions?agent=kiln-reviewer"));
     expect(await screen.findByText("agent: kiln-reviewer")).toBeTruthy();
   });
 
   it("opens a session from its start time", async () => {
-    renderConsole("#/sessions", recorded());
+    renderConsole("#/sessions", recorded(), { inApp: true });
     fireEvent.click(await screen.findByTestId(`session-link-${NEWEST}`));
     await waitFor(() => expect(window.location.hash).toBe(`#/sessions/${NEWEST}`));
     expect(await screen.findByText("Conversation (2)")).toBeTruthy();
@@ -168,6 +172,12 @@ describe("the sessions list", () => {
     expect(screen.getByText("No session graph at /data/graph.sqlite3")).toBeTruthy();
   });
 
+  it("names the missing migrations and the fix when the graph is not migrated", async () => {
+    const degraded = { reason: "graph-not-migrated", detail: "the graph does not carry migrations", missing: ["7 (example migration)"], fix: "Upgrade the tool, then refresh." } as const;
+    renderConsole("#/sessions", recorded(listWith({ sessions: [], nextBefore: null, degraded })));
+    expect(await screen.findByText("The session list is unavailable: the session graph is older than this console. Missing migrations: 7 (example migration). Upgrade the tool, then refresh. A session still opens by id from a task or agent page.")).toBeTruthy();
+  });
+
   it("says so when the list cannot be read", async () => {
     renderConsole("#/sessions", snapshot({}));
     expect(await screen.findByText(/^Could not load sessions: /)).toBeTruthy();
@@ -178,31 +188,40 @@ describe("a session's detail", () => {
   it("shows a header of facts from the session graph", async () => {
     renderConsole(`#/sessions/${NEWEST}`, recorded());
     expect(await screen.findByText("Retry a dropped handshake")).toBeTruthy();
-    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry", "example/orbit#41 ↗"]) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
   });
 
-  it("opens the first turn of the conversation and keeps the rest collapsed", async () => {
+  it("lists the turns in order and starts with the first turn's tool calls open", async () => {
     renderConsole(`#/sessions/${NEWEST}`, recorded());
-    expect(await screen.findByText("Backoff now doubles up to thirty seconds.")).toBeTruthy();
+    const first = await screen.findByText("Backoff now doubles up to thirty seconds.");
+    const second = screen.getByText("Added a retry test.");
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Read")).toBeTruthy();
-    expect(screen.queryByText("Added a retry test.")).toBeNull();
-    fireEvent.click(screen.getByText("Turn 2"));
-    expect(await screen.findByText("Added a retry test.")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+    fireEvent.click(within(screen.getAllByRole("article")[1]!).getByRole("button", { name: /^Tool calls/ }));
+    expect(await screen.findByText("Edit")).toBeTruthy();
   });
 
-  it("opens the turn a deep link names", async () => {
+  it("starts the turn a deep link names expanded", async () => {
     renderConsole(`#/sessions/${NEWEST}?turn=1`, recorded());
-    expect(await screen.findByText("Added a retry test.")).toBeTruthy();
-    expect(screen.queryByText("Backoff now doubles up to thirty seconds.")).toBeNull();
+    expect(await screen.findByText("Edit")).toBeTruthy();
+    expect(screen.queryByText("Read")).toBeNull();
+    expect(screen.getByText("Backoff now doubles up to thirty seconds.")).toBeTruthy();
   });
 
   it("links a touched file to its codewatch node and leaves an unmapped one as text", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     renderConsole(`#/sessions/${NEWEST}`, recorded());
     fireEvent.click(await screen.findByText("Files (2)"));
-    fireEvent.click(within(await screen.findByTestId("touched-src/handshake.ts")).getByRole("link"));
-    expect(opened).toHaveBeenCalledWith("http://127.0.0.1:7700/#/node/src%2Fhandshake.ts", "_blank", "noopener");
-    expect(cells("touched-src/handshake.ts")).toEqual(["src/handshake.ts ↗", "readwrite", "3"]);
+    const link = within(await screen.findByTestId("touched-src/handshake.ts")).getByRole("link");
+    expect(link.getAttribute("href")).toBe("http://127.0.0.1:7700/#/node/src%2Fhandshake.ts");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+    fireEvent.click(link);
+    expect(opened).not.toHaveBeenCalled();
+    expect(link.textContent).toContain("src/handshake.ts");
+    expect(cells("touched-src/handshake.ts").slice(1)).toEqual(["readwrite", "3"]);
     expect(within(screen.getByTestId("touched-/scratch/notes.txt")).queryByRole("link")).toBeNull();
     expect(cells("touched-/scratch/notes.txt")).toEqual(["/scratch/notes.txt", "read", "1"]);
   });
@@ -243,7 +262,7 @@ describe("a session's detail", () => {
   });
 
   it("returns to the list from the breadcrumb", async () => {
-    renderConsole(`#/sessions/${NEWEST}`, recorded());
+    renderConsole(`#/sessions/${NEWEST}`, recorded(), { inApp: true });
     fireEvent.click(await screen.findByRole("link", { name: "Sessions" }));
     await waitFor(() => expect(window.location.hash).toBe("#/sessions"));
   });

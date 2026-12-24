@@ -25,6 +25,8 @@ interface StepUsage {
     cacheWrite1hTokens?: number;
     /** The one model the step ran on; absent when several did or none was reported. */
     model?: string;
+    /** The largest prompt any request of the step sent, in tokens; absent when the runner did not report it. */
+    peakContextTokens?: number;
     /** Some spend had no price, so `costUsd` is a floor; a budget must refuse it rather than read the gap as free. */
     costUnknown?: true;
 }
@@ -66,6 +68,8 @@ interface ActiveStepBase {
     runnerRef?: string;
     /** Summed cost of this step's earlier failed attempts, so a resumed run still reports every attempt once. */
     priorUsage?: StepUsage;
+    /** This try's spend at a cancellation_unknown end; reconcile repeats that terminal, so a report replaces it, never adds. */
+    unsettledUsage?: StepUsage;
     recovery?: {
         kind: "legacy_unrecoverable" | "not_found" | "ownership_lost" | "unknown";
         evidence: string;
@@ -99,6 +103,8 @@ interface WorkflowRun {
     startedAt: string;
     completedAt: string | null;
     error: string | null;
+    /** A failed run's class, from the `errorClass` its rejection carried; absent on runs that recorded none. */
+    errorClass?: string;
 }
 interface SeedResult {
     /** Merged into the run's params so later prompts can use it. */
@@ -116,10 +122,7 @@ interface AssistedOptions {
     /** Validates the resolution payload; stored as JSON Schema on the gate. */
     schema?: ZodType;
     expiresAt?: Date | string;
-    /**
-     * Record a cancel of the gate as the step's answer instead of throwing `GateCancelled`: the result's signal is
-     * `GATE_CANCELLED_SIGNAL` and its data carries the cancel `reason`, so the next call opens a fresh gate.
-     */
+    /** Records a gate cancel as the answer, not a `GateCancelled` throw: signal `GATE_CANCELLED_SIGNAL`, data its `reason`; the next call opens a fresh gate. */
     recordCancel?: boolean;
     /** What the owner reads instead of the prompt; a store with `requireBrief` refuses the gate without one. */
     brief?: GateBrief;
@@ -151,7 +154,7 @@ interface WorkflowContext {
     readonly runId: string;
     readonly workflowName: string;
     param(key: string): string | undefined;
-    /** The runtime's handle for `name`, for use inside a step body; throws when none is configured. Its secrets are refused or redacted wherever the run records them. */
+    /** The runtime's handle for `name`, usable only inside a step body (a seed's function); throws `CapabilityOutsideStepError` outside one, and throws when none is configured. Its secrets are refused or redacted wherever the run records them. */
     capability(name: string): unknown;
     /** Render the template, run it through the step runner, parse signals. Retried once on a retryable failure. */
     dispatch<T extends Record<string, unknown> = Record<string, unknown>>(stepId: string, template: string, options?: DispatchOptions<T>): Promise<StepResult<T>>;
@@ -202,12 +205,14 @@ type DurableStepOutcome = {
     retryable: boolean;
     code?: "schema_invalid";
     usage?: StepUsage;
+    errorClass?: string;
 } | {
     kind: "cancelled";
     reason: string;
 } | {
     kind: "cancellation_unknown";
     reason: string;
+    usage?: StepUsage;
 };
 interface RecoverableStepDispatchInput extends StepRunInput {
     executionId: string;
@@ -254,6 +259,7 @@ type StepRunOutcome = {
     retryable: boolean;
     code?: "schema_invalid";
     usage?: StepUsage;
+    errorClass?: string;
 };
 /** Where dispatched steps actually execute: an in-process agent, a queue, a subprocess. */
 interface LegacyStepRunner {
@@ -322,40 +328,6 @@ type WorkflowEvent = {
     runId: string;
     reason: string;
 });
-interface StepFailureDetail {
-    /** The last attempt's failure could clear on a fresh call; `false` means repeating it would fail the same way. */
-    retryable?: boolean;
-    /** Cost of every failed attempt, when the runner reported it. */
-    usage?: StepUsage;
-}
-declare class StepFailedError extends Error {
-    readonly stepId: string;
-    readonly iteration: number;
-    readonly reason: string;
-    readonly retryable: boolean;
-    readonly usage: StepUsage | undefined;
-    constructor(stepId: string, iteration: number, reason: string, detail?: StepFailureDetail);
-}
-type StepOutputFailureKind = "not_json" | "schema" | "too_large";
-/** A dispatch whose output failed its schema. Never retryable: the same prompt would produce the same kind of payload. */
-declare class StepOutputInvalidError extends StepFailedError {
-    readonly kind: StepOutputFailureKind;
-    readonly issues: string[];
-    constructor(stepId: string, iteration: number, kind: StepOutputFailureKind, issues: string[], usage?: StepUsage);
-}
-/** The authority table denied the action; no gate was opened, and repeating the request is denied the same way. */
-declare class AuthorityDeniedError extends StepFailedError {
-    readonly ruleId: string | null;
-    readonly denial: string;
-    constructor(stepId: string, iteration: number, ruleId: string | null, denial: string);
-}
-/** The rule's gate settled without a valid approval: the owner refused, or the answer's resolver fails the rule. */
-declare class AuthorityRefusedError extends StepFailedError {
-    readonly ruleId: string;
-    readonly gateId: string;
-    readonly refusal: string;
-    constructor(stepId: string, iteration: number, ruleId: string, gateId: string, refusal: string);
-}
 declare class WorkflowCancelledError extends Error {
     readonly runId: string;
     readonly reason: string;
@@ -387,6 +359,44 @@ declare class WorkflowSchemaDriftError extends Error {
     readonly callIndex: number;
     readonly issues: string[];
     constructor(runId: string, stepId: string, callIndex: number, issues: string[]);
+}
+
+interface StepFailureDetail {
+    /** The last attempt's failure could clear on a fresh call; `false` means repeating it would fail the same way. */
+    retryable?: boolean;
+    /** Cost of every failed attempt, when the runner reported it. */
+    usage?: StepUsage;
+    /** The host's class for this failure, set where it failed, so no reader has to classify the text. */
+    errorClass?: string;
+}
+declare class StepFailedError extends Error {
+    readonly stepId: string;
+    readonly iteration: number;
+    readonly reason: string;
+    readonly retryable: boolean;
+    readonly usage: StepUsage | undefined;
+    readonly errorClass: string | undefined;
+    constructor(stepId: string, iteration: number, reason: string, detail?: StepFailureDetail);
+}
+type StepOutputFailureKind = "not_json" | "schema" | "too_large";
+/** A dispatch whose output failed its schema. Never retryable: the same prompt would produce the same kind of payload. */
+declare class StepOutputInvalidError extends StepFailedError {
+    readonly kind: StepOutputFailureKind;
+    readonly issues: string[];
+    constructor(stepId: string, iteration: number, kind: StepOutputFailureKind, issues: string[], usage?: StepUsage);
+}
+/** The authority table denied the action; no gate was opened, and repeating the request is denied the same way. */
+declare class AuthorityDeniedError extends StepFailedError {
+    readonly ruleId: string | null;
+    readonly denial: string;
+    constructor(stepId: string, iteration: number, ruleId: string | null, denial: string);
+}
+/** The rule's gate settled without a valid approval: the owner refused, or the answer's resolver fails the rule. */
+declare class AuthorityRefusedError extends StepFailedError {
+    readonly ruleId: string;
+    readonly gateId: string;
+    readonly refusal: string;
+    constructor(stepId: string, iteration: number, ruleId: string, gateId: string, refusal: string);
 }
 
 type SignalMatcher = (output: string) => boolean;
@@ -421,7 +431,10 @@ type TemplateRenderer = (template: string, vars: Record<string, string>) => Prom
 /**
  * The variables every step prompt can use: the run's params (as given and as
  * SNAKE_CASE), the workflow identity, and every completed step's output as
- * `STEP_OUTPUT_<STEP>` plus a combined `PREVIOUS_STEP_OUTPUTS` digest.
+ * `STEP_OUTPUT_<STEP>` plus a combined `PREVIOUS_STEP_OUTPUTS` digest. `<STEP>` is the
+ * step id upper-cased with every character outside `[A-Z0-9_]` mapped to `_`, so
+ * `review/src/a.ts` is `STEP_OUTPUT_REVIEW_SRC_A_TS`. Ids that collide after the
+ * mapping share one variable and the later result wins; the digest keeps every id.
  */
 declare function buildStepVars(run: {
     id: string;
@@ -436,12 +449,16 @@ declare function unfilledVariables(template: string, vars: Record<string, string
 
 declare const DEFAULT_RUN_TABLE = "workflow_run";
 declare function workflowRunTableDdl(name?: string): string;
+/** Adds the (workflow_name, status) index when an earlier workflowMigration already created the table. */
+declare function workflowNameIndexMigration(version: number, name?: string): Migration;
 /** Creates a fresh table. Existing deployments also add workflowOwnershipMigration once. */
 declare function workflowMigration(version: number, name?: string): Migration;
 /** Adds fencing columns when an earlier workflowMigration already created the table. */
 declare function workflowOwnershipMigration(version: number, name?: string): Migration;
 /** Adds the run's pinned definition version when an earlier workflowMigration already created the table. */
 declare function workflowDefinitionVersionMigration(version: number, name?: string): Migration;
+/** Adds a failed run's structured class when an earlier workflowMigration already created the table. */
+declare function workflowErrorClassMigration(version: number, name?: string): Migration;
 /** A pinned run cannot be stored in a table that would silently drop its pin. */
 declare class WorkflowStoreSchemaOutdated extends Error {
     readonly table: string;
@@ -456,14 +473,20 @@ declare class WorkflowRunStore {
     private readonly db;
     private readonly name;
     private readonly table;
+    private classed;
     constructor(db: Db, name?: string);
     create(run: WorkflowRun): void;
     get(id: string): WorkflowRun | undefined;
     listByStatus(statuses: readonly WorkflowStatus[]): WorkflowRun[];
+    /** One workflow's runs of `statuses`, so a caller that reads a single workflow never loads or parses another's step results. */
+    listByWorkflow(workflowName: string, statuses: readonly WorkflowStatus[]): WorkflowRun[];
+    private runsWhere;
     /** Counts from the status index alone: a caller that only needs totals never loads or parses a run's step results. */
     countByStatus<S extends WorkflowStatus>(statuses: readonly S[]): Map<S, number>;
     claim(id: string, runtimeId: string, leaseUntil: string, at: string): WorkflowRun | undefined;
     save(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void;
+    /** A table that predates `workflowErrorClassMigration` keeps working; only a seen column is cached, so a later migration is picked up. */
+    private hasErrorClass;
     renew(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void;
     /**
      * Adds a result under `key` to a run that already finished, for a fact learnt after it ended; no runtime owns such a
@@ -549,6 +572,8 @@ interface CodeRouteOptions {
     envelope?: CodeStepEnvelope;
     /** Rewrites a thrown message before the runtime records it, so a secret in an error never reaches the store. */
     errorText?: (message: string) => string;
+    /** The host's class for a thrown error, read from the error itself and carried on the failed outcome; undefined records none. */
+    errorClass?: (error: unknown) => string | undefined;
 }
 /** Code steps take their input as JSON and answer with one record whose `result` the workflow reads. */
 declare function codeStep<R>(ctx: WorkflowContext, stepId: string, input: object, result: z.ZodType<R>): Promise<R>;
@@ -558,6 +583,11 @@ declare function codeRoute<I>(match: string, fn: (input: I, step: RoutedStepInpu
 type CodeRecord = object & {
     usage?: StepUsage;
 };
+/** Thrown by a code step's body that spent money before it failed, so the failed step still reports that spend. */
+declare class CodeStepFailure extends Error {
+    readonly usage: StepUsage;
+    constructor(message: string, usage: StepUsage);
+}
 /**
  * Like `codeRoute`, for a body that returns the whole record: `result` plus trace keys beside it, and optionally
  * `usage`, which becomes the step's usage so a model call made in code is summed like a dispatch's.
@@ -627,6 +657,22 @@ declare class CapabilityLeakError extends Error {
     readonly where: string;
     constructor(where: string);
 }
+/** Names the capability only, so the refusal cannot carry its handle or a secret. */
+declare class CapabilityOutsideStepError extends Error {
+    readonly capability: string;
+    constructor(capability: string);
+}
+/** Holds the capabilities of one runtime and checks every value bound for the record against their secrets. */
+declare class CapabilityVault {
+    private readonly entries;
+    private readonly needles;
+    constructor(capabilities: Readonly<Record<string, WorkflowCapability>>);
+    get(name: string): unknown;
+    /** Throws `CapabilityLeakError` when a string anywhere in `value`, or a key, holds a secret. */
+    refuse(value: unknown, where: string): void;
+    private holds;
+    redact(text: string): string;
+}
 
 interface WorkflowAuthorityOptions {
     /** Defaults to the authority package's `DEFAULT_TABLE`. */
@@ -689,7 +735,7 @@ declare class WorkflowRuntime {
     private readonly reconcileTimeoutMs;
     private readonly now;
     private readonly baseDeps;
-    private isQuiesced;
+    private mode;
     constructor(options: WorkflowRuntimeOptions);
     /** `version` pins new runs to this definition (hydrate parks a run pinned to another); `strictReplay` parks a replay that goes live with recorded results unread. */
     register(name: string, fn: WorkflowFn, options?: {
@@ -716,12 +762,16 @@ declare class WorkflowRuntime {
     quiesce(): void;
     quiesced(): boolean;
     private finish;
+    /** Whether this runtime still drives the run: false once the run ended, parked, was shut down here or lost its lease. */
+    isLive(runId: string): boolean;
     status(runId: string): WorkflowRun | undefined;
     list(statuses?: readonly WorkflowRun["status"][]): WorkflowRun[];
+    /** One workflow's runs, read by name so no other workflow's step results are loaded. */
+    listByWorkflow(workflowName: string, statuses?: readonly WorkflowRun["status"][]): WorkflowRun[];
     wait(runId: string): Promise<WorkflowRun>;
     /** Resolves the waiting gate as `resolvedBy`; a store that refuses the resolver throws and the run stays paused. */
     signal(runId: string, stepId: string, payload: Record<string, unknown>, resolvedBy: GateResolver): void;
-    /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled: for a replay that cannot reach them. */
+    /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled, each with a `step_abandoned` event: for a replay that cannot reach them. */
     cancel(runId: string, reason: string, options?: {
         abandon?: boolean;
     }): void;
@@ -732,7 +782,6 @@ declare class WorkflowRuntime {
      * the step again. Only a run no runtime holds can be answered this way; false when the run is held or has no such step.
      */
     completeStep(runId: string, stepId: string, output: string): boolean;
-    private cancelGates;
     private startRenewal;
     private claim;
     private save;
@@ -753,6 +802,8 @@ interface DurableHarnessRunnerOptions<H extends Harness> {
 declare function durableHarnessRunner<H extends Harness>(dispatcher: DurableHarnessDispatcher<H>, options: DurableHarnessRunnerOptions<H>): RecoverableStepRunner;
 
 declare function gateIdFor(runId: string, stepId: string): string;
+/** Where call `index` of `stepId` records its result: the keys earlier releases wrote, so one call position never has two homes. */
+declare function memoKey(operation: StepOperation, stepId: string, index: number): string;
 
 /** What a projection reads besides the run; structural, so workflow takes no runtime dependency on the ledger package. */
 interface RunTraceSources {
@@ -769,4 +820,4 @@ interface RunTraceSources {
  */
 declare function projectRunTrace(run: WorkflowRun, sources: RunTraceSources): TraceRecord[];
 
-export { AUTHORITY_TABLE_NAME, type ActiveStep, type AgentRunnerOptions, type AssistedOptions, AuthorityDeniedError, AuthorityRefusedError, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, CapabilityLeakError, type CodeRecord, type CodeRouteOptions, type CodeStepEnvelope, DEFAULT_RUN_TABLE, DEFAULT_SIGNAL_PATTERNS, type DispatchOptions, type DurableHarnessRunnerOptions, type DurableStepOutcome, EMPTY_OUTPUT_SIGNAL, GATE_CANCELLED_SIGNAL, type LegacyActiveStep, type LegacyStepRunner, type MapItemFailure, type MapItemFn, type MapItemResult, type MapOptions, type MapResult, type RecoverableActiveStep, type RecoverableStepDispatchInput, type RecoverableStepRunner, type RestartRule, type RouteRunner, type RoutedRunner, type RoutedStepInput, type RunTraceSources, type SeedResult, type SignalMatcher, type SignalParser, type SignalSetParser, type StepDispatchAck, StepFailedError, type StepFailureDetail, type StepOperation, type StepOutputFailureKind, StepOutputInvalidError, type StepReconcileOutcome, type StepResult, type StepRoute, type StepRunInput, type StepRunOutcome, type StepRunner, type StepUsage, TRACE_ARTIFACTS_KEY, TRACE_GATES_KEY, type TemplateRenderer, type WorkflowAuthorityOptions, WorkflowCancelledError, type WorkflowCapability, type WorkflowContext, type WorkflowEvent, type WorkflowFn, WorkflowNonDeterminismError, WorkflowNotOwnedError, type WorkflowOwnerFence, type WorkflowOwnerLease, WorkflowOwnershipLostError, WorkflowRecoveryRequiredError, type WorkflowRun, WorkflowRunStore, WorkflowRuntime, type WorkflowRuntimeOptions, WorkflowSchemaDriftError, type WorkflowStartOptions, type WorkflowStatus, WorkflowStoreSchemaOutdated, agentRunner, buildStepVars, codeRecordRoute, codeRoute, codeStep, createSignalParser, createSignalSetParser, durableHarnessRunner, gateIdFor, idempotentRunner, inlineRunner, mapItems, mustacheRenderer, parseSignal, parseSignals, projectRunTrace, routedRunner, unfilledVariables, workflowDefinitionVersionMigration, workflowMigration, workflowOwnershipMigration, workflowRunTableDdl, workflowStepRequestKey };
+export { AUTHORITY_TABLE_NAME, type ActiveStep, type AgentRunnerOptions, type AssistedOptions, AuthorityDeniedError, AuthorityRefusedError, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, CapabilityLeakError, CapabilityOutsideStepError, CapabilityVault, type CodeRecord, type CodeRouteOptions, type CodeStepEnvelope, CodeStepFailure, DEFAULT_RUN_TABLE, DEFAULT_SIGNAL_PATTERNS, type DispatchOptions, type DurableHarnessRunnerOptions, type DurableStepOutcome, EMPTY_OUTPUT_SIGNAL, GATE_CANCELLED_SIGNAL, type LegacyActiveStep, type LegacyStepRunner, type MapItemFailure, type MapItemFn, type MapItemResult, type MapOptions, type MapResult, type RecoverableActiveStep, type RecoverableStepDispatchInput, type RecoverableStepRunner, type RestartRule, type RouteRunner, type RoutedRunner, type RoutedStepInput, type RunTraceSources, type SeedResult, type SignalMatcher, type SignalParser, type SignalSetParser, type StepDispatchAck, StepFailedError, type StepFailureDetail, type StepOperation, type StepOutputFailureKind, StepOutputInvalidError, type StepReconcileOutcome, type StepResult, type StepRoute, type StepRunInput, type StepRunOutcome, type StepRunner, type StepUsage, TRACE_ARTIFACTS_KEY, TRACE_GATES_KEY, type TemplateRenderer, type WorkflowAuthorityOptions, WorkflowCancelledError, type WorkflowCapability, type WorkflowContext, type WorkflowEvent, type WorkflowFn, WorkflowNonDeterminismError, WorkflowNotOwnedError, type WorkflowOwnerFence, type WorkflowOwnerLease, WorkflowOwnershipLostError, WorkflowRecoveryRequiredError, type WorkflowRun, WorkflowRunStore, WorkflowRuntime, type WorkflowRuntimeOptions, WorkflowSchemaDriftError, type WorkflowStartOptions, type WorkflowStatus, WorkflowStoreSchemaOutdated, agentRunner, buildStepVars, codeRecordRoute, codeRoute, codeStep, createSignalParser, createSignalSetParser, durableHarnessRunner, gateIdFor, idempotentRunner, inlineRunner, mapItems, memoKey, mustacheRenderer, parseSignal, parseSignals, projectRunTrace, routedRunner, unfilledVariables, workflowDefinitionVersionMigration, workflowErrorClassMigration, workflowMigration, workflowNameIndexMigration, workflowOwnershipMigration, workflowRunTableDdl, workflowStepRequestKey };

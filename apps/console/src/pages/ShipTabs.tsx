@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Tab, TabList, Tabs, VStack } from "@titan-design/react-ui";
 import type { ShipBlockerTarget } from "../../server/ship-blockers.js";
+import { PHONE_TAP } from "./phone.js";
 
 /**
  * A PR's page splits into tabs (decision 167, the harness's pr-tabs.ts): Review asks the questions, Diff shows main
@@ -12,6 +13,8 @@ const PR_TABS = [
   { key: "diff", label: "Diff" },
   { key: "context", label: "Context" },
 ] as const;
+
+const DIFF_TAB = PR_TABS.findIndex((each) => each.key === "diff");
 
 /** The element id a blocker's link scrolls to; the page puts it on the question, Addressed tick, frame or round note. */
 export function shipTargetId(target: ShipBlockerTarget): string {
@@ -49,11 +52,13 @@ interface PrTabsProps {
   context: ReactNode;
   /** The Ship bar, under every tab. */
   bar: ReactNode;
+  /** Open on Diff, so the owner sees the changed images without hunting for them (TP-6759). */
+  diffFirst?: boolean;
 }
 
 /** The open tab, and a jump that opens the tab holding an element before it focuses it. */
-function useTabJump() {
-  const [tab, setTab] = useState(0);
+function useTabJump(first: number) {
+  const [tab, setTab] = useState(first);
   const [pending, setPending] = useState<string>();
   const root = useRef<HTMLDivElement>(null);
   // Focus waits for the render that shows the target's tab: a hidden element takes no focus.
@@ -71,8 +76,8 @@ function useTabJump() {
   return { tab, setTab, jump, root };
 }
 
-export function PrTabs({ pr, review, diff, context, bar }: PrTabsProps): ReactNode {
-  const { tab, setTab, jump, root } = useTabJump();
+export function PrTabs({ pr, review, diff, context, bar, diffFirst = false }: PrTabsProps): ReactNode {
+  const { tab, setTab, jump, root } = useTabJump(diffFirst ? DIFF_TAB : 0);
   const bodies = { review, diff, context };
   return (
     <ShipJump.Provider value={jump}>
@@ -80,7 +85,7 @@ export function PrTabs({ pr, review, diff, context, bar }: PrTabsProps): ReactNo
         <VStack gap={4}>
           <Tabs index={tab} onChange={setTab}>
             <TabList>
-              {PR_TABS.map((each) => <Tab key={each.key}>{each.label}</Tab>)}
+              {PR_TABS.map((each) => <Tab key={each.key} className={PHONE_TAP}>{each.label}</Tab>)}
             </TabList>
           </Tabs>
           {PR_TABS.map((each, index) => (

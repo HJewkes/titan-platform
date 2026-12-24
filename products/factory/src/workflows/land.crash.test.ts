@@ -37,9 +37,9 @@ function hangAfterEffect(routes: readonly StepRoute[], stepId: string, entered: 
 
 /** The crashed host still needs its gate answered to reach the later steps; stop once it has hung. */
 async function approveUntil(host: FactoryHost, runId: string, fake: FakeGitHub, hung: Promise<void>): Promise<void> {
-  let stopped = false;
-  void hung.then(() => (stopped = true));
-  while (!stopped) {
+  const state = { stopped: false };
+  void hung.then(() => (state.stopped = true));
+  while (!state.stopped) {
     answerPendingGate(host, runId, fake);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
@@ -65,7 +65,7 @@ describe.each(["before", "after"] as const)("land core killed %s a step's effect
     crash.dispose();
 
     expect(run?.status).toBe("completed");
-    expect(scenario.fake.effects).toEqual({ createRef: 0, deleteRef: 0, putContent: 0, createPr: 0, updateBranch: 1, updateRef: 0, merge: 1, rerunFailedJobs: 0 });
+    expect(scenario.fake.effects).toEqual({ createRef: 0, deleteRef: 0, putContent: 0, createPr: 0, updateBranch: 1, updateRef: 0, merge: 1, rerunFailedJobs: 0, createReview: 0, dismissReview: 0 });
     expect(reopened).toBeUndefined();
     expect(scenario.outcomes.at(-1)).toMatchObject({ kind: "merged", headSha: scenario.fake.pr(1).headSha });
   });

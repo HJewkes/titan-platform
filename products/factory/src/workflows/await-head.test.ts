@@ -5,6 +5,8 @@ import { H1, REPO } from "../test-support/land.js";
 import { fixtureClone } from "../test-support/reflog.js";
 import { BASE_RED_RECHECK_MS, CHECKS_RECHECK_MS, awaitHeadOrExit, awaitNewHead, awaitNewHeadRoute } from "./await-head.js";
 import { prSnapshot } from "./pr-snapshot.js";
+import { partialFake } from "@titan-design/test-kit";
+import type { PullRequest } from "@titan-design/github";
 
 const H2 = fakeSha("head2");
 
@@ -48,6 +50,53 @@ describe("awaitHeadOrExit", () => {
 
     expect(exited).toBe(false);
     expect(sleeps).toHaveLength(2);
+  });
+});
+
+describe("awaitHeadOrExit with a review asked at the waited head", () => {
+  const abort = () => new AbortController().signal;
+  const asking = { ...target, untilAsked: true };
+
+  it("ends asked at the unchanged head once an untaken ask stands there", async () => {
+    const { fake, sleep } = world();
+    let reads = 0;
+
+    const outcome = await awaitHeadOrExit(githubPort(fake.wire), asking, abort(), { sleep, reviewAsked: (_repo, _pr, head) => ++reads >= 2 && head === H1 });
+
+    expect(outcome).toEqual({ pr: expect.objectContaining({ headSha: H1, state: "open" }), exited: false, asked: true });
+  });
+
+  it("keeps waiting while the ask stands at another head or was already taken", async () => {
+    const { fake, sleeps, sleep } = world();
+    fake.onGetPr = (pr, reads) => void (reads === 3 && (pr.headSha = H2));
+
+    const outcome = await awaitHeadOrExit(githubPort(fake.wire), asking, abort(), { sleep, reviewAsked: (_repo, _pr, head) => head === H2 });
+
+    expect(outcome.asked).toBeUndefined();
+    expect(outcome.pr.headSha).toBe(H2);
+    expect(sleeps.length).toBeGreaterThan(0);
+  });
+});
+
+describe("awaitHeadOrExit with an ask standing at a head not waited for review", () => {
+  it("keeps waiting at a ci-red head, where no land round takes the ask, until the head moves", async () => {
+    const { fake, sleep } = world();
+    fake.onGetPr = (pr, reads) => void (reads === 3 && (pr.headSha = H2));
+
+    const outcome = await awaitHeadOrExit(githubPort(fake.wire), { ...target, untilGreen: true }, new AbortController().signal, { sleep, reviewAsked: () => true });
+
+    expect(outcome.asked).toBeUndefined();
+    expect(outcome.pr.headSha).toBe(H2);
+  });
+
+  it("keeps waiting when the ask at the head was already taken", async () => {
+    const { fake, sleep } = world();
+    fake.onGetPr = (pr, reads) => void (reads === 3 && (pr.headSha = H2));
+
+    const outcome = await awaitHeadOrExit(githubPort(fake.wire), { ...target, untilAsked: true }, new AbortController().signal, { sleep, reviewAsked: () => false });
+
+    expect(outcome.asked).toBeUndefined();
+    expect(outcome.pr.headSha).toBe(H2);
   });
 });
 
@@ -222,8 +271,8 @@ describe("awaitNewHead", () => {
 
   it("treats a rejection that is not an Error as transient", async () => {
     const { sleeps, sleep } = world();
-    const reads = [Promise.reject("socket hang up"), Promise.resolve({ headSha: H2, state: "open" })];
-    const port = { getPr: () => reads.shift()! } as unknown as Parameters<typeof awaitNewHead>[0];
+    const reads = [Promise.reject<PullRequest>("socket hang up"), Promise.resolve(partialFake<PullRequest>({ headSha: H2, state: "open" }))];
+    const port = partialFake<Parameters<typeof awaitNewHead>[0]>({ getPr: () => reads.shift()! });
 
     const pr = await awaitNewHead(port, target, new AbortController().signal, { sleep });
 
