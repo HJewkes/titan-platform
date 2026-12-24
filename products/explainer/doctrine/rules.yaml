@@ -77,7 +77,8 @@ rules:
     owner_support: none
     l0: { severity: error, status: implemented, checks: ["Q-V8"], scope: chapter }
   - id: Q-V9
-    rule: "Sentences at most 25 words; 26 to 32 pass only when speech-vet reports the sentence clean to speak (a TTS guardrail, never a target)"
+    rule: "Sentences at most 62 words, the human 99th percentile; 26 to 62 fail only when speech-vet runs and reports the sentence unclean to speak, and otherwise pass pending a hand vet (a TTS guardrail, never a target)"
+    note: "Owner round tp5721-qv9-sentence-length-r1 (2026-11-17, option A) supersedes decision 517's error above 25 words. The caps and their evidence live in doctrine/writing-gate.json sentence-cap."
     fields: [beats.spoken]
     aliases: [K13]
     related: ["EL 5"]
@@ -149,7 +150,7 @@ rules:
     related: [Q-E17, Q-E19]
     owner_support: none
     note: "TP-5721. Reads declared terms only and compares script positions, so a script that declares each term where it first speaks it cannot fail."
-    l0: { severity: error, status: implemented, checks: ["hallmark:named-before-defined"] }
+    l0: { severity: error, status: implemented, checks: ["hallmark:named-before-defined", "hallmark:motivated-before-named"] }
   - id: Q-V19
     rule: "A term a beat declares in new_terms is spoken in that beat, shown in its labels or chips, and cued within 1.0 s of its first spoken word"
     fields: [beats.spoken, beats.new_terms, beats.visual.labels, beats.visual.chips, beats.visual.cues]
@@ -193,7 +194,7 @@ rules:
     l0: { severity: error, status: implemented, checks: ["Q-W4"], scope: chapter }
     judge: { layer: L1, status: pending, owner: SQ7 }
   - id: Q-W5
-    rule: 'Promise states, in "you" terms, the question the video settles; no "By the end" opener, no "be able to", no "tour of", no chapter count'
+    rule: 'Promise states the question the video settles, in "you" terms or as a question about "your" thing; no "By the end" opener, no "be able to", no "tour of", no chapter count'
     fields: [video.promise]
     aliases: [TC18, R11]
     owner_support: none

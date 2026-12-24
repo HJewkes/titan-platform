@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a plated render captures opaque frames",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": "...(input.plate ? { transparent: true } : {}),",
+      "replace": "...(input.plate ? {} : {}),",
+      "kills": [
+        "renderVideo in a real browser composites a still overlay over a moving plate, and qa's encoded check scans the composite"
+      ]
+    },
+    {
+      "name": "the plate track never reaches the encoder",
+      "file": "products/explainer/src/render/render-video.ts",
+      "find": "return deps.startEncoder(paths.mp4, RENDER_FPS, paths.mix, paths.plate);",
+      "replace": "return deps.startEncoder(paths.mp4, RENDER_FPS, paths.mix);",
+      "kills": [
+        "renderVideo in a real browser composites a still overlay over a moving plate, and qa's encoded check scans the composite"
+      ]
+    }
+  ]
+}

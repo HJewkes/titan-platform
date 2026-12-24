@@ -735,7 +735,7 @@ declare class WorkflowRuntime {
     private readonly reconcileTimeoutMs;
     private readonly now;
     private readonly baseDeps;
-    private isQuiesced;
+    private mode;
     constructor(options: WorkflowRuntimeOptions);
     /** `version` pins new runs to this definition (hydrate parks a run pinned to another); `strictReplay` parks a replay that goes live with recorded results unread. */
     register(name: string, fn: WorkflowFn, options?: {
@@ -771,7 +771,7 @@ declare class WorkflowRuntime {
     wait(runId: string): Promise<WorkflowRun>;
     /** Resolves the waiting gate as `resolvedBy`; a store that refuses the resolver throws and the run stays paused. */
     signal(runId: string, stepId: string, payload: Record<string, unknown>, resolvedBy: GateResolver): void;
-    /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled: for a replay that cannot reach them. */
+    /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled, each with a `step_abandoned` event: for a replay that cannot reach them. */
     cancel(runId: string, reason: string, options?: {
         abandon?: boolean;
     }): void;
@@ -782,7 +782,6 @@ declare class WorkflowRuntime {
      * the step again. Only a run no runtime holds can be answered this way; false when the run is held or has no such step.
      */
     completeStep(runId: string, stepId: string, output: string): boolean;
-    private cancelGates;
     private startRenewal;
     private claim;
     private save;

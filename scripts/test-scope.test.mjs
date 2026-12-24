@@ -138,6 +138,8 @@ describe("vitestArgs", () => {
       "--project",
       "perf",
       "--project",
+      "native-smoke",
+      "--project",
       "active-work",
       "--project",
       "active-work-forks",

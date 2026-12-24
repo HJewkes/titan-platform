@@ -25,4 +25,3 @@ Also avoid:
 - Formal transitions: furthermore, moreover, additionally, notably, significantly.
 - Summary endings: "In conclusion", "Ultimately", "In the end", "At its core", "The takeaway".
 - Em dashes, and sentence-ending "-ing" clauses that comment on what was just said (", highlighting its importance").
-- Bold type, bullet points, and emoji.

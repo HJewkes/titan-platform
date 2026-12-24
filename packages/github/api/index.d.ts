@@ -262,6 +262,17 @@ interface Commit {
     /** The full commit message; absent when the wire does not report it. */
     message?: string;
 }
+/**
+ * One move of a branch from GitHub's repository activity list: who pushed `before` to `after`. Unlike a commit's author,
+ * which GitHub derives from an email anyone can write, `actor` is the account that made the push; null when GitHub names none.
+ */
+interface RefActivity {
+    before: string;
+    after: string;
+    ref: string;
+    activityType: string;
+    actor: string | null;
+}
 /** One step of an Actions job, in run order; `conclusion` is null until the step completes. */
 interface JobStep {
     name: string;
@@ -390,6 +401,8 @@ interface RequiredChecks {
     strict: boolean;
     /** Apps a context is pinned to; a context absent here accepts a check from any app. */
     pins?: Record<string, number[]>;
+    /** Set only when GitHub's free plan refused the rules read, so a caller can tell that answer from a read that found none. */
+    planRefused?: true;
 }
 /** A PR's head as GitHub reports it, so a delete can tell a same-named branch in a fork from its own. */
 interface HeadRef {
@@ -473,6 +486,8 @@ interface GitHubWire {
         id: number;
     }>;
     getCommit(repo: RepoSlug, sha: string): Promise<Commit>;
+    /** `GET activity?ref=refs/heads/{branch}`, the first page of 100, newest first. */
+    listRefActivity(repo: RepoSlug, branch: string): Promise<RefActivity[]>;
     /** Null when GitHub has no such commit (HTTP 422 or 404). */
     resolveCommit(repo: RepoSlug, sha: string): Promise<string | null>;
     listCommitStatuses(repo: RepoSlug, sha: string): Promise<CommitStatus[]>;
@@ -585,6 +600,8 @@ interface GitHubPort {
         id: number;
     }>;
     getCommit(repo: RepoSlug, sha: string): Promise<Commit>;
+    /** The branch's latest 100 moves, newest first, each with the account that pushed it: an App reads as its `<slug>[bot]` login. A failed read throws. */
+    refActivity(repo: RepoSlug, branch: string): Promise<RefActivity[]>;
     /** Expands an abbreviated sha to the full one GitHub has; null when GitHub has no such commit, so a caller never polls a sha that cannot report. */
     resolveCommit(repo: RepoSlug, sha: string): Promise<string | null>;
     commitStatuses(repo: RepoSlug, sha: string): Promise<CommitStatus[]>;
@@ -1229,7 +1246,7 @@ interface FakeEffects {
     dismissReview: number;
 }
 /** Reads a test can make fail, for a caller that must treat a failed read as transient. */
-type FakeFaultyRead = "getDefaultBranch" | "getBranchRules" | "getClassicRequiredChecks" | "listCheckRuns" | "listCommitStatuses" | "resolveCommit" | "compareAncestry" | "lsRemote";
+type FakeFaultyRead = "getDefaultBranch" | "getBranchRules" | "getClassicRequiredChecks" | "listCheckRuns" | "listCommitStatuses" | "resolveCommit" | "compareAncestry" | "lsRemote" | "listRefActivity";
 interface FakeGitHub {
     wire: GitHubWire;
     /** A `GitExec` for `lsRemotePullHead`: `refs/pull/<n>/head` is the PR's current head, absent for a PR the fake lacks. A `lsRemote` read fault rejects the exec. */
@@ -1262,6 +1279,8 @@ interface FakeGitHub {
     setRuns(sha: string, runs: CheckRun[]): void;
     /** A foreign push: moves the PR head without this run doing it. */
     pushHead(number: number, sha: string): void;
+    /** The tree a clean merge of `baseParent` into `reviewed` has: the tree of the merge commit the fake's update-branch makes. */
+    cleanMergeTree: CleanMergeTree;
     /** When set, update-branch answers HTTP 422 "merge conflict between base and head", as GitHub does when the base cannot merge in. */
     updateBranchConflict?: boolean;
     /** Faults the next update-branch calls throw, one per call; `lands` means the update happened before the answer was lost. */
@@ -1304,6 +1323,8 @@ interface FakeGitHub {
     }[];
     /** The synthetic history `compareAncestry` walks by parents; a sha that is no commit, parent, ref tip or PR head answers `missing`. */
     commits: Map<string, Commit>;
+    /** Branch to the moves `listRefActivity` answers, newest first; an unset branch reads as no activity. */
+    refActivity: Map<string, RefActivity[]>;
     /** Sha to its combined status, newest per context. */
     statuses: Map<string, CommitStatus[]>;
     /** Errors the next calls of a read throw, one per call, before it answers. */

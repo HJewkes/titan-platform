@@ -16,6 +16,8 @@ interface MeasuredInput {
   diffs: readonly number[];
   fps: number;
   stage: Stage;
+  /** Beats shown over a supplied plate: it fills the frame where the DOM shows nothing, so content-fill and stage-empty skip them. */
+  plated?: ReadonlySet<string>;
 }
 
 const stageMoment = (moment: ProbedMoment): StageMoment => ({ beat: moment.beat, t: moment.t, boxes: moment.boxes });
@@ -77,11 +79,12 @@ function layerOwned(timeline: QaTimeline, findings: readonly QaFinding[]): QaFin
 export function measuredFindings(input: MeasuredInput): MeasuredFinding[] {
   const settledMoments = input.moments.filter((moment) => moment.kind === "end");
   const settled = settledProbes(input);
+  const unplated = (moment: ProbedMoment): boolean => !input.plated?.has(moment.beat);
   const findings = [
     ...motionFindings(input.timeline, settledMoments, input.diffs, input.fps),
     ...clippedText(settled.flatMap(measuredTexts)),
-    ...fillFindings(settled, input.stage),
-    ...emptyStageRuns(input.probed.map(stageMoment), { x: 0, y: 0, ...input.stage }),
+    ...fillFindings(settled.filter(unplated), input.stage),
+    ...emptyStageRuns(input.probed.filter(unplated).map(stageMoment), { x: 0, y: 0, ...input.stage }),
   ];
   return anchorFindings(layerOwned(input.timeline, findings), settledOccupancy(input), input.stage).map((anchored, i) => {
     const { t } = findings[i]!;

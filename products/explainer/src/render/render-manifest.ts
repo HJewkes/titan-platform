@@ -45,7 +45,8 @@ export const RenderManifestSchema = z.strictObject({
   /** Set only when the gate passed: the held errors it counted and the gate profile's sha. */
   qa: z.strictObject({ heldErrors: z.literal(0), gateProfile: Sha }).optional(),
   host: RenderHostSchema,
-  shas: z.strictObject({ timeline: Sha, page: Sha, mix: Sha, mp4: Sha, vtt: Sha, words: Sha.optional() }),
+  /** `plate` is the plate track the frames were composited over, set only for a plated render. */
+  shas: z.strictObject({ timeline: Sha, page: Sha, mix: Sha, mp4: Sha, vtt: Sha, words: Sha.optional(), plate: Sha.optional() }),
   /** The render stage's sidecars: chapters over the video, the tts voice, and each stage's StepUsage up to render's own. */
   chapters: z.array(ChapterSchema).optional(),
   voice: VoiceBlockSchema.optional(),

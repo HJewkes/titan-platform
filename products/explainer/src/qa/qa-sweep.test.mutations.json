@@ -13,8 +13,8 @@
     {
       "name": "the qa stage sweeps even when the variant sets sweep: false",
       "file": "products/explainer/src/qa/qa-core.ts",
-      "find": "sweep: config.sweep !== false, probe: true }",
-      "replace": "sweep: true, probe: true }",
+      "find": "sweep: config.sweep !== false, probe: true, ...(sources.plated",
+      "replace": "sweep: true, probe: true, ...(sources.plated",
       "kills": [
         "qa stage sampling samples the cue moments only when the variant sets sweep: false"
       ]

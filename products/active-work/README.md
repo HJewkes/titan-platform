@@ -21,7 +21,7 @@ active-work setup
 
 `active-work setup` is an interactive wizard that walks through eight steps:
 
-1. **Verify Node version** — Node 22+ required.
+1. **Verify Node version** — Node 24+ required.
 2. **Create the active root** — `$XDG_DATA_HOME/active-work/`.
 3. **Write the schema version** — `.schema-version` file at version 1.
 4. **Write a config stub** — `$XDG_CONFIG_HOME/active-work/config.json` with sensible discovery defaults.
@@ -51,8 +51,13 @@ When you wrap up a session, capture it:
 active-work wrap my-feature --session-id <id> \
   --started 2026-05-12T09:00:00Z --ended 2026-05-12T11:30:00Z \
   --track canonical --body "Wired up the OAuth flow; tests still pending." \
-  --next-steps '[{"id":"n1","text":"Finish the OAuth tests","kind":"task","ref":"MF-4"}]'
+  --next-steps '[{"id":"n1","text":"Finish the OAuth tests","kind":"task","ref":"MF-4"}]' \
+  --no-notes --no-tasks \
+  --reports '[{"ref":"msg-0042","answer":"MF-4"}]'
 ```
+
+`--reports` names each report this session received (a sources path or a message id) and
+what became of it: a task id, a seat name or `none`. Pass `--no-reports` when it received none.
 
 `wrap` writes the session, files the ledger, and bumps `brief.updated` in one
 locked operation. It records what this session left hanging (`--next-steps`) and

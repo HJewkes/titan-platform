@@ -24,6 +24,7 @@ const needsProcess = [
 // active-work's sandbox-home setup redirects os.homedir() to a temp dir per file, so a test that forgets to stub home
 // cannot touch the operator's files. Its own projects keep that setup off every other product's tests.
 const activeWorkTests = ["products/active-work/{src,scripts}/**/*.test.ts"];
+const consoleSetup = ["apps/console/server/vitest-setup.test-helpers.ts"];
 const activeWorkSetup = ["products/active-work/src/test-support/sandbox-home.ts"];
 // These assign process.env.HOME or spy on os.homedir() in-process.
 const activeWorkNeedsProcess = [
@@ -70,6 +71,10 @@ const sharedGraphNeedsIsolation = [
 // Per-RPC time budgets (TP-4403 d1) run alone in one fork, as their own CI job, so other tests' CPU does not leak into
 // their medians.
 const perfTests = ["apps/*/server/**/*.perf.test.ts"];
+// onnxruntime-node binds its native state to the first worker's isolate; a second smoke file in a fresh worker thread
+// of the same process aborts in InferenceSession.run ("Entering the V8 API without proper locking"). Each runs in its
+// own forked process instead.
+const nativeSmokeTests = ["products/perception/src/**/*.smoke.test.ts"];
 
 const notShared = ["**/node_modules/**", ...REPO_TIER_INCLUDE, ...needsProcess, ...perfTests, ...sharedGraphNeedsIsolation];
 
@@ -150,6 +155,7 @@ export default defineConfig({
             ...REPO_TIER_INCLUDE,
             ...needsProcess,
             ...perfTests,
+            ...nativeSmokeTests,
             ...factoryTests,
             ...explainerTests,
             ...consoleTests,
@@ -167,7 +173,15 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: "console", pool: "forks", execArgv: forksHeap, isolate: false, include: consoleTests, exclude: notShared },
+        test: {
+          name: "console",
+          pool: "forks",
+          execArgv: forksHeap,
+          isolate: false,
+          include: consoleTests,
+          exclude: notShared,
+          setupFiles: consoleSetup,
+        },
       },
       {
         extends: true,
@@ -211,6 +225,10 @@ export default defineConfig({
           execArgv: forksHeap,
           include: perfTests,
         },
+      },
+      {
+        extends: true,
+        test: { name: "native-smoke", pool: "forks", isolate: true, execArgv: forksHeap, include: nativeSmokeTests },
       },
       {
         extends: true,

@@ -17,7 +17,7 @@ import { cachedByHead, localPrFiles } from "./git-pr-files.js";
 import { applyRegistrationHold } from "./registration-hold.js";
 import { briefCommand } from "./brief-command.js";
 import { prsCommand } from "./prs-command.js";
-import { kindMove, testOnlyHint } from "./register-kind.js";
+import { kindHintFor, kindMove } from "./register-kind.js";
 import type { KindMove } from "./task-kind.js";
 import { PrArg, RegisterArgs, RepoArg, coded, headBranch, policyFor, refuseKindMove, sliceAfter } from "./register-args.js";
 import { cancelSupersededGates, pendingGateIds, endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
@@ -44,6 +44,7 @@ import { visualWeekCommand } from "./visual-week-command.js";
 import { visualFeedbackCommand } from "./visual-feedback-command.js";
 import { visualFeedbackNotesCommand } from "./visual-feedback-notes-command.js";
 import { watchCommand } from "./watch-command.js";
+import { ownerMeterCommand } from "./owner-meter-command.js";
 import { timelineEntries, type PrTimeline } from "./view.js";
 import type { WatchRow } from "./view-schema.js";
 import { LIST_FILTER, mapRows, rowOf, runFinished, waitingFilter, watchRows, withOrder } from "./watch-rows.js";
@@ -175,7 +176,7 @@ export async function register(args: RegisterArgs, ctx: FactoryContext): Promise
  */
 async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const registered = await classifyRegistered(ctx, await register(args, ctx));
-  const kindHint = await testOnlyHint(servicesOf(ctx), registered.registration);
+  const kindHint = await kindHintFor(servicesOf(ctx), registered.registration);
   return kindHint === undefined ? registered : { ...registered, kindHint };
 }
 
@@ -184,7 +185,8 @@ export async function classifyRegistered(ctx: FactoryContext, registered: Regist
   const services = servicesOf(ctx);
   const local = cachedByHead(services.prFiles ?? localPrFiles);
   const lowTier = services.lowTierPolicy?.();
-  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, { local, ...(head !== undefined && { head }), ...(lowTier && { lowTier }) });
+  const files = { local, ...(head !== undefined && { head }), ...(lowTier && { lowTier }), ...(services.releaseAppLogin && { releaseAppLogin: services.releaseAppLogin }) };
+  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, files);
   const held = g10Hold === undefined ? registered : { ...registered, g10Hold, registration: services.store.get().byRun(registered.runId)! };
   const sizeFlag = await sizeFlagFor(services.port, head === undefined ? held.registration : { ...held.registration, headSha: head }, { local });
   return sizeFlag === undefined ? held : { ...held, sizeFlag };
@@ -239,7 +241,7 @@ type PrRefArgs = z.infer<typeof PrRefArgs>;
 
 const registerCommand = defineCommand<RegisterArgs, Registered, FactoryContext>({
   name: "shepherd.register",
-  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable, on a conflict, abandoned, or closed, with its PR still open",
+  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable or draft, on a conflict, abandoned, or closed, with its PR still open",
   args: RegisterArgs,
   result: z.custom<Registered>(),
   run: registerWithHold,
@@ -375,6 +377,7 @@ export const SHEPHERD_COMMAND_MAP = {
   "shepherd.visual-week-feedback": visualFeedbackCommand,
   "shepherd.visual-feedback-notes": visualFeedbackNotesCommand,
   "shepherd.brief": briefCommand,
+  "shepherd.ownerMeter": ownerMeterCommand,
 };
 
 export type ShepherdCommandName = keyof typeof SHEPHERD_COMMAND_MAP;

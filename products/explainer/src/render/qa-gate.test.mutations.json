@@ -4,8 +4,8 @@
     {
       "name": "the render gate passes no lead-line set",
       "file": "products/explainer/src/render/qa-gate.ts",
-      "find": ", { lead: leadLines(timeline), sweep: true }",
-      "replace": ", { sweep: true }",
+      "find": ", { lead: leadLines(timeline), sweep: true, ",
+      "replace": ", { sweep: true, ",
       "kills": [
         "render QA gate lead lines holds late-fill on a verdict card unless the timeline hints its lead line"
       ]
@@ -17,6 +17,24 @@
       "replace": "beats.filter(() => true)",
       "kills": [
         "render QA gate lead lines holds late-fill on a verdict card unless the timeline hints its lead line"
+      ]
+    },
+    {
+      "name": "late-fill skips lead lines only, not plated beats",
+      "file": "products/explainer/src/qa/cue-gate.ts",
+      "find": "const skipLateFill = new Set([...(opts.lead ?? []), ...(opts.plated ?? [])]);",
+      "replace": "const skipLateFill = new Set([...(opts.lead ?? [])]);",
+      "kills": [
+        "render QA gate plated beats skips late-fill on a beat a supplied plate fills, and holds it on the same beat without one"
+      ]
+    },
+    {
+      "name": "the render gate drops the plated set before cueGate",
+      "file": "products/explainer/src/render/qa-gate.ts",
+      "find": "sweep: true, ...(plated ? { plated } : {}) });",
+      "replace": "sweep: true });",
+      "kills": [
+        "render QA gate plated beats skips late-fill on a beat a supplied plate fills, and holds it on the same beat without one"
       ]
     }
   ]

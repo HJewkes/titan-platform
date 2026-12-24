@@ -43,6 +43,8 @@ interface QaSources {
   vtt: string | undefined;
   /** Beats whose lead line stands alone by design. */
   lead: ReadonlySet<string>;
+  /** Beats shown over a supplied plate, which late-fill, content-fill and stage-empty skip: the DOM cannot see the plate. */
+  plated?: ReadonlySet<string>;
   /** Where each held error's annotated crop is written. */
   cropDir: string;
   /** Keeps a series too large to sit inline in qa.json and returns its sha. */
@@ -107,7 +109,7 @@ async function measure(sources: QaSources, engine: QaEngine, timeline: QaTimelin
     sweep: config.sweep !== false,
     framediff: framediff === undefined ? { fps: RENDER_FPS, shares: diffs } : { fps: RENDER_FPS, artifact: framediff },
     probe: probe === undefined ? { moments: probed } : { artifact: probe },
-    measured: measuredFindings({ timeline, moments, probed, diffs, fps: RENDER_FPS, stage }),
+    measured: measuredFindings({ timeline, moments, probed, diffs, fps: RENDER_FPS, stage, ...(sources.plated ? { plated: sources.plated } : {}) }),
     timing,
     mediaScan: mediaScanByBeat(await engine.mediaScan(sources.mp4), timeline),
     captions: captionReport(sources.vtt, sources.words),
@@ -131,7 +133,9 @@ export async function qaCoreReport(sources: QaSources, engine: QaEngine, config:
 /** The report with the settled-moment occupancy tables its measured checks anchored on, which qa.json does not carry. */
 export async function qaCoreRun(sources: QaSources, engine: QaEngine, config: QaConfig): Promise<{ report: QaReport; occupancy: Occupancy }> {
   const timeline = timelineFromArtifact(sources.timeline);
-  const inspection = await cueGate(engine, sources.pageUrl, timeline, config, { lead: sources.lead, cropDir: sources.cropDir, sweep: config.sweep !== false, probe: true });
+  const inspection = await cueGate(engine, sources.pageUrl, timeline, config, {
+    lead: sources.lead, cropDir: sources.cropDir, sweep: config.sweep !== false, probe: true, ...(sources.plated ? { plated: sources.plated } : {}),
+  });
   const { occupancy, ...measured } = await measure(sources, engine, timeline, inspection, config);
   const mp4 = { durationS: await engine.durationS(sources.mp4), timelineS: timelineS(timeline), frameS: 1 / RENDER_FPS };
   const report = qaReport(inspection.held, {

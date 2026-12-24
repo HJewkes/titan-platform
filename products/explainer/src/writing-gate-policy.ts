@@ -13,6 +13,9 @@ const WritingGatePolicySchema = z.object({
   note: z.string(),
   minWords: z.number().int().positive(),
   longWords: z.number().int().positive(),
+  "sentence-cap": z
+    .object({ plainMax: z.number().int().positive(), vettedMax: z.number().int().positive(), evidence: z.string() })
+    .refine((cap) => cap.vettedMax > cap.plainMax, "vettedMax must exceed plainMax"),
   gate: z.object({
     "short-register": row({ meanBelow: z.number().positive(), longShareBelow: z.number().min(0).max(1) }),
     "sentence-mean": row({ floor: z.number().positive() }),
@@ -29,6 +32,7 @@ const WritingGatePolicySchema = z.object({
     "parallel-recap": capped({ run: z.number().int().min(2), maxWords: z.number().int().positive() }),
     "label-first": capped({ maxWords: z.number().int().positive() }),
     "named-before-defined": capped({}),
+    "motivated-before-named": capped({ minS: z.number().positive() }),
   }),
   overrides: z.object({
     "writing-check": z.record(z.string(), z.enum(["drop", "gate", "warning", "report-only"])),

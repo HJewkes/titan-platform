@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a question promise no longer counts your",
+      "file": "products/explainer/src/lint-why.ts",
+      "find": "const YOU_QUESTION = /\\byour?\\b",
+      "replace": "const YOU_QUESTION = /\\byou\\b",
+      "kills": [
+        "Q-W5 question promise passes Why does your kettle whistle before it boils?"
+      ]
+    }
+  ]
+}

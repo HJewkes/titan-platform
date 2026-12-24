@@ -1,4 +1,4 @@
-import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
+import { fakeGitHub, fakeSha, githubPort, successRun, type CommitStatus, type FakeGitHub } from "@titan-design/github";
 import { partialFake } from "@titan-design/test-kit";
 import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { H1, REPO } from "../test-support/land.js";
 import { BRANCH, callCommand, shepherdFixture, type FixtureOptions } from "../test-support/shepherd.js";
 import { prSnapshot, type PrSnapshot } from "../workflows/pr-snapshot.js";
 import { MERGED_WINDOW_MS, shepherdPrs, type PrRow, type PrsSources, type ShepherdedRun } from "./prs.js";
+import { configuredStatusContexts, withStatusChecks } from "./status-checks.js";
 import type { Registration } from "./store.js";
 
 const MINUTE = 60_000;
@@ -205,6 +206,40 @@ describe("shepherdPrs", () => {
 
     expect(row?.headSha).toBe(moved);
     expect(row?.ci?.head).toBe(H1);
+  });
+});
+
+const GATE = "local-gate";
+const gateStatus = (state: string): CommitStatus => ({ context: GATE, state, targetUrl: null, description: null, createdAt: null, updatedAt: null });
+
+/** As the factory host wires it: the snapshot reads through `withStatusChecks`, and the head has no check run at all. */
+async function statusOnlyCi(statuses: CommitStatus[], statusContexts: string[]): Promise<PrRow["ci"]> {
+  const fake = fakeGitHub({ repo: REPO });
+  fake.addPr({ headSha: H1 });
+  fake.statuses.set(H1, statuses);
+  const port = withStatusChecks(githubPort(fake.wire), configuredStatusContexts(() => ({ [REPO]: { statusContexts } })));
+  const w = { fake, clock: { now: NOW }, snapshot: prSnapshot(port, { now: () => NOW }) };
+  await w.snapshot.checkRuns(REPO, H1, () => true);
+  const [row] = await shepherdPrs(sources(w));
+  return row?.ci;
+}
+
+describe("shepherdPrs on a repo whose only CI is a configured commit status", () => {
+  it.each([
+    ["success", "green"],
+    ["pending", "pending"],
+    ["failure", "red"],
+    ["error", "red"],
+  ])("reads a %s status as ci %s, not none", async (state, ci) => {
+    expect(await statusOnlyCi([gateStatus(state)], [GATE])).toMatchObject({ head: H1, state: ci, checks: [{ name: GATE }] });
+  });
+
+  it("holds as pending while the configured status has not been posted", async () => {
+    expect(await statusOnlyCi([], [GATE])).toMatchObject({ state: "pending", checks: [{ name: GATE, status: "queued" }] });
+  });
+
+  it("reads none for a repo with no configured context, whatever status it carries", async () => {
+    expect(await statusOnlyCi([gateStatus("success")], [])).toMatchObject({ state: "none", checks: [] });
   });
 });
 

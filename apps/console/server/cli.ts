@@ -2,6 +2,7 @@
 // The titan-console bin: serves the built app beside /rpc until SIGINT or SIGTERM, on loopback and,
 // when TITAN_CONSOLE_HOST is set, on that LAN address behind auth. Two verbs manage LAN sign-in,
 // `inbox file` lets an agent file an owner item, `inbox withdraw`/`restore`/`withdraw-matching` let a seat take back its own,
+// `inbox step` records a sitting step's outcome,
 // `decisions file` lets a seat file a questions-only decision round,
 // `rounds import` lands a review round, `rounds withdraw` marks one superseded, `rounds sweep` withdraws superseded rounds
 // and proposes ones the decisions file cites as answered, `rounds nudge` prints each round waiting over six hours once,
@@ -11,6 +12,7 @@
 // store's shadow steps, and `self-update --apply` (run by the bootstrap a systemd timer starts) swaps in the served console.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { closeOnSignal } from "@titan-design/daemon";
 import { resolveConfig, type ConsoleConfig } from "./config.js";
 import { inboxWithdrawArgs, inboxWithdrawCli } from "./cli-inbox.js";
 import { inboxLink, inboxLinkArgs } from "./cli-inbox-link.js";
@@ -25,7 +27,7 @@ import { subscriptionArgs, subscriptionCli } from "./cli-subscriptions.js";
 import { CONFIG_USAGE, configArgs, configCli } from "./config-store/cli.js";
 import type { ConfigStoreSource } from "./config-store/compare.js";
 import { coordinatorFilePath } from "./config-store/materialize.js";
-import { closeOnSignal, createLoginLink, lanOrigin, rotateLanToken, startConsoleDaemon } from "./daemon.js";
+import { createLoginLink, lanOrigin, rotateLanToken, startConsoleDaemon } from "./daemon.js";
 import { fileDeposit } from "./inbox.js";
 import { PAGE_FILE } from "./paths.js";
 import { SELF_UPDATE_USAGE, selfUpdateArgs, selfUpdateVerb } from "./self-update/cli.js";
@@ -54,6 +56,9 @@ const USAGE = `usage: titan-console                    serve the console
        titan-console inbox withdraw-matching --as <asker> --actor <seat> --key <key>... --reason <reason> [--dry-run] [--json]
                                         withdraw every open deposit --as filed that carries a --key;
                                         --dry-run lists them and writes nothing
+       titan-console inbox step <item-id> <n> --done|--skipped --as <asker> --actor <seat> [--json]
+                                        record step <n> of a sitting --as filed; the first outcome
+                                        stands, and the last step's closes the sitting
        titan-console decisions file [<round.json>|-] [--seat <name>] [--initiative <slug>] [--json]
                                         file a questions-only round@2 into the rounds dir and print its
                                         id, asker and console URL; the round comes from stdin with - or

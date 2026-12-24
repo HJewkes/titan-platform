@@ -107,8 +107,9 @@ describe("the sessions list", () => {
   it("shows each session's agent, tasks, PR, duration, tokens and cost", async () => {
     renderConsole("#/sessions", recorded());
     await screen.findByTestId(`session-row-${NEWEST}`);
-    const [agent, , tasks, pr, , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
-    expect([agent, tasks, pr, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "example/orbit#41 ↗", "1h 05m", "250K", "$3.40"]);
+    const [agent, , tasks, , , duration, tokens, cost] = cells(`session-row-${NEWEST}`);
+    expect([agent, tasks, duration, tokens, cost]).toEqual(["orbit-builder", "OR-12", "1h 05m", "250K", "$3.40"]);
+    expect(within(screen.getByTestId(`session-row-${NEWEST}`)).getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
     expect(cells(`session-row-${OLDER}`).slice(5)).toEqual(["45s", "250K", "$3.40"]);
   });
 
@@ -187,22 +188,26 @@ describe("a session's detail", () => {
   it("shows a header of facts from the session graph", async () => {
     renderConsole(`#/sessions/${NEWEST}`, recorded());
     expect(await screen.findByText("Retry a dropped handshake")).toBeTruthy();
-    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry", "example/orbit#41 ↗"]) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ["orbit-builder", "OR-12", "1h 05m", "model-a", "250K", "$3.40", "feat/handshake-retry"]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "example/orbit#41" })).toBeTruthy();
   });
 
-  it("opens the first turn of the conversation and keeps the rest collapsed", async () => {
+  it("lists the turns in order and starts with the first turn's tool calls open", async () => {
     renderConsole(`#/sessions/${NEWEST}`, recorded());
-    expect(await screen.findByText("Backoff now doubles up to thirty seconds.")).toBeTruthy();
+    const first = await screen.findByText("Backoff now doubles up to thirty seconds.");
+    const second = screen.getByText("Added a retry test.");
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Read")).toBeTruthy();
-    expect(screen.queryByText("Added a retry test.")).toBeNull();
-    fireEvent.click(screen.getByText("Turn 2"));
-    expect(await screen.findByText("Added a retry test.")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+    fireEvent.click(within(screen.getAllByRole("article")[1]!).getByRole("button", { name: /^Tool calls/ }));
+    expect(await screen.findByText("Edit")).toBeTruthy();
   });
 
-  it("opens the turn a deep link names", async () => {
+  it("starts the turn a deep link names expanded", async () => {
     renderConsole(`#/sessions/${NEWEST}?turn=1`, recorded());
-    expect(await screen.findByText("Added a retry test.")).toBeTruthy();
-    expect(screen.queryByText("Backoff now doubles up to thirty seconds.")).toBeNull();
+    expect(await screen.findByText("Edit")).toBeTruthy();
+    expect(screen.queryByText("Read")).toBeNull();
+    expect(screen.getByText("Backoff now doubles up to thirty seconds.")).toBeTruthy();
   });
 
   it("links a touched file to its codewatch node and leaves an unmapped one as text", async () => {
@@ -215,7 +220,8 @@ describe("a session's detail", () => {
     expect(link.getAttribute("rel")).toContain("noopener");
     fireEvent.click(link);
     expect(opened).not.toHaveBeenCalled();
-    expect(cells("touched-src/handshake.ts")).toEqual(["src/handshake.ts ↗", "readwrite", "3"]);
+    expect(link.textContent).toContain("src/handshake.ts");
+    expect(cells("touched-src/handshake.ts").slice(1)).toEqual(["readwrite", "3"]);
     expect(within(screen.getByTestId("touched-/scratch/notes.txt")).queryByRole("link")).toBeNull();
     expect(cells("touched-/scratch/notes.txt")).toEqual(["/scratch/notes.txt", "read", "1"]);
   });

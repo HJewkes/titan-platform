@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StoryboardSchema } from "../storyboard.js";
 import { compileTimeline } from "./compile-timeline.js";
-import { checkPlateLog, PLATE_TOLERANCE_S, plateCues } from "./plate-cues.js";
+import { checkPlateDurations, checkPlateLog, PLATE_TOLERANCE_S, plateCues } from "./plate-cues.js";
 
 const board = StoryboardSchema.parse({
   video_type: "sample-type",
@@ -70,5 +70,80 @@ describe("checkPlateLog", () => {
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain("warm");
     expect(problems[1]).toContain("beat-09");
+  });
+});
+
+// The beats run 0-4.5 s, 4.5-7.6 s (cue "fix." at 5.4 s) and 7.6-9.6 s.
+describe("checkPlateDurations", () => {
+  const cues = () => plateCues(timeline());
+
+  it("passes a whole-video plate that runs to the video's end, and a beat plate as long as its beat", () => {
+    // Arrange
+    const whole = { video: 9.6 };
+    const perBeat = { beats: { "beat-02": 3.1 } };
+
+    // Act
+    const problems = [...checkPlateDurations(cues(), whole, PLATE_TOLERANCE_S), ...checkPlateDurations(cues(), perBeat, PLATE_TOLERANCE_S)];
+
+    // Assert
+    expect(problems).toEqual([]);
+  });
+
+  it("passes a plate one frame short of its beat, within the tolerance", () => {
+    // Arrange
+    const oneFrameShort = { video: 9.6 - PLATE_TOLERANCE_S };
+
+    // Act
+    const problems = checkPlateDurations(cues(), oneFrameShort, PLATE_TOLERANCE_S);
+
+    // Assert
+    expect(problems).toEqual([]);
+  });
+
+  it("flags only the beat a short whole-video plate runs out on", () => {
+    // Arrange
+    const short = { video: 9 };
+
+    // Act
+    const problems = checkPlateDurations(cues(), short, PLATE_TOLERANCE_S);
+
+    // Assert
+    expect(problems).toEqual(["beat-03: plate ends at 9 s, before the beat ends at 9.6 s"]);
+  });
+
+  it("flags a beat plate shorter than its beat and the cue past its end", () => {
+    // Arrange
+    const short = { beats: { "beat-02": 0.5 } };
+
+    // Act
+    const problems = checkPlateDurations(cues(), short, PLATE_TOLERANCE_S);
+
+    // Assert
+    expect(problems).toEqual([
+      "beat-02: plate ends at 5 s, before the beat ends at 7.6 s",
+      "beat-02: cue fix. at 5.4 s is past the plate's end at 5 s",
+    ]);
+  });
+
+  it("measures a beat plate from its beat's start, not the video's", () => {
+    // Arrange: 3.2 s from beat-02's 4.5 s start outlasts the beat; 3.2 s from 0 would not.
+    const perBeat = { beats: { "beat-02": 3.2 } };
+
+    // Act
+    const problems = checkPlateDurations(cues(), perBeat, PLATE_TOLERANCE_S);
+
+    // Assert
+    expect(problems).toEqual([]);
+  });
+
+  it("names a plate for a beat the timeline lacks", () => {
+    // Arrange
+    const stray = { beats: { "beat-09": 4 } };
+
+    // Act
+    const problems = checkPlateDurations(cues(), stray, PLATE_TOLERANCE_S);
+
+    // Assert
+    expect(problems).toEqual(["beat-09: plate for an unknown beat"]);
   });
 });

@@ -100,6 +100,17 @@ last was. `map-pins.ts` places each segment's pins at build time with graph-layo
 `camera.ts` computes each beat's `camera/<beat>.json` station: a 16:9 box around the beat's
 focus boxes that keeps them above the 83 % caption line.
 
+`camera-path.ts` checks the motion between stations without a render (TP-5887).
+`cameraPathFromMap` samples a compiled map track at 4× the frame rate, easing between stations
+over the camera op's duration from the current pose. It also reads each focus id as a key box until
+the beat's next focus, and checks each reveal from its beat's start. `cameraPathRows` feeds that track to
+`cameraMotionRows`, `keyBoxRows` and `revealRows` and reports four L0 rows: `camera:velocity`,
+`camera:jerk`, `camera:key-in-frame` and `camera:seen-before-reveal`. Limits, severities, the sample
+multiple and the assumed easing live in `doctrine/qa/camera-path.yaml`. Every row is a warning,
+and `runL0` reports them only when a caller passes a camera track. `eval l0 --camera-track <file>` passes one:
+`camera-track-file.ts` parses an `explainer.camera-track/v1` file (strict; `fps`, `sampleRateMultiple`, `easeName`
+and the camera-path input) with `readCameraTrack`.
+
 `script-schema.ts` parses `script/v1`, a two-track script: per beat, a narration track
 (`spoken`, `why`, `fact_ids`) and a visual track whose `map_state` is the map track's schema
 unchanged. Every cue must be a word the beat speaks. The optional profile fields (`visual.layer`,
@@ -177,11 +188,12 @@ or a `[w](/phonemes/)` override. No G2P runs here, so a declared reading is trus
 skipped without it), freezes the script and appends its rows and run record. `--timing` takes a words.json, or a
 durations-only extract, and the pace lints then read heard durations instead of `plannedS`. A rule that claims
 a check id no run check emits is a ghost: each prints one warning on stderr, and
-`--fail-on-ghosts` turns them into exit 1. `--speech-vet` runs speech-vet's `vet` on each sentence of 26 to 32
-words before the checks, over local Kokoro and Whisper (no cost, but the first run downloads both models). Q-V9
-passes such a sentence only when the verdict is `accepted`; a vet error counts as not clean. It is off by
-default, and then, or when the models cannot load, those sentences keep the 25-word cap and one stderr line
-says so. `doctrine/rules.yaml` holds which rules are
+`--fail-on-ghosts` turns them into exit 1. Q-V9 fails a sentence over the vetted cap, the human 99th percentile
+(`sentence-cap` in `doctrine/writing-gate.json`, owner round tp5721-qv9-sentence-length-r1). `--speech-vet` runs
+speech-vet's `vet` on each sentence between the plain cap and the vetted one before the checks, over local Kokoro
+and Whisper (no cost, but the first run downloads both models). Q-V9 then fails such a sentence unless the verdict
+is `accepted`; a vet error counts as not clean. It is off by default, and then, or when the models cannot load,
+those sentences pass pending a hand vet and one stderr line counts them. `doctrine/rules.yaml` holds which rules are
 implemented or pending. `--rules` defaults to the shipped registry and must parse as
 `rules/v1`. It exits 0 on a pass, 1 when an error-severity check fails (warnings never fail)
 and 2 on bad input. L0 filters only: never rank scripts by how many checks they pass.
@@ -209,8 +221,9 @@ noun ("5000 rows"), whose words then no longer count as dropped terms. Numbers c
 and a round that does not bring the rows closer to band is discarded. Remaining digits are spelled for the voice. It
 writes the script/v1 result to `--out` (a spike input is migrated first) and the full report to `--report`, and
 prints one JSON line: each target row before and after, what each round kept, rejected and reverted, the call count
-and the spend. `--speech-vet` vets each 26-32 word sentence of the input and of every reply with local Kokoro and
-Whisper, so the pass may keep it under Q-V9's vetted cap; it is off by default, which keeps the 25-word cap. Exit 0
+and the spend. `--speech-vet` vets each sentence between Q-V9's caps in the input and in every reply with local Kokoro
+and Whisper, so the guard refuses one that is unclean to speak; it is off by default, and then such a sentence
+passes pending a hand vet. Exit 0
 when the result is written and every target row passes, 1 when it is written but a target row is still red, 2 on
 usage or an input or judge config that does not parse. Run `explainer eval smoke --judge <judge.json>` first.
 
@@ -655,15 +668,19 @@ nothing. Refusals (`PR_GATHER_CODES`, no `facts.jsonl`): `E-PR-REF`, `E-PR-READ`
 (no task id in the title, body or branch: the profile's `linked-task` precondition), `E-CALLGRAPH` (the clone cannot
 index the head) and `E-NO-CLONE`. `W-NO-FINDINGS` and `W-NO-EDGES` warn and still gather.
 
-`explainer pr trigger [--dry-run] [--clone <owner/repo=dir>]... [--port <n>] [--through audition|script] [--json] [--data-dir <dir>]` is the only
+`explainer pr trigger [--dry-run] [--clone <owner/repo=dir>]... [--port <n>] [--visual-path <glob>]... [--through audition|script] [--json] [--data-dir <dir>]` is the only
 automatic path (owner answer Q6). It reads `titan-factory shepherd waiting --json` and starts a decision-brief run
-only for an owner gate whose hold class is `visual-gate2`, on a head the gate still names (`autoBriefTargets`).
+for an owner gate whose hold class is `visual-gate2`, on a head the gate still names (`autoBriefTargets`).
+With `--visual-path` (repeatable; `**` crosses directories, `*` and `?` stay in one segment) it also reads the open PRs from
+`titan-factory shepherd prs --json` and each one's changed files from `gh pr diff --name-only`, once per sweep, and starts
+every non-draft PR at its current head with a changed file matching a glob, owner gate or not; its `brief.json` records
+trigger `visual-path`. A PR whose files cannot be read is skipped. A PR found by both routes starts once.
 Every other PR, seat gates and other owner holds included, is on request only. A start writes
 `<data-dir>/pr-briefs/<owner>--<repo>--<N>--<head12>/brief.json` (profile `pr-overview`, cut `decision-brief`), then
 runs an `explainer-video` run from `gather` to `audition` (`briefRunStart`). `--through script` opts in to the script as well, planned on the spine the audition writes from its pick, at about $1 more a head; it is off by default while most champion scripts still fail L0 (TP-4095), so most such runs would pay to end `refused`: the gather stage writes `facts.jsonl` and
 `gather.json` into the same directory, and `run.json` names the run, its status and each stage's status. A directory
 that already holds `brief.json` is `already`, so a repeated sweep starts each head once. Right before each start the
-sweep reads the gates again, and a head no longer current there is `moved`. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
+sweep reads the gates (or, for a `--visual-path` PR, Shepherd's PR list) again and compares heads only, and a head no longer current there is `moved`. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
 run it by hand, or from whatever the owner wires. Exit 0, or 1 when a start was refused.
 
 `explainer eval pace <script.json> [--format spike|v1] [--timing <words.json>] [--config <id>]
@@ -687,7 +704,7 @@ durations, ch2 shows 20 items over 39.1 s, 30.7 a minute. On the pipeline-explai
 1 only when an error row (Q-E7 or Q-E11) fails. A warning row is recorded as failing but never changes
 the exit code.
 
-`explainer eval writing <script> [--format v1|spike|text] [--json] [--table <file>] [--bench <dir> --config <id>]`
+`explainer eval writing <script> [--format v1|spike|text] [--json] [--table <file>] [--bench <dir> --config <id>] [--judge <config>]`
 scores a script at $0 against `doctrine/writing-check.json`, reading each row's status at the script's own length
 bucket. `--format text` takes one beat per line. Rows print by dimension with value, band, human standing, status,
 verdict and up to 3 offending spans. Human standing is a percentile: the share of held-out human windows at that length
@@ -711,6 +728,26 @@ hallmark row reports only. `eval l0` carries the same rows through `writingGateC
 (Q-V17), plus `hallmark:named-before-defined` (Q-V18), which errors when a beat speaks a term a later beat declares in
 `new_terms`. The same file makes `phrases` (`register:phrases` too) and `variety:connector-share` report-only over
 whatever the calibrated table says, so a recalibration cannot undo the owner's call.
+
+`--judge <config>` adds the rows a model measures (TP-5721 S5); it is the only part of `eval writing` that spends.
+The config is the judge config every judged eval reads (`JudgeConfigSchema`) plus an optional `extractor_model`;
+`fixtures/writing-gate/judge.example.json` names opus for the hallmark judge and sonnet for the term extractor, the
+writing lab's validated pair. Two calls run through `createJudgeHarness`: with `claude-print` the credential is the
+Claude Code CLI's own keychain login on the host (the account in `CLAUDE_CONFIG_DIR`, `ANTHROPIC_API_KEY` stripped),
+each capped by `max_budget_usd`. The hallmark judge (`rubrics/writing-hallmark-judge.md` over
+`rubrics/writing-hallmark-checklist.json`) quotes every passage it marks; the term extractor
+(`rubrics/writing-terms-extract.md`) lists the technical terms the piece introduces. A mark counts only when its quote
+is found in the text and its item is on the checklist, and a term only when the text says it; the rest are dropped and
+counted. A synthetic naming-refrain paragraph is put after the piece as a canary: its marks never count, and a run in
+which the judge marks none of it is untrusted. `writing:hallmark-marks` is distinct marked passages per 1,000 words,
+an error over 28 and a warning over 20, a margin of more than 5 from both the rejected scripts and the human controls
+in the S5 acceptance runs; `writing:words-per-term` is words over verified terms, a warning under 60 with one term
+always allowed, kept at warning level because a human control fell inside the rejected range, until a larger human
+calibration exists; `writing:terms-first-400` reports the terms in the first 400 words. The thresholds and their
+evidence are in the `judged` block of `doctrine/writing-gate.json`. A failed call or an untrusted run leaves both rows
+unmeasured, and an unmeasured row fails at its severity, so an unmeasured hallmark row fails the verdict. The report carries `judged` (trust, canary marks, dropped counts, terms,
+spend and `eval_version`, which hashes the three rubrics, both models and the canary). `--bench` with `--judge` is
+refused for now. Expect a few tens of cents of subscription usage per script.
 
 A story spine (`spine/v1`, `parseSpine` in `src/spine-schema.ts`) is the planner's `spine.md`, read
 from its numbered tables: §3 journey, §4 architecture, §5 constraints, §6 item ledger and, optionally,
@@ -885,6 +922,14 @@ canaries, questions and answer key a run used, so changing any of them starts fr
   sentence. It exits 1 when a chapter is above `--threshold` or a call fails.
 - `explainer eval smoke --judge <judge.json>` makes one tiny call through the configured
   judge, and skips a codex judge whose binary or cached login is missing, saying which.
+- `explainer eval sheet --sheets <dir> [--judge <judge.json>] [--json] [--min-overall <n>] [--gate]` judges a
+  contact-sheet directory (`cells.json` and the sheet PNGs from `explainer sheets`) with `runSheetCritique`: four
+  passes over every sheet, then a planted-glow canary. The judge defaults to claude-print opus; a judge config that
+  names the script model (sonnet) is a usage error. It prints `sheet:overall` (a warning, an error under `--gate`),
+  `sheet:design`, `sheet:clarity`, `sheet:idea` and `sheet:content` (report), `sheet:caps`, the top three fixes, the
+  findings voided for naming no listed cell, and the total `usd`. Token counts are not printed: they under-report
+  image tokens. `--min-overall` and `--gate` (minimum 7 unless `--min-overall` says otherwise) make a low overall
+  exit 1; a run whose judge missed the canary exits 1 whatever its score, and a missing `cells.json` exits 2.
 
 Every verdict and answer must quote the beat it cites, verbatim and at least two words long.
 A verdict with no quote, or a quote not in that beat's text on that track, is void (L1) or
@@ -1113,7 +1158,7 @@ with `BEAT_SLOTS` until `@titan-design/beats` publishes.
 ### `explainer render`: a storyboard to an MP4
 
 ```
-pnpm explainer render <beats.json> --out <dir> [--audio <dir>] [--workers <n>] [--no-qa]
+pnpm explainer render <beats.json> --out <dir> [--audio <dir>] [--workers <n>] [--no-qa] [--plate <video> | --plate-beats <map.json>]
 ```
 
 `src/render-cli.ts` (TP-2992 S2) parses `beats.json` with `StoryboardSchema`, compiles it with `compileTimeline` and
@@ -1128,5 +1173,37 @@ which writes `<stem>.mp4` (stem from the `beats.json` name), `captions.vtt` and 
 - `--workers` defaults to `min(16, availableParallelism())`.
 - The render is QA-gated with the board video type's policy from `doctrine/qa/gate-profile.yaml`; held errors refuse
   the render and write `qa.json`. `--no-qa` skips the gate and the manifest records `qaGate: "skipped"`.
+- `--plate <video>` composites one plate under the whole render; `--plate-beats <map.json>` takes a JSON map of beat
+  id to video, with paths relative to the map. A beat the map does not name sits on black. Each covered beat is marked
+  `plate: true`, so its stage is transparent. Late-fill, content-fill and stage-empty skip those beats, because they
+  measure the page DOM, which cannot see the plate (TP-6930). The render stage's `RenderConfig.plate` does the same.
+  `explainer plate-cues` takes the same two flags and exits 1 on a plate that ends before its beat or before a cue.
 
 The `render` stage of `explainer run` takes the same path from script and resolved (above). TP-2993 writes the full first-video guide.
+
+### Audio library
+
+`explainer audio` keeps a local library of licensed background beds (`bgm`) and sound effects (`sfx`) for the
+mix stage. The repo ships code and synthetic test tones only, never a music or SFX file. The library lives at
+`<dataDir>/audio-library/`; `--audio-library <dir>` or `EXPLAINER_AUDIO_LIBRARY` moves it.
+
+- `originals/<sha256>.<ext>` keeps each file as received, for provenance.
+- `wav/<sha256>.wav` is that file normalised once at import by ffmpeg (through `runFfmpeg`) to 48 kHz mono PCM16,
+  so the mix only reads WAV. The name is the original's sha.
+- `ledger.jsonl` holds one `explainer.audio-ledger/v1` entry per asset (`LedgerEntrySchema`): id, kind, both shas,
+  source, licence, creator, title, retrieval time, duration, integrated LUFS from ffmpeg `ebur128`, sample peak,
+  tags, a bed's loop points, an SFX's `anchorS` (where its hit lands) and a generated asset's generator, seed and
+  params. It is append-only; re-importing a file the ledger already holds is a no-op.
+
+Import accepts only `generated-own` and `CC0-1.0` (`ALLOWED_LICENCES`); CC BY waits on the attribution policy
+(TP-3991 Q2). It refuses any other licence by name, an id already used by another file, and a silent file.
+
+- `explainer audio import <file> --id <id> --kind bgm|sfx --licence <id> --source-kind <kind> --source-name <name>
+  [--source-url] [--creator] [--title] [--tags a,b] [--anchor-s <s>] [--loop]` adds one file.
+- `explainer audio gen --kind bgm --seed <n> [--duration-s <s>]` or `--kind sfx --name click|pop|whoosh|chime|riser
+  --seed <n>` makes a clip with the procedural generator and imports it as `generated-own`. A bed is a seeded
+  four-chord pad of additive sines that loops cleanly; each SFX records its `anchorS`. One seed always makes the
+  same file.
+- `explainer audio list` prints id, kind, licence, seconds, integrated LUFS and tags.
+
+ffmpeg must be on `PATH` for import and gen.
