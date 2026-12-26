@@ -75,12 +75,40 @@ const SCOPED_COST = `
 
 const DELETE_SCOPE = "DELETE FROM session_cost WHERE session_id IN (SELECT value FROM json_each(@sessionIds))";
 
-/** Rewrites the rows of the sessions in a JSON array of ids, computed from their request rows alone. */
-export function prepareSessionCostRollup(db: Db): (sessionIdsJson: string) => void {
+/** Which copy of a request is counted depends on every session holding one, so these sessions' rows change together. */
+const sessionsSharing = (own: string) => `
+  SELECT DISTINCT copy.session_id FROM request own JOIN request copy ON copy.request_id = own.request_id WHERE ${own}`;
+
+const WITH_SHARED_COPIES = `
+  SELECT value AS session_id FROM json_each(@sessionIds)
+  UNION ${sessionsSharing("own.session_id IN (SELECT value FROM json_each(@sessionIds))")}`;
+
+function prepareRewrite(db: Db): (sessionIds: readonly string[]) => void {
   const clear = db.prepare(DELETE_SCOPE);
   const fill = db.prepare(SCOPED_COST);
-  return (sessionIds) => {
+  return (ids) => {
+    const sessionIds = JSON.stringify(ids);
     clear.run({ sessionIds });
     fill.run({ sessionIds });
   };
+}
+
+/** Rewrites the rows of the sessions in a JSON array of ids, and of every session holding a copy of one of their requests. */
+export function prepareSessionCostRollup(db: Db): (sessionIdsJson: string) => void {
+  const affected = db.prepare<{ sessionIds: string }, { session_id: string }>(WITH_SHARED_COPIES);
+  const rewrite = prepareRewrite(db);
+  return (sessionIds) => rewrite(affected.all({ sessionIds }).map((r) => r.session_id));
+}
+
+/**
+ * Runs a change that deletes or replaces one transcript's `request` rows, then rewrites every session
+ * it affects. The sessions are read before the change too: once a copy is deleted, nothing links its
+ * session to the one whose copy now counts. The caller holds the transaction.
+ */
+export function rewritingSessionCost(db: Db, transcriptId: number, change: () => void): void {
+  const sharing = db.prepare<{ transcriptId: number }, { session_id: string }>(sessionsSharing("own.transcript_id = @transcriptId"));
+  const affected = () => sharing.all({ transcriptId }).map((r) => r.session_id);
+  const before = affected();
+  change();
+  prepareRewrite(db)([...new Set([...before, ...affected()])]);
 }

@@ -6,8 +6,12 @@ import { EPISODE_TABLE } from "./origin-schema.js";
 import { REVIEW_TABLE } from "./review-schema.js";
 import { recountSessions } from "./rollup.js";
 import { KIT } from "./schema.js";
+import { rewritingSessionCost } from "./session-cost-schema.js";
 
-/** Derived tables keyed by `session_id`, reachable from a transcript through `session`. */
+/**
+ * Derived tables keyed by `session_id`, reachable from a transcript through `session`. `session_cost` is
+ * not here: it follows `request` rows, which another transcript may hold, so `rewritingSessionCost` owns it.
+ */
 const SESSION_SCOPED = ["turn", "permission_phase", "human_edit", "file_checkpoint", "subagent", "session_model_usage", EPISODE_TABLE] as const;
 
 /**
@@ -89,9 +93,11 @@ export function purgeTranscript(graph: SessionGraph, transcriptId: number): stri
       graph.db.prepare(`DELETE FROM "${table}" WHERE session_id IN (SELECT session_id FROM session WHERE transcript_id = ?)`).run(transcriptId);
     }
     // Echo state goes by transcript, not with SESSION_SCOPED: a handed-off session keeps the other copy's state.
-    for (const table of [...AUDIT_TABLES, FACET_TABLE, REVIEW_TABLE, ECHO_STATE_TABLE]) {
-      graph.db.prepare(`DELETE FROM "${table}" WHERE transcript_id = ?`).run(transcriptId);
-    }
+    rewritingSessionCost(graph.db, transcriptId, () => {
+      for (const table of [...AUDIT_TABLES, FACET_TABLE, REVIEW_TABLE, ECHO_STATE_TABLE]) {
+        graph.db.prepare(`DELETE FROM "${table}" WHERE transcript_id = ?`).run(transcriptId);
+      }
+    });
     graph.db.prepare("DELETE FROM fact WHERE transcript_id = ?").run(transcriptId);
     graph.db.prepare("DELETE FROM session WHERE transcript_id = ?").run(transcriptId);
     recountSessions(graph, handedOff);
