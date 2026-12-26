@@ -108,6 +108,8 @@ export class FakeProbe implements PipedChild {
   private finish(code: number | null): void {
     if (!this.running) return;
     this.running = false;
+    // As on a real pipe whose reader is gone, a later write fails with an 'error' event.
+    this.stdin._transform = (_chunk, _encoding, done) => done(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
     this.stdout.end();
     this.resolveDone(code);
   }

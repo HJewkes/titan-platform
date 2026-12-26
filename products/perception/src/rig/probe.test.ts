@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { spawnPiped } from "./devices.js";
 import { FakeProbe } from "./fake-probe.test-helpers.js";
 import { encodeDown, encodeFrame, FrameDecoder, startProbe, toHrtime, toUpFrame, type UpFrame } from "./probe.js";
 
@@ -72,6 +73,23 @@ describe("probe client", () => {
     expect(seen.at(-1)).toEqual({ type: "evt", header: { what: "bye" } });
     await expect(client.close()).resolves.toBe(0);
     expect(fake.received.map((f) => f.typeByte)).toEqual(["Q"]);
+  });
+
+  it("ignores a broken stdin pipe, which would otherwise end the process", () => {
+    const fake = new FakeProbe([]);
+    startProbe(() => fake, "audio-probe", ["run"]);
+
+    // With no listener, emitting 'error' throws, as it does from the pipe.
+    expect(() => fake.stdin.emit("error", new Error("write EPIPE"))).not.toThrow();
+    fake.kill();
+  });
+
+  // A real child: unheard, its EPIPE is an uncaught exception, which fails the vitest run.
+  it("closes with the exit code of a real child that died before quit was written", async () => {
+    const client = startProbe(spawnPiped, process.execPath, ["-e", "process.exit(3)"]);
+    for await (const _ of client.frames);
+
+    await expect(client.close()).resolves.toBe(3);
   });
 
   it("kills a probe that has not exited by the deadline after quit", async () => {
