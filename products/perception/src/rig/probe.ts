@@ -246,6 +246,9 @@ export function startProbe(spawner: PipedSpawner, path: string, args: readonly s
   let tail: string[] = [];
   child.stderr.on("data", (chunk: Buffer) => (tail = [...tail, ...chunk.toString("utf8").split("\n").filter((l) => l.trim() !== "")].slice(-STDERR_TAIL)));
   pipeFrames(child, queue);
+  // Writing to a dead probe raises EPIPE here, and unheard it would end the process before the caller's cleanup. The
+  // death itself is reported by the end of stdout and by `done`.
+  child.stdin.on("error", () => undefined);
   child.done.catch((error: unknown) => queue.end(asError(error)));
   let closing: Promise<number | null> | undefined;
   const close = (killAfterMs = KILL_AFTER_MS): Promise<number | null> => {

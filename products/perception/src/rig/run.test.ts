@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeWav } from "@titan-design/speech-tts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runCli } from "../cli.js";
 import { tempRoot } from "../corpus/fixtures.test-helpers.js";
@@ -43,7 +43,7 @@ function fakeDevices(log: DeviceLog, overrides: Partial<Devices> = {}): Devices 
     log.calls.push(what);
     let stop!: (code: number | null) => void;
     const done = new Promise<number | null>((resolve) => (stop = resolve));
-    return { pid: 7, done, stop: () => stop(0) };
+    return { pid: 7, done, stop: () => (log.calls.push(`stop ${what.split(" ")[0]}`), stop(0)) };
   };
   return {
     startWitness: (file, mic) => proc(`witness ${mic}`),
@@ -80,6 +80,60 @@ const takesFileOf = (runDir: string) => TakesFile.parse(JSON.parse(readFileSync(
 const takesOf = (runDir: string) => takesFileOf(runDir).takes;
 const TakeVad = z.object({ take: z.object({ vad: z.string().optional() }) });
 const TakeMeta = z.object({ streams: z.record(z.string(), z.object({ firstIdx: z.number().nullable().optional(), samples: z.number().optional() })) });
+
+describe("titan-perception rig run, probe failures", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  const oneInterruption = () => tinyTakesRule({ replyOnlyMinutes: 0 });
+  const privateEnv = () => ({ PERCEPTION_PRIVATE_DIR: join(tempRoot(), "private") });
+
+  it("fails and restores the volume when the probe exits after the end chirp starts", async () => {
+    const log: DeviceLog = { calls: [], volume: 30 };
+    const probes = fakeProbeSpawner({ breakAt: { event: "chirp", nth: 2, by: "exit" } });
+
+    const { code, lines } = await rigRun([], { env: privateEnv(), spawnProbe: probes.spawn, devices: fakeDevices(log) }, oneInterruption());
+
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toContain("probe exited mid-run");
+    expect(log.volume).toBe(30);
+  });
+
+  it("stops the witness and the owner player when the probe exits partway through a take", async () => {
+    const log: DeviceLog = { calls: [], volume: 30 };
+    const probes = fakeProbeSpawner({ breakAt: { event: "chirp", nth: 2, by: "exit" } });
+
+    await rigRun([], { env: privateEnv(), spawnProbe: probes.spawn, devices: fakeDevices(log) }, oneInterruption());
+
+    expect(log.calls.filter((c) => c === "stop witness" || c === "stop owner")).toEqual(["stop witness", "stop owner"]);
+  });
+
+  // The reply's end is still awaited when the onset wait fails; unheld, vitest fails the run on its rejection.
+  it("fails cleanly when the probe exits before the owner's onset, never starting the owner", async () => {
+    const log: DeviceLog = { calls: [], volume: 30 };
+    const probes = fakeProbeSpawner({ breakAt: { event: "replyStart", nth: 1, by: "exit" } });
+
+    const { code } = await rigRun([], { env: privateEnv(), spawnProbe: probes.spawn, devices: fakeDevices(log) }, oneInterruption());
+
+    expect(code).toBe(1);
+    expect(log.calls.filter((c) => c.includes("owner"))).toEqual([]);
+    expect(log.volume).toBe(30);
+  });
+
+  it("fails a take once its deadline passes when the probe stays up but stops sending frames", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const log: DeviceLog = { calls: [], volume: 30 };
+    const probes = fakeProbeSpawner({ breakAt: { event: "chirp", nth: 2, by: "stall" } });
+
+    const running = rigRun([], { env: privateEnv(), spawnProbe: probes.spawn, devices: fakeDevices(log) }, oneInterruption());
+    while (!probes.spawned[0]?.stalled) await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(60_000);
+    const { code, lines } = await running;
+
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toMatch(/did not finish within \d+ ms/);
+    expect(log.calls.slice(-1)).toEqual(["volume 30"]);
+  });
+});
 
 describe("titan-perception rig run", () => {
   it("writes the take list before the probe starts, then per take a reference that opens and closes on a chirp", async () => {

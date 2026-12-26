@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bpeVocab, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt, startSherpaStt, waitLoaded, workerClient, type FromWorker, type OnlineRecognizer, type SherpaStartDeps, type ToWorker } from "./sherpa-stt.js";
+import { bpeVocab, inThreadClient, recognizerConfig, SherpaSttParams, sherpaStt, startSherpaStt, waitLoaded, workerClient, type FromWorker, type OnlineRecognizer, type SherpaStartDeps, type ToWorker, type WorkerPort } from "./sherpa-stt.js";
 import type { SileroSegments } from "./stt-common.js";
 
 const FRAME = 320;
@@ -88,7 +88,7 @@ describe("sherpa-stt worker client", () => {
   it("forwards the worker's emits and resolves a finish only on its own ack", async () => {
     const posted: ToWorker[] = [];
     let onMessage: (message: FromWorker) => void = () => undefined;
-    const port = { postMessage: (m: ToWorker) => void posted.push(m), onMessage: (listener: (m: FromWorker) => void) => void (onMessage = listener), onError: () => undefined };
+    const port = { postMessage: (m: ToWorker) => void posted.push(m), onMessage: (listener: (m: FromWorker) => void) => void (onMessage = listener), onError: () => undefined, onExit: () => undefined };
     const { emit, events } = recorder();
     const client = workerClient(port);
     client.open(emit);
@@ -104,6 +104,53 @@ describe("sherpa-stt worker client", () => {
 
     expect(beforeAck).toBe(false);
     expect(events).toEqual([{ kind: "final", text: "hello" }]);
+  });
+
+  /** A worker that never answers; the test plays its death. */
+  function dyingWorker() {
+    let onError: (error: Error) => void = () => undefined;
+    let onExit: (code: number) => void = () => undefined;
+    const port: WorkerPort = {
+      postMessage: () => undefined,
+      onMessage: () => undefined,
+      onError: (listener) => void (onError = listener),
+      onExit: (listener) => void (onExit = listener),
+    };
+    return { port, error: (error: Error) => onError(error), exit: (code: number) => onExit(code) };
+  }
+
+  it("rejects a flush that is waiting when the worker exits, and every later one", async () => {
+    const worker = dyingWorker();
+    const pipeline = sherpaStt(workerClient(worker.port))(recorder().emit);
+    const waiting = pipeline.flush();
+
+    worker.exit(3);
+
+    await expect(waiting).rejects.toThrow("decoder worker exited with code 3");
+    await expect(pipeline.flush()).rejects.toThrow("decoder worker exited with code 3");
+  });
+
+  it("fails later flushes with the worker's own error, not the exit that follows it", async () => {
+    const worker = dyingWorker();
+    const pipeline = sherpaStt(workerClient(worker.port))(recorder().emit);
+
+    worker.error(new Error("decode failed"));
+    worker.exit(1);
+
+    await expect(pipeline.flush()).rejects.toThrow("decode failed");
+  });
+
+  // Without the catch on a mid-clip finish, vitest fails the run on the unhandled rejection.
+  it("holds a mid-clip finish's failure for the flush, leaving no unhandled rejection", async () => {
+    const worker = dyingWorker();
+    const gate: SileroSegments = { push: () => Promise.resolve([new Int16Array(1)]), flush: () => [] };
+    const pipeline = sherpaStt(workerClient(worker.port), () => gate)(recorder().emit);
+    await pipeline.push(frame(0));
+
+    worker.exit(1);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await expect(pipeline.flush()).rejects.toThrow(/exited with code 1/);
   });
 });
 
@@ -129,7 +176,7 @@ describe("sherpa-stt worker start", () => {
   function fakeWorker(order: string[]) {
     const handle = {
       terminated: 0,
-      port: { postMessage: () => undefined, onMessage: () => undefined, onError: () => void order.push("error listener") },
+      port: { postMessage: () => undefined, onMessage: () => undefined, onError: () => void order.push("error listener"), onExit: () => undefined },
       terminate: () => ((handle.terminated += 1), Promise.resolve()),
     };
     return handle;

@@ -16,6 +16,8 @@ interface FakeProbeOptions {
   ignoreQuit?: boolean;
   /** How far mach_continuous_time is ahead of mach_absolute_time, in ns. */
   sleptNs?: bigint;
+  /** Break right after the nth event named `event`: die (`exit`), or stay up but send nothing more until told to quit (`stall`). */
+  breakAt?: { event: string; nth: number; by: "exit" | "stall" };
 }
 
 interface Reply {
@@ -69,6 +71,9 @@ export class FakeProbe implements PipedChild {
   private capIdx = 0;
   private calls = 0;
   private running = true;
+  /** Set once the probe has broken by stalling. */
+  stalled = false;
+  private seen = 0;
   private readonly abs = 1_000_000_000n;
 
   constructor(args: readonly string[], private readonly opts: FakeProbeOptions = {}) {
@@ -103,16 +108,22 @@ export class FakeProbe implements PipedChild {
   private finish(code: number | null): void {
     if (!this.running) return;
     this.running = false;
+    // As on a real pipe whose reader is gone, a later write fails with an 'error' event.
+    this.stdin._transform = (_chunk, _encoding, done) => done(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
     this.stdout.end();
     this.resolveDone(code);
   }
 
   private write(typeByte: string, header: object, pcm?: Float32Array): void {
-    if (this.running) this.stdout.write(encodeFrame(typeByte, header, pcm));
+    if (this.running && !this.stalled) this.stdout.write(encodeFrame(typeByte, header, pcm));
   }
 
   private event(body: Record<string, unknown>): void {
     this.write("e", body);
+    const { breakAt } = this.opts;
+    if (!breakAt || body.what !== breakAt.event || ++this.seen !== breakAt.nth) return;
+    if (breakAt.by === "exit") this.finish(1);
+    else this.stalled = true;
   }
 
   private clock(src: "timer" | "ping", t?: string): void {
@@ -121,7 +132,7 @@ export class FakeProbe implements PipedChild {
   }
 
   private tick(): void {
-    if (!this.running) return;
+    if (!this.running || this.stalled) return;
     const n = this.opts.buffer ?? 480;
     this.applyCommands();
     const rendered = new Float32Array(n);

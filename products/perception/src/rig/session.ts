@@ -55,10 +55,15 @@ export class ProbeSession {
   async pump(): Promise<void> {
     try {
       for await (const frame of this.client.frames) this.dispatch(frame);
-      this.ended = new Error(`probe exited mid-run: ${this.client.stderrTail().join(" | ") || "no stderr"}`);
+      this.fail(new Error(`probe exited mid-run: ${this.client.stderrTail().join(" | ") || "no stderr"}`));
     } catch (error) {
-      this.ended = error instanceof Error ? error : new Error(String(error));
+      this.fail(error instanceof Error ? error : new Error(String(error)));
     }
+  }
+
+  /** Rejects every pending and later wait with the first failure. */
+  fail(error: Error): void {
+    this.ended ??= error;
     for (const waiter of this.waiters.splice(0)) waiter.reject(this.ended);
   }
 
@@ -82,10 +87,19 @@ export class ProbeSession {
     return new Promise((resolve, reject) => this.waiters.push({ match, resolve, reject }));
   }
 
-  async waitForEvent(what: string, id?: string): Promise<ProbeEvent> {
-    const frame = await this.waitFor((f) => f.type === "evt" && f.header.what === what && (id === undefined || f.header.id === id));
-    if (frame.type !== "evt") throw new Error(`waited for event ${what} but matched a ${frame.type} frame`);
-    return frame.header;
+  waitForEvent(what: string, id?: string): Promise<ProbeEvent> {
+    const event = this.waitFor((f) => f.type === "evt" && f.header.what === what && (id === undefined || f.header.id === id)).then((frame) => {
+      if (frame.type !== "evt") throw new Error(`waited for event ${what} but matched a ${frame.type} frame`);
+      return frame.header;
+    });
+    // A take holds several event waits at once; one it never reaches must not crash the run before the volume is restored.
+    event.catch(() => undefined);
+    return event;
+  }
+
+  /** Settles once the active take's recorder holds the whole end chirp. */
+  async recorded(recorder: TakeRecorder): Promise<void> {
+    if (!recorder.done) await this.waitFor(() => recorder.done);
   }
 
   /** Settles once a render buffer reaching `idx` has been handed to the speaker. */

@@ -35,7 +35,8 @@ const spawnCapture = (command: string, args: readonly string[]): CaptureChild =>
   const child = spawn(command, [...args], { stdio: ["ignore", "pipe", "pipe"] });
   const done = new Promise<number | null>((resolve, reject) => {
     child.once("error", reject);
-    child.once("exit", (code) => resolve(code));
+    // 'exit' can fire with stderr still unread, and the error message quotes its tail.
+    child.once("close", (code) => resolve(code));
   });
   return { pid: child.pid, stdout: child.stdout, stderr: child.stderr, done, stop: () => child.kill("SIGTERM") };
 };

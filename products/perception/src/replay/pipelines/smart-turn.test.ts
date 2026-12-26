@@ -1,9 +1,10 @@
 import { audioFrames, classifierDecisions, type Emit, type ReplayEvent } from "@titan-design/media-replay";
 import type { TurnDetector, TurnPrediction } from "@titan-design/turn-detect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RATE, toneTurns } from "../fixtures.test-helpers.js";
 import { fakeVad, ofKind, replayTones } from "./fakes.test-helpers.js";
 import { parseSmartTurnParams, smartTurnPipeline, TurnAudio, type SmartTurnParams } from "./smart-turn.js";
+import { processDetector } from "./smart-turn-process.js";
 
 const PARAMS: SmartTurnParams = { enterThreshold: 0.5, exitThreshold: 0.35, stopMs: 200, fallbackMs: 3000, preRollMs: 500, threshold: 0.5 };
 
@@ -109,6 +110,20 @@ const arrival = () => new Promise((resolve) => setImmediate(resolve));
 const ASKED_AT_US = 1_440_000;
 
 describe("smart-turn in real time", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("fails the flush once a model process that never answers has had its time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const silent = { postMessage: () => undefined, onMessage: () => undefined, onError: () => undefined, onExit: () => undefined };
+    const run = realtimeDriver(processDetector(silent), [[0, 1_280_000]], 1_280_000, 300_000);
+    await run.pushUntil(1_580_000);
+
+    const flushed = expect(run.flush()).rejects.toThrow(/no answer within 30000 ms/);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await flushed;
+  });
+
   // Catches a push that awaits the prediction: it would never return while the answer is held.
   it("keeps scoring frames while a prediction is pending, then closes at the first frame after the answer", async () => {
     const detector = heldDetector();

@@ -66,7 +66,7 @@ afterEach(() => {
 function fakeWorker() {
   const handle = {
     terminated: 0,
-    port: { postMessage: () => undefined, onMessage: (_l: (m: FromWorker) => void) => undefined, onError: (_l: (e: Error) => void) => undefined },
+    port: { postMessage: () => undefined, onMessage: (_l: (m: FromWorker) => void) => undefined, onError: (_l: (e: Error) => void) => undefined, onExit: () => undefined },
     terminate: () => ((handle.terminated += 1), Promise.resolve()),
   };
   return handle;

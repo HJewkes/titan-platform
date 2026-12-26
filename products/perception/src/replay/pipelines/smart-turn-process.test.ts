@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { processDetector, startSmartTurnProcess, type DetectorPort, type DetectorStartDeps, type FromDetector, type ToDetector } from "./smart-turn-process.js";
 
 /** A model process with no process behind it: the test reads what was sent and plays the child's side. */
@@ -33,6 +33,19 @@ function started(loadTimeoutMs = 60_000) {
 }
 
 describe("processDetector", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("leaves no timer behind once a prediction is answered", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const child = fakeChild();
+    const answer = processDetector(child.port).predict(samples);
+
+    child.answer({ seq: child.posted[0]!.seq, probability: 0.7, complete: true, inferenceMs: 30 });
+
+    await expect(answer).resolves.toMatchObject({ probability: 0.7 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("matches each answer to its request by sequence number, whatever order they come back in", async () => {
     const child = fakeChild();
     const detector = processDetector(child.port);

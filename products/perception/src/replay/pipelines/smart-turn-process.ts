@@ -31,7 +31,20 @@ export interface DetectorPort {
 
 type Waiter = { resolve: (prediction: TimedPrediction) => void; reject: (error: Error) => void };
 
-/** The parent's side of the model process: answers matched by sequence number; a dead process fails every call. */
+/** Inference takes tens of ms, so only a wedged process is this late. */
+const PREDICT_TIMEOUT_MS = 30_000;
+
+/** Rejects `waiter` if it is not settled in time; settling it stops the clock. */
+function timed(waiter: Waiter, onTimeout: () => void): Waiter {
+  const timer = setTimeout(() => {
+    onTimeout();
+    waiter.reject(new Error(`smart-turn model process: no answer within ${PREDICT_TIMEOUT_MS} ms`));
+  }, PREDICT_TIMEOUT_MS);
+  const settle = <T>(finish: (value: T) => void) => (value: T) => (clearTimeout(timer), finish(value));
+  return { resolve: settle(waiter.resolve), reject: settle(waiter.reject) };
+}
+
+/** The parent's side of the model process: answers matched by sequence number; a dead process fails every call, a silent one times out. */
 export function processDetector(port: DetectorPort): TimedDetector {
   const waiting = new Map<number, Waiter>();
   let seq = 0;
@@ -56,7 +69,7 @@ export function processDetector(port: DetectorPort): TimedDetector {
       seq += 1;
       const id = seq;
       return new Promise((resolve, reject) => {
-        waiting.set(id, { resolve, reject });
+        waiting.set(id, timed({ resolve, reject }, () => waiting.delete(id)));
         port.postMessage({ seq: id, samples });
       });
     },
