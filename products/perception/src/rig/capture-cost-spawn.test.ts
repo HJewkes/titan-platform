@@ -1,11 +1,12 @@
+import type * as ChildProcessModule from "node:child_process";
 import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { Command } from "commander";
 import { expect, it, vi } from "vitest";
 import { addRigCommands } from "./cli.js";
 
-const spawned = vi.hoisted(() => ({ next: undefined as unknown }));
-vi.mock("node:child_process", async (original) => ({ ...(await original<typeof import("node:child_process")>()), spawn: () => spawned.next }));
+const spawned = vi.hoisted((): { next: unknown } => ({ next: undefined }));
+vi.mock("node:child_process", async (original) => ({ ...(await original<typeof ChildProcessModule>()), spawn: () => spawned.next }));
 
 it("quotes stderr that is read only after the capture child's exit event", async () => {
   const stderr = new PassThrough();
