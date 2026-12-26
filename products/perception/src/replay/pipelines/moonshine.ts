@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { Emit, ReplayPipeline } from "@titan-design/media-replay";
 import { z } from "zod";
-import { workerClient, type FromWorker, type ToWorker } from "./sherpa-stt.js";
+import { portOf, workerClient, type WorkerPort } from "./sherpa-stt.js";
 import { pinnedModelPath, type SttContext } from "./stt-common.js";
 
 /** moonshine-wasm's `ModelArch` values for the streaming English models. */
@@ -114,7 +114,7 @@ function waitLoaded(loaded: SharedArrayBuffer): void {
 }
 
 interface WorkerHandle {
-  port: { postMessage(message: ToWorker): void; onMessage(listener: (message: FromWorker) => void): void; onError(listener: (error: Error) => void): void };
+  port: WorkerPort;
   terminate: () => Promise<unknown>;
 }
 
@@ -130,10 +130,7 @@ const realStartDeps: MoonshineStartDeps = {
   spawn: (init) => {
     if (!existsSync(WORKER_FILE)) throw new Error(`moonshine: no worker entry at ${WORKER_FILE.pathname}; build the product first`);
     const worker = new Worker(WORKER_FILE, { workerData: init });
-    return {
-      port: { postMessage: (m) => worker.postMessage(m), onMessage: (l) => worker.on("message", l), onError: (l) => worker.on("error", l) },
-      terminate: () => worker.terminate(),
-    };
+    return { port: portOf(worker), terminate: () => worker.terminate() };
   },
   waitLoaded,
 };

@@ -10,7 +10,7 @@ import { readManifest } from "../corpus/manifest.js";
 import { corpusRoot, defaultManifestPath, PACKAGE_DIR, privateRoot } from "../paths.js";
 import { aec3, type Aec3Factory } from "./aec3.js";
 import { readBargeRule, vadRow } from "./barge.js";
-import { macDevices, spawnPiped, type Devices } from "./devices.js";
+import { macDevices, spawnPiped, type Devices, type Running } from "./devices.js";
 import { CHIRP_SAMPLES, PROBE_RATE, startProbe, type PipedSpawner } from "./probe.js";
 import { ProbeSession, type DetectorFactory } from "./session.js";
 import { checkDisk, checkPrivateRoot, readStorageRule } from "./storage.js";
@@ -63,6 +63,8 @@ const neverActs: DetectorFactory = () => ({ push: () => undefined });
 // Mic, reference, witness and AEC3 output, each 16-bit.
 const STORED_STREAMS = 4;
 const BYTES_PER_SAMPLE = 2;
+/** How far past its own length a take may run before the probe counts as stalled. */
+const TAKE_GRACE_MS = 30_000;
 
 function corpusClips(env: RunDeps["env"]): ClipSource {
   const manifest = readManifest(defaultManifestPath());
@@ -83,9 +85,10 @@ function corpusClips(env: RunDeps["env"]): ClipSource {
   };
 }
 
+const takeMs = (take: Take, rule: TakesRule): number => take.replyMs + 2 * rule.chirp.gapMs + (2 * CHIRP_SAMPLES * 1000) / PROBE_RATE;
+
 function estimateBytes(takes: readonly Take[], rule: TakesRule): number {
-  const perTakeMs = 2 * rule.chirp.gapMs + (2 * CHIRP_SAMPLES * 1000) / PROBE_RATE;
-  const ms = takes.reduce((sum, t) => sum + t.replyMs + perTakeMs, 0);
+  const ms = takes.reduce((sum, t) => sum + takeMs(t, rule), 0);
   return (ms / 1000) * PROBE_RATE * BYTES_PER_SAMPLE * STORED_STREAMS;
 }
 
@@ -125,39 +128,63 @@ interface TakeContext {
 
 const samplesOf = (ms: number): number => Math.round((ms * PROBE_RATE) / 1000);
 
-/** Chirp, reply (with the owner clip at its onset), chirp; the recorder keeps the span between the two chirps. */
+/** Records one take. A probe that exits or stalls fails it, and its sox processes are stopped however it ends. */
 async function runTake(take: Take, ctx: TakeContext): Promise<string[]> {
   const { session, rule } = ctx;
   const dir = join(ctx.runDir, take.id);
   await mkdir(dir, { recursive: true });
   const pcm = take.replyId === undefined ? new Float32Array(samplesOf(take.replyMs)) : await ctx.clips.pcm48k(take.replyId);
   const recorder = new TakeRecorder(take, dir, ctx.now);
+  const players: Running[] = [];
+  const deadlineMs = takeMs(take, rule) + TAKE_GRACE_MS;
+  const deadline = setTimeout(() => session.fail(new Error(`take ${take.id} did not finish within ${Math.round(deadlineMs)} ms`)), deadlineMs);
+  try {
+    await playTake(take, pcm, { ...ctx, recorder, players });
+  } finally {
+    clearTimeout(deadline);
+    session.finish();
+    for (const player of players) player.stop();
+  }
+  await Promise.all(players.map((player) => player.done.catch(() => null)));
+  return (await recorder.write()).void;
+}
+
+interface PlayContext extends TakeContext {
+  recorder: TakeRecorder;
+  /** The sox processes the take has started, for `runTake` to stop. */
+  players: Running[];
+}
+
+function track(player: Running, ctx: PlayContext): Running {
+  // A sox that cannot start rejects mid-take, before anything awaits it.
+  player.done.catch(() => undefined);
+  ctx.players.push(player);
+  return player;
+}
+
+/** Chirp, reply (with the owner clip at its onset), chirp; the recorder keeps the span between the two chirps. */
+async function playTake(take: Take, pcm: Float32Array, ctx: PlayContext): Promise<void> {
+  const { session, rule, recorder } = ctx;
   // An owner-only take is the near-end reference: a detector stop would cut it short of the clip's end.
   session.begin(recorder, take.type === "ownerOnly" ? neverActs(take) : ctx.detector(take));
-  const witness = ctx.devices.startWitness(join(dir, TAKE_WITNESS), ctx.mic);
+  track(ctx.devices.startWitness(join(recorder.dir, TAKE_WITNESS), ctx.mic), ctx);
   const startChirp = session.waitForEvent("chirp");
   session.send({ type: "chirp", amp: rule.chirp.amp }, "start chirp");
   await session.renderPast(Number((await startChirp).idx) + CHIRP_SAMPLES + samplesOf(rule.chirp.gapMs));
   const started = session.waitForEvent("replyStart", take.id);
   const ended = session.waitForEvent("replyEnd", take.id);
   session.send({ type: "play", id: take.id, pcm }, "reply");
-  const owner = take.ownerId === undefined ? undefined : await startOwner(take, Number((await started).idx), ctx, recorder);
+  if (take.ownerId !== undefined) await startOwner(take, take.ownerId, Number((await started).idx), ctx);
   await session.renderPast(Number((await ended).idx) + samplesOf(rule.chirp.gapMs));
   recorder.ending();
   session.send({ type: "chirp", amp: rule.chirp.amp }, "end chirp");
-  await recorder.complete;
-  session.finish();
-  witness.stop();
-  owner?.stop();
-  await Promise.all([witness.done.catch(() => null), owner?.done.catch(() => null)]);
-  return (await recorder.write()).void;
+  await session.recorded(recorder);
 }
 
-async function startOwner(take: Take, replyIdx: number, ctx: TakeContext, recorder: TakeRecorder): Promise<{ stop: () => void; done: Promise<number | null> }> {
+async function startOwner(take: Take, ownerId: string, replyIdx: number, ctx: PlayContext): Promise<void> {
   const renIdx = await ctx.session.renderPast(replyIdx + samplesOf(take.onsetMs!));
-  const player = ctx.devices.playOwner(ctx.clips.file(take.ownerId!), ctx.speakers);
-  recorder.note("owner", { clip: take.ownerId, renIdx, hrtimeNs: String(ctx.now()), pid: player.pid ?? null });
-  return player;
+  const player = track(ctx.devices.playOwner(ctx.clips.file(ownerId), ctx.speakers), ctx);
+  ctx.recorder.note("owner", { clip: ownerId, renIdx, hrtimeNs: String(ctx.now()), pid: player.pid ?? null });
 }
 
 const runId = (date: Date, opts: RunOptions): string => `${date.toISOString().replace(/[:.]/g, "-")}-${opts.condition}-${opts.volume}`;

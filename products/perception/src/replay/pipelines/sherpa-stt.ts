@@ -123,15 +123,21 @@ export function sherpaStt(client: SherpaClient, segments?: () => SileroSegments)
     const gate = segments?.();
     // A finish is not awaited on the push path: a worker decodes it while later frames keep pace.
     const finishing: Promise<void>[] = [];
+    const finish = () => {
+      const finished = client.finish();
+      // Flush reports a failure; until then a dead worker's rejection must not count as unhandled.
+      finished.catch(() => undefined);
+      finishing.push(finished);
+    };
     const push = async (frame: AudioFrame) => {
       client.audio(frame.samples, frame.sampleRate);
       if (!gate || (await gate.push(frame.samples)).length === 0) return;
       emit("endpoint");
-      finishing.push(client.finish());
+      finish();
     };
     const flush = async () => {
       if (gate && gate.flush().length > 0) emit("endpoint");
-      finishing.push(client.finish());
+      finish();
       await Promise.all(finishing);
     };
     return { push: (frame) => (frame.kind === "audio" ? push(frame) : undefined), flush };
@@ -208,24 +214,28 @@ export function waitLoaded(loaded: SharedArrayBuffer): void {
   throw new Error(`sherpa-stt: the recogniser did not load within ${LOAD_TIMEOUT_MS} ms`);
 }
 
-interface WorkerPort {
+export interface WorkerPort {
   postMessage(message: ToWorker): void;
   onMessage(listener: (message: FromWorker) => void): void;
   onError(listener: (error: Error) => void): void;
+  onExit(listener: (code: number) => void): void;
 }
 
-const portOf = (worker: Worker): WorkerPort => ({
+export const portOf = (worker: Worker): WorkerPort => ({
   postMessage: (message) => worker.postMessage(message),
   onMessage: (listener) => worker.on("message", listener),
   onError: (listener) => worker.on("error", listener),
+  onExit: (listener) => worker.on("exit", listener),
 });
 
-/** Finish requests awaiting the worker's ack, by sequence number. */
+/** Finish requests awaiting the worker's ack, by sequence number; once the worker is dead every request fails. */
 function finishAcks() {
   let seq = 0;
+  let dead: Error | undefined;
   const waiting = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
   return {
     request(post: (seq: number) => void): Promise<void> {
+      if (dead) return Promise.reject(dead);
       seq += 1;
       const id = seq;
       return new Promise((resolve, reject) => {
@@ -238,7 +248,8 @@ function finishAcks() {
       waiting.delete(id);
     },
     failAll(error: Error): void {
-      for (const pending of waiting.values()) pending.reject(error);
+      dead ??= error;
+      for (const pending of waiting.values()) pending.reject(dead);
       waiting.clear();
     },
   };
@@ -253,6 +264,7 @@ export function workerClient(worker: WorkerPort): SherpaClient {
     else acks.settle(message.seq);
   });
   worker.onError((error) => acks.failAll(error));
+  worker.onExit((code) => acks.failAll(new Error(`decoder worker exited with code ${code}`)));
   return {
     open: (next) => {
       emit = next;

@@ -62,11 +62,13 @@ export class TakeRecorder {
   private readonly offsets: bigint[] = [];
   private captureRate = PROBE_RATE;
   private readonly notes: Record<string, unknown> = {};
-  private finished!: () => void;
-  /** Settles once the buffer holding the end chirp's last sample is recorded. */
-  readonly complete = new Promise<void>((resolve) => (this.finished = resolve));
 
   constructor(readonly take: Take, readonly dir: string, private readonly now: () => bigint) {}
+
+  /** True once the buffer holding the end chirp's last sample is recorded. */
+  get done(): boolean {
+    return this.phase === "done";
+  }
 
   /** Takes every up frame while the take is open; the chirp events open and close its window. */
   frame(frame: UpFrame): void {
@@ -114,10 +116,7 @@ export class TakeRecorder {
   private render(idx: number, pcm: Float32Array): void {
     if (this.phase === "armed" || idx + pcm.length <= this.startIdx) return;
     this.ren.put(idx, pcm);
-    if (idx + pcm.length >= this.endIdx) {
-      this.phase = "done";
-      this.finished();
-    }
+    if (idx + pcm.length >= this.endIdx) this.phase = "done";
   }
 
   private voidReasons(): string[] {
