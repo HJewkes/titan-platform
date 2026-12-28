@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the async allow claims the baseline check passed",
+      "file": "products/factory/src/shepherd/merge-facts.ts",
+      "find": "const baselineNote = evidence.visualGate === \"async\" ? \"\" : visualClearance(",
+      "replace": "const baselineNote = visualClearance(",
+      "kills": [
+        "shepherd.visualGate on the merge guard's visual-path row under async the allow never writes a baseline pass into the merge evidence (visual check undefined)",
+        "shepherd.visualGate on the merge guard's visual-path row under async the allow never writes a baseline pass into the merge evidence (visual check skipped)",
+        "shepherd.visualGate on the merge guard's visual-path row under async the allow never writes a baseline pass into the merge evidence (visual check success)"
+      ]
+    }
+  ]
+}
