@@ -97,6 +97,18 @@ function anchoredPaths(item: OwnerItem): string[] {
   return anchors.map((anchor) => anchor.replace(ANCHOR_SIDE, "").replace(ANCHOR_LINES, ""));
 }
 
+/** Identity, routing and clock fields. Every other field is text the owner is shown, so a field added later is scanned. */
+const NOT_SHOWN = new Set<string>(["id", "sources", "keys", "asker", "seat", "initiative", "lens", "status", "route", "authority", "anchors", "pins", "openedAt", "expiresAt", "answer"] satisfies (keyof OwnerItem)[]);
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
+}
+
+function shownText(item: OwnerItem): string[] {
+  return Object.entries(item).flatMap(([field, value]) => (NOT_SHOWN.has(field) ? [] : stringsIn(value)));
+}
+
 /**
  * An owner-queue item (a deposit, or a round question read back) as a by-rec subject. The floor refuses only on facts
  * that are present, so every item field a floor rule keys on is mapped here. Hold classes, owner-at-head rows, the head
@@ -128,6 +140,6 @@ export function byRecSubjectOfItem(item: OwnerItem): ByRecSubject {
     blind: recommended?.hidden === true,
     closed: item.status !== "open",
     ship: system === "round" && item.kind === "approve",
-    text: [item.summary, item.context, ...(item.options ?? []).flatMap((option) => [option.label, option.description ?? "", option.consequence ?? ""])],
+    text: shownText(item),
   };
 }

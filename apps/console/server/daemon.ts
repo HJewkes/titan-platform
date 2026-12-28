@@ -84,7 +84,7 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
 /** The events relay and the hourly deposit by-rec sweep (TP-6774); closing stops the sweep and ends the relay. */
 function startBackground(hub: DaemonHandle["hub"], sources: KeptSources, config: ConsoleConfig, logger: Logger): EventsRelay {
   const relay = relayEvents(hub, sources, config, logger);
-  const byRec = startDepositByRecSweep({ stateDir: config.stateDir, inboxDir: config.inboxDir, humanOnly: humanOnlyFrom(sources.activeWork), ...(sources.decisionLog && { decisionLog: sources.decisionLog }), logger });
+  const byRec = startDepositByRecSweep({ stateDir: config.stateDir, sources, humanOnly: humanOnlyFrom(sources.activeWork), ...(sources.decisionLog && { decisionLog: sources.decisionLog }), logger });
   return {
     close: () => {
       byRec.stop();

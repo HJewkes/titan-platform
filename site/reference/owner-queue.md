@@ -548,7 +548,7 @@ const decision = byRecDecision(byRecSubjectOfItem(item), new Date(), policy);
 
 - **Subject.** `ByRecSubject` normalizes a gate, a round question or a deposit: open time,
   recommendation, kind, door, hold classes, D-row, authority rows, owner-at-head rows, changed
-  paths, category, op, audience and the text to scan. `byRecSubjectOfItem(item)` builds one
+  paths, category, op, audience and the text to scan (every field the owner is shown). `byRecSubjectOfItem(item)` builds one
   from an `OwnerItem`, taking the changed paths from its code anchors and its options'; a gate
   sweep builds its own from facts it re-reads.
 - **Policy file** (`titan/auto-by-rec-policy@1`, strict): `mode` (`off`, `shadow` by
@@ -558,10 +558,11 @@ const decision = byRecDecision(byRecSubjectOfItem(item), new Date(), policy);
 - **Floor** (`BY_REC_FLOOR`, in code, checked before the file): closed items, no
   recommendation, any `g10*` hold, D1, D21, owner-at-head rows, guard paths (`isGuardPath`:
   the authority package, CI workflows, `merge-lint.json`, `CODEOWNERS`, `.claude/settings*`,
-  `g10-*`, hold, policy and `by-rec*` files), release (the version-packages branch, bare or
+  `g10-*`, hold, policy, authority and `by-rec*` files, plurals included, whether changed or
+  named in the text), release (the version-packages branch, bare or
   under `refs/heads/`, a release or publish category, `REL-*`), `PUB-*` and `EXT-*`,
   `SEC-*`, `HW-*` and `HWS-*`, money (a spend, money or account category, `SPD-*`, or a
-  dollar amount in the text), any authority row whose family is not `SPN`, `RET`, `UNT` or
+  dollar, euro or pound amount in the text), any authority row whose family is not `SPN`, `RET`, `UNT` or
   `ANS` (so a new family, or a row from another table, refuses), one-way doors, `irreversible`, `onSilence` wait or expire, blind picks, change
   requests, personal items, `do` and sitting items, the operator audience, any `op`, Ship and
   plan-approval questions, and a recommendation with no options to check it against, that is

@@ -202,6 +202,12 @@ describe("isGuardPath", () => {
     ["packages/authority/src/table.json", true],
     ["products/factory/src/shepherd/g10-class-rules.ts", true],
     ["products/factory/src/shepherd/registration-hold.ts", true],
+    ["products/factory/src/shepherd/owed-holds.ts", true],
+    ["products/factory/src/serve-holds.ts", true],
+    ["packages/dispatch-ledger/src/fixtures/owed-holds.json", true],
+    ["config/merge-policies.json", true],
+    ["config/authorities.json", true],
+    ["packages/session-analytics/src/handoff-threshold.ts", false],
     ["products/factory/src/shepherd/hold-reason.ts", true],
     ["packages/owner-queue/src/by-rec-floor.ts", true],
     [".codewatch/merge-policy.json", true],
@@ -249,6 +255,13 @@ describe("byRecSubjectOfItem", () => {
     ["secret", owner("SEC-AU")],
     ["hardware", owner("HW-AU")],
     ["money", { context: "This costs $120 a year" }],
+    ["money", { recommended: { optionId: "a", by: "example-seat", rationale: "It costs only $40 a month" } }],
+    ["money", { command: "buy --cap '$40'" }],
+    ["money", { unblocksNow: "A 40 USD plan" }],
+    ["money", { shown: ["$ quote --max €40"] }],
+    ["guard-path", { context: "Raises the cap in packages/authority/src/table.json." }],
+    ["guard-path", { evidenceRef: "/work/sample/.github/workflows/release.yml" }],
+    ["guard-path", { command: "edit CODEOWNERS" }],
     ["authority-row", owner("MRG-AU")],
     ["authority-row", owner("SPN-AU", "other-table")],
     ["one-way", { door: "one-way" }],
@@ -278,6 +291,12 @@ describe("byRecSubjectOfItem", () => {
     const covered = new Set([...ITEM_FLOOR_CASES.map(([reason]) => reason), ...NOT_ITEM_FACTS]);
 
     expect(covered).toEqual(new Set(BY_REC_FLOOR.map(([reason]) => reason)));
+  });
+
+  it("keeps an item eligible when prose only uses the words hold and policy", () => {
+    const prose = { ...deposit, context: "Keep the policy on hold? See apps/console/README.md." };
+
+    expect(byRecDecision(byRecSubjectOfItem(prose), after(48 * HOUR), policy())).toMatchObject({ eligible: true });
   });
 
   it("keeps an item eligible when its anchors touch no guard path", () => {

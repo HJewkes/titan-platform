@@ -278,8 +278,12 @@ Three rules hold for every later slice.
 
 ### The deposit by-rec sweep
 
-Every hour the daemon looks for open deposits that carry a recommended option and that the owner has
-left silent for 24 h, or for the deposit's own `onSilence apply-default afterHours`. The owner's
+Every hour the daemon looks for deposits in the owner's queue that carry a recommended option and that
+the owner has left silent for 24 h, or for the deposit's own `onSilence apply-default afterHours`. It
+reads the same consolidated queue the inbox shows, at the live PR heads, so a deposit settled by another
+answer, superseded by a new head or merged into another row is not answered. The wait runs from the first
+pass that sees the deposit in the queue (`$TITAN_CONSOLE_STATE/auto-by-rec/visible.json`), and starts again
+after a restore. If any source of that queue has a gap, the pass does nothing. The owner's
 policy file, `$TITAN_CONSOLE_STATE/auto-by-rec-policy.json` (`titan/auto-by-rec-policy@1`), sets
 the mode:
 

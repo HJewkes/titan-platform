@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { askKey, consolidate, depositItemId, type OwnerItemDeposit } from "@titan-design/owner-queue";
+import { partialFake } from "@titan-design/test-kit";
+import { askKey, consolidate, depositItemId, prKey, type OwnerItem, type OwnerItemDeposit } from "@titan-design/owner-queue";
 import { readAnswer, withdrawnFileName, writeAnswer, writeDeposit } from "@titan-design/owner-queue/spool";
+import { restoreDeposit, withdrawDeposit } from "@titan-design/owner-queue/withdraw";
 import { spoolQueueItems } from "./approval-items.js";
 import { createDecisionLog, type DecisionLog, type HumanOnly } from "./decision-log.js";
 import { sweepDeposits as sweepWith } from "./deposit-by-rec.js";
+import type { WatchRow } from "./inbox-view.js";
 
 const ASKER = "seat-alpha";
 const HOUR = 3_600_000;
@@ -21,7 +24,18 @@ const idOf = (depositId = "pick-colour") => depositItemId(ASKER, depositId);
 
 const known = (...initiatives: string[]) => async (): Promise<HumanOnly> => ({ known: true, initiatives: new Set(initiatives), shown: new Set(["sample-site"]) });
 type SweepOptions = Parameters<typeof sweepWith>[0];
-const sweepDeposits = (options: Omit<SweepOptions, "humanOnly"> & Partial<SweepOptions>) => sweepWith({ humanOnly: known(), ...options });
+type Sources = SweepOptions["sources"];
+
+/** An owner queue with an empty factory and rounds dir, no live heads, and this test's spool. */
+const sourcesWith = (overrides: Partial<Sources> = {}): Sources => ({
+  factory: { list: async () => ({ items: [], gaps: [] }) },
+  rounds: { dir: path.join(dir, "rounds") },
+  inbox: { dir: inboxDir() },
+  shepherd: { list: async () => [] },
+  ...overrides,
+});
+const sweepDeposits = (options: Partial<SweepOptions>) => sweepWith({ stateDir: stateDir(), sources: sourcesWith(), humanOnly: known(), ...options });
+const OWNER = { class: "owner-remote", id: "titan-console", channel: "console:inbox" };
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "deposit-by-rec-"));
@@ -48,11 +62,13 @@ function deposit(overrides: Partial<OwnerItemDeposit> = {}): OwnerItemDeposit {
   };
 }
 
-/** Deposits stamp `openedAt` with the wall clock, so each sweep runs at a time measured from the filed item. */
+/** Files a deposit and runs the pass that first sees it, so its wait starts at the returned time. */
 async function file(overrides: Partial<OwnerItemDeposit> = {}): Promise<number> {
   await writeDeposit(inboxDir(), deposit(overrides));
   const [item] = (await spoolQueueItems(inboxDir())).open.filter((each) => each.id === idOf(overrides.depositId));
-  return Date.parse(item?.openedAt ?? "");
+  const opened = Date.parse(item?.openedAt ?? "");
+  await sweepDeposits({ now: () => opened });
+  return opened;
 }
 
 async function setPolicy(policy: Record<string, unknown>): Promise<void> {
@@ -83,7 +99,7 @@ describe("deposit by-rec sweep, live", () => {
   it("decides a deposit silent 24 h once, as the automation, and the asker reads the answer", async () => {
     const opened = await file();
     const decisionLog = recordingLog();
-    const sweep = () => sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), decisionLog, now: () => opened + 24 * HOUR });
+    const sweep = () => sweepDeposits({ decisionLog, now: () => opened + 24 * HOUR });
 
     const first = await sweep();
     const second = await sweep();
@@ -101,7 +117,7 @@ describe("deposit by-rec sweep, live", () => {
   it("leaves a deposit at 23 h 59 m open", async () => {
     const opened = await file();
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 24 * HOUR - 60_000 });
+    const report = await sweepDeposits({ now: () => opened + 24 * HOUR - 60_000 });
 
     expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason: "too-early" }]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
@@ -110,8 +126,8 @@ describe("deposit by-rec sweep, live", () => {
   it("takes the default at the asker's own apply-default 6 h", async () => {
     const opened = await file({ default: "amber", onSilence: { action: "apply-default", afterHours: 6 } });
 
-    const early = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 6 * HOUR - 1 });
-    const due = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 6 * HOUR });
+    const early = await sweepDeposits({ now: () => opened + 6 * HOUR - 1 });
+    const due = await sweepDeposits({ now: () => opened + 6 * HOUR });
 
     expect(early.outcomes.map(({ result }) => result)).toEqual(["skipped"]);
     expect(due.outcomes).toEqual([{ id: idOf(), result: "resolved" }]);
@@ -121,7 +137,7 @@ describe("deposit by-rec sweep, live", () => {
     const opened = await file();
     await writeAnswer(inboxDir(), idOf(), { optionId: "teal", by: { class: "owner-remote", id: "titan-console", channel: "console:inbox" }, at: new Date(opened).toISOString() });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
 
     expect(report.outcomes).toEqual([]);
     expect(await readAnswer(inboxDir(), idOf())).toMatchObject({ optionId: "teal" });
@@ -130,20 +146,20 @@ describe("deposit by-rec sweep, live", () => {
   it("leaves a deposit that lapsed before its wait unanswered", async () => {
     const opened = await file({ expiresAt: new Date(Date.now() + HOUR).toISOString() });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 24 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 24 * HOUR });
 
     expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason: "expired" }]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
     expect(await rows()).toEqual([]);
   });
 
-  it("treats a deposit whose withdrawal marker is malformed as closed", async () => {
+  it("answers nothing while a withdrawal marker is malformed", async () => {
     const opened = await file();
     await writeFile(path.join(inboxDir(), withdrawnFileName(idOf())), "{not json");
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
 
-    expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason: "unreadable" }]);
+    expect(report).toMatchObject({ outcomes: [], gaps: [`spool: ${idOf()}: its withdrawal file is malformed`] });
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
     expect(await rows()).toEqual([]);
   });
@@ -157,15 +173,19 @@ describe("deposit by-rec sweep, live", () => {
     ["a personal item", { personal: true }, "floor:personal"],
     ["an operator-audience item", { audience: "operator" }, "floor:operator-audience"],
     ["no recommendation", { recommended: undefined }, "floor:no-recommendation"],
-    ["no options", { options: undefined }, "no-options"],
+    ["no options", { options: undefined }, "floor:answer-unsound"],
     ["an anchor on a guard file", { anchors: ["head/packages/authority/src/table.json#L1"], pins: { repo: "example/sample", head: SHA } }, "floor:guard-path"],
+    ["a guard file named in the text", { context: "Raises the cap in packages/authority/src/table.json from 3 to 5." }, "floor:guard-path"],
+    ["a guard file as evidence", { evidenceRef: "https://github.com/example/sample/blob/main/.github/workflows/release.yml" }, "floor:guard-path"],
+    ["an amount in the rationale", { recommended: { optionId: "amber", by: ASKER, rationale: "It costs only $40 a month" } }, "floor:money"],
+    ["an amount in the command", { command: "buy-plan --cap '$40'" }, "floor:money"],
     ["a dollar amount", { context: "The sample plan costs $40 a month." }, "floor:money"],
   ];
 
   it.each(exclusions)("skips %s with a reason and files no answer", async (_name, overrides, reason) => {
     const opened = await file(overrides);
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
 
     expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason }]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
@@ -177,7 +197,7 @@ describe("deposit by-rec sweep, live", () => {
     await file({ depositId: "delete-archive", summary: "Delete the sample archive?", door: "one-way", irreversible: "Deletes the sample archive", onSilence: { action: "wait" }, keys });
     const opened = await file({ keys });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 24 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 24 * HOUR });
     const { open, answered } = await spoolQueueItems(inboxDir());
     const flow = consolidate(open, { answered });
 
@@ -190,7 +210,7 @@ describe("deposit by-rec sweep, live", () => {
     const opened = await file();
     const decisionLog = createDecisionLog({ stateDir: stateDir(), decisionsFile: null, humanOnly: async () => ({ known: true, initiatives: new Set() }) });
 
-    await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), decisionLog, now: () => opened + 24 * HOUR });
+    await sweepDeposits({ decisionLog, now: () => opened + 24 * HOUR });
 
     const [ledger] = (await readFile(path.join(stateDir(), "answers.jsonl"), "utf8")).split("\n").map((line) => (line ? ROW.parse(JSON.parse(line)) : null));
     expect(ledger).toMatchObject({ answered_by: "decider", answer: "Amber", by: { class: "automation", id: "auto-by-rec" } });
@@ -200,7 +220,7 @@ describe("deposit by-rec sweep, live", () => {
 describe("deposit by-rec sweep, shadow and off", () => {
   it("writes one would-resolve row and no answer when no policy file exists", async () => {
     const opened = await file();
-    const sweep = () => sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 24 * HOUR });
+    const sweep = () => sweepDeposits({ now: () => opened + 24 * HOUR });
 
     const first = await sweep();
     const second = await sweep();
@@ -216,7 +236,7 @@ describe("deposit by-rec sweep, shadow and off", () => {
     await mkdir(stateDir(), { recursive: true });
     await setPolicy({ mode: "off" });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
 
     expect(report).toEqual({ mode: "off", outcomes: [], gaps: [] });
     expect(await rows()).toEqual([]);
@@ -227,7 +247,7 @@ describe("deposit by-rec sweep, shadow and off", () => {
     await mkdir(stateDir(), { recursive: true });
     await setPolicy({ mode: "live", allow: ["g10-hold"] });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
 
     expect(report.mode).toBe("off");
     expect(report.gaps).toEqual(["auto-by-rec-policy.json could not be read; the deposit sweep is off"]);
@@ -248,7 +268,7 @@ describe("deposit by-rec sweep, human-only initiatives", () => {
     await mkdir(stateDir(), { recursive: true });
     await setPolicy({ mode });
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), humanOnly, now: () => opened + 48 * HOUR });
+    const report = await sweepDeposits({ humanOnly, now: () => opened + 48 * HOUR });
 
     expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason }]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
@@ -259,8 +279,95 @@ describe("deposit by-rec sweep, human-only initiatives", () => {
     const opened = await file({ initiative: "sample-site" });
     await live();
 
-    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), humanOnly: known("garden-plan"), now: () => opened + 24 * HOUR });
+    const report = await sweepDeposits({ humanOnly: known("garden-plan"), now: () => opened + 24 * HOUR });
 
     expect(report.outcomes).toEqual([{ id: idOf(), result: "resolved" }]);
+  });
+});
+
+describe("deposit by-rec sweep, the owner's own queue", () => {
+  beforeEach(live);
+
+  const untouched = async (depositId?: string) => {
+    expect(await readAnswer(inboxDir(), idOf(depositId))).toBeUndefined();
+    expect(await rows()).toEqual([]);
+  };
+
+  it("never answers a deposit whose ask key the owner answered on another", async () => {
+    const keys = [askKey("shared/colour")];
+    await file({ depositId: "first-ask", keys });
+    const opened = await file({ keys });
+    await writeAnswer(inboxDir(), idOf("first-ask"), { optionId: "teal", by: OWNER, at: new Date(opened + HOUR).toISOString() });
+
+    const report = await sweepDeposits({ now: () => opened + 25 * HOUR });
+
+    expect(report).toMatchObject({ outcomes: [], gaps: [] });
+    await untouched();
+  });
+
+  it("never answers a deposit pinned to a superseded head", async () => {
+    const list = async () => [partialFake<WatchRow>({ repo: "example/sample", pr: 7, headSha: "b".repeat(40) })];
+    const opened = await file({ kind: "approve", keys: [prKey("example/sample", 7, SHA)] });
+
+    const report = await sweepDeposits({ sources: sourcesWith({ shepherd: { list } }), now: () => opened + 48 * HOUR });
+
+    expect(report).toMatchObject({ outcomes: [], gaps: [] });
+    await untouched();
+  });
+
+  it("starts the wait again when a withdrawn deposit is restored, even between two passes", async () => {
+    const opened = await file();
+    const as = { as: ASKER, actor: ASKER };
+    await withdrawDeposit(inboxDir(), idOf(), { ...as, reason: "obsolete", now: new Date(opened + 1) });
+    await restoreDeposit(inboxDir(), idOf(), { ...as, now: new Date(opened + 25 * HOUR) });
+
+    const early = await sweepDeposits({ now: () => opened + 25 * HOUR });
+    const due = await sweepDeposits({ now: () => opened + 49 * HOUR });
+
+    expect(early.outcomes).toEqual([{ id: idOf(), result: "skipped", reason: "too-early" }]);
+    expect(due.outcomes).toEqual([{ id: idOf(), result: "resolved" }]);
+  });
+
+  it("starts the wait of a repeated alarm when it comes out from behind the newer one", async () => {
+    const keys = ["alarm:sample-check"];
+    await file({ keys });
+    const opened = await file({ depositId: "newer-alarm", keys });
+    await sweepDeposits({ now: () => opened + HOUR });
+    await writeAnswer(inboxDir(), idOf("newer-alarm"), { optionId: "teal", by: OWNER, at: new Date(opened + 25 * HOUR).toISOString() });
+
+    const report = await sweepDeposits({ now: () => opened + 25 * HOUR });
+
+    expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason: "too-early" }]);
+  });
+
+  it("leaves a row that merged two deposits to the owner", async () => {
+    const keys = ["task:sample/S-1"];
+    await file({ depositId: "delete-archive", summary: "Delete the sample archive?", door: "one-way", irreversible: "Deletes the sample archive", keys });
+    const opened = await file({ keys });
+
+    const report = await sweepDeposits({ now: () => opened + 48 * HOUR });
+
+    expect(report).toMatchObject({ outcomes: [], gaps: [] });
+    await untouched();
+  });
+
+  const down = async (): Promise<never> => Promise.reject(new Error("down"));
+  const unread: Array<[string, () => Partial<Sources> | Promise<Partial<Sources>>, string]> = [
+    ["the live heads", () => ({ shepherd: { list: down } }), "the owner's queue could not be read: down"],
+    ["the factory", () => ({ factory: { list: down } }), "factory: down"],
+    ["a factory source", () => ({ factory: { list: async () => ({ items: new Array<OwnerItem>(), gaps: ["hitl: down"] }) } }), "factory: hitl: down"],
+    ["the rounds dir", async () => (await writeFile(path.join(dir, "rounds"), ""), {}), "rounds: the rounds dir could not be read"],
+    ["the withdrawal log", async () => (await writeFile(path.join(inboxDir(), "withdrawals.jsonl"), "{}\n"), {}), "the owner's queue could not be read: "],
+  ];
+
+  it.each(unread)("answers nothing, with a gap, when %s cannot be read", async (_name, broken, gap) => {
+    const opened = await file();
+    const sources = sourcesWith(await broken());
+
+    const report = await sweepDeposits({ sources, now: () => opened + 48 * HOUR });
+
+    expect(report.outcomes).toEqual([]);
+    expect(report.gaps).toEqual([expect.stringContaining(gap)]);
+    await untouched();
   });
 });

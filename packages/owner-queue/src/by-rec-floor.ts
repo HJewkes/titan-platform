@@ -47,7 +47,7 @@ export interface ByRecSubject {
   planApproval?: boolean;
   /** Already answered, decided, expired, withdrawn or gone elsewhere. */
   closed?: boolean;
-  /** Prompt, context and option text, scanned for a dollar amount. */
+  /** Every text the owner is shown, scanned for a money amount and for a named guard file. */
   text?: readonly string[];
 }
 
@@ -61,7 +61,8 @@ const REF_PREFIX = /^refs\/heads\//;
 const RELEASE_CATEGORIES = new Set(["release", "publish"]);
 const MONEY_CATEGORIES = new Set(["spend", "money", "account"]);
 const NOT_DECISIONS = new Set(["do", "sitting"]);
-const DOLLAR_AMOUNT = /\$\s?\d/;
+const MONEY_AMOUNT = /[$€£¥]\s?\d|\b(usd|eur|gbp)\s?\d|\d\s?[km]?\s?(usd|eur|gbp|dollars?|euros?)\b/i;
+const GUARD_WORD = /(^|[-_.])(holds?|polic(y|ies)|authorit(y|ies))([-_.]|$)/;
 const AUTHORITY_PACKAGE = "packages/authority/";
 const CI_AND_SETTINGS = /(^|\/)(\.github\/workflows\/|\.github\/merge-lint\.json$|codeowners$|\.claude\/settings[^/]*\.json$)/;
 /**
@@ -100,16 +101,31 @@ export function isGuardPath(rawPath: string): boolean {
   const base = lower(path.split("/").pop());
   if (lower(path).startsWith(AUTHORITY_PACKAGE) || CI_AND_SETTINGS.test(lower(path))) return true;
   if (base.startsWith("g10-") || base.startsWith("by-rec")) return true;
-  return /(^|[-_.])(hold|policy|authority)([-_.]|$)/.test(base);
+  return GUARD_WORD.test(base);
+}
+
+const PATH_LIKE = /[\w.@~+-]+(?:\/+[\w.@~+-]+)*/g;
+
+/**
+ * True when free text or a reference names a guard file. Each word with a slash or a file extension is read from every
+ * segment on, so an absolute path or a URL to a repo file counts; a plain word such as "policy" does not.
+ */
+export function namesGuardPath(text: string): boolean {
+  const words = (text.match(PATH_LIKE) ?? []).map((word) => word.replace(/\.+$/, ""));
+  return words.some((word) => {
+    if (!/[/.]/.test(word)) return lower(word) === "codeowners";
+    const segments = word.split("/").filter((segment) => !["", ".", ".."].includes(segment));
+    return segments.some((_, index) => isGuardPath(segments.slice(index).join("/")));
+  });
 }
 
 function guardTouched(subject: ByRecSubject): boolean {
-  return subject.guardPath === true || (subject.paths ?? []).some(isGuardPath);
+  return subject.guardPath === true || (subject.paths ?? []).some(isGuardPath) || (subject.text ?? []).some(namesGuardPath);
 }
 
 function namesMoney(subject: ByRecSubject): boolean {
   if (MONEY_CATEGORIES.has(lower(subject.category)) || hasFamily(subject.authorityRows, ["SPD"])) return true;
-  return (subject.text ?? []).some((line) => DOLLAR_AMOUNT.test(line));
+  return (subject.text ?? []).some((line) => MONEY_AMOUNT.test(line));
 }
 
 function authorityRowRefuses(subject: ByRecSubject): boolean {

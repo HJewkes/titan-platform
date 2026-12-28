@@ -8,6 +8,11 @@
  * `writeAnswer`, the same once-only file an owner's console answer writes and the asker reads, then recorded in the
  * decision log and given one `resolved` row. A policy file that cannot be read turns the sweep off for that pass.
  *
+ * A deposit is swept only while it is in the owner's own queue (`readFlow` at the live heads), so one settled elsewhere,
+ * superseded by a new head or merged into another row is never answered, and its wait runs from when it last became
+ * visible there (`visibleSince`). A pass that cannot read the whole queue does nothing: an unread source may hold the
+ * owner's answer.
+ *
  * In both modes a deposit of a human-only initiative, or any deposit while active-work cannot say which initiatives are
  * human-only, is skipped before anything is written: the verdict the decision log takes.
  */
@@ -17,14 +22,18 @@ import path from "node:path";
 import { z } from "zod";
 import { BY_REC_POLICY_SCHEMA, BY_REC_RESOLVER, BY_REC_ROW_SCHEMA, byRecDecision, byRecPolicySchema, byRecRowSchema, byRecSubjectOfItem, type ByRecPolicy, type ByRecRow, type OwnerAnswer, type OwnerItem } from "@titan-design/owner-queue";
 import { writeAnswer } from "@titan-design/owner-queue/spool";
-import { readWithdrawal } from "@titan-design/owner-queue/withdraw";
-import { spoolQueueItems } from "./approval-items.js";
+import { readRestores, readWithdrawal } from "@titan-design/owner-queue/withdraw";
+import { liveHeads, readFlow, type ApprovalsSources } from "./approvals.js";
 import { exclusionReason, readOnce, type DecisionLog, type HumanOnly } from "./decision-log.js";
+import { visibleSince } from "./deposit-visibility.js";
+import type { ShepherdSource } from "./shepherd.js";
 
 const POLICY_FILE = "auto-by-rec-policy.json";
 const LOG_FILE = "auto-by-rec.jsonl";
 const MARKERS_DIR = "auto-by-rec";
 const HOUR_MS = 3_600_000;
+/** Upstreams often restart with the console, and an unread one costs the whole pass. */
+const FIRST_PASS_MS = 60_000;
 const JSON_FACTS = z.record(z.string(), z.json());
 const BY_REC_ANSWERER = Object.freeze({ ...BY_REC_RESOLVER, channel: "console-sweep" } as const);
 
@@ -32,7 +41,8 @@ type SweepLogger = { warn(fields: Record<string, unknown>, message: string): voi
 
 interface DepositSweepOptions {
   stateDir: string;
-  inboxDir: string;
+  /** Uncached reads: a kept one could miss an answer the owner just gave. */
+  sources: ApprovalsSources & { shepherd: Pick<ShepherdSource, "list"> };
   humanOnly: () => Promise<HumanOnly>;
   decisionLog?: DecisionLog;
   now?: () => number;
@@ -118,7 +128,7 @@ const answerOf = (ctx: SweepContext, decision: Eligible): OwnerAnswer => ({ opti
 /** The answer file is the once-guard: an owner answer filed first, or an earlier sweep's, leaves this one unwritten. */
 async function resolve(ctx: SweepContext, item: OwnerItem, decision: Eligible): Promise<DepositOutcome> {
   const answer = answerOf(ctx, decision);
-  const { created } = await writeAnswer(ctx.inboxDir, item.id, answer);
+  const { created } = await writeAnswer(ctx.sources.inbox.dir, item.id, answer);
   if (!created) return { id: item.id, result: "already" };
   await ctx.decisionLog?.record(item, answer);
   await appendRow(ctx.stateDir, rowOf(ctx, item, decision, "resolved"));
@@ -126,25 +136,23 @@ async function resolve(ctx: SweepContext, item: OwnerItem, decision: Eligible): 
 }
 
 /**
- * Why a deposit the display reader lists as open must still not be answered. That reader leans toward showing an item,
- * so the sweep re-checks: a lapsed deposit is closed, and so is one whose withdrawal marker cannot be read, as the
- * factory's `isOpen` and `withdrawMatching` treat it.
+ * Why a deposit in the owner's queue must still not be answered. The queue shows a lapsed deposit, and a withdrawal may
+ * land after the queue was read, so both are checked here; a marker that cannot be read counts as withdrawn.
  */
 async function closedReason(ctx: SweepContext, item: OwnerItem): Promise<string | undefined> {
   if (item.expiresAt !== undefined && Date.parse(item.expiresAt) <= ctx.at.getTime()) return "expired";
   try {
-    return (await readWithdrawal(ctx.inboxDir, item.id)) === undefined ? undefined : "withdrawn";
+    return (await readWithdrawal(ctx.sources.inbox.dir, item.id)) === undefined ? undefined : "withdrawn";
   } catch {
     return "unreadable";
   }
 }
 
-/** `byRecDecision` checks an answer against the options only when there are options, so a deposit without them is skipped here. */
-async function sweepItem(ctx: SweepContext, item: OwnerItem): Promise<DepositOutcome> {
+/** `since` replaces the filing time in the decision, so time the deposit spent out of the queue never counts as silence. */
+async function sweepItem(ctx: SweepContext, item: OwnerItem, since: string): Promise<DepositOutcome> {
   const closed = await closedReason(ctx, item);
   if (closed !== undefined) return { id: item.id, result: "skipped", reason: closed };
-  if ((item.options ?? []).length === 0) return { id: item.id, result: "skipped", reason: "no-options" };
-  const decision = byRecDecision(byRecSubjectOfItem(item), ctx.at, ctx.policy);
+  const decision = byRecDecision({ ...byRecSubjectOfItem(item), openedAt: since }, ctx.at, ctx.policy);
   if (!decision.eligible) return { id: item.id, result: "skipped", reason: decision.reason };
   const excluded = await exclusionReason(item, answerOf(ctx, decision), ctx.humanOnly);
   if (excluded !== null) return { id: item.id, result: "skipped", reason: excluded };
@@ -156,19 +164,44 @@ async function sweepItem(ctx: SweepContext, item: OwnerItem): Promise<DepositOut
   }
 }
 
-/** One pass over the spool's open deposits; answered, withdrawn and malformed ones never reach the policy. */
-export async function sweepDeposits(options: DepositSweepOptions): Promise<DepositSweepReport> {
-  const { policy, gap } = await readPolicy(options.stateDir);
-  const gaps = gap === undefined ? [] : [gap];
-  if (policy.mode === "off") return { mode: policy.mode, outcomes: [], gaps };
-  const ctx: SweepContext = { ...options, humanOnly: readOnce(options.humanOnly), policy, at: new Date((options.now ?? Date.now)()) };
-  const spool = await spoolQueueItems(options.inboxDir);
-  const outcomes: DepositOutcome[] = [];
-  for (const item of spool.open) outcomes.push(await sweepItem(ctx, item));
-  return { mode: policy.mode, outcomes, gaps: [...gaps, ...spool.gaps] };
+interface QueueView {
+  deposits: OwnerItem[];
+  restores: ReadonlyMap<string, string>;
+  gaps: string[];
 }
 
-/** Runs now and then hourly; a pass still running when the next is due is not doubled. */
+/**
+ * The deposits the owner's inbox shows, at the live heads. A row that merged several items is left to the owner: it
+ * carries only the first item's facts, so the floor would not see the others'.
+ */
+async function ownerView({ sources }: DepositSweepOptions): Promise<QueueView> {
+  try {
+    const heads = liveHeads(await sources.shepherd.list("active"));
+    const [{ flow, gaps }, restores] = await Promise.all([readFlow(sources, heads), readRestores(sources.inbox.dir)]);
+    const deposits = flow.order.filter(({ sources: [first, ...merged] }) => first?.system === "deposit" && merged.length === 0);
+    return { deposits, restores, gaps };
+  } catch (error) {
+    return { deposits: [], restores: new Map(), gaps: [`the owner's queue could not be read: ${error instanceof Error ? error.message : String(error)}`] };
+  }
+}
+
+/** One pass over the deposits in the owner's queue; any gap in that queue ends the pass before a deposit is judged. */
+export async function sweepDeposits(options: DepositSweepOptions): Promise<DepositSweepReport> {
+  const { policy, gap } = await readPolicy(options.stateDir);
+  if (policy.mode === "off") return { mode: policy.mode, outcomes: [], gaps: gap === undefined ? [] : [gap] };
+  const ctx: SweepContext = { ...options, humanOnly: readOnce(options.humanOnly), policy, at: new Date((options.now ?? Date.now)()) };
+  const view = await ownerView(options);
+  if (view.gaps.length > 0) {
+    options.logger?.warn({ gaps: view.gaps }, "deposit by-rec sweep: the owner's queue has gaps, so this pass was skipped");
+    return { mode: policy.mode, outcomes: [], gaps: view.gaps };
+  }
+  const since = await visibleSince(options.stateDir, view.deposits, view.restores, ctx.at);
+  const outcomes: DepositOutcome[] = [];
+  for (const item of view.deposits) outcomes.push(await sweepItem(ctx, item, since.get(item.id) ?? ctx.at.toISOString()));
+  return { mode: policy.mode, outcomes, gaps: [] };
+}
+
+/** Runs a minute after the start and then hourly; a pass still running when the next is due is not doubled. */
 export function startDepositByRecSweep(options: DepositSweepOptions, intervalMs = HOUR_MS): { stop(): void } {
   let running = false;
   const pass = (): void => {
@@ -178,8 +211,7 @@ export function startDepositByRecSweep(options: DepositSweepOptions, intervalMs 
       .catch((error: unknown) => options.logger?.warn({ error }, "deposit by-rec sweep failed"))
       .finally(() => (running = false));
   };
-  pass();
-  const timer = setInterval(pass, intervalMs);
-  timer.unref();
-  return { stop: () => clearInterval(timer) };
+  const timers = [setTimeout(pass, FIRST_PASS_MS), setInterval(pass, intervalMs)];
+  for (const timer of timers) timer.unref();
+  return { stop: () => timers.forEach((timer) => clearTimeout(timer)) };
 }

@@ -660,7 +660,7 @@ interface ByRecSubject {
     planApproval?: boolean;
     /** Already answered, decided, expired, withdrawn or gone elsewhere. */
     closed?: boolean;
-    /** Prompt, context and option text, scanned for a dollar amount. */
+    /** Every text the owner is shown, scanned for a money amount and for a named guard file. */
     text?: readonly string[];
 }
 type FloorRule = readonly [reason: string, refuses: (subject: ByRecSubject) => boolean];
