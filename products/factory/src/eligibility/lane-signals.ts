@@ -12,8 +12,9 @@ import { AccountLimitStore } from "../shepherd/account-store.js";
 import { FreezeStore } from "../shepherd/freeze.js";
 import { FINISHED_PHASES } from "../shepherd/step-phase.js";
 import { waitingGates } from "../shepherd/waiting.js";
-import { runFinished, waitingFilter, watchRows } from "../shepherd/watch-rows.js";
-import type { LaneScope, LaneSignalRead, LaneSignals, SignalName } from "./back-pressure.js";
+import { LIST_FILTER, runFinished, waitingFilter, watchRows } from "../shepherd/watch-rows.js";
+import type { LaneScope, LaneSignalRead, LaneSignals, ResourceSignals, SignalName } from "./back-pressure.js";
+import { readActionsQueues, readMachineSignals, resourcePorts, type ResourcePorts } from "./resource-signals.js";
 
 type Unread = Partial<Record<SignalName, string>>;
 
@@ -77,6 +78,41 @@ async function attempt<T>(unread: Unread, names: readonly SignalName[], read: ()
 
 type HostSignals = Pick<LaneSignals, "openPrs" | "mergedNotDeployed" | "mergedNotDeployedTasks" | "ownerQueue" | "reviewers" | "redMain">;
 
+/** How long after its last change a finished registration still names a repo whose Actions queue is read. */
+const REPO_ACTIVE_MS = 30 * 24 * 60 * 60_000;
+
+/** Unmerged registered PRs per lower-cased repo, whichever lane or author they belong to. */
+async function repoOpenPrs(host: FactoryHost, routes: FactoryRoutes): Promise<Record<string, number>> {
+  if (!routes.shepherd) throw new Error("this host was opened without the shepherd routes");
+  const counts: Record<string, number> = {};
+  for (const row of await watchRows(host, routes.shepherd, LIST_FILTER.active)) {
+    if (FINISHED_PHASES.has(row.phase) || row.phase === "post-merge") continue;
+    const repo = row.repo.toLowerCase();
+    counts[repo] = (counts[repo] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function recentRepos(host: FactoryHost, routes: FactoryRoutes): string[] {
+  if (!routes.shepherd) throw new Error("this host was opened without the shepherd routes");
+  const since = new Date(Date.now() - REPO_ACTIVE_MS).toISOString();
+  const statuses = host.runs.statuses();
+  const live = (runId: string): boolean => {
+    const status = statuses.get(runId);
+    return status !== undefined && !runFinished(status);
+  };
+  const recent = routes.shepherd.store.get().all().filter((registration) => registration.updatedAt >= since || live(registration.runId));
+  return [...new Set(recent.map((registration) => registration.repo.toLowerCase()))];
+}
+
+type RepoSignals = Pick<ResourceSignals, "repoOpenPrs"> & { repos?: string[] };
+
+async function readRepos(host: FactoryHost, routes: FactoryRoutes, unread: Unread): Promise<RepoSignals> {
+  const open = await attempt(unread, ["repoOpenPrs"], () => repoOpenPrs(host, routes));
+  const repos = await attempt(unread, ["actionsQueue"], () => recentRepos(host, routes));
+  return { ...(open && { repoOpenPrs: open }), ...(repos && { repos }) };
+}
+
 /** Without the deploy reading no merge can be judged deployed, so the merged count is left unread with it. */
 async function readHost(verbs: Verbs, host: FactoryHost, routes: FactoryRoutes, scope: LaneScope, deploy: DeployHealth | undefined, unread: Unread): Promise<HostSignals> {
   const cutoff = deploy && deployCutoff(deploy, Date.now());
@@ -93,23 +129,44 @@ async function readHost(verbs: Verbs, host: FactoryHost, routes: FactoryRoutes, 
   };
 }
 
-async function hostSignals(verbs: Verbs, scope: LaneScope, deploy: DeployHealth | undefined, unread: Unread): Promise<HostSignals> {
-  let read: HostSignals = {};
-  await attempt(unread, ["openPrs", "ownerQueue", "reviewers", "redMain"], () =>
+interface HostRead {
+  signals: HostSignals;
+  repos: RepoSignals;
+}
+
+async function hostSignals(verbs: Verbs, scope: LaneScope, deploy: DeployHealth | undefined, withRepos: boolean, unread: Unread): Promise<HostRead> {
+  let read: HostRead = { signals: {}, repos: {} };
+  const names: SignalName[] = ["openPrs", "ownerQueue", "reviewers", "redMain", ...(withRepos ? (["repoOpenPrs", "actionsQueue"] as const) : [])];
+  await attempt(unread, names, () =>
     verbs.withHost(async (host, routes) => {
-      read = await readHost(verbs, host, routes, scope, deploy, unread);
+      const signals = await readHost(verbs, host, routes, scope, deploy, unread);
+      read = { signals, repos: withRepos ? await readRepos(host, routes, unread) : {} };
       return EXIT.OK;
     }),
   );
   return read;
 }
 
-/** Reads each signal from the factory's own stores and serve's `/health`; reads only. */
-export function liveLaneSignals(verbs: Verbs): LaneSignalRead {
+async function readResources(ports: ResourcePorts, { repos, ...open }: RepoSignals, unread: Unread): Promise<ResourceSignals> {
+  const [machine, actionsQueue] = await Promise.all([
+    readMachineSignals(ports, (name, read) => attempt(unread, [name], read)),
+    repos && attempt(unread, ["actionsQueue"], () => readActionsQueues(ports, repos)),
+  ]);
+  return { ...machine, ...open, ...(actionsQueue && { actionsQueue }) };
+}
+
+/**
+ * Reads each signal from the factory's own stores and serve's `/health`, and under `backPressure.model: "resources"` the
+ * machine, the broker's roster, the account readings and each repo's Actions queue too; reads only.
+ */
+export function liveLaneSignals(verbs: Verbs, given: Partial<ResourcePorts> = {}): LaneSignalRead {
   return async (scope) => {
     const unread: Unread = {};
+    const shepherd = loadConfig(configPath(verbs.io.env)).shepherd;
+    const onResources = shepherd?.backPressure?.model === "resources";
     const deploy = await attempt(unread, ["deploy"], () => readDeploy(verbs));
-    const host = await hostSignals(verbs, scope, deploy, unread);
-    return { ...host, ...(deploy && { deployStall: deploy.alarm ? deploy.causes : [] }), unread };
+    const { signals, repos } = await hostSignals(verbs, scope, deploy, onResources, unread);
+    const resources = onResources ? await readResources({ ...resourcePorts(verbs.io.env, shepherd.agentChatBin), ...given }, repos, unread) : undefined;
+    return { ...signals, ...(deploy && { deployStall: deploy.alarm ? deploy.causes : [] }), ...(resources && { resources }), unread };
   };
 }

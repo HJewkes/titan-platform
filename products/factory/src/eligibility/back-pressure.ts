@@ -18,6 +18,47 @@ export interface BackPressureLimits {
 /** The owner's starting values (2026-11-12); an absent config key means its value here. */
 export const DEFAULT_LIMITS: BackPressureLimits = { laneOpenPrs: 3, ownerQueue: 10, inflowWeeks: 2 };
 
+/**
+ * The resources model's starting values (owner unblock plan 2.3): real limits, each hold stated at the reading it starts at.
+ * The machine values are agent-chat's machine-guard defaults, and `headless` is its cap of 10 less 2 slots kept for the owner.
+ */
+export const RESOURCE_LIMITS = {
+  cpuSomeAvg60: 40,
+  freeMemoryPct: 15,
+  memoryPressureLevel: 2,
+  headless: 8,
+  accountSevenDayPct: 85,
+  queuedRuns: 10,
+  queuedMinutes: 20,
+  repoOpenPrs: 8,
+  scoreLostPerOpenPr: 0.5,
+} as const;
+
+/** One spawn account's `seven_day` usage; `usedPct` is absent when it could not be read, which counts as no headroom. */
+export interface AccountHeadroom {
+  account: string;
+  usedPct?: number;
+}
+
+/** One repo's queued Actions runs; `queue` is absent when the repo's read failed, which holds that repo's lanes only. */
+export interface RepoQueue {
+  repo: string;
+  queue?: { queued: number; oldestMinutes: number };
+}
+
+/** What the resources model judges beyond the landing signals; an absent reading is named in `LaneSignals.unread`. */
+export interface ResourceSignals {
+  /** `/proc/pressure/cpu` `some avg60`, in percent. */
+  cpuSomeAvg60?: number;
+  memory?: { freePct: number; pressureLevel: number };
+  /** Headless agents the broker's roster shows live, machine-wide. */
+  headless?: number;
+  accounts?: readonly AccountHeadroom[];
+  actionsQueue?: readonly RepoQueue[];
+  /** Unmerged registered PRs per repo; a repo with none has no entry. */
+  repoOpenPrs?: Readonly<Record<string, number>>;
+}
+
 /** The signals a lane is judged on; a signal its source could not answer is absent and named in `unread`. */
 export interface LaneSignals {
   /** Registered PRs of the lane's tasks whose Shepherd run has not finished. */
@@ -33,6 +74,8 @@ export interface LaneSignals {
   deployStall?: readonly string[];
   /** Repos whose main is frozen red. */
   redMain?: readonly string[];
+  /** Present when `backPressure.model` is `resources`, and then the lane is judged on it in place of the landing holds. */
+  resources?: ResourceSignals;
   unread: Readonly<Partial<Record<SignalName, string>>>;
 }
 
@@ -44,9 +87,11 @@ export interface LaneScope {
 export type LaneSignalRead = (scope: LaneScope) => Promise<LaneSignals>;
 
 /** `deploy` unread also leaves `mergedNotDeployed` and `deployStall` absent: both are judged from the deploy reading. */
-export type SignalName = "openPrs" | "ownerQueue" | "reviewers" | "deploy" | "redMain";
+export type SignalName = "openPrs" | "ownerQueue" | "reviewers" | "deploy" | "redMain" | "machineCpu" | "machineMemory" | "headless" | "accounts" | "actionsQueue" | "repoOpenPrs";
 
-type HoldCode = "lane-open-prs" | "merged-not-deployed" | "owner-queue" | "reviewer-limit" | "dependency-stalled" | "signal-unreadable";
+type LandingCode = "lane-open-prs" | "merged-not-deployed" | "owner-queue";
+type ResourceCode = "machine-cpu" | "machine-memory" | "machine-headless" | "account-headroom" | "actions-queue" | "repo-open-prs";
+type HoldCode = LandingCode | ResourceCode | "reviewer-limit" | "dependency-stalled" | "signal-unreadable";
 
 interface Hold {
   code: HoldCode;
@@ -59,6 +104,10 @@ interface Hold {
 export interface Admission {
   decision: "admit" | "hold";
   holds: Hold[];
+  /** Resources model only: what the lane's open PRs add to each task's rank score, zero or less. */
+  scoreAdjustment?: number;
+  /** Resources model only: the accounts no implementer may spawn on, at their weekly limit or unread. */
+  skippedAccounts?: string[];
 }
 
 function prHolds(signals: LaneSignals, limit: number): Hold[] {
@@ -135,16 +184,87 @@ function unreadHolds(unread: LaneSignals["unread"]): Hold[] {
   }));
 }
 
+const laneHold = (code: HoldCode, numbers: Record<string, number>, detail: string): Hold => ({ code, scope: "lane", numbers, detail });
+
+function machineHolds({ cpuSomeAvg60: cpu, memory, headless }: ResourceSignals): Hold[] {
+  const { cpuSomeAvg60, freeMemoryPct, memoryPressureLevel, headless: cap } = RESOURCE_LIMITS;
+  const holds: Hold[] = [];
+  if (cpu !== undefined && cpu >= cpuSomeAvg60) holds.push(laneHold("machine-cpu", { cpuSomeAvg60: cpu, cpuLimit: cpuSomeAvg60 }, `CPU pressure some avg60 ${cpu}% at a limit of ${cpuSomeAvg60}%`));
+  if (memory !== undefined && (memory.freePct < freeMemoryPct || memory.pressureLevel >= memoryPressureLevel)) {
+    const numbers = { freeMemoryPct: memory.freePct, freeMemoryFloor: freeMemoryPct, memoryPressureLevel: memory.pressureLevel };
+    holds.push(laneHold("machine-memory", numbers, `memory ${memory.freePct}% free (floor ${freeMemoryPct}%), pressure level ${memory.pressureLevel} (limit ${memoryPressureLevel})`));
+  }
+  if (headless !== undefined && headless >= cap) holds.push(laneHold("machine-headless", { headless, headlessLimit: cap }, `${headless} live headless agent(s) at a limit of ${cap}`));
+  return holds;
+}
+
+const hasHeadroom = ({ usedPct }: AccountHeadroom): boolean => usedPct !== undefined && usedPct < RESOURCE_LIMITS.accountSevenDayPct;
+
+function accountHolds(accounts: ResourceSignals["accounts"]): Hold[] {
+  if (accounts === undefined || accounts.some(hasHeadroom)) return [];
+  const unread = accounts.filter((account) => account.usedPct === undefined).length;
+  const limit = RESOURCE_LIMITS.accountSevenDayPct;
+  return [laneHold("account-headroom", { accounts: accounts.length, accountsUnread: unread, sevenDayLimit: limit }, `none of ${accounts.length} spawn account(s) reads under ${limit}% seven_day; ${unread} unread`)];
+}
+
+/** The lower-cased repos a lane lands in; undefined when the lane is unmapped, which means every repo. */
+function laneRepos(components: readonly Component[] | undefined): ReadonlySet<string> | undefined {
+  return components && new Set(components.filter((component) => component !== "factory-deploy").map((component) => component.slice("main:".length).toLowerCase()));
+}
+
+/** Holds only the lanes of a queued-up repo; a lane's repo with no reading holds that lane as unreadable. */
+function queueHolds(queues: ResourceSignals["actionsQueue"], repos: ReadonlySet<string> | undefined): Hold[] {
+  if (queues === undefined) return [];
+  const byRepo = new Map(queues.map(({ repo, queue }) => [repo.toLowerCase(), queue]));
+  const { queuedRuns, queuedMinutes } = RESOURCE_LIMITS;
+  const read = [...(repos ?? byRepo.keys())].map((repo) => byRepo.get(repo));
+  const known = read.filter((queue) => queue !== undefined);
+  const over = known.filter((queue) => queue.queued > queuedRuns || queue.oldestMinutes > queuedMinutes);
+  const unread = read.length - known.length;
+  const queuedRunsMax = Math.max(0, ...over.map((queue) => queue.queued));
+  const oldestMinutes = Math.max(0, ...over.map((queue) => queue.oldestMinutes));
+  return [
+    ...(over.length > 0 ? [laneHold("actions-queue", { queuedRuns: queuedRunsMax, oldestMinutes, queuedRunsLimit: queuedRuns, queuedMinutesLimit: queuedMinutes }, `${over.length} repo(s) of the lane with queued Actions runs past the limit: at most ${queuedRunsMax} queued, oldest ${oldestMinutes} min`)] : []),
+    ...(unread > 0 ? [laneHold("signal-unreadable", {}, `actionsQueue: no reading for ${unread} repo(s) of the lane`)] : []),
+  ];
+}
+
+function repoPrHolds(open: ResourceSignals["repoOpenPrs"], repos: ReadonlySet<string> | undefined): Hold[] {
+  const limit = RESOURCE_LIMITS.repoOpenPrs;
+  const counts = Object.entries(open ?? {}).filter(([repo]) => repos === undefined || repos.has(repo.toLowerCase())).map(([, count]) => count);
+  const most = Math.max(0, ...counts);
+  return most >= limit ? [laneHold("repo-open-prs", { repoOpenPrs: most, repoOpenPrsLimit: limit }, `${most} unmerged PR(s) in one repo of the lane at a limit of ${limit}`)] : [];
+}
+
+const decide = (holds: Hold[]): Admission => ({ decision: holds.some((hold) => hold.scope === "lane") ? "hold" : "admit", holds });
+
+/** The resources model: the lane's open PRs lower its rank instead of holding it, and the owner's queue is information only. */
+function admitOnResources(signals: LaneSignals, resources: ResourceSignals, components: readonly Component[] | undefined): Admission {
+  const repos = laneRepos(components);
+  const { ownerQueue: _informational, ...unread } = signals.unread;
+  const holds = [
+    ...machineHolds(resources),
+    ...accountHolds(resources.accounts),
+    ...queueHolds(resources.actionsQueue, repos),
+    ...repoPrHolds(resources.repoOpenPrs, repos),
+    ...reviewerHolds(signals.reviewers),
+    ...dependencyHolds(signals, components),
+    ...unreadHolds(unread),
+  ];
+  const skippedAccounts = (resources.accounts ?? []).filter((account) => !hasHeadroom(account)).map(({ account }) => account);
+  return { ...decide(holds), scoreAdjustment: 0 - (signals.openPrs ?? 0) * RESOURCE_LIMITS.scoreLostPerOpenPr, skippedAccounts };
+}
+
 /** Admit or hold the lane, with every hold that applies and the numbers behind it; `components` undefined means every component. */
 export function admitLane(signals: LaneSignals, limits: BackPressureLimits, components?: readonly Component[]): Admission {
-  const holds = [
+  if (signals.resources !== undefined) return admitOnResources(signals, signals.resources, components);
+  return decide([
     ...prHolds(signals, limits.laneOpenPrs),
     ...ownerQueueHolds(signals.ownerQueue, limits.ownerQueue),
     ...reviewerHolds(signals.reviewers),
     ...dependencyHolds(signals, components),
     ...unreadHolds(signals.unread),
-  ];
-  return { decision: holds.some((hold) => hold.scope === "lane") ? "hold" : "admit", holds };
+  ]);
 }
 
 /** The holds that keep one task back: every lane hold, and gate-creating holds when the task lists owner steps. */
