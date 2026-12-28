@@ -129,9 +129,23 @@ export type RuleFile = z.infer<typeof RuleFileSchema>;
 export type ShadowLane = RuleFile["lanes"][number];
 
 /** Every tag a task must carry to sit in the lane; empty for a whole-initiative or catch-all lane. */
-export function laneTags(lane: Pick<ShadowLane, "tag" | "repo">): string[] {
+function laneTags(lane: ShadowLane): string[] {
   const tags = [...(lane.tag === null ? [] : [lane.tag]), ...(lane.repo === undefined ? [] : [repoTag(lane.repo)])];
   return [...new Set(tags)];
+}
+
+const carriesAll = (lane: ShadowLane, tags: readonly string[]): boolean => laneTags(lane).every((tag) => tags.includes(tag));
+
+/**
+ * Whether a task with these tags sits in the lane, or undefined when narrowing by the lane's one tag already says so.
+ * A catch-all takes what no other lane of its initiative claims; a repo lane with a tag also needs the repo tag.
+ */
+export function laneClaim(lane: ShadowLane, lanes: readonly ShadowLane[]): ((tags: readonly string[]) => boolean) | undefined {
+  if (lane.catchAll === true) {
+    const others = lanes.filter((other) => other.initiative === lane.initiative && other.catchAll !== true);
+    return (tags) => !others.some((other) => carriesAll(other, tags));
+  }
+  return laneTags(lane).length > 1 ? (tags) => carriesAll(lane, tags) : undefined;
 }
 
 export interface LoadedRules {

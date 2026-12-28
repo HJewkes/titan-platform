@@ -4,7 +4,9 @@ import { configPath, loadConfig } from "../../config.js";
 import { errorMessage } from "../../narrow.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
 import { isoWeek } from "../../shepherd/stats.js";
-import { readLaneTasks } from "../active-work.js";
+import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
+import { z } from "zod";
+import { readLaneTasks, type EligibilityCommands } from "../active-work.js";
 import { admitLane, holdsFor, type Admission, type BackPressureLimits, type LaneSignals } from "../back-pressure.js";
 import { limitsOf } from "../command.js";
 import { laneComponents } from "../lane-components.js";
@@ -14,7 +16,7 @@ import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { policyFor, tickPorts, type TickPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
-import type { LoadedRules, ShadowLane } from "./rule-file.js";
+import { laneClaim, type LoadedRules, type ShadowLane } from "./rule-file.js";
 import type { RefusedRow, ShadowRow, WouldDispatchRow } from "./row.js";
 
 /*
@@ -52,13 +54,30 @@ type Eligible = Eligibility["eligible"][number];
 
 const mergeNumbers = (all: readonly Record<string, number>[]): Record<string, number> => all.reduce<Record<string, number>>((merged, numbers) => ({ ...merged, ...numbers }), {});
 
+const TaggedRow = z.object({ id: z.string(), tags: z.array(z.string()).default([]) });
+
+/** The ids of the lane's open tasks, for a lane that narrowing by one tag cannot express; a row without an id sits in no lane. */
+async function laneMembers(source: LiveSourceOptions, scope: { initiative: string; tag?: string }, claims: (tags: readonly string[]) => boolean): Promise<ReadonlySet<string>> {
+  const client = createRpcClient<EligibilityCommands>(liveSource(source));
+  const { tasks } = await client.call("task.list", { slug: scope.initiative, status: "open", ...(scope.tag !== undefined && { tag: scope.tag }) });
+  return new Set(tasks.flatMap((row) => TaggedRow.safeParse(row).data ?? []).flatMap((row) => (claims(row.tags) ? [row.id] : [])));
+}
+
+const narrowTo = (result: Eligibility, members: ReadonlySet<string>): Eligibility => ({
+  eligible: result.eligible.filter((entry) => members.has(entry.task.id)),
+  refused: result.refused.filter((entry) => members.has(entry.id)),
+});
+
 async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sheets: SheetSource | undefined): Promise<LaneRead> {
   const { verbs, now } = input;
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const scope = { initiative: lane.initiative, ...(lane.tag !== null && { tag: lane.tag }) };
   const query = { ...scope, week: isoWeek(now.getTime()), today: now.toISOString().slice(0, 10) };
   const context = { activeRoot: ports.activeRoot, policyFor: policyFor(input.loaded.rules, query.today, ports.stoppedPrs), lane, ...(sheets && { sheets }) };
-  const [{ result, planRead, basis }, laneTasks] = await Promise.all([readLaneBasis(source, query, context), readLaneTasks(source, scope)]);
+  const claims = laneClaim(lane, input.loaded.rules.lanes);
+  const [read, laneTasks, members] = await Promise.all([readLaneBasis(source, query, context), readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
+  const { planRead, basis } = read;
+  const result = members === undefined ? read.result : narrowTo(read.result, members);
   const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
   return { result, admission: admitLane(signals, limits, laneComponents(scope)), signals, limits, planRead, basis };
