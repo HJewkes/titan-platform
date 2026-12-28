@@ -5,7 +5,7 @@ import { PROMPT_LINE_BREAK, promptLine } from "@titan-design/owner-queue";
 import type { WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import { AWAIT_VERDICT_STEP } from "./await-verdict.js";
-import { noRunWake } from "./ci-norun.js";
+import { noRunWake } from "./ci-norun-wake.js";
 import { failureOf } from "./error-class.js";
 import { boundedFindings, findingsText } from "@titan-design/review-panel";
 import { FixFirstEntrySchema, defectClassSection, fixFirstEntry, ordinal, sameClassAsEarlier, type FixFirstEntry } from "./fix-first-trail.js";

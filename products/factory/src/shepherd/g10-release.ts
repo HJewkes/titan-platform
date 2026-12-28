@@ -21,7 +21,7 @@ export const G10_RELEASE_STEPS: readonly StepDeclaration[] = [{ id: G10_RELEASE_
  * `shepherd.gateReset.twoMergeRelease`; every other class waits for a seat.
  */
 const G10_REVIEW_CLASS = "g10-review";
-export const G10_ADVERSARY_CLASS = "g10-adversary";
+const G10_ADVERSARY_CLASS = "g10-adversary";
 
 /**
  * Decision 422(1)'s stopgap, superseded at M5: D-M5-03 (TP-3153) deletes it with the hold slots, and its merge-up carry goes at M3
@@ -35,6 +35,11 @@ export type TwoMergeMode = "shadow" | "on";
 export const LOW_TIER_RULE = "g10-review/low-tier";
 
 export const holdClassOf = (reason: string | null | undefined): string | undefined => (reason?.includes(":") ? reason.slice(0, reason.indexOf(":")) : undefined);
+
+/** Whether the run owes an adversary MERGE: the panel planned one, or the registration's hold is a g10-adversary hold. */
+export function adversaryRequired(attest: { adversaryPlanned?: true } | undefined, holdReason: string | null | undefined): boolean {
+  return attest?.adversaryPlanned === true || holdClassOf(holdReason) === G10_ADVERSARY_CLASS;
+}
 
 /** Profiles whose model is Opus: the G10 review is an opus reviewer's, and the profile name is all Shepherd can read of the model. */
 const OPUS_PROFILES: ReadonlySet<string> = new Set(["bd-reviewer"]);
