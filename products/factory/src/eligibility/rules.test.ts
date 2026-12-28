@@ -41,7 +41,7 @@ describe("dispatch eligibility rules", () => {
     const result = evaluateEligibility([task(1)], plan());
 
     expect(result.refused).toEqual([]);
-    expect(result.eligible.map((entry) => [entry.task.id, entry.bet.id])).toEqual([["AL-1", "alpha/B1"]]);
+    expect(result.eligible.map((entry) => [entry.task.id, entry.bet?.id])).toEqual([["AL-1", "alpha/B1"]]);
   });
 
   it("a task without a bet is refused with no-bet", () => {
@@ -140,5 +140,35 @@ describe("dispatch eligibility rules", () => {
     const printed = (result: typeof today) => JSON.stringify({ eligible: result.eligible.map((entry) => ({ ...entry, task: entry.task.id })), refused: result.refused });
     expect(printed(withFields)).toBe(printed(today));
     expect(printed(today)).toBe('{"eligible":[{"task":"AL-1","bet":{"id":"alpha/B1","initiative":"alpha","week":"2026-W47","outcome":"alpha/faster-landing","order":1,"prediction":{"metric":"lead time","direction":"decrease","baseline":4,"expected":2,"read_by":"2026-11-30"},"state":"selected","tasks":["alpha/AL-1","alpha/AL-2","alpha/AL-3"]}}],"refused":[{"id":"AL-2","refusals":[{"code":"no-bet","detail":"names no bet"}]},{"id":"AL-3","refusals":[{"code":"no-owner-steps","detail":"owner_steps is absent"},{"code":"no-fold","detail":"fold is not set"}]},{"id":"AL-4","refusals":[{"code":"not-in-bet","detail":"alpha/B1 does not list alpha/AL-4"}]}]}');
+  });
+});
+
+describe("the backlog basis", () => {
+  const backlog = (fields: Partial<PlanView> = {}): PlanView => plan({ bets: [], basis: "backlog", ...fields });
+
+  it("admits a task with done_when and no bet, fold or owner_steps", () => {
+    const result = evaluateEligibility([task(1, { bet: undefined, fold: undefined, owner_steps: undefined })], backlog());
+
+    expect(result.refused).toEqual([]);
+    expect(result.eligible.map((entry) => [entry.task.id, entry.bet])).toEqual([["AL-1", undefined]]);
+  });
+
+  it("still refuses a task with no done_when, a frozen one and an out-of-scope one", () => {
+    const record = { id: "alpha/X1", initiative: "alpha", statement: "No mobile app", intent_ref: "D2", quote_ref: "msg:2", date: "2026-11-01" };
+    const tasks = [task(1, { done_when: undefined }), task(2, { tags: ["frozen-area"] }), task(3, { tags: ["alpha/X1"] })];
+
+    const result = evaluateEligibility(tasks, backlog({ freezes: [freeze({})], outOfScope: [record] }));
+
+    expect(result.eligible).toEqual([]);
+    expect(["AL-1", "AL-2", "AL-3"].map((id) => codesOf(result, id))).toEqual([["no-done-when"], ["frozen"], ["out-of-scope"]]);
+  });
+
+  it("resolves a task to the bet that lists it, never to one the task only names", () => {
+    const result = evaluateEligibility([task(4), task(1, { bet: undefined })], backlog({ bets: [bet(1, 1, ["alpha/AL-1"])] }));
+
+    expect(result.eligible.map((entry) => [entry.task.id, entry.bet?.id])).toEqual([
+      ["AL-1", "alpha/B1"],
+      ["AL-4", undefined],
+    ]);
   });
 });

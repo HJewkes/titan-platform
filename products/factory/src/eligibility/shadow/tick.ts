@@ -144,7 +144,8 @@ function candidateRows(base: LaneBase, read: LaneRead, extra: TaskHold[]): Shado
     if (holds.length > 0) return { ...heldRow(base, key, at + 1, holds), ...relaxed };
     if (slot >= free) return { ...base, kind: "refused", task: key, stage: "admission", rank: at + 1, codes: ["lane-open-prs"], numbers, ...relaxed };
     slot += 1;
-    const row: WouldDispatchRow = { ...base, kind: "would-dispatch", task: key, bet: entry.bet.id, rank: at + 1, slot, free, class: entry.task.class ?? null, ...relaxed };
+    const why = entry.why && { why: entry.why };
+    const row: WouldDispatchRow = { ...base, kind: "would-dispatch", task: key, bet: entry.bet?.id ?? null, rank: at + 1, slot, free, class: entry.task.class ?? null, ...why, ...relaxed };
     return row;
   });
 }

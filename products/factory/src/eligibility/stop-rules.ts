@@ -51,8 +51,8 @@ type BetHold = Omit<StopHold, "task">;
 
 interface StopInput {
   initiative: string;
-  /** The lane's eligible tasks, each with the selected bet that admitted it. */
-  candidates: readonly { task: Task; bet: Bet }[];
+  /** The lane's eligible tasks, each with the bet that lists it, when one does. */
+  candidates: readonly { task: Task; bet?: Bet }[];
   signals: StopSignals;
   rules: StopRules;
 }
@@ -145,7 +145,8 @@ function withUnread(holds: StopHold[], unread: string | undefined): StopHold[] {
 /** Every stop hold on the lane's eligible tasks; a bet's holds apply to each of its candidates. */
 export function stopRuleHolds({ initiative, candidates, signals, rules }: StopInput): StopHold[] {
   const byBet = new Map<string, BetHold[]>();
-  const betLevel = (bet: Bet): BetHold[] => {
+  const betLevel = (bet: Bet | undefined): BetHold[] => {
+    if (bet === undefined) return [];
     if (!byBet.has(bet.id)) byBet.set(bet.id, betHolds(bet, betTally(bet, initiative, signals), rules, signals.marks));
     return byBet.get(bet.id)!;
   };

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { configPath } from "../../config.js";
 import { errorMessage } from "../../narrow.js";
 import { RELAXATIONS, SEVERITIES } from "../intake.js";
+import { RankSchema } from "../rank.js";
 
 /*
  * The dispatcher rule file (`titan-dispatcher/v1`, TP-5755 PLAN 5.4): owner-held policy as data, outside the repo.
@@ -121,6 +122,8 @@ const RuleFileSchema = z
     compare: CompareSchema,
     /** Absent means the selected basis alone. */
     bets: BetsSchema.optional(),
+    /** Absent keeps the owner's bet order. */
+    rank: RankSchema.optional(),
   })
   .strict();
 

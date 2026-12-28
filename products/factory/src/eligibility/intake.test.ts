@@ -101,7 +101,7 @@ describe("the relax list", () => {
   it("bet-field admits a task its bet lists without task.bet, keeping the strict no-bet verdict", () => {
     const result = evaluateEligibility([task({ bet: undefined })], plan(), policy({ relax: ["bet-field"] }));
 
-    expect(result.eligible.map((entry) => [entry.task.id, entry.bet.id, entry.relaxed, entry.strictCodes])).toEqual([["AL-1", "alpha/B1", ["bet-field"], ["no-bet"]]]);
+    expect(result.eligible.map((entry) => [entry.task.id, entry.bet?.id, entry.relaxed, entry.strictCodes])).toEqual([["AL-1", "alpha/B1", ["bet-field"], ["no-bet"]]]);
   });
 
   it("bet-field still refuses a task no selected bet lists", () => {

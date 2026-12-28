@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the direction tier no longer dominates the score",
+      "file": "products/factory/src/eligibility/rank.ts",
+      "find": "return b.why.direction.d - a.why.direction.d || b.why.score",
+      "replace": "return b.why.score",
+      "kills": ["rank v2 direction tier 3 outranks any score in tier 0"]
+    },
+    {
+      "name": "an adversary tag no longer raises the cost",
+      "file": "products/factory/src/eligibility/rank.ts",
+      "find": "if (task.kind === \"security\" || hasTag(task, ADVERSARY_TAGS)) return",
+      "replace": "if (task.kind === \"security\") return",
+      "kills": ["rank v2 a security-kind task's cost carries the 1.5 risk factor"]
+    },
+    {
+      "name": "the last slot no longer skips a lane that took every other one",
+      "file": "products/factory/src/eligibility/rank.ts",
+      "find": "const last = slots > 1 && granted.length === slots - 1;",
+      "replace": "const last = false;",
+      "kills": ["lane slot allocation one lane cannot take every slot while another has work, and can when the others are empty"]
+    },
+    {
+      "name": "an owner quote never ages out",
+      "file": "products/factory/src/eligibility/rank.ts",
+      "find": " && daysBetween(quoted, facts.today) <= rules.intentDays",
+      "replace": "",
+      "kills": ["rank v2 reads each direction tier from its source, and an old quote lifts nothing"]
+    }
+  ]
+}
