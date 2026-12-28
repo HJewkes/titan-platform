@@ -22,7 +22,7 @@ export const DEFAULT_LIMITS: BackPressureLimits = { laneOpenPrs: 3, ownerQueue: 
  * The resources model's starting values (owner unblock plan 2.3): real limits, each hold stated at the reading it starts at.
  * The machine values are agent-chat's machine-guard defaults, and `headless` is its cap of 10 less 2 slots kept for the owner.
  */
-export const RESOURCE_LIMITS = {
+const RESOURCE_LIMITS = {
   cpuSomeAvg60: 40,
   freeMemoryPct: 15,
   memoryPressureLevel: 2,
@@ -204,7 +204,8 @@ function accountHolds(accounts: ResourceSignals["accounts"]): Hold[] {
   if (accounts === undefined || accounts.some(hasHeadroom)) return [];
   const unread = accounts.filter((account) => account.usedPct === undefined).length;
   const limit = RESOURCE_LIMITS.accountSevenDayPct;
-  return [laneHold("account-headroom", { accounts: accounts.length, accountsUnread: unread, sevenDayLimit: limit }, `none of ${accounts.length} spawn account(s) reads under ${limit}% seven_day; ${unread} unread`)];
+  const detail = `none of ${accounts.length} spawn account(s) reads under ${limit}% seven_day; ${unread} unread`;
+  return [laneHold("account-headroom", { accounts: accounts.length, accountsUnread: unread, sevenDayLimit: limit }, detail)];
 }
 
 /** The lower-cased repos a lane lands in; undefined when the lane is unmapped, which means every repo. */
@@ -212,21 +213,28 @@ function laneRepos(components: readonly Component[] | undefined): ReadonlySet<st
   return components && new Set(components.filter((component) => component !== "factory-deploy").map((component) => component.slice("main:".length).toLowerCase()));
 }
 
+type Queue = NonNullable<RepoQueue["queue"]>;
+
+function longQueueHolds(queues: readonly Queue[]): Hold[] {
+  const { queuedRuns: queuedRunsLimit, queuedMinutes: queuedMinutesLimit } = RESOURCE_LIMITS;
+  const over = queues.filter((queue) => queue.queued > queuedRunsLimit || queue.oldestMinutes > queuedMinutesLimit);
+  if (over.length === 0) return [];
+  const queuedRuns = Math.max(...over.map((queue) => queue.queued));
+  const oldestMinutes = Math.max(...over.map((queue) => queue.oldestMinutes));
+  const detail = `Actions queue past the limit in ${over.length} repo(s) of the lane: at most ${queuedRuns} queued, oldest ${oldestMinutes} min`;
+  return [laneHold("actions-queue", { queuedRuns, oldestMinutes, queuedRunsLimit, queuedMinutesLimit }, detail)];
+}
+
 /** Holds only the lanes of a queued-up repo; a lane's repo with no reading holds that lane as unreadable. */
 function queueHolds(queues: ResourceSignals["actionsQueue"], repos: ReadonlySet<string> | undefined): Hold[] {
   if (queues === undefined) return [];
   const byRepo = new Map(queues.map(({ repo, queue }) => [repo.toLowerCase(), queue]));
-  const { queuedRuns, queuedMinutes } = RESOURCE_LIMITS;
   const read = [...(repos ?? byRepo.keys())].map((repo) => byRepo.get(repo));
   const known = read.filter((queue) => queue !== undefined);
-  const over = known.filter((queue) => queue.queued > queuedRuns || queue.oldestMinutes > queuedMinutes);
   const unread = read.length - known.length;
-  const queuedRunsMax = Math.max(0, ...over.map((queue) => queue.queued));
-  const oldestMinutes = Math.max(0, ...over.map((queue) => queue.oldestMinutes));
-  return [
-    ...(over.length > 0 ? [laneHold("actions-queue", { queuedRuns: queuedRunsMax, oldestMinutes, queuedRunsLimit: queuedRuns, queuedMinutesLimit: queuedMinutes }, `${over.length} repo(s) of the lane with queued Actions runs past the limit: at most ${queuedRunsMax} queued, oldest ${oldestMinutes} min`)] : []),
-    ...(unread > 0 ? [laneHold("signal-unreadable", {}, `actionsQueue: no reading for ${unread} repo(s) of the lane`)] : []),
-  ];
+  const holds = longQueueHolds(known);
+  if (unread > 0) holds.push(laneHold("signal-unreadable", {}, `actionsQueue: no reading for ${unread} repo(s) of the lane`));
+  return holds;
 }
 
 function repoPrHolds(open: ResourceSignals["repoOpenPrs"], repos: ReadonlySet<string> | undefined): Hold[] {
@@ -241,7 +249,8 @@ const decide = (holds: Hold[]): Admission => ({ decision: holds.some((hold) => h
 /** The resources model: the lane's open PRs lower its rank instead of holding it, and the owner's queue is information only. */
 function admitOnResources(signals: LaneSignals, resources: ResourceSignals, components: readonly Component[] | undefined): Admission {
   const repos = laneRepos(components);
-  const { ownerQueue: _informational, ...unread } = signals.unread;
+  const unread = { ...signals.unread };
+  delete unread.ownerQueue;
   const holds = [
     ...machineHolds(resources),
     ...accountHolds(resources.accounts),
