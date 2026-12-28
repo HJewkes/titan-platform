@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { partialFake } from "@titan-design/test-kit";
 import { askKey, consolidate, depositItemId, prKey, type OwnerItem, type OwnerItemDeposit } from "@titan-design/owner-queue";
-import { readAnswer, withdrawnFileName, writeAnswer, writeDeposit } from "@titan-design/owner-queue/spool";
+import { depositFileName, readAnswer, withdrawnFileName, writeAnswer, writeDeposit } from "@titan-design/owner-queue/spool";
 import { restoreDeposit, withdrawDeposit } from "@titan-design/owner-queue/withdraw";
 import { spoolQueueItems } from "./approval-items.js";
 import { createDecisionLog, type DecisionLog, type HumanOnly } from "./decision-log.js";
@@ -330,7 +330,8 @@ describe("deposit by-rec sweep, the owner's own queue", () => {
 
   it("starts the wait of a repeated alarm when it comes out from behind the newer one", async () => {
     const keys = ["alarm:sample-check"];
-    await file({ keys });
+    const earlier = new Date((await file({ keys })) - HOUR);
+    await utimes(path.join(inboxDir(), depositFileName(ASKER, "pick-colour")), earlier, earlier);
     const opened = await file({ depositId: "newer-alarm", keys });
     await sweepDeposits({ now: () => opened + HOUR });
     await writeAnswer(inboxDir(), idOf("newer-alarm"), { optionId: "teal", by: OWNER, at: new Date(opened + 25 * HOUR).toISOString() });
