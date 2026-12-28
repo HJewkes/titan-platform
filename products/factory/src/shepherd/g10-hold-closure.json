@@ -399,6 +399,7 @@
   "shepherd/release-diff.ts",
   "shepherd/release-follow.ts",
   "shepherd/release-gate-carry.ts",
+  "shepherd/release-publish-wait.ts",
   "shepherd/remerge-carry.ts",
   "shepherd/repair-stop-command.ts",
   "shepherd/repair-stop.ts",

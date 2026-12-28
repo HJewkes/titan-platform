@@ -7,6 +7,7 @@ import { APPROVAL_CARRY_STEP } from "./carry-merge.js";
 import { nonReleaseFiles } from "./release.js";
 import { releaseAuthorStep } from "./release-author.js";
 import { VERSION_PACKAGES_BRANCH, ownReleaseHead } from "./release-diff.js";
+import { PUBLISH_WAIT_STEP } from "./release-publish-wait.js";
 
 /** The shepherd-release rows that wait only on the owner's word: the preflight at that head found nothing blocking. */
 const OWNER_ROWS: ReadonlySet<string> = new Set(["owner-gate", "no-release-grant"]);
@@ -47,10 +48,12 @@ function followedAnswer(ctx: WorkflowContext, fromHead: string, head: string): P
  * file a release file, manifests changing versions only, every package trusted on npm. A preflight-blocked or
  * no-preflight gate, and any other gate, is asked as before. Any approve-merge gate asked fresh ends the carry, so an
  * answer never skips over a question the owner was asked and did not answer (TP-5596). A head the release App did not
- * push is asked fresh too (TP-5606).
+ * push is asked fresh too (TP-5606). So is any head after a publish hold: that hold opens no gate, but the release gained a
+ * package the owner's answer never saw on npm (TP-6962).
  */
 export function followingReleaseApproval(ctx: WorkflowContext, assisted: WorkflowContext["assisted"], repo: RepoSlug): WorkflowContext["assisted"] {
   let approved: string | undefined;
+  let holdsAtAnswer = 0;
   return async (stepId, prompt, options) => {
     const mergeGate = stepIdMatches("approve-merge", stepId);
     const asked = mergeGate ? RELEASE_OWNER_GATE.exec(prompt)?.[1] : undefined;
@@ -58,9 +61,11 @@ export function followingReleaseApproval(ctx: WorkflowContext, assisted: Workflo
       if (mergeGate) approved = undefined;
       return assisted(stepId, prompt, options);
     }
-    if (approved !== undefined && approved !== asked && (await releaseAuthorStep(ctx, { repo, branch: VERSION_PACKAGES_BRANCH, head: asked }))) return followedAnswer(ctx, approved, asked);
+    const holds = ctx.iteration(PUBLISH_WAIT_STEP);
+    if (approved !== undefined && approved !== asked && holds === holdsAtAnswer && (await releaseAuthorStep(ctx, { repo, branch: VERSION_PACKAGES_BRANCH, head: asked }))) return followedAnswer(ctx, approved, asked);
     const answer = await assisted(stepId, prompt, options);
     approved = MergeAnswer.safeParse(answer.data).data?.headSha === asked ? asked : undefined;
+    holdsAtAnswer = holds;
     return answer;
   };
 }
