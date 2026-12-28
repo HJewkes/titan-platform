@@ -11,7 +11,6 @@ import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { ShepherdStore } from "../shepherd/store.js";
 import { watchRow } from "../shepherd/view.js";
 import { readLaneTasks } from "./active-work.js";
-import { ghApiRead } from "./gh-api-read.js";
 import type { Eligibility } from "./rules.js";
 import type { RuleFile, ShadowLane } from "./shadow/rule-file.js";
 import { capsTask, upkeepHolds, type MergedPrFiles, type UpkeepHold, type UpkeepRead } from "./upkeep.js";
@@ -135,4 +134,11 @@ export function upkeepProvider(ports: UpkeepPorts): (ctx: UpkeepContext) => Prom
   };
 }
 
-export const upkeepCapHolds = upkeepProvider({ mergedPrs: liveMergedPrs, exec: ghApiRead, now: () => new Date() });
+const unwiredGh: Runner = () => {
+  throw new Error("no gh reader is wired to read merged files");
+};
+
+/** The live cap; gh runs only through the CLI's injected `ghRead`, and without one an uncached PR leaves the share unread. */
+export function upkeepCapHolds(ctx: UpkeepContext): Promise<{ holds: UpkeepHold[] }> {
+  return upkeepProvider({ mergedPrs: liveMergedPrs, exec: ctx.verbs.deps.ghRead ?? unwiredGh, now: () => new Date() })(ctx);
+}

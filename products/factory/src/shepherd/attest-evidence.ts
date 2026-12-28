@@ -4,11 +4,12 @@ import type { AuthorityLine, ReviewerAgent } from "@titan-design/review-panel";
 import { judgeAttestations } from "../registry/attest.js";
 import { readClaims } from "./attest-read.js";
 import type { DeploySkew } from "./attest-skew.js";
+import { transient } from "./broker-transient.js";
 import { errorClass } from "./error-class.js";
-import { G10_ADVERSARY_CLASS, holdClassOf } from "./g10-release.js";
+import { adversaryRequired } from "./g10-release.js";
 import { independentOfRun, type Lineage } from "./lineage.js";
 import { separateLineages } from "./reviewer-lineage.js";
-import { clearReviewWait, noteReviewWait, transient, untilRosterRead, type BrokerDownTiming, type RosterNote } from "./review-wait.js";
+import { clearReviewWait, noteReviewWait, untilRosterRead, type BrokerDownTiming, type RosterNote } from "./review-wait.js";
 import type { Registration, ShepherdStoreRef } from "./store.js";
 
 /**
@@ -19,11 +20,6 @@ export interface AttestVerdicts {
   attests: string[];
   adversary?: { reviewer: AgentIdentity; head: string; attests: string[]; authority?: AuthorityLine };
   adversaryPlanned?: true;
-}
-
-/** Whether the run owes an adversary MERGE: the panel planned one, or the registration's hold is a g10-adversary hold. */
-export function adversaryRequired(attest: AttestVerdicts | undefined, holdReason: string | null | undefined): boolean {
-  return attest?.adversaryPlanned === true || holdClassOf(holdReason) === G10_ADVERSARY_CLASS;
 }
 
 export interface AttestReaders {
