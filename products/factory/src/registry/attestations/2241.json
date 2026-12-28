@@ -1,0 +1,5 @@
+[
+  { "step": "ci-wait", "closure": "68c55a2089799d9188da8002ea7549bd39ae1739d995e8ab590bac057209360b", "pr": 2241 },
+  { "step": "merge", "closure": "622928e0158be2e8cb2e885954b7f096a8cfc60ee59aa9e3ee1131deb6efc939", "pr": 2241 },
+  { "step": "sh-await-verdict", "closure": "0d5d69f5444b8701238e68369aad1f9be1db20998dec1a1c87e12217edfc3b59", "pr": 2241 }
+]
