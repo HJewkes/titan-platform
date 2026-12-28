@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { fakeSha } from "@titan-design/github";
 import type { OwnerItemDeposit } from "@titan-design/owner-queue";
 import { readSpool, writeDeposit } from "@titan-design/owner-queue/spool";
-import type { WorkflowContext } from "@titan-design/workflow";
+import type { StepRoute } from "@titan-design/workflow";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defineWorkflow, dispatchStepIds } from "../definition.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { REPO, gateId, gateOpened } from "../test-support/land.js";
 import { shepherdFixture } from "../test-support/shepherd.js";
@@ -201,11 +202,38 @@ describe("a release blocked only by npm (TP-6962)", () => {
 });
 
 describe("publishWait on a replayed run", () => {
-  it("skips the wait when the record went on to an owner gate without it", async () => {
-    const dispatch = vi.fn();
-    const ctx = { historyNext: () => `sh-observe:${FIRST}`, dispatch } as unknown as WorkflowContext;
+  it("skips the wait and keeps the pending gate of a run an earlier build paused on the owner", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-publish-replay-"));
+    dirs.push(dir);
+    const brief = { summary: "A release npm blocks", evidenceRef: `https://github.com/${REPO}/pull/1` };
+    const waits: unknown[] = [];
+    const workflow = (holds: boolean) => defineWorkflow({
+      name: "shepherd-pr",
+      steps: [{ id: "sh-release-preflight", kind: "dispatch" }, { id: "sh-observe", kind: "dispatch" }, { id: WAIT, kind: "dispatch" }, { id: "approve-merge", kind: "assisted" }],
+      run: async (ctx) => {
+        await ctx.dispatch("sh-release-preflight", "preflight");
+        if (holds) waits.push(await publishWait(ctx, { repo: REPO, pr: 1, head: FIRST, packages: NAMES }));
+        await ctx.dispatch("sh-observe", "observe");
+        await ctx.assisted("approve-merge", "Merge?", { brief });
+      },
+    });
+    const open = (holds: boolean) => {
+      const built = workflow(holds);
+      const routes: StepRoute[] = dispatchStepIds(built).map((match) => ({ match, onRestart: "repeat", runner: { run: () => Promise.resolve({ ok: true, output: "done" }) } }));
+      return openFactoryHost({ dbPath: join(dir, "factory.db"), workflows: [built], routes, gatePollMs: 5 });
+    };
+    const earlier = open(false);
+    const runId = earlier.runtime.start("shepherd-pr");
+    await gateOpened(earlier, gateId(runId, "approve-merge"));
+    earlier.close();
+    const later = open(true);
+    hosts.push(later);
 
-    expect(await publishWait(ctx, { repo: REPO, pr: 1, head: FIRST, packages: NAMES })).toBeUndefined();
-    expect(dispatch).not.toHaveBeenCalled();
+    await later.adopt();
+    await vi.waitFor(() => expect(waits).toHaveLength(1), { timeout: 5_000 });
+
+    expect(waits).toEqual([undefined]);
+    expect(later.gates.get(gateId(runId, "approve-merge"))?.status).toBe("pending");
+    expect(later.runtime.status(runId)?.status).toBe("paused");
   });
 });

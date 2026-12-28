@@ -62,7 +62,8 @@ export function followingReleaseApproval(ctx: WorkflowContext, assisted: Workflo
       return assisted(stepId, prompt, options);
     }
     const holds = ctx.iteration(PUBLISH_WAIT_STEP);
-    if (approved !== undefined && approved !== asked && holds === holdsAtAnswer && (await releaseAuthorStep(ctx, { repo, branch: VERSION_PACKAGES_BRANCH, head: asked }))) return followedAnswer(ctx, approved, asked);
+    const from = holds === holdsAtAnswer && approved !== asked ? approved : undefined;
+    if (from !== undefined && (await releaseAuthorStep(ctx, { repo, branch: VERSION_PACKAGES_BRANCH, head: asked }))) return followedAnswer(ctx, from, asked);
     const answer = await assisted(stepId, prompt, options);
     approved = MergeAnswer.safeParse(answer.data).data?.headSha === asked ? asked : undefined;
     holdsAtAnswer = holds;
