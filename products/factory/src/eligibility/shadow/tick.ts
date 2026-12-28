@@ -14,9 +14,10 @@ import { liveLaneSignals } from "../lane-signals.js";
 import type { Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
+import { readBacklogEligibility } from "./backlog-read.js";
 import { policyFor, tickPorts, type TickPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
-import { laneClaim, type LoadedRules, type ShadowLane } from "./rule-file.js";
+import { laneClaim, rowLane, type LoadedRules, type ShadowLane } from "./rule-file.js";
 import type { RefusedRow, ShadowRow, WouldDispatchRow } from "./row.js";
 
 /*
@@ -45,7 +46,7 @@ interface LaneRead {
   signals: LaneSignals;
   limits: BackPressureLimits;
   planRead: "rpc" | "file";
-  basis: BasisRead["basis"];
+  basis: BasisRead["basis"] | "backlog";
 }
 
 type LaneBase = Omit<RefusedRow, "kind" | "task" | "stage" | "codes">;
@@ -68,6 +69,8 @@ const narrowTo = (result: Eligibility, members: ReadonlySet<string>): Eligibilit
   refused: result.refused.filter((entry) => members.has(entry.id)),
 });
 
+const isBacklog = (rules: LoadedRules["rules"]): boolean => rules.bets?.source === "backlog";
+
 async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sheets: SheetSource | undefined): Promise<LaneRead> {
   const { verbs, now } = input;
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
@@ -75,7 +78,8 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sh
   const query = { ...scope, week: isoWeek(now.getTime()), today: now.toISOString().slice(0, 10) };
   const context = { activeRoot: ports.activeRoot, policyFor: policyFor(input.loaded.rules, query.today, ports.stoppedPrs), lane, ...(sheets && { sheets }) };
   const claims = laneClaim(lane, input.loaded.rules.lanes);
-  const [read, laneTasks, members] = await Promise.all([readLaneBasis(source, query, context), readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
+  const basisRead = isBacklog(input.loaded.rules) ? readBacklogEligibility(source, query, context).then((read) => ({ ...read, basis: "backlog" as const })) : readLaneBasis(source, query, context);
+  const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
   const { planRead, basis } = read;
   const result = members === undefined ? read.result : narrowTo(read.result, members);
   const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
@@ -195,7 +199,7 @@ const sheetUnreadRow = (base: LaneBase, detail: string): RefusedRow => ({ ...bas
 const sheetBase = (base: LaneBase, sheets: SheetSource | undefined): LaneBase => ({ ...base, basis: "proposed-sheet", ...(sheets?.pinnedWeek !== undefined && { sheet_week: sheets.pinnedWeek }) });
 
 async function laneRows(lane: ShadowLane, input: TickInput, at: string, ports: TickPorts, agentLanes: AgentLanes, sheets?: SheetSource): Promise<LaneJudged> {
-  const base: LaneBase = { v: 1, wake: input.wake, at, lane: { initiative: lane.initiative, tag: lane.tag }, week: isoWeek(input.now.getTime()), basis: "selected" };
+  const base: LaneBase = { v: 1, wake: input.wake, at, lane: rowLane(lane), week: isoWeek(input.now.getTime()), basis: isBacklog(input.loaded.rules) ? "backlog" : "selected" };
   if ("unread" in agentLanes) return unreadRow(base, `active-work inventory: ${agentLanes.unread}`);
   if (!agentLanes.read.has(lane.initiative)) return { rows: [ownerOnlyRow(base)], unread: false };
   let read: LaneRead;
@@ -221,7 +225,7 @@ export async function shadowTick(input: TickInput): Promise<TickResult> {
   const { rules, hash } = input.loaded;
   const ports = tickPorts(input.verbs, input.ports);
   const agentLanes = rules.lanes.length === 0 ? { read: new Set<string>() } : await readAgentLanes(ports, rules.lanes);
-  const sheets = sheetSource(rules.bets);
+  const sheets = rules.bets?.source === "selected-then-sheet" ? sheetSource({ ...rules.bets, source: rules.bets.source }) : undefined;
   const judged: LaneJudged[] = [];
   for (const lane of rules.lanes) judged.push(await laneRows(lane, input, at, ports, agentLanes, sheets));
   const reads = { ...wakePlanRead(judged.map((lane) => lane.planRead)), ...("via" in agentLanes && { visibility_read: agentLanes.via }) };

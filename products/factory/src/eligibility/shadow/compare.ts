@@ -72,7 +72,13 @@ interface CompareInput {
   counts: PickCounts;
 }
 
-export const laneKey = (lane: ShadowRowRead["lane"]): string => (lane === undefined ? "unlaned" : `${lane.initiative}/${lane.tag ?? "*"}`);
+/** A repo lane whose tag is not its repo tag also names the repo, and the catch-all reads apart from a whole-initiative lane. */
+export function laneKey(lane: ShadowRowRead["lane"]): string {
+  if (lane === undefined) return "unlaned";
+  if (lane.catch_all === true) return `${lane.initiative}/(rest)`;
+  const repo = lane.repo === undefined || lane.tag === `repo:${lane.repo}` ? "" : `+repo:${lane.repo}`;
+  return `${lane.initiative}/${lane.tag ?? "*"}${repo}`;
+}
 
 /** Lane-level codes that mean the shadow judged nothing for the lane: its inputs, or its bet sheet, could not be read. */
 const UNREAD_CODES: ReadonlySet<string> = new Set(["signal-unreadable", "sheet-unreadable"]);

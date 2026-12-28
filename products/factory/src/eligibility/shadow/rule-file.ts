@@ -131,6 +131,14 @@ export type RuleFile = z.infer<typeof RuleFileSchema>;
 
 export type ShadowLane = RuleFile["lanes"][number];
 
+/** The lane as a shadow row names it: the row's snake_case keys, and only the keys that narrow it. */
+export const rowLane = (lane: ShadowLane): { initiative: string; tag: string | null; repo?: string; catch_all?: true } => ({
+  initiative: lane.initiative,
+  tag: lane.tag,
+  ...(lane.repo !== undefined && { repo: lane.repo }),
+  ...(lane.catchAll === true && { catch_all: true as const }),
+});
+
 /** Every tag a task must carry to sit in the lane; empty for a whole-initiative or catch-all lane. */
 function laneTags(lane: ShadowLane): string[] {
   const tags = [...(lane.tag === null ? [] : [lane.tag]), ...(lane.repo === undefined ? [] : [repoTag(lane.repo)])];
