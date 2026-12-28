@@ -11,7 +11,12 @@ import { z } from "zod";
  * The spawn shape mirrors session-miner's `read-events.ts`, which is another product's source and so is not imported.
  */
 
-const RowLane = z.object({ initiative: z.string(), tag: z.string().nullable().catch(null) });
+const RowLane = z.object({
+  initiative: z.string(),
+  tag: z.string().nullable().catch(null),
+  repo: z.string().optional().catch(undefined),
+  catch_all: z.literal(true).optional().catch(undefined),
+});
 
 /** Tolerant on purpose: later slices add fields and reason codes, and none of them may break the compare. */
 const ShadowRowIn = z.looseObject({
@@ -23,7 +28,8 @@ const ShadowRowIn = z.looseObject({
   stage: z.string().optional(),
   codes: z.array(z.string()).optional(),
   rank: z.number().optional(),
-  bet: z.string().optional(),
+  /** Null on a backlog row for a task in no bet. */
+  bet: z.string().nullable().optional(),
   basis: z.string().optional(),
   relaxed: z.array(z.string()).optional().catch(undefined),
 });
