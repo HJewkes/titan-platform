@@ -9,14 +9,14 @@ import { mainRulesReader, type BaseReader } from "./main-verdict.js";
 import type { ExitNoticePorts } from "./ports.js";
 import { greenContaining } from "./stale-red.js";
 
-export const MAIN_NOTICE_STEP = "sh-main-notice";
-export const MAIN_LATE_STEP = "sh-main-ci-late";
+const MAIN_NOTICE_STEP = "sh-main-notice";
+const MAIN_LATE_STEP = "sh-main-ci-late";
 export const MAIN_LATE_STEPS: readonly StepDeclaration[] = [MAIN_NOTICE_STEP, MAIN_LATE_STEP].map((id) => ({ id, kind: "dispatch" as const }));
 
 const LATE_FIRST_WAIT_MS = 5 * 60_000;
 const LATE_MAX_WAIT_MS = 60 * 60_000;
 /** How long an unread main is still read after the notice; past it the run cleans up with the watch left open in its record. */
-export const LATE_WATCH_MS = 24 * 60 * 60_000;
+const LATE_WATCH_MS = 24 * 60 * 60_000;
 
 interface UnreadTarget {
   repo: RepoSlug;
@@ -64,7 +64,7 @@ async function sendMainNotice(ports: ExitNoticePorts | undefined, input: NoticeI
   }
 }
 
-export interface BaseInput {
+interface BaseInput {
   repo: RepoSlug;
   /** The merged PR, read for its base branch; absent means nothing is followed or acknowledged on a guess. */
   pr?: number;
@@ -94,7 +94,7 @@ interface LateTiming {
 }
 
 /** Reads main with doubling waits, capped at an hour, until a main commit containing the merge is green on every required context. */
-export async function watchLateGreen(port: GitHubPort, input: BaseInput & { mergeSha: string }, timing: LateTiming, signal: AbortSignal): Promise<z.infer<typeof LateResult>> {
+async function watchLateGreen(port: GitHubPort, input: BaseInput & { mergeSha: string }, timing: LateTiming, signal: AbortSignal): Promise<z.infer<typeof LateResult>> {
   const base = baseReader(port, input);
   const rules = mainRulesReader(port, input.repo, base);
   const start = timing.now();
