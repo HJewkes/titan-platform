@@ -21,7 +21,7 @@
     },
     {
       "name": "every hold class requires the adversary's attestation",
-      "file": "products/factory/src/shepherd/attest-evidence.ts",
+      "file": "products/factory/src/shepherd/g10-release.ts",
       "find": "|| holdClassOf(holdReason) === G10_ADVERSARY_CLASS;",
       "replace": "|| true;",
       "kills": [
@@ -30,7 +30,7 @@
     },
     {
       "name": "no hold class requires the adversary's attestation",
-      "file": "products/factory/src/shepherd/attest-evidence.ts",
+      "file": "products/factory/src/shepherd/g10-release.ts",
       "find": "|| holdClassOf(holdReason) === G10_ADVERSARY_CLASS;",
       "replace": "|| false;",
       "kills": [

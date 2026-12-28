@@ -4,7 +4,8 @@ import type { CiPolicy } from "@titan-design/session-read";
 import type { GateDecision, PolicyRule } from "../gate-policy.js";
 import type { CiPolicyClass } from "./ci-policy-class.js";
 import { budgetAt } from "./ci-policy-guard.js";
-import { adversaryRequired, type AttestVerdicts } from "./attest-evidence.js";
+import type { AttestVerdicts } from "./attest-evidence.js";
+import { adversaryRequired } from "./g10-release.js";
 import type { KindRead } from "./registered-kind.js";
 import { ownerTierRows, type AuthorityRead } from "./risk-tier.js";
 

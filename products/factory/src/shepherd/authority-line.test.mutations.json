@@ -14,7 +14,7 @@
     },
     {
       "name": "the required read ignores the g10-adversary hold",
-      "file": "products/factory/src/shepherd/attest-evidence.ts",
+      "file": "products/factory/src/shepherd/g10-release.ts",
       "find": "return attest?.adversaryPlanned === true || holdClassOf(holdReason) === G10_ADVERSARY_CLASS;",
       "replace": "return attest?.adversaryPlanned === true;",
       "kills": [
