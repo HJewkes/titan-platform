@@ -25,7 +25,8 @@
       "find": "if (task.owner_steps === undefined) refusals",
       "replace": "if (!task.owner_steps?.length) refusals",
       "kills": [
-        "dispatch eligibility rules absent owner_steps and an unset fold are refused, while an empty owner_steps list passes"
+        "dispatch eligibility rules absent owner_steps and an unset fold are refused, while an empty owner_steps list passes",
+        "dispatch eligibility rules a task that meets every rule under a selected bet that lists it is eligible"
       ]
     },
     {

@@ -4,6 +4,7 @@ import type { Verbs } from "../../cli-types.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
 import type { SelectionPolicy } from "../intake.js";
 import { citedPrs, liveStoppedPrs, type StoppedPrRead } from "../intake-signals.js";
+import type { RankedPolicy } from "../rules.js";
 import { shadowAgentLanes, type AgentLanesRead } from "./agent-lanes.js";
 import type { RuleFile } from "./rule-file.js";
 
@@ -23,7 +24,7 @@ export function tickPorts(verbs: Verbs, given: Partial<TickPorts> = {}): TickPor
 }
 
 /** The rule file's policy for one lane read; an unread Shepherd leaves `stoppedPrs` unread, which refuses each task citing a PR. */
-export function policyFor(rules: RuleFile, today: string, stoppedPrs: StoppedPrRead): (tasks: readonly Task[]) => Promise<SelectionPolicy> {
+export function policyFor(rules: RuleFile, today: string, stoppedPrs: StoppedPrRead): (tasks: readonly Task[]) => Promise<RankedPolicy> {
   return async (tasks) => {
     let stopped: SelectionPolicy["stoppedPrs"];
     try {
@@ -31,6 +32,6 @@ export function policyFor(rules: RuleFile, today: string, stoppedPrs: StoppedPrR
     } catch {
       stopped = "unread";
     }
-    return { relax: rules.relax, intake: rules.intake, today, stoppedPrs: stopped };
+    return { relax: rules.relax, intake: rules.intake, today, stoppedPrs: stopped, ...(rules.rank && { rank: rules.rank }) };
   };
 }

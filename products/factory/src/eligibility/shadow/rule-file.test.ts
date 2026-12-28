@@ -28,6 +28,34 @@ describe("dispatcher rule file", () => {
     expect(() => loadRuleFile(ruleFile({ ...minimal, mode: "live" }))).toThrow(/mode/);
   });
 
+  it("a rule file with mode live still fails to parse", () => {
+    const backlog = { ...minimal, mode: "live", bets: { source: "backlog" }, lanes: [{ initiative: "alpha", catchAll: true }] };
+
+    expect(() => loadRuleFile(ruleFile(backlog))).toThrow(/mode/);
+  });
+
+  it("a backlog bet source needs no sheet dir", () => {
+    expect(loadRuleFile(ruleFile({ ...minimal, bets: { source: "backlog" } }))?.rules.bets).toEqual({ source: "backlog" });
+  });
+
+  it("a repo lane with no tag reads as the lane of its repo tag, and one with a tag keeps both", () => {
+    const lanes = [{ initiative: "alpha", repo: "widgets" }, { initiative: "alpha", repo: "gadgets", tag: "lane-a" }];
+
+    expect(loadRuleFile(ruleFile({ ...minimal, lanes }))?.rules.lanes).toEqual([
+      { initiative: "alpha", repo: "widgets", tag: "repo:widgets" },
+      { initiative: "alpha", repo: "gadgets", tag: "lane-a" },
+    ]);
+  });
+
+  it("refuses a catch-all lane with a tag or repo, a second catch-all in one initiative, and a repo that is not a bare name", () => {
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", catchAll: true, tag: "lane-a" }] }))).toThrow(/a catch-all lane takes no tag or repo/);
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", catchAll: true, repo: "widgets" }] }))).toThrow(/a catch-all lane takes no tag or repo/);
+    const twice = [{ initiative: "alpha", catchAll: true }, { initiative: "alpha", catchAll: true }];
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: twice }))).toThrow(/at most one catch-all lane/);
+    expect(loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", catchAll: true }, { initiative: "beta", catchAll: true }] }))?.rules.lanes).toHaveLength(2);
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", repo: "acme/widgets" }] }))).toThrow(/must be a bare repository name/);
+  });
+
   it("refuses an enabled shadow with no dir", () => {
     expect(() => loadRuleFile(ruleFile({ ...minimal, shadow: { enabled: true } }))).toThrow(/an enabled shadow needs a dir/);
   });

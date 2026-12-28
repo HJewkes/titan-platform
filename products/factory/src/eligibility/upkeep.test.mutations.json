@@ -27,6 +27,15 @@
       "kills": [
         "test-only PR rule test files are upkeep in a PR that changed only tests, and product beside the code they test"
       ]
+    },
+    {
+      "name": "a task in no bet is never upkeep by the outcome it serves",
+      "file": "products/factory/src/eligibility/upkeep.ts",
+      "find": "const outcome = bet?.outcome ?? task.serves;",
+      "replace": "const outcome = bet?.outcome;",
+      "kills": [
+        "which tasks the cap holds an untagged task in no bet is held only when it serves one of the factory's outcomes itself"
+      ]
     }
   ]
 }
