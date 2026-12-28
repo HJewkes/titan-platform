@@ -147,10 +147,10 @@ declare const ownerItemDepositSchema: z.ZodObject<{
         anchors: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>>>;
     recommended: z.ZodOptional<z.ZodObject<{
-        optionId: z.ZodString;
         by: z.ZodString;
-        confidence: z.ZodOptional<z.ZodNumber>;
         rationale: z.ZodOptional<z.ZodString>;
+        confidence: z.ZodOptional<z.ZodNumber>;
+        optionId: z.ZodString;
         cite: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
             session: z.ZodString;
             event: z.ZodString;

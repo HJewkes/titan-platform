@@ -214,7 +214,7 @@ describe("byRecSubjectOfItem", () => {
 
 describe("byRecSubjectOfItem policy paths", () => {
   it("lets a path exclusion match an anchored file", () => {
-    const anchored = item({ openedAt: OPENED, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], recommended: { optionId: "a", by: "example-seat" }, anchors: ["head/apps/console/web/x.ts#L3"] });
+    const anchored = item({ id: "deposit:anchored", openedAt: OPENED, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], recommended: { optionId: "a", by: "example-seat" }, anchors: ["head/apps/console/web/x.ts#L3"] });
 
     const decision = byRecDecision(byRecSubjectOfItem(anchored), after(48 * HOUR), policy({ exclude: [{ field: "path", value: "apps/console/" }] }));
 
