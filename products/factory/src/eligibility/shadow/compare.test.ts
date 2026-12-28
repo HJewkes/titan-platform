@@ -9,7 +9,7 @@ import { EXIT } from "../../exit-codes.js";
 import { firstPicks, resolveSpawnTask, scopedSpawns, type PickScope } from "./compare-picks.js";
 import type { ShadowRowRead, SpawnRead } from "./compare-read.js";
 import { renderSection, upsertSection } from "./compare-report.js";
-import { compareDay, type CompareReport } from "./compare.js";
+import { compareDay, laneKey, type CompareReport } from "./compare.js";
 
 const DAY = "2026-03-04";
 const FROM = Date.parse(`${DAY}T00:00:00Z`);
@@ -28,17 +28,20 @@ function wake(id: string, when: number, rows: Judged[]): ShadowRowRead[] {
 const would = (n: number, rank: number, extra: Partial<Judged> = {}): Judged => ({ kind: "would-dispatch", task: `zeta/ZZ-${n}`, rank, bet: "zeta/B1", basis: "selected", ...extra });
 const refused = (n: number, codes: string[], stage: string, rank?: number): Judged => ({ kind: "refused", task: `zeta/ZZ-${n}`, codes, stage, ...(rank !== undefined && { rank }) });
 const unreadLane: Judged = { kind: "refused", task: null, stage: "admission", codes: ["signal-unreadable"] };
+const sheetUnreadLane: Judged = { kind: "refused", task: null, stage: "eligibility", codes: ["sheet-unreadable"] };
 
 function spawn(ts: number, fields: Partial<SpawnRead> = {}): SpawnRead {
   return { ts, name: null, task: null, role: "worker", briefing: null, ...fields };
 }
 
-function score(dayRows: ShadowRowRead[], spawns: SpawnRead[], priorRows: ShadowRowRead[] = []): CompareReport {
+function scoreInput(dayRows: ShadowRowRead[], spawns: SpawnRead[], priorRows: ShadowRowRead[] = []): Parameters<typeof compareDay>[0] {
   const nearby = scopedSpawns(spawns, SCOPE).picks;
   const { counts } = scopedSpawns(spawns.filter((s) => s.ts >= FROM && s.ts < TO), SCOPE);
   const picks = firstPicks(nearby, [], FROM, TO, SCOPE);
-  return compareDay({ day: DAY, lanes: ["zeta/lane-a"], seat: "op-seat", dayRows, priorRows, badLines: 0, picks, nearbyPicks: nearby, counts });
+  return { day: DAY, lanes: ["zeta/lane-a"], seat: "op-seat", dayRows, priorRows, badLines: 0, picks, nearbyPicks: nearby, counts };
 }
+
+const score = (dayRows: ShadowRowRead[], spawns: SpawnRead[], priorRows: ShadowRowRead[] = []): CompareReport => compareDay(scoreInput(dayRows, spawns, priorRows));
 
 describe("compareDay agreement", () => {
   it("an operator spawn on the task ranked 1 at the latest prior wake is in the top K", () => {
@@ -149,7 +152,35 @@ describe("unreadable days", () => {
 
     expect(report).toMatchObject({ wakes: 2, unreadableWakes: 2, agreement: { rate: null } });
     expect(report.operatorOnly[0]).toMatchObject({ shadowVerdict: "absent", codes: ["signal-unreadable"] });
-    expect(renderSection(report)).toContain("Shadow could not read the plan store on 2 of 2 wakes: no agreement is reported");
+    expect(renderSection(report)).toContain("Shadow could not read the plan store or a bet sheet on 2 of 2 wakes: no agreement is reported");
+  });
+
+  it("shadow-compare counts a sheet-unreadable wake as unreadable", () => {
+    const rows = [...wake("w1", at("09:00"), [sheetUnreadLane]), ...wake("w2", at("09:30"), [would(1, 1)])];
+
+    const report = score(rows, [spawn(at("09:10"), { task: "ZZ-1" })]);
+
+    expect(report).toMatchObject({ wakes: 2, unreadableWakes: 1, agreement: { rate: null, unjudged: 1 } });
+    expect(report.operatorOnly[0]).toMatchObject({ shadowVerdict: "absent", codes: ["signal-unreadable"] });
+  });
+});
+
+describe("lane keys", () => {
+  it("keys a repo lane, a repo lane with a tag and the catch-all apart from tag and whole-initiative lanes", () => {
+    expect(laneKey({ initiative: "zeta", tag: "repo:widgets", repo: "widgets" })).toBe("zeta/repo:widgets");
+    expect(laneKey({ initiative: "zeta", tag: "lane-a", repo: "widgets" })).toBe("zeta/lane-a+repo:widgets");
+    expect(laneKey({ initiative: "zeta", tag: null, catch_all: true })).toBe("zeta/(rest)");
+    expect(laneKey({ initiative: "zeta", tag: null })).toBe("zeta/*");
+  });
+
+  it("scores a backlog row with no bet under its own lane", () => {
+    const rest = { initiative: "zeta", tag: null, catch_all: true as const };
+    const rows = wake("w1", at("09:00"), [would(1, 1, { bet: null, basis: "backlog", lane: rest })]);
+
+    const report = compareDay({ ...scoreInput(rows, [spawn(at("09:10"), { task: "ZZ-1" })]), lanes: ["zeta/(rest)"] });
+
+    expect(report.perLane).toEqual([{ lane: "zeta/(rest)", n: 1, inTopK: 1, rate: 1, wouldDispatch: 1 }]);
+    expect(report.shadowOnly).toEqual([]);
   });
 });
 
