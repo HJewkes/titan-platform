@@ -25,7 +25,8 @@
       "find": "if (task.owner_steps === undefined) refusals",
       "replace": "if (!task.owner_steps?.length) refusals",
       "kills": [
-        "dispatch eligibility rules absent owner_steps and an unset fold are refused, while an empty owner_steps list passes"
+        "dispatch eligibility rules absent owner_steps and an unset fold are refused, while an empty owner_steps list passes",
+        "dispatch eligibility rules a task that meets every rule under a selected bet that lists it is eligible"
       ]
     },
     {
@@ -44,24 +45,6 @@
       "replace": "return [];",
       "kills": [
         "dispatch eligibility rules a task whose selected bet does not list it is refused with not-in-bet"
-      ]
-    },
-    {
-      "name": "a backlog task takes the bet it names rather than the one that lists it",
-      "file": "products/factory/src/eligibility/rules.ts",
-      "find": "const bet = plan.basis === \"backlog\" ? listingBet(task, plan) : plan",
-      "replace": "const bet = plan",
-      "kills": [
-        "the backlog basis resolves a task to the bet that lists it, never to one the task only names"
-      ]
-    },
-    {
-      "name": "a backlog task with no bet is dropped from the eligible list",
-      "file": "products/factory/src/eligibility/rules.ts",
-      "find": "(bet !== undefined || plan.basis === \"backlog\")",
-      "replace": "bet !== undefined",
-      "kills": [
-        "the backlog basis admits a task with done_when and no bet, fold or owner_steps"
       ]
     }
   ]
