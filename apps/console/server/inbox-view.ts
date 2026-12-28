@@ -2,24 +2,28 @@
  * `inbox.list`: the owner's one inbox, read only. It takes `approvals.flow`'s merged order, joins each factory gate to its
  * live Shepherd row by run id, and gives every item the one action a tap would take, or the terminal command and why the
  * console offers none. A write action's target comes from a system of record, never from a deposit: a hitl gate joined to a
- * live row that is not replay-diverged, or a deposit's typed `op`. A deposit is agent-written, so its op only
- * names the target: a gate or hold op maps onto that live row's own action, and an op on `CONSOLE_OPS` becomes `owner-op`,
+ * live row that pins its PR and head, or a deposit's typed `op`. A replay-diverged row is no exception: the diverged sweep
+ * merges a parked run on the owner's merge answer at the gated head (TP-3918). A deposit with no op is a plain question, answered in
+ * the spool beside it. A deposit is agent-written, so its op only names the target: a gate or hold op maps onto that live row's own action, and an op on `CONSOLE_OPS` becomes `owner-op`,
  * whose read-back `inbox.prepare` takes from the factory's preview. Nothing here writes.
  */
 import { z } from "zod";
 import type { OwnerItem, OwnerOp, OwnerOpKind } from "@titan-design/owner-queue";
 import { readRoster, type AgentsSource } from "./agents.js";
-import { readFlow, type ApprovalsSources } from "./approvals.js";
-import { gateStripCommands, gateStripReader, holdClassOf, type GateStrip, type GateStripReader } from "./gate-strip.js";
+import { liveHeads, readFlow, type ApprovalsSources } from "./approvals.js";
+import { isG10Class } from "./g10-hold.js";
+import { gateStripCommands, holdClassOf, type GateStrip, type GateStripReader } from "./gate-strip.js";
 import type { AgentRosterSnapshot } from "@titan-design/chat-protocol/agents";
 import { foldCoveredGates, gateHeadOf, liveAgentNames, markAged, onePerPr, oneRowPerRound, pinOf, sectionOf, type InboxSection, type Placed } from "./inbox-blocking.js";
 import { blockedAgentRows, byDerivedOrder, failedRunRows, stalledRunRows, type DerivedRow } from "./inbox-derived.js";
+import { inboxContextCommand } from "./inbox-context.js";
+import { tapOp } from "./inbox-sitting.js";
 import { readCommand } from "./owner-guard.js";
 import { missedNoticeRows } from "./round-notice-gaps.js";
 import { roundNudges, type RoundNudge } from "./round-nudge.js";
 import { readQueueRounds } from "./rounds.js";
 import type { ShepherdSource } from "./shepherd.js";
-import { withLineage } from "./inbox-lineage.js";
+import { withShownReads, type ShownReads } from "./inbox-shown-reads.js";
 import type { ShipLineage } from "./ship-lineage.js";
 import { inboxReadCache, viewRows, type InboxReadCache, type ViewRows } from "./inbox-rows.js";
 
@@ -32,6 +36,7 @@ type InboxAction =
   | { kind: "owner-op"; op: OwnerOp }
   | { kind: "answer-chat"; msgId: string }
   | { kind: "approve-chat"; msgId: string }
+  | { kind: "answer-deposit" }
   | { kind: "open-round"; roundId: string }
   | { kind: "open"; route: string }
   | { kind: "terminal"; command?: string; reason: string };
@@ -93,14 +98,7 @@ const HARDWARE_STEP = /device|hardware/;
 const AFTER_STAGES_STEP = "after-stages";
 const OWNER_HOLD_CLASS = "owner-asked";
 /** The op kinds a deposit may hand the factory as an `owner-op` tap, as data: each kind joins once its factory effect lands. */
-const CONSOLE_OPS: ReadonlySet<OwnerOpKind> = new Set(["merge-at-head", "retire-agent", "close-pr", "deploy-pause-clear"]);
-/**
- * TP-3918: a gate on a replay-diverged run is consumed with no merge. A row-joined diverged run says so in its stall
- * reason. A rowless gate may be a land run's or one a diverged run left behind when it was replaced, and the item cannot
- * tell which, so every rowless gate is held to the Morning path until TP-3918 lands.
- */
-export const DIVERGED_HOLD = "resolve from Morning (TP-3918)";
-const REPLAY_DIVERGED = /^replay diverged/;
+const CONSOLE_OPS: ReadonlySet<OwnerOpKind> = new Set(["merge-at-head", "retire-agent", "close-pr", "deploy-pause-clear", "plan-bet-select", "plan-outcome-edit", "plan-freeze-set"]);
 
 /** Gate ids are `<runId>/<stepId>` or `<runId>/<stepId>:<n>`. */
 function gateParts(gateId: string): { runId: string; stepId: string } | undefined {
@@ -144,17 +142,14 @@ function gateStepDecisions(item: OwnerItem, stepId: string): ConsoleDecision[] |
   return offered.length > 0 ? offered : terminal(`this ${stepId} gate offers no ${CONSOLE_DECISIONS[stepId][0]}; answer it with its command`, command);
 }
 
-const isDiverged = (row: WatchRow | undefined): boolean => row === undefined || REPLAY_DIVERGED.test(row.stalled?.reason ?? "");
-
 function gateAction(item: OwnerItem, gateId: string, row: WatchRow | undefined): InboxAction {
   const parts = gateParts(gateId);
   if (parts === undefined) return terminal("the gate names no run, so the console cannot read its PR back", item.command);
   const decisions = gateStepDecisions(item, parts.stepId);
   if (!Array.isArray(decisions)) return decisions;
-  if (isDiverged(row)) return terminal(DIVERGED_HOLD, item.command);
-  if (row!.pr === null || row!.headSha === null) return terminal("no live Shepherd row pins this gate's PR and head", item.command);
+  if (row?.pr == null || row.headSha === null) return terminal("no live Shepherd row pins this gate's PR and head", item.command);
   const [decision, ...alternatives] = decisions;
-  return { kind: "resolve-gate", gateId, runId: parts.runId, stepId: parts.stepId, repo: row!.repo, pr: row!.pr, headSha: row!.headSha, decision: decision!, ...(alternatives.length > 0 && { alternatives }) };
+  return { kind: "resolve-gate", gateId, runId: parts.runId, stepId: parts.stepId, repo: row.repo, pr: row.pr, headSha: row.headSha, decision: decision!, ...(alternatives.length > 0 && { alternatives }) };
 }
 
 function holdAction(row: WatchRow, holdClass: string | undefined): InboxAction {
@@ -177,11 +172,11 @@ function hitlDerived(item: OwnerItem, gateId: string, row: WatchRow | undefined)
 const openOrTerminal = (evidence: string | undefined, item: OwnerItem, reason: string): InboxAction =>
   evidence === undefined ? terminal(reason, item.command) : { kind: "open", route: evidence };
 
-/** A hold op is only a pointer: the release, its class and its head all come from the live row, and a mismatch offers nothing. */
+/** `g10` names either g10 class, as Shepherd places only g10-review and g10-adversary. A hold op is only a pointer: the release, its class and its head all come from the live row, and a mismatch offers nothing. */
 function holdOpAction(item: OwnerItem, op: Extract<OwnerOp, { kind: "release-hold" }>, row: WatchRow | undefined): InboxAction {
   if (row?.held == null) return terminal(`no live Shepherd row holds ${op.repo}#${op.pr}`, item.command);
   const holdClass = holdClassOf(row.held.reason);
-  if (holdClass !== op.holdClass) return terminal(`${op.repo}#${op.pr} is held as ${holdClass ?? "unclassed"}, not ${op.holdClass}`, item.command);
+  if (!(op.holdClass === "g10" ? isG10Class(holdClass) : holdClass === op.holdClass)) return terminal(`${op.repo}#${op.pr} is held as ${holdClass ?? "unclassed"}, not ${op.holdClass}`, item.command);
   return holdAction(row, holdClass);
 }
 
@@ -210,8 +205,8 @@ function gateOpDerived(item: OwnerItem, op: Extract<OwnerOp, { kind: "resolve-ga
 
 /** A deposit's op names a target; the action comes from the live row, or for an allowlisted kind from the factory's preview at the tap. */
 function depositDerived(item: OwnerItem, row: WatchRow | undefined): Derived {
-  const { op } = item;
-  if (op === undefined) return { action: terminal("a deposit is agent-written, so the console offers it no write; run its command", item.command) };
+  const op = tapOp(item);
+  if (op === undefined) return { action: { kind: "answer-deposit" } };
   if (op.kind === "resolve-gate") return gateOpDerived(item, op, row);
   if (op.kind === "release-hold") return { action: holdOpAction(item, op, row) };
   if (CONSOLE_OPS.has(op.kind)) return { action: { kind: "owner-op", op }, ...mergeHold(op, row) };
@@ -261,9 +256,9 @@ const rowOfPr = (repo: string, pr: number, rows: ReadonlyMap<string, WatchRow>):
 function rowOfItem(item: OwnerItem, rows: ReadonlyMap<string, WatchRow>): WatchRow | undefined {
   const source = item.sources[0]!;
   if (source.system === "hitl") return rowOfRun(source.ref, rows);
-  if (source.system !== "deposit" || item.op === undefined) return undefined;
-  if (item.op.kind === "resolve-gate") return rowOfRun(item.op.gateId, rows);
-  return item.op.kind === "release-hold" || item.op.kind === "merge-at-head" ? rowOfPr(item.op.repo, item.op.pr, rows) : undefined;
+  const op = source.system === "deposit" ? tapOp(item) : undefined;
+  if (op?.kind === "resolve-gate") return rowOfRun(op.gateId, rows);
+  return op?.kind === "release-hold" || op?.kind === "merge-at-head" ? rowOfPr(op.repo, op.pr, rows) : undefined;
 }
 
 interface ItemFacts {
@@ -303,12 +298,6 @@ export function inboxItems(order: readonly OwnerItem[], rows: readonly WatchRow[
   return markAged(oneRowPerRound(onePerPr(foldCoveredGates(order.map((item) => inboxItem(item, joins))))), now).sort(byInboxOrder);
 }
 
-/** Only the rows a hitl item joins get a strip, so a run nobody is asked about costs no reads. */
-function joinedRows(order: readonly OwnerItem[], rows: readonly WatchRow[]): WatchRow[] {
-  const byRun = byRunId(rows);
-  return [...new Set(order.flatMap((item) => rowOfItem(item, byRun) ?? []))];
-}
-
 interface Read<T> {
   value: T;
   gaps: string[];
@@ -331,21 +320,22 @@ interface OwnerQueueRead {
 }
 
 /** The roster names the live askers a deposit or chat item waits on; unread, every such item reads as non-blocking. */
-async function readOwnerQueue({ shepherd, agents, now = Date.now, ...sources }: InboxSources, strips?: GateStripReader): Promise<OwnerQueueRead> {
+async function readOwnerQueue({ shepherd, agents, now = Date.now, ...sources }: InboxSources, reads: ShownReads = {}): Promise<OwnerQueueRead> {
+  const liveRead = readOrGap("shepherd", () => shepherd.list("active"), []);
   const [approvals, live, roster] = await Promise.all([
-    readFlow(sources),
-    readOrGap("shepherd", () => shepherd.list("active"), []),
+    readFlow(sources, liveRead.then((read) => liveHeads(read.value))),
+    liveRead,
     agents === undefined ? undefined : readOrGap("agents", () => readRoster(agents), undefined),
   ]);
-  const order = approvals.flow.order;
-  const gates = strips === undefined ? new Map<string, GateStrip>() : await strips.readMany(joinedRows(order, live.value));
   const liveAgents = roster?.value === undefined ? undefined : liveAgentNames(roster.value);
-  const items = await withLineage(inboxItems(order, live.value, { strips: gates, liveAgents, now: now() }), sources.rounds.lineage);
+  const placed = inboxItems(approvals.flow.order, live.value, { liveAgents, now: now() });
+  const byRun = byRunId(live.value);
+  const items = await withShownReads(placed, (item) => rowOfItem(item, byRun), sources.rounds.lineage, reads);
   return { list: { items, gaps: [...approvals.gaps, ...live.gaps], fyiCount: approvals.fyiCount, readAt: approvals.readAt }, live, roster };
 }
 
-export async function readInbox(sources: InboxSources): Promise<InboxList> {
-  return (await readOwnerQueue(sources)).list;
+export async function readInbox(sources: InboxSources, reads: Omit<ShownReads, "strips"> = {}): Promise<InboxList> {
+  return (await readOwnerQueue(sources, reads)).list;
 }
 
 const NOT_READ: Read<WatchRow[]> = { value: [], gaps: [] };
@@ -367,16 +357,26 @@ async function readNudges({ rounds, now = Date.now }: InboxSources): Promise<Rou
 }
 
 /** The finished runs are read beside the queue rather than after it, since each read waits seconds on its upstream. */
+function cachedSources(sources: InboxSources, cache: InboxReadCache): InboxSources {
+  const rounds = { ...sources.rounds, ...(cache.lineage !== undefined && { lineage: cache.lineage }) };
+  return { ...sources, factory: cache.factory, rounds };
+}
+
+/** TP-6751: a shown merge row's lineage is two `gh` calls; read here by the primer, the first page after a restart waits on none. */
+export async function warmShownRows(sources: InboxSources, cache: InboxReadCache): Promise<void> {
+  await readOwnerQueue(cachedSources(sources, cache));
+}
+
 async function readInboxView(sources: InboxSources, strips: GateStripReader, cache: InboxReadCache, args: { planning?: boolean }): Promise<InboxView> {
   const finished = readOrGap("shepherd finished", () => cache.finished.read(), []);
-  const [{ list, ...reads }, nudges] = await Promise.all([readOwnerQueue({ ...sources, factory: cache.factory }, strips), readNudges(sources)]);
+  const [{ list, ...reads }, nudges] = await Promise.all([readOwnerQueue(cachedSources(sources, cache), { strips, planning: args.planning === true }), readNudges(sources)]);
   const derived = await readDerived(sources, reads, finished);
   const { items, ...rest } = list;
   return { ...rest, ...viewRows(items, args), gaps: [...list.gaps, ...derived.gaps], derived: derived.value, nudges };
 }
 
 export function inboxViewCommands(sources: InboxSources, cache: InboxReadCache = inboxReadCache(sources)) {
-  const strips = gateStripReader(sources.shepherd, sources.now);
+  const strips = cache.strips;
   return {
     ...gateStripCommands(sources.shepherd, strips),
     "inbox.list": readCommand({
@@ -387,5 +387,6 @@ export function inboxViewCommands(sources: InboxSources, cache: InboxReadCache =
       result: z.custom<InboxView>(),
       run: (args) => readInboxView(sources, strips, cache, args),
     }),
+    "inbox.context": inboxContextCommand(sources, cache),
   };
 }

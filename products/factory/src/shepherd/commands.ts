@@ -11,20 +11,20 @@ import { RegistrationRefused, stricterPolicy, type EffectivePolicy } from "./pol
 import { HoldReasonSchema, OWNER_HOLD_CLASS, ReleasableClassSchema, type HoldResult } from "./hold-reason.js";
 import { isOwnerHold } from "./owner-hold-rows.js";
 import { refuseUnknownGates } from "./lan-gates.js";
-import { RELEASE_IMPLEMENTER, releaseTask } from "./release.js";
 import { ownUpdatedHeads } from "./merge-up-release.js";
 import { ReleaseHeadArg, releaseAtHead, updateBranchRunning } from "./release-head.js";
 import { cachedByHead, localPrFiles } from "./git-pr-files.js";
 import { applyRegistrationHold } from "./registration-hold.js";
 import { briefCommand } from "./brief-command.js";
 import { prsCommand } from "./prs-command.js";
-import { kindMove, testOnlyHint } from "./register-kind.js";
+import { kindHintFor, kindMove } from "./register-kind.js";
 import type { KindMove } from "./task-kind.js";
 import { PrArg, RegisterArgs, RepoArg, coded, headBranch, policyFor, refuseKindMove, sliceAfter } from "./register-args.js";
-import { endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
+import { cancelSupersededGates, pendingGateIds, endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
 import { lastReadHead } from "./last-read-head.js";
 import { sizeFlagFor, type SliceFlag } from "./size-flag.js";
 import { resyncShepherd, type ResyncReport } from "./resync.js";
+import { REASK_COMMANDS } from "./refollow-command.js";
 import { orderCommand, type StatusOrder } from "./merge-order-command.js";
 import { repairStopCommand } from "./repair-stop-command.js";
 import { mergeBaseCommand } from "./merge-base-command.js";
@@ -37,9 +37,14 @@ import type { Registration, ShepherdStore } from "./store.js";
 import { SHEPHERD_WORKFLOW, type ShepherdServices } from "./services.js";
 import type { Phase } from "./step-phase.js";
 import { carry, type CarryInput } from "./tree-carry.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { waitingCommand } from "./waiting.js";
 import { visualDeltaCommand } from "./visual-delta-command.js";
+import { visualWeekCommand } from "./visual-week-command.js";
+import { visualFeedbackCommand } from "./visual-feedback-command.js";
+import { visualFeedbackNotesCommand } from "./visual-feedback-notes-command.js";
 import { watchCommand } from "./watch-command.js";
+import { ownerMeterCommand } from "./owner-meter-command.js";
 import { timelineEntries, type PrTimeline } from "./view.js";
 import type { WatchRow } from "./view-schema.js";
 import { LIST_FILTER, mapRows, rowOf, runFinished, waitingFilter, watchRows, withOrder } from "./watch-rows.js";
@@ -82,7 +87,7 @@ function servicesOf(ctx: FactoryContext): ShepherdServices {
 function refresh(store: ShepherdStore, existing: Registration, args: RegisterArgs, policy: EffectivePolicy, move: KindMove): Registered {
   const { runId } = existing;
   const { task, implementer, registrant, reviewer, kind, head: headSha, base } = args;
-  const meta = { task, implementer, registrant, reviewer, policy, kind, slice: sliceAfter(existing, args), headSha, base, lastSlice: args.lastSlice };
+  const meta = { task, implementer, registrant, reviewer, policy, kind, slice: sliceAfter(existing, args), headSha, base, lastSlice: args.lastSlice, reverts: args.reverts };
   try {
     store.update(runId, { ...meta, ...move });
   } catch (error) {
@@ -96,7 +101,9 @@ function refresh(store: ShepherdStore, existing: Registration, args: RegisterArg
 /** `onStart` writes the registration in the transaction that inserts the run, so neither commits without the other. */
 function startRun(ctx: FactoryContext, args: RegisterArgs, branch: string | undefined, policy: EffectivePolicy, onStart: (runId: string) => void): string {
   const target = { repo: args.repo, ...(args.pr !== undefined && { pr: String(args.pr) }), ...(branch !== undefined && { branch }) };
-  return ctx.host.runtime.start(SHEPHERD_WORKFLOW, { ...target, policy: JSON.stringify(policy), task: args.task }, { onStart });
+  // `workflow_run.params.taskVerified = "false"` is the one durable mark of a key stored without a complete index.
+  const unverified: Record<string, string> = args.taskUnverified === true ? { taskVerified: "false" } : {};
+  return ctx.host.runtime.start(SHEPHERD_WORKFLOW, { ...target, policy: JSON.stringify(policy), task: args.task, ...unverified }, { onStart });
 }
 
 /** A dead run's registration moves to a new run, which starts at the pull request's current head; any other run comes back unchanged. */
@@ -119,7 +126,11 @@ export async function restartRegistered(ctx: FactoryContext, store: ShepherdStor
     }
     return refresh(store, winner, args, policy, move);
   }
-  if (isReplayDiverged(previousRun)) endSuperseded(ctx.host, previousRunId, runId);
+  if (isReplayDiverged(previousRun)) {
+    const pending = pendingGateIds(ctx.host, previousRunId);
+    endSuperseded(ctx.host, previousRunId, runId);
+    cancelSupersededGates(ctx.host, store, pending, runId, new Date(servicesOf(ctx).now?.() ?? Date.now()).toISOString());
+  }
   return { ...refresh(store, store.byRun(runId)!, seeded, policy, move), created: true, previousRunId, ...restart };
 }
 
@@ -144,7 +155,7 @@ async function startRegistered(ctx: FactoryContext, store: ShepherdStore, args: 
   }
 }
 
-async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
+export async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const services = servicesOf(ctx);
   const policy = policyFor(services.seats, args);
   const known = findRegistration(ctx, services.store.get(), args.repo, args.pr, args.branch);
@@ -165,7 +176,7 @@ async function register(args: RegisterArgs, ctx: FactoryContext): Promise<Regist
  */
 async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const registered = await classifyRegistered(ctx, await register(args, ctx));
-  const kindHint = await testOnlyHint(servicesOf(ctx), registered.registration);
+  const kindHint = await kindHintFor(servicesOf(ctx), registered.registration);
   return kindHint === undefined ? registered : { ...registered, kindHint };
 }
 
@@ -173,27 +184,12 @@ async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promis
 export async function classifyRegistered(ctx: FactoryContext, registered: Registered, head?: string): Promise<Registered> {
   const services = servicesOf(ctx);
   const local = cachedByHead(services.prFiles ?? localPrFiles);
-  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, { local, ...(head !== undefined && { head }) });
+  const lowTier = services.lowTierPolicy?.();
+  const files = { local, ...(head !== undefined && { head }), ...(lowTier && { lowTier }), ...(services.releaseAppLogin && { releaseAppLogin: services.releaseAppLogin }) };
+  const g10Hold = await applyRegistrationHold(services.port, services.store.get(), registered.runId, files);
   const held = g10Hold === undefined ? registered : { ...registered, g10Hold, registration: services.store.get().byRun(registered.runId)! };
   const sizeFlag = await sizeFlagFor(services.port, head === undefined ? held.registration : { ...held.registration, headSha: head }, { local });
   return sizeFlag === undefined ? held : { ...held, sizeFlag };
-}
-
-/** Registers the changesets PR the way `shepherd register` would, with no fixer: no agent wrote it, so none can fix it. */
-export async function registerVersionPackages(ctx: FactoryContext, repo: RepoSlug, pr: number): Promise<Registered> {
-  return register({ repo, pr, task: releaseTask(repo), implementer: RELEASE_IMPLEMENTER, kind: "unknown", policy: { fixer: false } }, ctx);
-}
-
-/** The registration's implementer: the factory toolchain sweep wrote this PR, so a wake for it is never handled. */
-export const TOOLCHAIN_IMPLEMENTER = "toolchain-fanout";
-
-function toolchainTask(repo: RepoSlug): string {
-  return `${repo.split("/")[1] ?? repo}/toolchain`;
-}
-
-/** Registers a toolchain adoption PR with no fixer, since no agent can fix a plan the sweep wrote, and owner-gated, since it edits other repos' release workflows. */
-export async function registerToolchainAdoption(ctx: FactoryContext, repo: RepoSlug, pr: number): Promise<Registered> {
-  return register({ repo, pr, task: toolchainTask(repo), implementer: TOOLCHAIN_IMPLEMENTER, kind: "unknown", policy: { fixer: false, merge: "owner-gate", ownerGateReason: "owner-asked" } }, ctx);
 }
 
 /** `repo#pr` directly, or through its head branch when a branch registration has not seen the PR yet. */
@@ -245,7 +241,7 @@ type PrRefArgs = z.infer<typeof PrRefArgs>;
 
 const registerCommand = defineCommand<RegisterArgs, Registered, FactoryContext>({
   name: "shepherd.register",
-  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable, on a conflict or abandoned, with its PR still open",
+  description: "Shepherd owner/repo#pr, or a branch whose PR is not open yet; a repeat registration returns the existing run, or starts a new one when that run failed, was cancelled, or stopped not-mergeable or draft, on a conflict, abandoned, or closed, with its PR still open",
   args: RegisterArgs,
   result: z.custom<Registered>(),
   run: registerWithHold,
@@ -332,11 +328,10 @@ const releaseCommand = defineCommand<z.infer<typeof ReleaseArgs>, HoldResult, Fa
   async run({ repo, pr, head, actor, holdClass }, ctx) {
     const services = servicesOf(ctx);
     const registration = await locate(services, repo, pr);
-    const { runId } = registration;
     const run = () => runOf(ctx.host, registration);
-    const reads = { ownUpdates: () => ownUpdatedHeads(run()), updating: () => updateBranchRunning(run()), carry: (input: CarryInput) => carry(input) };
-    const after = await releaseAtHead(services.store.get(), services.port, { runId, repo, pr, head, actor, ...(holdClass && { holdClass }) }, reads);
-    return { runId, held: after.held ? { reason: after.holdReason ?? "held", ...(after.holdReviewer !== null && { reviewer: after.holdReviewer }) } : null };
+    const reads = { ownUpdates: () => ownUpdatedHeads(run()), updating: () => updateBranchRunning(run()), carry: (input: CarryInput) => carry(input, { ports: hostCarryPorts }) };
+    const after = await releaseAtHead(services.store.get(), services.port, { runId: registration.runId, repo, pr, head, actor, ...(holdClass && { holdClass }) }, reads);
+    return { runId: registration.runId, held: after.held ? { reason: after.holdReason ?? "held", ...(after.holdReviewer !== null && { reviewer: after.holdReviewer }) } : null };
   },
 });
 
@@ -374,10 +369,15 @@ export const SHEPHERD_COMMAND_MAP = {
   "shepherd.merge": mergeCommand,
   "shepherd.review": reviewCommand,
   "shepherd.resync": resyncCommand,
+  ...REASK_COMMANDS,
   "shepherd.prs": prsCommand,
   "shepherd.watch": watchCommand,
   "shepherd.visual-delta": visualDeltaCommand,
+  "shepherd.visual-week": visualWeekCommand,
+  "shepherd.visual-week-feedback": visualFeedbackCommand,
+  "shepherd.visual-feedback-notes": visualFeedbackNotesCommand,
   "shepherd.brief": briefCommand,
+  "shepherd.ownerMeter": ownerMeterCommand,
 };
 
 export type ShepherdCommandName = keyof typeof SHEPHERD_COMMAND_MAP;

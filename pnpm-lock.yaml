@@ -75,8 +75,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-app
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/rpc-client':
         specifier: workspace:*
         version: link:../../packages/rpc-client
@@ -184,14 +184,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-app
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/registry':
         specifier: workspace:^
         version: link:../../packages/registry
       '@titan-design/review-schema':
-        specifier: ^0.1.0
-        version: 0.1.0(zod@4.5.4)
+        specifier: ^0.3.0
+        version: 0.3.0(zod@4.5.4)
       '@titan-design/rpc-client':
         specifier: workspace:*
         version: link:../../packages/rpc-client
@@ -274,6 +274,49 @@ importers:
       tsx:
         specifier: ^4.23.13
         version: 4.23.13
+      vite:
+        specifier: ^8.0.3
+        version: 8.3.0(@types/node@25.9.5)(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)
+
+  apps/docs:
+    dependencies:
+      '@titan-design/react-ui':
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+      react-native-web:
+        specifier: ^0.21.0
+        version: 0.21.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      '@vitejs/plugin-react':
+        specifier: ^6.1.1
+        version: 6.1.1(vite@8.3.0(@types/node@25.9.5)(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1))
+      autoprefixer:
+        specifier: ^10.6.1
+        version: 10.6.1(postcss@8.5.28)
+      jsdom:
+        specifier: ^30.1.0
+        version: 30.1.0
+      nativewind:
+        specifier: ^4.2.1
+        version: 4.2.7(react-native-reanimated@4.7.0(react-native-worklets@0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(react-native@0.87.1(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.87.1(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native-svg@15.15.5(react-native@0.87.1(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.87.1(@babel/core@7.29.7)(@react-native/metro-config@0.87.1(@babel/core@7.29.7))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(tailwindcss@3.4.19(tsx@4.23.13)(yaml@2.9.1))
+      postcss:
+        specifier: ^8.5.28
+        version: 8.5.28
+      tailwindcss:
+        specifier: ^3.4.17
+        version: 3.4.19(tsx@4.23.13)(yaml@2.9.1)
       vite:
         specifier: ^8.0.3
         version: 8.3.0(@types/node@25.9.5)(esbuild@0.28.2)(jiti@1.21.7)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)
@@ -447,6 +490,9 @@ importers:
       '@titan-design/retrieval':
         specifier: workspace:^
         version: link:../retrieval
+      '@titan-design/review-burden':
+        specifier: workspace:^
+        version: link:../review-burden
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../rpc-protocol
@@ -463,6 +509,9 @@ importers:
       '@titan-design/test-kit':
         specifier: workspace:*
         version: link:../test-kit
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
 
   packages/code-parser:
     dependencies:
@@ -692,6 +741,16 @@ importers:
         specifier: workspace:^
         version: link:../rpc-protocol
 
+  packages/media-replay:
+    dependencies:
+      '@titan-design/speech-stt':
+        specifier: workspace:^
+        version: link:../speech-stt
+    devDependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
+
   packages/memory:
     dependencies:
       '@titan-design/embed':
@@ -738,9 +797,12 @@ importers:
       '@titan-design/evidence':
         specifier: workspace:^
         version: link:../evidence
+      '@titan-design/pm':
+        specifier: workspace:^
+        version: link:../pm
       '@titan-design/review-schema':
-        specifier: ^0.1.0
-        version: 0.1.0(zod@4.5.4)
+        specifier: ^0.3.0
+        version: 0.3.0(zod@4.5.4)
     devDependencies:
       '@titan-design/test-kit':
         specifier: workspace:*
@@ -750,10 +812,20 @@ importers:
         version: 4.5.4
 
   packages/pm:
-    devDependencies:
+    dependencies:
+      '@titan-design/locator':
+        specifier: workspace:^
+        version: link:../locator
+      proper-lockfile:
+        specifier: ^4.1.2
+        version: 4.1.2
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+    devDependencies:
+      '@types/proper-lockfile':
+        specifier: ^4.1.4
+        version: 4.1.4
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -852,6 +924,9 @@ importers:
         specifier: workspace:^
         version: link:../frame-capture
     devDependencies:
+      '@titan-design/test-kit':
+        specifier: workspace:*
+        version: link:../test-kit
       playwright-core:
         specifier: 1.63.0
         version: 1.63.0
@@ -867,6 +942,10 @@ importers:
       '@titan-design/store-sqlite':
         specifier: workspace:^
         version: link:../store-sqlite
+    devDependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
 
   packages/review-burden:
     dependencies:
@@ -951,6 +1030,18 @@ importers:
 
   packages/rpc-protocol: {}
 
+  packages/seat-spec:
+    devDependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
+
+  packages/service-supervisor:
+    dependencies:
+      '@titan-design/daemon':
+        specifier: workspace:^
+        version: link:../daemon
+
   packages/session-analytics:
     dependencies:
       '@titan-design/agent-protocol':
@@ -972,6 +1063,9 @@ importers:
         specifier: workspace:^
         version: link:../store-sqlite
     devDependencies:
+      esbuild:
+        specifier: ^0.27.0
+        version: 0.27.7
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -981,6 +1075,9 @@ importers:
       '@titan-design/agent-protocol':
         specifier: workspace:^
         version: link:../agent-protocol
+      '@titan-design/cluster':
+        specifier: workspace:^
+        version: link:../cluster
       '@titan-design/locator':
         specifier: workspace:^
         version: link:../locator
@@ -1019,6 +1116,15 @@ importers:
         specifier: 14.18.0
         version: 14.18.0
 
+  packages/speech-keyword:
+    devDependencies:
+      onnxruntime-node:
+        specifier: 1.21.0
+        version: 1.21.0
+      sherpa-onnx-node:
+        specifier: 2.0.4
+        version: 2.0.4
+
   packages/speech-stt:
     dependencies:
       '@huggingface/transformers':
@@ -1056,6 +1162,12 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.5.4
+
+  packages/speech-vad:
+    dependencies:
+      onnxruntime-node:
+        specifier: 1.21.0
+        version: 1.21.0
 
   packages/speech-vet:
     dependencies:
@@ -1165,6 +1277,8 @@ importers:
         specifier: ^4.4.3
         version: 4.5.4
 
+  packages/text-ingest: {}
+
   packages/throughput:
     dependencies:
       '@titan-design/evidence':
@@ -1186,6 +1300,18 @@ importers:
       '@titan-design/test-kit':
         specifier: workspace:*
         version: link:../test-kit
+
+  packages/turn-detect:
+    devDependencies:
+      '@huggingface/transformers':
+        specifier: ^3.8.1
+        version: 3.8.1
+      '@titan-design/media-replay':
+        specifier: workspace:*
+        version: link:../media-replay
+      onnxruntime-node:
+        specifier: 1.21.0
+        version: 1.21.0
 
   packages/workflow:
     dependencies:
@@ -1241,9 +1367,18 @@ importers:
       '@titan-design/agent-protocol':
         specifier: workspace:^
         version: link:../../packages/agent-protocol
+      '@titan-design/anthropic-account':
+        specifier: workspace:^
+        version: link:../../packages/anthropic-account
+      '@titan-design/app-paths':
+        specifier: workspace:^
+        version: link:../../packages/app-paths
       '@titan-design/cluster':
         specifier: workspace:^
         version: link:../../packages/cluster
+      '@titan-design/code-read':
+        specifier: workspace:^
+        version: link:../../packages/code-read
       '@titan-design/daemon':
         specifier: workspace:^
         version: link:../../packages/daemon
@@ -1268,6 +1403,9 @@ importers:
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../../packages/rpc-protocol
+      '@titan-design/service-supervisor':
+        specifier: workspace:^
+        version: link:../../packages/service-supervisor
       '@titan-design/session-analytics':
         specifier: workspace:^
         version: link:../../packages/session-analytics
@@ -1286,9 +1424,6 @@ importers:
       commander:
         specifier: ^14.0.3
         version: 14.0.3
-      env-paths:
-        specifier: ^4.0.0
-        version: 4.0.0
       gray-matter:
         specifier: ^4.0.3
         version: 4.0.3
@@ -1332,6 +1467,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.1
         version: 6.1.1(vite@8.3.0(@types/node@22.20.5)(esbuild@0.27.7)(jiti@1.21.7)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1))
+      env-paths:
+        specifier: ^4.0.0
+        version: 4.0.0
       react:
         specifier: ^19.2.6
         version: 19.3.0
@@ -1389,6 +1527,9 @@ importers:
       '@titan-design/agent':
         specifier: workspace:^
         version: link:../../packages/agent
+      '@titan-design/agent-protocol':
+        specifier: workspace:^
+        version: link:../../packages/agent-protocol
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
@@ -1407,6 +1548,9 @@ importers:
       '@titan-design/hitl':
         specifier: workspace:^
         version: link:../../packages/hitl
+      '@titan-design/pm':
+        specifier: workspace:^
+        version: link:../../packages/pm
       '@titan-design/review-panel':
         specifier: workspace:^
         version: link:../../packages/review-panel
@@ -1428,6 +1572,9 @@ importers:
       commander:
         specifier: ^14.0.3
         version: 14.0.3
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -1450,6 +1597,9 @@ importers:
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
+      '@titan-design/autoresearch':
+        specifier: workspace:^
+        version: link:../../packages/autoresearch
       '@titan-design/code-graph':
         specifier: workspace:^
         version: link:../../packages/code-graph
@@ -1478,8 +1628,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/pm
       '@titan-design/react-ui':
-        specifier: ^0.23.1
-        version: 0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)
+        specifier: ^0.24.0
+        version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)
       '@titan-design/render-qa':
         specifier: workspace:^
         version: link:../../packages/render-qa
@@ -1559,12 +1709,18 @@ importers:
 
   products/factory:
     dependencies:
+      '@pnpm/parse-overrides':
+        specifier: ^1001.0.4
+        version: 1001.0.4
       '@titan-design/agent':
         specifier: workspace:^
         version: link:../../packages/agent
       '@titan-design/agent-dispatch':
         specifier: workspace:^
         version: link:../../packages/agent-dispatch
+      '@titan-design/anthropic-account':
+        specifier: workspace:^
+        version: link:../../packages/anthropic-account
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
@@ -1577,6 +1733,9 @@ importers:
       '@titan-design/cluster':
         specifier: workspace:^
         version: link:../../packages/cluster
+      '@titan-design/code-graph':
+        specifier: workspace:^
+        version: link:../../packages/code-graph
       '@titan-design/coordinator':
         specifier: workspace:^
         version: link:../../packages/coordinator
@@ -1586,6 +1745,9 @@ importers:
       '@titan-design/dispatch-ledger':
         specifier: workspace:^
         version: link:../../packages/dispatch-ledger
+      '@titan-design/evidence':
+        specifier: workspace:^
+        version: link:../../packages/evidence
       '@titan-design/fix-proof':
         specifier: workspace:^
         version: link:../../packages/fix-proof
@@ -1601,6 +1763,9 @@ importers:
       '@titan-design/owner-queue':
         specifier: workspace:^
         version: link:../../packages/owner-queue
+      '@titan-design/pm':
+        specifier: workspace:^
+        version: link:../../packages/pm
       '@titan-design/png-delta':
         specifier: workspace:^
         version: link:../../packages/png-delta
@@ -1611,8 +1776,8 @@ importers:
         specifier: workspace:^
         version: link:../../packages/review-panel
       '@titan-design/review-schema':
-        specifier: ^0.1.0
-        version: 0.1.0(zod@4.5.4)
+        specifier: ^0.3.0
+        version: 0.3.0(zod@4.5.4)
       '@titan-design/review-workflow':
         specifier: workspace:^
         version: link:../../packages/review-workflow
@@ -1640,6 +1805,9 @@ importers:
       commander:
         specifier: ^14.0.3
         version: 14.0.3
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -1662,24 +1830,81 @@ importers:
 
   products/fleet-panel:
     dependencies:
+      '@titan-design/anthropic-account':
+        specifier: workspace:^
+        version: link:../../packages/anthropic-account
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../../packages/rpc-protocol
 
+  products/perception:
+    dependencies:
+      '@ennuicastr/webrtcaec3.js':
+        specifier: 0.3.0
+        version: 0.3.0
+      '@moonshine-ai/moonshine-wasm':
+        specifier: 0.1.6
+        version: 0.1.6
+      '@titan-design/app-paths':
+        specifier: workspace:^
+        version: link:../../packages/app-paths
+      '@titan-design/media-replay':
+        specifier: workspace:^
+        version: link:../../packages/media-replay
+      '@titan-design/speech-g2p':
+        specifier: workspace:^
+        version: link:../../packages/speech-g2p
+      '@titan-design/speech-keyword':
+        specifier: workspace:^
+        version: link:../../packages/speech-keyword
+      '@titan-design/speech-stt':
+        specifier: workspace:^
+        version: link:../../packages/speech-stt
+      '@titan-design/speech-tts':
+        specifier: workspace:^
+        version: link:../../packages/speech-tts
+      '@titan-design/speech-vad':
+        specifier: workspace:^
+        version: link:../../packages/speech-vad
+      '@titan-design/speech-vet':
+        specifier: workspace:^
+        version: link:../../packages/speech-vet
+      '@titan-design/turn-detect':
+        specifier: workspace:^
+        version: link:../../packages/turn-detect
+      commander:
+        specifier: ^14.0.3
+        version: 14.0.3
+      sherpa-onnx-node:
+        specifier: 2.0.4
+        version: 2.0.4
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
+
   products/retrieval-eval:
     dependencies:
+      '@huggingface/transformers':
+        specifier: ^3.0.0
+        version: 3.8.1
       '@titan-design/app-paths':
         specifier: workspace:*
         version: link:../../packages/app-paths
       '@titan-design/embed':
         specifier: workspace:^
         version: link:../../packages/embed
+      '@titan-design/evidence':
+        specifier: workspace:^
+        version: link:../../packages/evidence
       '@titan-design/retrieval':
         specifier: workspace:^
         version: link:../../packages/retrieval
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../../packages/rpc-protocol
+      '@titan-design/session-read':
+        specifier: workspace:^
+        version: link:../../packages/session-read
       '@titan-design/store-sqlite':
         specifier: workspace:^
         version: link:../../packages/store-sqlite
@@ -1692,12 +1917,12 @@ importers:
 
   products/session-miner:
     dependencies:
+      '@titan-design/anthropic-account':
+        specifier: workspace:^
+        version: link:../../packages/anthropic-account
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
-      '@titan-design/cluster':
-        specifier: workspace:^
-        version: link:../../packages/cluster
       '@titan-design/daemon':
         specifier: workspace:^
         version: link:../../packages/daemon
@@ -1761,12 +1986,18 @@ importers:
 
   products/titan:
     dependencies:
+      '@titan-design/anthropic-account':
+        specifier: workspace:^
+        version: link:../../packages/anthropic-account
       '@titan-design/daemon':
         specifier: workspace:^
         version: link:../../packages/daemon
       '@titan-design/health':
         specifier: workspace:^
         version: link:../../packages/health
+      '@titan-design/session-read':
+        specifier: workspace:^
+        version: link:../../packages/session-read
       commander:
         specifier: ^14.0.3
         version: 14.0.3
@@ -2435,6 +2666,9 @@ packages:
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
+
+  '@ennuicastr/webrtcaec3.js@0.3.0':
+    resolution: {integrity: sha512-ZfijX3Pzqr2zY2nTBE+APGB4X8q3up5vqQgmuolCvC2WTYYWvivf3GGVFZnTr6n/kZa9w3Y5P4ugwcrOmsqXZQ==}
 
   '@esbuild/aix-ppc64@0.21.5':
     resolution: {integrity: sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ==}
@@ -3188,6 +3422,10 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
+  '@moonshine-ai/moonshine-wasm@0.1.6':
+    resolution: {integrity: sha512-KICERzhdqIw5qxF7gzqYa1gR26hmeNELrkvHqCAMDKNZDJpdrXppK2K20rA/QP/w9zph3lhCr6ePvBPMaMTBHg==}
+    engines: {node: '>=18'}
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
     engines: {node: ^22.20 || ^24.12 || >=25}
@@ -3259,6 +3497,34 @@ packages:
 
   '@pinojs/redact@0.4.0':
     resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
+
+  '@pnpm/catalogs.protocol-parser@1001.0.0':
+    resolution: {integrity: sha512-9rHKCMRvhfv7TSAVSCVLI+8OZhi1OcT8lanAGqOPbGgQTkFrPH3PfEWJNxz43xqrXRa4HCFRAMu+g19su5eRLA==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/catalogs.resolver@1000.0.5':
+    resolution: {integrity: sha512-h6UiDAu/Ztj0LCd9sqmJwSWvJYTMUuxo/+/Iz2WZuWboyUI+2BylWJvokkMG4hNlvroLzBQ5+cz9/e+TDSLpoA==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/catalogs.types@1000.0.0':
+    resolution: {integrity: sha512-xRf72lk7xHNvbenA4sp4Of/90QDdRW0CRYT+V+EbqpUXu1xsXtedHai34cTU6VGe7C1hUukxxE9eYTtIpYrx5g==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/constants@1001.3.1':
+    resolution: {integrity: sha512-2hf0s4pVrVEH8RvdJJ7YRKjQdiG8m0iAT26TTqXnCbK30kKwJW69VLmP5tED5zstmDRXcOeH5eRcrpkdwczQ9g==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/error@1000.1.0':
+    resolution: {integrity: sha512-Dqc2IJJPjUatwc9Letw+vG29rnaMrDGi5g6WCx1HiZYm0obXbTmLygeRafMbgf+sLKXrWE1shOeiayQuczBdoA==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/parse-overrides@1001.0.4':
+    resolution: {integrity: sha512-fk6gFXDKN61vZfb/qbTne/938GPQaYy8U+B2TdBPxPuw2M/U8l1ltlUoJZzR3SW4O+jghzaFKTVVIPiPs3K1AQ==}
+    engines: {node: '>=18.12'}
+
+  '@pnpm/parse-wanted-dependency@1001.0.0':
+    resolution: {integrity: sha512-cIZao+Jdu/4znu76d3ttAWBycDj6GWKiDVNlx1GVgqYgS/Qn7ak3Lm0FGIMAIHr5oOnX63jwzKIhW35AHNaTjQ==}
+    engines: {node: '>=18.12'}
 
   '@protobufjs/aspromise@1.1.2':
     resolution: {integrity: sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ==}
@@ -3636,14 +3902,14 @@ packages:
       '@types/react-dom':
         optional: true
 
-  '@titan-design/chat-protocol@0.1.0':
-    resolution: {integrity: sha512-o5je54FrHS4cUM6FQDIvBep+9N95cypZsT/a2yU4O94TOAeSTyPOdhL6C7C1wwssRE0g77F/+vA9UH7dp3S/Iw==}
+  '@titan-design/chat-protocol@0.3.1':
+    resolution: {integrity: sha512-7mOpLrCm0verRv5kdGATN0Yi2NWQboriPfdEret5IkX6NW5KwhXU/OexCUlgxMOrpF1mpTYmWVu0P7zWJZi73g==}
     engines: {node: '>=20'}
     peerDependencies:
       zod: ^4.0.0
 
-  '@titan-design/react-ui@0.23.1':
-    resolution: {integrity: sha512-EJvtxRuu0AYYr/iiSQ2aP4QqU8oDYCckBLeMHW3y9CEXdDR7mp8OIBA286DD41NrAKBP7SDmCUkYJVcxLUTdyQ==}
+  '@titan-design/react-ui@0.24.0':
+    resolution: {integrity: sha512-dMX0H3N1Lv6Siq5puaDWzzY0VSr4VVnthRvnMzgpGI8fQKpTeJ7FN6b6tbgwSjDyo3aT0hvA60kF6Sf2i5ETgw==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       nativewind: ^4.2.1
@@ -3665,8 +3931,8 @@ packages:
       react-native-web:
         optional: true
 
-  '@titan-design/review-schema@0.1.0':
-    resolution: {integrity: sha512-Q5mO3Uk1QcSqTWfV+s0UIvhDdV1WRUyHU1jsI215GKbYUuBYsFCTqm9qClC0gsFwWZyA9wJOY9nK94UfagWpQg==}
+  '@titan-design/review-schema@0.3.0':
+    resolution: {integrity: sha512-n0hsVOUAbDAJj+zdw2D8j4xlv5EnH1nRPWDgSkuu/r4p13PFAq2lN/ujKR4BdNgYkDDsNg0sjq+X608UDb0irQ==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       zod: ^4.3.6
@@ -4305,6 +4571,9 @@ packages:
 
   buffer-from@1.1.2:
     resolution: {integrity: sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ==}
+
+  builtins@5.1.0:
+    resolution: {integrity: sha512-SW9lzGTLvWTP1AY8xeAMZimqDrIaSdLQUcVr9DMef51niJ022Ri87SwRRKYm4A6iHfkPaiVUu/Duw2Wc4J7kKg==}
 
   bundle-require@5.1.0:
     resolution: {integrity: sha512-3WrrOuZiyaaZPWiEt4G3+IffISVC9HYlWueJEBWED4ZH4aIAC2PnkdnuRrR94M+w6yGWn4AglWtJtBI8YqvgoA==}
@@ -5493,6 +5762,9 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   jsonfile@4.0.0:
     resolution: {integrity: sha512-m6F1R3z8jjlf2imQHS2Qez5sjKWQzbuuhuJ/FKYFRZvPE3PuHcSMVZzfsLhGVOkfd20obL5SWEBew5ShlquNxg==}
 
@@ -6603,6 +6875,44 @@ packages:
     resolution: {integrity: sha512-w1aiOKwKuRgtwAReIIj89puqg+I7GvX4IbLrvmhXbzQsj1+Zwi4VO3+fa6ZF91TWSjIxoEkKnMeHcLEODK5ZXA==}
     engines: {node: '>= 0.4'}
 
+  sherpa-onnx-darwin-arm64@2.0.4:
+    resolution: {integrity: sha512-s4NckU2HXB+cdWVELMnSGcTEzPUXB4lHGipESIuCWnUdsLWE68YmGuxczykgaWqci5uHFp2Szd19YRcjsSAv4Q==}
+    cpu: [arm64]
+    os: [darwin]
+
+  sherpa-onnx-darwin-x64@2.0.4:
+    resolution: {integrity: sha512-5xy7EAeHETMxumpvH9XVNCu6ObK9SuSdqgYUoU73Ov3POAh7VM0axUGjPrfenRrdfkoomcs2jaTg48NvHama1Q==}
+    cpu: [x64]
+    os: [darwin]
+
+  sherpa-onnx-linux-arm64@2.0.4:
+    resolution: {integrity: sha512-iou2bxfwlEhQ+mx5D44dBL3RtpkZGdPmpFUrNEy2wORZRVJHZKSI4o+GyafWw/IkCpRF9eCGGZtFM0K1Nx6eMA==}
+    cpu: [arm64]
+    os: [linux]
+
+  sherpa-onnx-linux-x64@2.0.4:
+    resolution: {integrity: sha512-jN2ZD8zg7WNLJtE9+qBytyQ6okyppEEfnjOZYE2dRQL1fLlfCwpA94y2W1RoF99dI6KxYHanvWILIqs0jsRSBQ==}
+    cpu: [x64]
+    os: [linux]
+
+  sherpa-onnx-node@2.0.4:
+    resolution: {integrity: sha512-VAwp1vsgjFH7k9OyLiAldKujzEGW7fUqXxBLgYfxIA4nQoJL5sHbpuMA+xfT0bo6XIIlOMPQUMTHaVR96++BhA==}
+
+  sherpa-onnx-win-arm64@2.0.4:
+    resolution: {integrity: sha512-kYLuNMj2Gl+smZhqwrxeVa1t+TyM4Q/flcQ05aAWgt9xZp82augzRZCOozrROZ+Ez/z4teI1d92KmNp5tB/lww==}
+    cpu: [arm64]
+    os: [win32]
+
+  sherpa-onnx-win-ia32@2.0.4:
+    resolution: {integrity: sha512-Iv1TkWJw1VAtI8+9mPHvzRFLJiwOnhL+qXlTfvyf/vcbx96saGWGoWD4yiQF/q4OZMg10JZXAtgZsKGFib8Wig==}
+    cpu: [ia32]
+    os: [win32]
+
+  sherpa-onnx-win-x64@2.0.4:
+    resolution: {integrity: sha512-Lf1A2KpglbuiGpGDZYmZmsCmo52VzpKJD/3UU2ZGbva1vx2SdrOy6regSTJEJ5+qLS+eyJTYZ6O78gwWNFPR3g==}
+    cpu: [x64]
+    os: [win32]
+
   shiki@2.5.0:
     resolution: {integrity: sha512-mI//trrsaiCIPsja5CNfsyNOqgAZUb6VpJA+340toL42UpzQlXpwRV9nch69X6gaUxrr9kaOOa6e3y3uAkGFxQ==}
 
@@ -7053,6 +7363,10 @@ packages:
   uuid@14.0.2:
     resolution: {integrity: sha512-xZe/16rV4aa+HGSOCiY2YeLT1OybRLrrkL/Rqaq7p7GMVXjFh+6wN4oMYgjFmnSnhY8t6Xpdl2l9qmnHYuMHwQ==}
     hasBin: true
+
+  validate-npm-package-name@5.0.0:
+    resolution: {integrity: sha512-YuKoXDAhBYxY7SfOKxHBDoSyENFeW5VvIIQp2TGQuit8gpK6MnWaQelBKxso72DoxTZfZdcP3W90LqpSkgPzLQ==}
+    engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
@@ -8185,6 +8499,8 @@ snapshots:
       tslib: 2.8.1
     optional: true
 
+  '@ennuicastr/webrtcaec3.js@0.3.0': {}
+
   '@esbuild/aix-ppc64@0.21.5':
     optional: true
 
@@ -8710,6 +9026,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@moonshine-ai/moonshine-wasm@0.1.6': {}
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
@@ -8789,6 +9107,32 @@ snapshots:
   '@oxc-project/types@0.150.0': {}
 
   '@pinojs/redact@0.4.0': {}
+
+  '@pnpm/catalogs.protocol-parser@1001.0.0': {}
+
+  '@pnpm/catalogs.resolver@1000.0.5':
+    dependencies:
+      '@pnpm/catalogs.protocol-parser': 1001.0.0
+      '@pnpm/error': 1000.1.0
+
+  '@pnpm/catalogs.types@1000.0.0': {}
+
+  '@pnpm/constants@1001.3.1': {}
+
+  '@pnpm/error@1000.1.0':
+    dependencies:
+      '@pnpm/constants': 1001.3.1
+
+  '@pnpm/parse-overrides@1001.0.4':
+    dependencies:
+      '@pnpm/catalogs.resolver': 1000.0.5
+      '@pnpm/catalogs.types': 1000.0.0
+      '@pnpm/error': 1000.1.0
+      '@pnpm/parse-wanted-dependency': 1001.0.0
+
+  '@pnpm/parse-wanted-dependency@1001.0.0':
+    dependencies:
+      validate-npm-package-name: 5.0.0
 
   '@protobufjs/aspromise@1.1.2': {}
 
@@ -9139,13 +9483,13 @@ snapshots:
       '@types/react': 19.3.0
       '@types/react-dom': 19.3.0(@types/react@19.3.0)
 
-  '@titan-design/chat-protocol@0.1.0(zod@4.5.4)':
+  '@titan-design/chat-protocol@0.3.1(zod@4.5.4)':
     dependencies:
       zod: 4.5.4
 
-  '@titan-design/react-ui@0.23.1(tcpsdurwh2bjt32gdxfhihdeqe)':
+  '@titan-design/react-ui@0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)':
     dependencies:
-      '@titan-design/chat-protocol': 0.1.0(zod@4.5.4)
+      '@titan-design/chat-protocol': 0.3.1(zod@4.5.4)
       clsx: 2.1.1
       d3-force: 3.0.0
       d3-scale: 4.0.2
@@ -9161,7 +9505,7 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@titan-design/review-schema@0.1.0(zod@4.5.4)':
+  '@titan-design/review-schema@0.3.0(zod@4.5.4)':
     dependencies:
       zod: 4.5.4
 
@@ -9876,6 +10220,10 @@ snapshots:
       node-int64: 0.4.0
 
   buffer-from@1.1.2: {}
+
+  builtins@5.1.0:
+    dependencies:
+      semver: 7.8.5
 
   bundle-require@5.1.0(esbuild@0.27.7):
     dependencies:
@@ -11166,6 +11514,8 @@ snapshots:
   json-with-bigint@3.5.12: {}
 
   json5@2.2.3: {}
+
+  jsonc-parser@3.3.1: {}
 
   jsonfile@4.0.0:
     optionalDependencies:
@@ -12483,6 +12833,37 @@ snapshots:
 
   shell-quote@1.10.0: {}
 
+  sherpa-onnx-darwin-arm64@2.0.4:
+    optional: true
+
+  sherpa-onnx-darwin-x64@2.0.4:
+    optional: true
+
+  sherpa-onnx-linux-arm64@2.0.4:
+    optional: true
+
+  sherpa-onnx-linux-x64@2.0.4:
+    optional: true
+
+  sherpa-onnx-node@2.0.4:
+    optionalDependencies:
+      sherpa-onnx-darwin-arm64: 2.0.4
+      sherpa-onnx-darwin-x64: 2.0.4
+      sherpa-onnx-linux-arm64: 2.0.4
+      sherpa-onnx-linux-x64: 2.0.4
+      sherpa-onnx-win-arm64: 2.0.4
+      sherpa-onnx-win-ia32: 2.0.4
+      sherpa-onnx-win-x64: 2.0.4
+
+  sherpa-onnx-win-arm64@2.0.4:
+    optional: true
+
+  sherpa-onnx-win-ia32@2.0.4:
+    optional: true
+
+  sherpa-onnx-win-x64@2.0.4:
+    optional: true
+
   shiki@2.5.0:
     dependencies:
       '@shikijs/core': 2.5.0
@@ -12922,6 +13303,10 @@ snapshots:
   utils-merge@1.0.1: {}
 
   uuid@14.0.2: {}
+
+  validate-npm-package-name@5.0.0:
+    dependencies:
+      builtins: 5.1.0
 
   vary@1.1.2: {}
 

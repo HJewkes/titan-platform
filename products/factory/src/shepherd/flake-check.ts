@@ -3,13 +3,16 @@ import { z } from "zod";
 import type { StepDeclaration } from "../definition.js";
 import type { StepRoute } from "@titan-design/workflow";
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
+import { checkedTestFiles } from "./failing-step.js";
 import { rerun } from "../workflows/land-pr.js";
 import type { WakeEvidence, WakeRequest } from "./phases.js";
-import { awaitNewHead, ciRedFailing, sentBackGate } from "./gates.js";
+import { awaitAfterExit, exitRed, sentBackGate } from "./gates.js";
 import type { GateRun } from "./run-state.js";
 import { EXIT_NOTICE_STEPS, exitNoticeRoute, noticeSeat, type HeldNotice } from "./exit-notice.js";
 import { HELD_VERDICT_STEPS, commentHeldVerdict, heldFindings, heldVerdictRoute } from "./held-verdict.js";
 import { seatOrGate } from "./gate-route.js";
+import { deadEndGate } from "./dead-end.js";
+import { asksSeat } from "./dead-end-route.js";
 import type { ExitNoticePorts } from "./ports.js";
 
 const FLAKE_CHECK_STEP = "sh-flake-check";
@@ -26,13 +29,6 @@ interface FlakeCheckInput {
 }
 
 const LOG_LINES = 1_000;
-/** A vitest failure line: `FAIL  path/to/file.test.ts > suite > case`. */
-const FAIL_LINE = /\bFAIL\b.*?([\w@.\-/]+\.(?:test|spec)\.[cm]?[jt]sx?)/;
-
-/** The test files a job's log reports failing; empty when the log names none. */
-export function failingTestFiles(log: string): string[] {
-  return [...new Set(log.split("\n").flatMap((line) => FAIL_LINE.exec(line)?.[1] ?? []))];
-}
 
 /**
  * True only when every failing job reports failing test files and none of them is a file the PR changed, so the red
@@ -42,7 +38,7 @@ export async function failuresOutsideDiff(port: GitHubPort, input: FlakeCheckInp
   const runs = (await port.latestCheckRuns(input.repo, input.headSha)).filter((run) => input.failing.some((check) => check.name === run.name));
   if (runs.length === 0 || runs.length < input.failing.length) return { outside: false, detail: "a failing check is no longer listed at this head" };
   const logs = await Promise.all(runs.map((run) => port.jobLogTail(input.repo, run.id, LOG_LINES)));
-  const perJob = logs.map(failingTestFiles);
+  const perJob = logs.map((log) => checkedTestFiles(log) ?? []);
   if (perJob.some((files) => files.length === 0)) return { outside: false, detail: "a failing job names no failing test file" };
   const changed = new Set((await port.listPrFiles(input.repo, input.pr)).flatMap((file) => [file.path, ...(file.previousPath === undefined ? [] : [file.previousPath])]));
   const inDiff = perJob.flat().filter((file) => changed.has(file));
@@ -90,8 +86,8 @@ const rerunHeads = new WeakMap<object, Set<string>>();
 /**
  * A fixer that exited with no push gets no second wait. A red whose failing tests the PR did not touch is rerun once
  * at the same head, and the round goes on. Otherwise the repo's seat is told once per head and the run waits for a new
- * head; with no seat told, the sent-back gate names the exit. Either way the round leaves through `leave`, which builds
- * the error that ends it.
+ * head; with no seat told, the seat's dead-end gate or the owner's sent-back gate names the exit. Either way the round
+ * leaves through `leave`, which builds the error that ends it.
  */
 export async function afterFixerExit(run: ExitRun, kind: WakeRequest["kind"], headSha: string, payload: unknown, exit: { reason: string; wake?: WakeEvidence }, leave: (outcome?: LandOutcome) => Error): Promise<true> {
   const reran = headsRerun(run);
@@ -127,7 +123,28 @@ async function noticeOrGate(run: ExitRun, { kind, headSha, payload }: { kind: Wa
     const notice = await noticeSeat(run, kind, headSha, exit.wake, exit.held);
     return notice && { sent: notice.sent, detail: `${notice.cause}: ${notice.detail}` };
   };
-  const prompt = (unsent: string) => `The ${kind} wake of PR #${run.target.pr} in ${run.target.repo} at head ${headSha} ended: ${exit.reason}${unsent}. Await a new head or abandon?`;
-  const gate = async (unsent: string) => leave(await sentBackGate(run, headSha, prompt(unsent), abandoned, prompt(unsent), kind === "fix-proof"));
-  return seatOrGate(tell, async () => leave(await awaitNewHead(run, headSha, kind === "ci-red", ciRedFailing(kind, payload))), gate);
+  const situation = (unsent: string) => `The ${kind} wake of PR #${run.target.pr} in ${run.target.repo} at head ${headSha} ended: ${exit.reason}${unsent}.`;
+  const red = exitRed(kind, payload);
+  const gate = async (unsent: string) => leave(await exitGate(run, { kind, headSha, situation: situation(unsent), red }, abandoned));
+  return seatOrGate(tell, async () => leave(await awaitAfterExit(run, headSha, red)), gate);
+}
+
+interface ExitEnd {
+  kind: WakeRequest["kind"];
+  headSha: string;
+  situation: string;
+  red: readonly { name: string }[] | undefined;
+}
+
+/**
+ * The seat's dead-end gate (TP-4759), else the owner's sent-back gate; a fix-proof exit offers the owner's waive-proof on
+ * either, and after a ci-red exit either gate's wait also ends when the same head turns green. An owner gate
+ * `readdress-dead-ends` cancelled asks the seat at the same head.
+ */
+function exitGate(run: ExitRun, { kind, headSha, situation, red }: ExitEnd, abandoned: string): Promise<LandOutcome | undefined> {
+  const waivable = kind === "fix-proof";
+  const prompt = `${situation} Await a new head or abandon?`;
+  const seat = (): Promise<LandOutcome | undefined> => deadEndGate(run, { kind: "exited-without-push", headSha, situation, waivable, ...(red && { red }) }, owner);
+  const owner = (): Promise<LandOutcome | undefined> => sentBackGate(run, headSha, prompt, abandoned, prompt, waivable, seat, red);
+  return asksSeat(run.ctx, "sh-sent-back") ? seat() : owner();
 }

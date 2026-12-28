@@ -195,13 +195,13 @@ describe("gh api adapter", () => {
     await expect(ghCliWire(broken.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/502/);
   });
 
-  it("reads a free-plan 403 on either rules read as no required checks, and any other 403 as an error", async () => {
+  it("reads a free-plan 403 on either rules read as no required checks, marking the rules read as plan-refused, and any other 403 as an error", async () => {
     const upgrade = included(403, {}, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", status: "403" });
     const forbidden = included(403, {}, { message: "Resource not accessible by integration", status: "403" });
     const free = scriptedGh({ "rules/branches/main": upgrade, "protection/required_status_checks": upgrade });
     const denied = scriptedGh({ "rules/branches/main": forbidden, "protection/required_status_checks": forbidden });
 
-    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false });
+    expect(await ghCliWire(free.exec).getBranchRules(REPO, "main")).toEqual({ contexts: [], strict: false, planRefused: true });
     expect(await ghCliWire(free.exec).getClassicRequiredChecks(REPO, "main")).toEqual({ contexts: [], strict: false });
     await expect(ghCliWire(denied.exec).getBranchRules(REPO, "main")).rejects.toThrow(/403/);
     await expect(ghCliWire(denied.exec).getClassicRequiredChecks(REPO, "main")).rejects.toThrow(/403/);
@@ -371,12 +371,15 @@ const pull = { number: 7, changed_files: 0, state: "open", merged: false, merge_
 /** Answers by the REST path in argv, the element after `-X <method>`. */
 const ROUTES: [RegExp, unknown][] = [
   [/pulls\/7\/merge$/, { sha: "m1" }],
+  [/\/activity$/, []],
   [/\/merges$/, { sha: H2 }],
   [/pulls\/7\/update-branch$/, {}],
   [/pulls\/7$/, pull],
   [/pulls$/, [pull]],
   [/compare\//, { status: "behind", behind_by: 1, merge_base_commit: { sha: H2 }, files: [] }],
   [/issues\/7\/comments$/, []],
+  [/pulls\/7\/reviews$/, []],
+  [/pulls\/7\/reviews\/\d+\/dismissals$/, { id: 9 }],
   [/^user$/, { login: "octo" }],
   [/pulls\/7\/files$/, []],
   [/pulls\/7\/commits$/, []],
@@ -384,6 +387,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/git\/ref\/heads\//, { object: { sha: H1 } }],
   [/git\/refs/, undefined],
   [/contents\/snaps\/a\.png$/, { type: "file", sha: "blob3", size: 1, content: Buffer.from([0xff]).toString("base64"), encoding: "base64" }],
+  [/contents\/docs$/, [{ type: "file", path: "docs/a.md", sha: "blob1" }]],
   [/contents\//, { path: "docs/a.md", sha: "blob1", content: Buffer.from("x").toString("base64"), encoding: "base64" }],
   [/rules\/branches\//, []],
   [/rulesets$/, []],
@@ -399,7 +403,7 @@ const ROUTES: [RegExp, unknown][] = [
   [/actions\/jobs\/\d+\/logs$/, "line 1\nline 2\nline 3\n"],
   [/actions\/jobs\/\d+$/, { id: 42, steps: [{ name: "Set up job", conclusion: "success", number: 1 }, { name: "Run pnpm test", conclusion: "failure", number: 2 }] }],
   [/^repos\/octo\/demo$/, { default_branch: "main" }],
-  [/^graphql$/, { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, timelineItems: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }],
+  [/^graphql$/, { data: { repository: { pullRequest: { state: "OPEN", mergedAt: null, closedAt: null, reviews: { pageInfo: { hasNextPage: false }, nodes: [] }, commits: { pageInfo: { hasNextPage: false }, nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] }, timelineItems: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }],
 ];
 
 const pathOf = (args: readonly string[]): string => (args[2] === "-X" ? args[4] : args[2])?.split("?")[0] ?? "";
@@ -417,10 +421,10 @@ function routedGh(): { exec: GhExec; argv: (readonly string[])[] } {
 }
 
 /** Review-thread resolution and a force-push's replaced head exist only in GraphQL, so these are the methods that post to it. */
-const GRAPHQL_METHODS = ["listReviewComments", "listForcePushes"];
+const GRAPHQL_METHODS = ["listReviewComments", "listForcePushes", "readPrOutcome"];
 
 describe("gh api adapter, REST only", () => {
-  it("drives every port method with argv that never names graphql or pr view, but for listReviewComments and listForcePushes", async () => {
+  it("drives every port method with argv that never names graphql or pr view, but for listReviewComments, listForcePushes and readPrOutcome", async () => {
     const gh = routedGh();
     const port = githubPort(ghCliWire(gh.exec, { appToken: async () => "app-token" }));
     const calls: Record<keyof typeof port, () => Promise<unknown>> = {
@@ -429,6 +433,7 @@ describe("gh api adapter, REST only", () => {
       deleteRef: () => port.deleteRef(REPO, { branch: "topic", repo: REPO }),
       getFile: () => port.getFile(REPO, "docs/a.md", "topic"),
       fileBytes: () => port.fileBytes(REPO, "snaps/a.png", "topic"),
+      listFiles: () => port.listFiles(REPO, "docs", "topic"),
       putFile: () => port.putFile(REPO, { path: "docs/a.md", branch: "topic", content: "x", message: "m", expectedBlobSha: H2 }),
       findPr: () => port.findPr(REPO, "topic"),
       listOpenPrs: () => port.listOpenPrs(REPO, "to"),
@@ -447,6 +452,7 @@ describe("gh api adapter, REST only", () => {
       latestCheckRuns: () => port.latestCheckRuns(REPO, H1),
       createCheckRun: () => port.createCheckRun(REPO, { name: "n", headSha: H1, conclusion: "success", title: "t", summary: "s", externalId: "e" }),
       getCommit: () => port.getCommit(REPO, H1),
+      refActivity: () => port.refActivity(REPO, "topic"),
       resolveCommit: () => port.resolveCommit(REPO, H1.slice(0, 7)),
       commitStatuses: () => port.commitStatuses(REPO, H1),
       jobLogTail: () => port.jobLogTail(REPO, 42, 2),
@@ -465,10 +471,16 @@ describe("gh api adapter, REST only", () => {
       getSquashSource: () => port.getSquashSource(REPO, 7),
       listDefaultBranchCommits: () => port.listDefaultBranchCommits(REPO, "2026-01-01T00:00:00Z"),
       compareFiles: () => port.compareFiles(REPO, "main", "topic"),
+      listBranchCommits: () => port.listBranchCommits(REPO, "main", "topic"),
+      actorLogin: () => port.actorLogin(),
       compareAncestry: () => port.compareAncestry(REPO, H1, H2),
       upsertComment: () => port.upsertComment(REPO, 7, "<!-- m -->", "<!-- m --> b"),
       listReviewComments: () => port.listReviewComments(REPO, 7),
       listForcePushes: () => port.listForcePushes(REPO, 7),
+      readPrOutcome: () => port.readPrOutcome(REPO, 7),
+      listReviews: () => port.listReviews(REPO, 7),
+      createReview: () => port.createReview(REPO, 7, { commitId: H1, body: "b" }),
+      dismissReview: () => port.dismissReview(REPO, 7, 9, "m"),
     };
     const graphqlCalls: string[] = [];
 

@@ -1,3 +1,5 @@
+import { component } from "./id-encoding.js";
+
 /** Native conversation identity. Namespace identifies a host/account corpus, not a path. */
 export interface ConversationIdentity {
   harness: string;
@@ -62,11 +64,6 @@ export function conversationItemRef(identity: ConversationIdentity, kind: "turn"
   return `${kind}:${conversationRef(identity).slice("conversation:".length)}:${component(nativeId)}`;
 }
 
-function component(value: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) throw new TypeError("identity components must be nonempty strings");
-  return encodeURIComponent(value);
-}
-
 /** Null means unreported. Input includes cache reads/writes; output includes reasoning. */
 export interface TokenCounts {
   input: number | null;
@@ -89,3 +86,4 @@ export type UsageMeasurement = {
 );
 
 export { foldUsage, type UsageFold } from "./usage-fold.js";
+export { canonicalJson } from "./canonical-json.js";

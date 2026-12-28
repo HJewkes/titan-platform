@@ -2,7 +2,7 @@ import { GateAlreadyExists, GateCancelled, openGate, waitForGate, type GateRecor
 import { nowIso } from "@titan-design/store-sqlite";
 import type { ZodType } from "zod";
 import { authorityOutcome, authorityStepResult, decisionVersion, authorizeResultOf, recordedOutcome, requireAuthority, type AuthorityGate } from "./authorize.js";
-import { NO_CAPABILITIES, seedBody } from "./capabilities.js";
+import { CapabilityOutsideStepError, NO_CAPABILITIES, inStepBody, seedBody } from "./capabilities.js";
 import { renderGuarded } from "./guarded-render.js";
 import { briefFields } from "./gate-brief.js";
 import { assistedGateId, cancelOwnPending, gateIdFor, gateIsPending, memoKey, otherKeyShape, recordedAfter } from "./gate-ids.js";
@@ -11,10 +11,11 @@ import { announceRecovery, isRecoverable, parkForRecovery, runLegacyStep } from 
 import { ReplayGuard } from "./replay-frontier.js";
 import { messageOf } from "./runtime-values.js";
 import { reportingStepFailure } from "./step-failure.js";
-import { completedTiming, dispatchTiming, newActiveStep, resumeCounts, tryTiming } from "./step-timing.js";
+import { completedTiming, dispatchTiming, newActiveStep, resumeCounts, resumedUsage, tryTiming } from "./step-timing.js";
 import { parseStepOutput } from "./step-output.js";
 import { addUsage } from "./usage.js";
-import { GATE_CANCELLED_SIGNAL, StepFailedError, StepOutputInvalidError, WorkflowCancelledError, WorkflowNonDeterminismError, WorkflowRecoveryRequiredError, WorkflowSchemaDriftError } from "./types.js";
+import { GATE_CANCELLED_SIGNAL, WorkflowCancelledError, WorkflowNonDeterminismError, WorkflowRecoveryRequiredError, WorkflowSchemaDriftError } from "./types.js";
+import { StepFailedError, StepOutputInvalidError } from "./step-errors.js";
 import type { ActiveStep, AssistedOptions, AuthorizeOptions, AuthorizeRequest, AuthorizeResult, DispatchOptions, DurableStepOutcome, SeedResult, StepOperation, StepResult, StepRunInput, WorkflowContext, WorkflowRun } from "./types.js";
 
 export type { ContextDeps, RecoveredStep } from "./context-deps.js";
@@ -56,6 +57,7 @@ export class RunContext implements WorkflowContext {
   }
 
   capability(name: string): unknown {
+    if (!inStepBody()) throw new CapabilityOutsideStepError(name);
     return (this.deps.capabilities ?? NO_CAPABILITIES).get(name);
   }
 
@@ -254,7 +256,7 @@ export class RunContext implements WorkflowContext {
     let attempt = resumedAttempt;
     let pending = recovered?.kind === "completion" ? recovered.completion : undefined;
     let active: ActiveStep | undefined = recovered?.step;
-    let failedUsage = recovered?.step.priorUsage;
+    let failedUsage = resumedUsage(recovered);
     for (;;) {
       if (!pending) {
         active = newActiveStep(this.deps, this.runId, stepId, iterKey, tryTiming(attempt, restarts, active), failedUsage);
@@ -268,7 +270,7 @@ export class RunContext implements WorkflowContext {
         this.consumeActive(active!);
         throw new WorkflowCancelledError(this.runId, outcome.reason);
       }
-      if (outcome.kind === "cancellation_unknown") this.requireRecovery(active!, "unknown", outcome.reason);
+      if (outcome.kind === "cancellation_unknown") this.holdUnsettled(active!, outcome);
       this.throwIfCancelled();
       const retry = attempt + 1;
       failedUsage = addUsage(failedUsage, outcome.usage);
@@ -278,7 +280,7 @@ export class RunContext implements WorkflowContext {
       }
       if (!outcome.retryable || attempt - restarts >= this.deps.maxRetries) {
         this.consumeActive(active!);
-        throw new StepFailedError(stepId, iteration, outcome.error, { retryable: outcome.retryable, usage: failedUsage });
+        throw new StepFailedError(stepId, iteration, outcome.error, { retryable: outcome.retryable, usage: failedUsage, errorClass: outcome.errorClass });
       }
       attempt += 1;
       this.deps.emit({ type: "step_retry", runId: this.runId, stepId, attempt: retry, error: outcome.error });
@@ -315,6 +317,11 @@ export class RunContext implements WorkflowContext {
     } catch (error) {
       return this.requireRecovery(step, "unknown", `durable completion rejected: ${messageOf(error)}`);
     }
+  }
+
+  private holdUnsettled(step: ActiveStep, outcome: Extract<DurableStepOutcome, { kind: "cancellation_unknown" }>): never {
+    if (outcome.usage) step.unsettledUsage = outcome.usage;
+    return this.requireRecovery(step, "unknown", outcome.reason);
   }
 
   private requireRecovery(step: ActiveStep, kind: NonNullable<ActiveStep["recovery"]>["kind"], evidence: string): never {

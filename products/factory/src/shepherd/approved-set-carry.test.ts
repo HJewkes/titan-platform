@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovedSet } from "../approved-set.js";
 import { followingApprovals } from "./approval-carry.js";
 import { setCarry } from "./approved-set-carry.js";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import type { OwnMergeUpResult } from "./own-merge-up.js";
 import type { VisualSetCarry } from "./phases.js";
 import type { Git } from "./tree-carry.js";
@@ -78,7 +79,7 @@ function rig({ heads = { [H2]: EXACT }, mode = "on", noSet = false, visual = tru
     if (stepId.startsWith("sh-approval-carry:own:")) return own;
     if (stepId.startsWith("sh-remerge:")) return { carries: true, rule: "remerge-empty", headTree: "t", remergeTree: "t", paths: [], generatedPaths: [] };
     if (!stepId.startsWith("sh-approval-carry:set:")) return input;
-    results.set(stepId, await setCarry(input, { stateDir, git: fakeGit(heads, calls), remote: () => "file:///none" }));
+    results.set(stepId, await setCarry(input, { ports: { ...hostCarryPorts, git: fakeGit(heads, calls) }, stateDir, remote: () => "file:///none" }));
     return results.get(stepId);
   };
   async function dispatch<T extends Record<string, unknown>>(stepId: string, _template: string, options: DispatchOptions<T> = {}): Promise<StepResult<T>> {
@@ -131,6 +132,14 @@ describe("a later head that commits exactly the accepted set", () => {
 
     expect(r.steps).toContain(`sh-approval-carry:set:${H2}`);
     expect(r.gates).toEqual([H2]);
+  });
+
+  it("refuses with the not-an-ancestor reason and no merge decision when the red head is no ancestor of the head", async () => {
+    const r = rig({ heads: { [H2]: { ...EXACT, ancestor: false } } });
+
+    await r.ask("approve-merge", gate(H2));
+
+    expect(r.results.get(`sh-approval-carry:set:${H2}`)).toEqual({ carries: false, mode: "on", reason: `${H1} is not an ancestor of ${H2}` });
   });
 
   it.each<[string, RigOptions, string]>([

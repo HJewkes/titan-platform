@@ -52,7 +52,9 @@ interface FakeOptions {
   spec?: string;
   gate?: GateScript;
   /** Exit status of the report validator for a head; 0 accepts. */
-  reportCheck?: (head: string) => number;
+  reportCheck?: (head: string, call: number) => number;
+  /** Stderr of a failing report validator call; when given, the call prints no rejection lines, so stderr alone says why it failed. */
+  reportCheckStderr?: (call: number) => string | undefined;
   /** What the implementer's report asks for as new design-system components. */
   newPrimitives?: string[];
   /** Exit status of the spec's preflight command; 0 when absent. */
@@ -61,6 +63,8 @@ interface FakeOptions {
   health?: number;
   /** What the tasks port throws instead of filing. */
   taskError?: string;
+  /** Resolves a spec task key; absent keeps every key as written. */
+  taskKey?: (task: string) => Promise<string>;
   /** Branches already on the remote, as a stopped earlier run left them. */
   branches?: Record<string, string>;
   /** Gate records already in an evidence directory, keyed by the directory. */
@@ -86,7 +90,10 @@ function commandRunner(fake: FakeBuild, evidence: Map<string, unknown[]>, option
       return { status: result.status, stdout: "", stderr: result.status === 0 ? "" : "a gate failed" };
     }
     if (argv[1] === "tools/check-report.mjs") {
-      const status = options.reportCheck?.(request.env.BS_HEAD ?? "") ?? 0;
+      const call = fake.commands.filter((command) => command.argv[1] === "tools/check-report.mjs").length - 1;
+      const status = options.reportCheck?.(request.env.BS_HEAD ?? "", call) ?? 0;
+      const stderr = status === 0 ? undefined : options.reportCheckStderr?.(call);
+      if (stderr !== undefined) return { status, stdout: "", stderr };
       return { status, stdout: status === 0 ? "" : "diff leaves the partition: src/other.ts\n", stderr: "" };
     }
     if (argv[1] === "health") return { status: options.health ?? 0, stdout: "", stderr: "disk full" };
@@ -134,6 +141,7 @@ export function fakeBuild(options: FakeOptions = {}): FakeBuild {
       land: async ({ pr }) => ({ state: "merged", mergeSha: shaOf(9000 + pr) }),
     },
     tasks: fakeTasks(fake, options),
+    taskKey: options.taskKey ?? (async (task) => task),
   };
   return fake;
 }

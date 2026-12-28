@@ -1,5 +1,6 @@
 import type { WaitingGate } from "../shepherd/waiting-schema.js";
 import type { FrictionDay } from "../shepherd/owner-friction.js";
+import type { ScorecardSection } from "./scorecard.js";
 
 /** One owner action; `keys` are the PR refs and run ids it names, so the same ask from two sources merges into one. */
 export interface Ask {
@@ -42,6 +43,14 @@ export interface AutoPassed {
   rule: string;
   headSha: string;
   detail: string;
+}
+
+/** An attestation row a PR merged on, with the roster rows that met it. */
+export interface AttestedLine {
+  ref: string;
+  step: string;
+  closure: string;
+  meeters: { name: string; shape: "correctness" | "adversary" }[];
 }
 
 /** One coordinator's merges and spawns in the window, read from Shepherd's runs and the broker roster. */
@@ -113,16 +122,22 @@ export interface DigestModel {
   proofFixtures?: ProofFixture[];
   /** Owner gates passed on a demotion rule in the window (TP-3697); absent when none was. */
   autoPassed?: AutoPassed[];
+  /** Attestation rows met on PRs in the last 7 days, not the slot window (TP-3110); absent when none was. */
+  attested?: AttestedLine[];
   /** The five oldest gates waiting on the owner, oldest first; absent when none is. */
   waiting?: WaitingGate[];
   /** Every gate waiting on the owner, oldest first, for the stale-gate alarm; `waiting` is this list cut to five. Absent when none is. */
   ownerGateAlarm?: WaitingGate[];
   /** The console origin the alarm links to; absent when `digest.consoleOrigin` is unset. */
   consoleOrigin?: string;
+  /** Why the stale-gate alarm carries no links when the console probe failed (TP-5279); absent otherwise. */
+  consoleLinkGap?: string;
   /** Task-to-merge p50 and merges per implementer slot-hour; absent when the task or roster port is not wired or the roster could not be read. */
   flow?: FlowStats;
   /** The latest day of owner friction; absent when the gate store could not be read. */
   friction?: FrictionDay;
+  /** The ticket scorecard's weekly headline or open-week line; absent when the digest reads no scorecard. */
+  scorecard?: ScorecardSection;
   /** Questions the decider answered in the window, oldest first; absent when there are none. */
   decided?: DecidedLine[];
   /** The 7-day reversal rate per class; read only alongside `decided`. */

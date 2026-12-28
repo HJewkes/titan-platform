@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the table stops holding await-pr.ts, an importer of the sign-off rule",
+      "file": "products/factory/src/shepherd/g10-class-rules.ts",
+      "find": "\"await-pr.ts\", ",
+      "replace": "",
+      "kills": [
+        "the G10 hold table holds every Shepherd module that imports the hold, the sign-off rule or the release"
+      ]
+    },
+    {
+      "name": "the closure list stops holding tree-carry.ts, which the file-list reader imports",
+      "file": "products/factory/src/shepherd/g10-hold-closure.json",
+      "find": "  \"shepherd/tree-carry.ts\",\n",
+      "replace": "",
+      "kills": [
+        "the G10 hold table holds every file the hold, the sign-off rule and the release import, transitively"
+      ]
+    },
+    {
+      "name": "the table stops holding take-verdict.ts and store.ts, the hold feeder and writer",
+      "file": "products/factory/src/shepherd/g10-class-rules.ts",
+      "find": "\"take-verdict.ts\", \"store.ts\", \"events.ts\"",
+      "kills": [
+        "the G10 hold table holds store.ts, which writes or feeds the hold without a value import from a root",
+        "the G10 hold table holds take-verdict.ts, which writes or feeds the hold without a value import from a root"
+      ],
+      "replace": "\"events.ts\""
+    },
+    {
+      "name": "the panel stops being held whole",
+      "file": "products/factory/src/shepherd/g10-class-rules.ts",
+      "find": "  \"packages/review-panel/src/**\",\n",
+      "replace": "",
+      "kills": [
+        "the G10 hold table holds the panel module index.ts the hold and the sign-off run through"
+      ]
+    },
+    {
+      "name": "the release reads the changed paths by a type-only import",
+      "file": "products/factory/src/shepherd/g10-release.ts",
+      "find": "import { pinnedPaths } from \"./pr-changed-paths.js\";",
+      "replace": "import type { pinnedPaths } from \"./pr-changed-paths.js\";",
+      "kills": [
+        "the G10 hold table finds the modules the hold decision runs through"
+      ]
+    }
+  ]
+}

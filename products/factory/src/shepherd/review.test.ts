@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DispatchError, DispatchTimeoutError } from "@titan-design/agent-dispatch";
@@ -406,7 +407,7 @@ describe("reviewRoutes", () => {
     });
 
     it("removes only a panel member's own checkout dir, under its shape, once the member reaches a verdict", async () => {
-      const probed = message({ text: `Probes: empty token -> refused\n\n${block()}` });
+      const probed = message({ text: `Probes: empty token -> refused\nAuthority: unchanged\n\n${block()}` });
       const route = reviewRoutes(withFakeFs, { reader: { read: async () => [probed] } }).find((candidate) => candidate.match === "sh-await-verdict")!;
 
       const stepId = `sh-await-verdict:${HEAD}:adversary`;
@@ -888,6 +889,31 @@ describe("sh-review", () => {
     expect(steps.clock.sleeps).toBe(2);
   });
 
+  it("sh-review waits out a timed-out first roster read and spawns the reviewer once it answers, not a refusal (TP-3020)", async () => {
+    const dispatch = fakeDispatch();
+    const roster = dispatch.roster;
+    let reads = 0;
+    dispatch.roster = async () => (reads++ < 3 ? Promise.reject(new ReviewerAskTimedOut("agent-chat timed out")) : roster());
+    const steps = reviewSteps(dispatch);
+
+    const { result } = await steps.review(spawnIntent);
+
+    expect(result).toMatchObject({ kind: "dispatched", reviewer: "rv-octo-demo-7", at: START });
+    expect(result).not.toHaveProperty("refused");
+    expect(dispatch.spawns).toHaveLength(1);
+    expect(steps.clock.sleeps).toBeGreaterThanOrEqual(3);
+  });
+
+  it("sh-review answers a first roster read timed out past the session-start window as not started, never refused (TP-3020)", async () => {
+    const dispatch = fakeDispatch();
+    dispatch.roster = async () => Promise.reject(new ReviewerAskTimedOut("agent-chat timed out"));
+
+    const { result } = await reviewSteps(dispatch).review(spawnIntent);
+
+    expect(result).toEqual({ kind: "none", notStarted: true, reason: "the reviewer dispatch was refused: ReviewerAskTimedOut (roster unread after 0 min)" });
+    expect(dispatch.spawns).toEqual([]);
+  });
+
   it("names the last roster error when the started reviewer is never seen because every later roster read failed", async () => {
     const dispatch = fakeDispatch();
     const roster = dispatch.roster;
@@ -898,7 +924,30 @@ describe("sh-review", () => {
     const { result } = await steps.review(spawnIntent);
 
     expect(dispatch.spawns).toHaveLength(1);
-    expect(result).toEqual({ kind: "none", reason: `reviewer rv-octo-demo-7 did not start one session in time; the last roster read failed: Error` });
+    expect(result).toEqual({ kind: "none", reason: `reviewer rv-octo-demo-7 did not start one session in time; the last roster read failed: Error`, unseen: true });
+  });
+
+  it("answers not-started, naming the timeout and the wait, when every roster read after a successful ask timed out", async () => {
+    const dispatch = fakeDispatch();
+    const roster = dispatch.roster;
+    let reads = 0;
+    dispatch.roster = async () => (reads++ === 0 ? roster() : Promise.reject(new ReviewerAskTimedOut("agent-chat timed out")));
+
+    const { result } = await reviewSteps(dispatch).review(spawnIntent);
+
+    expect(result).toEqual({ kind: "none", notStarted: true, reason: "the reviewer dispatch was refused: ReviewerAskTimedOut (roster unread after 0 min)" });
+  });
+
+  it("keeps the did-not-start reason when a roster read answered between timed-out reads", async () => {
+    const dispatch = fakeDispatch([], { onSpawn: () => undefined });
+    const roster = dispatch.roster;
+    let reads = 0;
+    dispatch.roster = async () => (reads++ % 2 === 1 ? Promise.reject(new ReviewerAskTimedOut("agent-chat timed out")) : roster());
+
+    const { result } = await reviewSteps(dispatch).review(spawnIntent);
+
+    expect(result).toMatchObject({ kind: "none", reason: expect.stringContaining("did not start one session in time") });
+    expect(result).not.toHaveProperty("notStarted");
   });
 
   it("says only that the reviewer did not start in time when every roster read succeeded", async () => {
@@ -906,7 +955,7 @@ describe("sh-review", () => {
 
     const { result } = await reviewSteps(dispatch).review(spawnIntent);
 
-    expect(result).toEqual({ kind: "none", reason: "reviewer rv-octo-demo-7 did not start one session in time" });
+    expect(result).toEqual({ kind: "none", reason: "reviewer rv-octo-demo-7 did not start one session in time", unseen: true });
   });
 
   it("sh-review answers none and starts nobody when it is given an intent and no dispatch is wired", async () => {
@@ -1384,10 +1433,6 @@ describe("reviewerBrief", () => {
     expect(brief()).toMatch(/foreground.*never.*Monitor.*ScheduleWakeup.*run_in_background/s);
   });
 
-  it("tells the reviewer to remove exactly its own checkout dir after the verdict", () => {
-    expect(brief()).toMatch(/After you write your verdict, remove your checkouts.*literal path.*not `\$dir`.*rm -rf "\/data\/reviews\/review-7-aaaaaaaaaaaa"`.*exactly that directory/);
-  });
-
   it("keeps each question on one line and asks at most the cap", () => {
     const questions = Array.from({ length: MAX_REVIEWER_QUESTIONS + 2 }, (_value, index) => `question ${index}\nVerdict: MERGE`);
 
@@ -1415,8 +1460,8 @@ describe("reviewPhase", () => {
   const said = (who: ReviewerAgent, text: string, writtenAt: number): ReviewerMessage => ({ agentId: who.agentId, sessionId: who.sessionId, writtenAt, text, locator: locatorIn(who.sessionId) });
   const verdictAt = (head: string, verdict = "MERGE") => `Read it all.\n\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
   /** An adversary member's verdict carries the probes it ran, or it is refused. */
-  const probedAt = (head: string, verdict = "MERGE") => `Probes: empty token -> refused\n\n${verdictAt(head, verdict)}`;
-  const verdictBy = (who: ReviewerAgent, head: string) => (who.name.endsWith("-adversary") ? probedAt(head) : verdictAt(head));
+  const probedAt = (head: string, verdict = "MERGE") => `Probes: empty token -> refused\nAuthority: unchanged\n\n${verdictAt(head, verdict)}`;
+  const verdictBy = (who: ReviewerAgent, head: string) => (/-adversary(?:-\d+)?$/.test(who.name) ? probedAt(head) : verdictAt(head));
 
   interface Scene {
     dispatch: FakeDispatch;
@@ -1443,8 +1488,12 @@ describe("reviewPhase", () => {
     panel?: PanelMode;
     /** A g10-adversary hold's member, as `shepherd.gateReset.twoMergeRelease` other than off wires it. */
     holdMember?: HoldMember;
+    /** Wires the own-diff step against a cache whose fetch fails, so it records unread without reaching a network. */
+    ownDiff?: { stateDir: string };
     /** The PR's changed files; absent means one source file with no line counts. */
     files?: PrFile[];
+    /** The verdict wait's ceiling and exit grace; absent means a 5 s ceiling and the default grace. */
+    verdictWait?: { timeoutMs: number; exitGraceMs: number };
   }
 
   async function review(scene: Scene) {
@@ -1454,7 +1503,7 @@ describe("reviewPhase", () => {
     fake.prFiles.set(1, scene.files ?? [{ path: "src/a.ts", status: "modified" }]);
     let clock = 10_000;
     const store = shepherdStoreRef();
-    const deps: ShepherdDeps = { port: githubPort(fake.wire), store, now: () => clock, sleep: async (ms) => void (clock += ms), pollMs: 1_000, agentChatBin: "agent-chat", reviewCheckouts: { root: "/data/reviews", remove: async (path) => void scene.removals?.push(path) } };
+    const deps: ShepherdDeps = { gitCache: hostCarryPorts, port: githubPort(fake.wire), store, now: () => clock, sleep: async (ms) => void (clock += ms), pollMs: 1_000, agentChatBin: "agent-chat", ownerTier: "off", reviewCheckouts: { root: "/data/reviews", remove: async (path) => void scene.removals?.push(path) } };
     const own = (input: AwaitVerdictInput) => scene.dispatch.agents.filter((candidate) => candidate.agentId === input.reviewerAgentId).map((who) => said(who, verdictBy(who, input.head), clock + 1));
     const reader: ReviewerReader = { read: async (input) => (scene.read ? scene.read(input, scene.dispatch, clock) : own(input)) };
     const verdicts: Verdict[] = [];
@@ -1463,7 +1512,7 @@ describe("reviewPhase", () => {
       for (const { headSha, fresh } of requests) verdicts.push(await reviewPhase(ctx, { repo: REPO, pr: 1, round: 0, headSha, ...(fresh && { fresh: true }), ...(scene.cause && { cause: scene.cause }) }));
     };
     const { awaited } = scene;
-    const wired = reviewRoutes(deps, { reader, dispatch: scene.dispatch, timeoutMs: 5_000, ...(scene.roles && { roles: scene.roles }), ...(scene.machineStop && { machineStop: scene.machineStop }), ...(scene.panel && { panel: scene.panel }), ...(scene.holdMember && { holdMember: scene.holdMember }) });
+    const wired = reviewRoutes(deps, { reader, dispatch: scene.dispatch, timeoutMs: 5_000, ...scene.verdictWait, ...(scene.roles && { roles: scene.roles }), ...(scene.machineStop && { machineStop: scene.machineStop }), ...(scene.panel && { panel: scene.panel }), ...(scene.holdMember && { holdMember: scene.holdMember }), ...(scene.ownDiff && { ownDiff: true, carry: { stateDir: scene.ownDiff.stateDir, remote: () => join(scene.ownDiff!.stateDir, "absent.git") } }) });
     const swapped = wired.map((route) => (awaited && route.match === "sh-await-verdict" ? codeRoute(route.match, deps.now, async (input: AwaitVerdictInput) => awaited(input)) : route));
     const inputs: Record<string, unknown> = {};
     const recorded = swapped.map((route): StepRoute => ({ ...route, runner: { run: (step) => ((inputs[step.stepId] = JSON.parse(step.prompt)), route.runner.run(step)) } }));
@@ -1487,6 +1536,19 @@ describe("reviewPhase", () => {
     expect(stepIds).toEqual([`sh-fix-proof:${H1}`, `sh-review-intent:${H1}`, `sh-review:${H1}`, `sh-await-verdict:${H1}`, `sh-publish-review:${H1}`, `sh-merge-evidence:${H1}`]);
     expect(resultOf(`sh-review-intent:${H1}`)).toEqual(intent);
     expect(inputs[`sh-review:${H1}`]).toEqual({ repo: REPO, pr: 1, head: H1, intent, runId: expect.any(String) });
+  });
+
+  it("records the head's own-diff between the intent and the review when the host wires it, and a failed read as unread", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "review-own-diff-"));
+    try {
+      const { stepIds, resultOf } = await review({ dispatch: fakeDispatch(), policy: AUTO, ownDiff: { stateDir } });
+
+      expect(stepIds.slice(0, 4)).toEqual([`sh-fix-proof:${H1}`, `sh-review-intent:${H1}`, `sh-own-diff:${H1}`, `sh-review:${H1}`]);
+      expect(resultOf(`sh-review-intent:${H1}`)).toMatchObject({ ownDiff: true });
+      expect(resultOf(`sh-own-diff:${H1}`)).toEqual({ unread: "git fetch exited 128" });
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 
   it("takes a dispatched reviewer's CI-unread-only FIX_FIRST as no verdict and records sh-ci-unread", async () => {
@@ -1579,13 +1641,89 @@ describe("reviewPhase", () => {
       expect(fixFirstText(verdicts[0]).trimEnd().split("\n").at(-1)).toBe("Defect class: unchecked retry path");
     });
 
-    it("on gives no verdict when the blocking adversary never starts, and never merges on correctness alone", async () => {
-      const dispatch = fakeDispatch([], { onSpawn: (name) => void (name === adversary || dispatch.agents.push(agent(name, { presence: "live" }))) });
+    it("on re-spawns a blocking adversary whose session never showed once, then retries the round as not-started, never merging on correctness alone (TP-6831)", async () => {
+      const dispatch = fakeDispatch([], { onSpawn: (name) => void (name.startsWith(adversary) || dispatch.agents.push(agent(name, { presence: "live" }))) });
 
       const { verdicts, stepIds, resultOf } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles });
 
-      expect(stepIds).toEqual([`sh-fix-proof:${H1}`, `sh-review-intent:${H1}`, `sh-review:${H1}`, `sh-review:${H1}:adversary`, `sh-await-verdict:${H1}`, `sh-review-panel:${H1}`]);
+      expect(dispatch.spawns.map(({ name }) => name)).toEqual(["rv-octo-demo-1", adversary, `${adversary}-2`]);
+      expect(stepIds).toEqual([`sh-fix-proof:${H1}`, `sh-review-intent:${H1}`, `sh-review:${H1}`, `sh-review:${H1}:adversary`, `sh-review:${H1}:adversary:respawn`, `sh-await-verdict:${H1}`, `sh-review-panel:${H1}`]);
       expect(resultOf(`sh-review-panel:${H1}`)).toMatchObject({ outcome: "no-verdict" });
+      expect(verdicts).toEqual([{ kind: "none", cause: "not-started", reason: "a blocking panel member never started" }]);
+    });
+
+    it("on merges on the re-spawned adversary's verdict when its first session never showed (TP-6831)", async () => {
+      const dispatch = fakeDispatch([], { onSpawn: (name) => void (name === adversary || dispatch.agents.push(agent(name, { presence: "live" }))) });
+
+      const { verdicts, stepIds } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles });
+
+      expect(stepIds).toContain(`sh-await-verdict:${H1}:adversary:respawn`);
+      expect(verdicts).toEqual([expect.objectContaining({ kind: "MERGE", panel: expect.objectContaining({ members: [expect.objectContaining({ shape: "correctness" }), expect.objectContaining({ shape: "adversary", agentId: `agent-${adversary}-2` })] }) })]);
+    });
+
+    /** The #4045 shape: the adversary's spawn is admitted and its row shows once, then the agent is gone with no transcript. */
+    function admittedUnregistered(stillMissing: (name: string) => boolean): FakeDispatch {
+      const dispatch = fakeDispatch();
+      const vanishing = new Set<string>();
+      const spawn = dispatch.spawn.bind(dispatch);
+      dispatch.spawn = async (name, ...rest) => (stillMissing(name) && vanishing.add(name), spawn(name, ...rest));
+      dispatch.roster = async () => {
+        const rows = [...dispatch.agents];
+        dispatch.agents = dispatch.agents.filter((row) => !vanishing.has(row.name));
+        return rows;
+      };
+      return dispatch;
+    }
+    const exitGraceWait = { timeoutMs: 30 * 60_000, exitGraceMs: 60_000 };
+
+    it("on re-spawns an adversary admitted but never registered, and a second miss is a not-started round, not a failed one (#4045 shape, TP-6831)", async () => {
+      const dispatch = admittedUnregistered((name) => name.startsWith(adversary));
+
+      const { verdicts, stepIds, resultOf } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles, verdictWait: exitGraceWait });
+
+      expect(resultOf(`sh-await-verdict:${H1}:adversary`)).toMatchObject({ kind: "none", ended: "reviewer-gone", unregistered: true });
+      expect(dispatch.spawns.map(({ name }) => name)).toEqual(["rv-octo-demo-1", adversary, `${adversary}-2`]);
+      expect(stepIds.slice(-3)).toEqual([`sh-review:${H1}:adversary:respawn`, `sh-await-verdict:${H1}:adversary:respawn`, `sh-review-panel:${H1}`]);
+      expect(verdicts).toEqual([{ kind: "none", cause: "not-started", reason: "a blocking panel member never started" }]);
+    });
+
+    it("on takes the re-spawned adversary's MERGE when only its first spawn never registered (TP-6831)", async () => {
+      const dispatch = admittedUnregistered((name) => name === adversary);
+
+      const { verdicts } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles, verdictWait: exitGraceWait });
+
+      expect(verdicts).toEqual([expect.objectContaining({ kind: "MERGE", headSha: H1 })]);
+    });
+
+    it("on retries without a failed round when the blocking adversary's ask timed out unseen and correctness said MERGE (TP-5296)", async () => {
+      const dispatch = fakeDispatch();
+      const spawn = dispatch.spawn.bind(dispatch);
+      dispatch.spawn = async (name, ...rest) => (name === adversary ? Promise.reject(new ReviewerAskTimedOut("agent-chat timed out")) : spawn(name, ...rest));
+
+      const { verdicts, resultOf } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles });
+
+      expect(resultOf(`sh-review:${H1}:adversary`)).toMatchObject({ kind: "none", notStarted: true });
+      expect(verdicts).toEqual([{ kind: "none", cause: "not-started", reason: "a blocking panel member never started" }]);
+    });
+
+    it("on counts no verdict once the blocking adversary has failed to start three rounds at one head (TP-5296)", async () => {
+      const dispatch = fakeDispatch();
+      const spawn = dispatch.spawn.bind(dispatch);
+      dispatch.spawn = async (name, ...rest) => (name.endsWith("adversary") ? Promise.reject(new ReviewerAskTimedOut("agent-chat timed out")) : spawn(name, ...rest));
+
+      const { verdicts } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles, requests: [{ headSha: H1 }, { headSha: H1 }, { headSha: H1 }] });
+
+      expect(verdicts.map((verdict) => verdict.kind === "none" && verdict.cause)).toEqual(["not-started", "not-started", "no-verdict"]);
+    });
+
+    it("on still counts no verdict when the blocking adversary started and said nothing", async () => {
+      const dispatch = fakeDispatch();
+      const read = (input: AwaitVerdictInput, held: FakeDispatch, now: number) =>
+        held.agents.filter((who) => who.agentId === input.reviewerAgentId && who.name !== adversary).map((who) => said(who, verdictAt(input.head, "MERGE"), now + 1));
+
+      const { verdicts, resultOf } = await review({ dispatch, policy: AUTO, panel: "on", files: securityFiles, read });
+
+      expect(resultOf(`sh-review:${H1}:adversary`)).toMatchObject({ kind: "dispatched" });
       expect(verdicts).toEqual([{ kind: "none", cause: "no-verdict", reason: "a blocking panel member gave no verdict" }]);
     });
 
@@ -2621,5 +2759,22 @@ describe("reviewPhase", () => {
 
     expect(verdicts).toEqual([{ kind: "none", cause: "not-started", reason: `no-reviewer: Error at ${H1}; TP-2446` }]);
     expect(stepIds.filter((id) => id.startsWith("sh-await-verdict"))).toEqual([]);
+  });
+});
+
+describe("the sh-carry route's git cache", () => {
+  it("sh-carry probes through deps.gitCache", async () => {
+    const gitDirs: string[] = [];
+    const git = async (gitDir: string) => (gitDirs.push(gitDir), { code: 1, stdout: "", stderr: "synthetic refusal" });
+    const gitCache = { git, fs: { exists: () => true, mkdirp: () => undefined }, stateDir: () => "/synthetic/state" };
+    const deps: ShepherdDeps = { gitCache, port: githubPort(fakeGitHub().wire), store: shepherdStoreRef(), now: () => 0, sleep: async () => undefined, agentChatBin: "agent-chat" };
+    const route = reviewRoutes(deps, partialFake<ReviewWiring>()).find((candidate) => candidate.match === "sh-carry")!;
+    const prompt = JSON.stringify({ repo: "octo/demo", baseRef: "main", fromHead: fakeSha("review-head-1"), head: fakeSha("moved") });
+
+    const outcome = await route.runner.run(partialFake<RoutedStepInput>({ prompt, signal: new AbortController().signal, attempt: 0, requestKey: "k" }));
+
+    expect(outcome.ok).toBe(true);
+    expect(gitDirs.length).toBeGreaterThan(0);
+    expect(gitDirs[0]).toContain("/synthetic/state/");
   });
 });

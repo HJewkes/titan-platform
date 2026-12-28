@@ -162,6 +162,58 @@ describe("gateStripReader", () => {
     expect(calls).toHaveLength(6);
   });
 
+  it("serves the kept strip past its window while one refresh runs behind it", async () => {
+    let now = 0;
+    const { shepherd, calls } = countingShepherd();
+    const reader = gateStripReader(shepherd, () => now);
+    await reader.readMany([row()]);
+    shepherd.timeline = () => new Promise(() => undefined);
+
+    now = 31_000;
+    const served = await reader.readMany([row()]);
+
+    expect(served.get(RUN)?.ci.factory).toEqual({ verdict: "green", headSha: HEAD, atHead: true });
+    expect(calls).toEqual(["waiting", "timeline", "checkRuns", "waiting", "checkRuns"]);
+  });
+
+  it("serves a strip and the waiting read idle sixteen minutes kept, so the inbox's first read after a gap waits on neither", async () => {
+    let now = 0;
+    const { shepherd, calls } = countingShepherd();
+    const reader = gateStripReader(shepherd, () => now);
+    await reader.readMany([row()]);
+    shepherd.timeline = () => new Promise(() => undefined);
+    shepherd.waiting = () => new Promise(() => undefined);
+
+    now = 16 * 60_000;
+    const served = await reader.readMany([row()]);
+
+    expect(served.get(RUN)?.ci.factory).toEqual({ verdict: "green", headSha: HEAD, atHead: true });
+    expect(calls).toEqual(["waiting", "timeline", "checkRuns", "checkRuns"]);
+  });
+
+  it("waits for a fresh read once the kept one is past the kept window", async () => {
+    let now = 0;
+    const { shepherd, calls } = countingShepherd();
+    const reader = gateStripReader(shepherd, () => now);
+    await reader.readMany([row()]);
+
+    now = 30 * 60_000;
+    await reader.readMany([row()]);
+
+    expect(calls.filter((call) => call === "timeline")).toHaveLength(2);
+  });
+
+  it("builds a kept strip from the live row, so a hold placed since shows at once", async () => {
+    const { shepherd, calls } = countingShepherd();
+    const reader = gateStripReader(shepherd, () => 0);
+    await reader.readMany([row()]);
+
+    const held = await reader.readMany([row({ held: { reason: "owner-asked: wait for me", since: "2026-10-10T02:00:00.000Z" } })]);
+
+    expect(held.get(RUN)?.holds.map((hold) => hold.key)).toEqual(["hold:owner-asked"]);
+    expect(calls).toEqual(["waiting", "timeline", "checkRuns"]);
+  });
+
   it("re-reads a strip that had an unknown row", async () => {
     const { shepherd, calls } = countingShepherd();
     shepherd.checkRuns = async () => {

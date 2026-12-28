@@ -1,9 +1,11 @@
 import type { L0Result } from "./eval-l0.js";
+import { hallmarkHits } from "./lint-hallmarks.js";
 import { MAX_SPOKEN_NUMBERS_PER_BEAT, REGISTER_BANDS, numberSpans, phraseSpans, spokenText, triadSpans } from "./lint-register.js";
 import { MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import type { BeatRejectionRule } from "./rewrite-guard.js";
 import { collapsible, cuedWordsIn, numberUnits } from "./rewrite-spans.js";
 import type { ScriptBeat } from "./script-schema.js";
+import { spokenIds } from "./spoken-ids.js";
 import { humanSignalRowsAt } from "./writing-statuses.js";
 
 /** The Q-V11 rows the rewrite pass works on; every other register row is left to the writer. */
@@ -20,6 +22,9 @@ export const REWRITE_TARGET_ROWS = [
  * A row the status table makes report-only or dropped always passes, so there it adds nothing.
  */
 export const REWRITE_AIMED_ROWS: readonly string[] = [...REWRITE_TARGET_ROWS, "register:phrases"];
+
+/** How many beats Q-V15 finds saying an id: the pass cuts them whether or not the register bands are met (TP-4697). */
+export const idBeats = (rows: readonly L0Result[]): number => rows.find((row) => row.check_id === "Q-V15")?.value ?? 0;
 
 /** Round 1 reshapes the script; round 2 fixes the numbers and triads round 1 left or made, and reshapes beats still under the mean floor (TP-3817 S0, S13). */
 export const MAX_REWRITE_ROUNDS = 2;
@@ -38,6 +43,10 @@ export interface BeatDirective {
   triads?: string[];
   /** The over-represented phrases the beat speaks, in order, while the phrases row fails and warns at this length. */
   phrases?: string[];
+  /** Sentences a failing hallmark row flags in the beat, verbatim: delete each, or fold its content into a neighbour. */
+  cuts?: string[];
+  /** The PR, task or script ids the beat says aloud, each once; a daily says none (TP-4697). */
+  ids?: string[];
   /** Planned sentence lengths in words, shortest first. */
   shape?: number[];
   /** Why the previous round refused this beat's rewrite, each rule once; the prompt says it in plain words. */
@@ -66,12 +75,12 @@ export interface PlanOptions {
   refused?: ReadonlyMap<string, readonly RefusalRule[]>;
 }
 
-type PlanBeat = Pick<ScriptBeat, "id" | "chapter" | "spoken" | "visual">;
+type PlanBeat = Pick<ScriptBeat, "id" | "chapter" | "spoken" | "visual" | "fact_ids" | "new_terms">;
 
 const SHORT_WORDS = 5;
 // The model overshoots a planned length, so a long sentence is planned this far under the cap.
 const LONG_HEADROOM = 4;
-// The vet refuses most 26-32 word sentences, so the vetted cap is the guard's tolerance and never a planning target.
+// The vetted cap is the guard's tolerance for a long line, never a planning target.
 const MAX_PLANNED_WORDS = 24;
 // A beat whose sorted sentence lengths each sit this close to the plan is left alone.
 const SHAPE_TOLERANCE = 3;
@@ -205,6 +214,24 @@ function planStillShort(beats: readonly PlanBeat[], cap: number): ShapeCandidate
   return { shapes, projected: project(shapes.flatMap((shape, i) => shape ?? sentenceLengths(beats[i]!))) };
 }
 
+/**
+ * The flagged sentences per beat, from the sentence-level hallmark rows that fail. A passing row lists nothing, so a
+ * script under the row's threshold keeps its sentences; a cue-bearing sentence is listed too, since folding keeps its cue.
+ */
+function cutsByBeat(beats: readonly PlanBeat[], rows: readonly L0Result[]): Map<string, string[]> {
+  const failed = new Set(rows.filter((row) => !row.pass && row.check_id.startsWith("hallmark:")).map((row) => row.check_id));
+  const cuts = new Map<string, string[]>();
+  for (const hit of hallmarkHits(beats)) {
+    if (failed.has(hit.row)) cuts.set(hit.beat, [...(cuts.get(hit.beat) ?? []), hit.text]);
+  }
+  return cuts;
+}
+
+const cutsFor = (cuts: ReadonlyMap<string, string[]>, beat: string): Pick<BeatDirective, "cuts"> => {
+  const own = cuts.get(beat);
+  return own ? { cuts: own } : {};
+};
+
 const isRound = (n: number): n is RewriteRound => n === 1 || n === MAX_REWRITE_ROUNDS;
 
 const shapeFailing = (rows: readonly L0Result[]): boolean =>
@@ -231,20 +258,30 @@ function phrasesFor(beat: PlanBeat, aimed: boolean): Pick<BeatDirective, "phrase
 }
 
 /**
+ * A beat that says an id is directed to cut it whatever the register rows say: ids rode only on beats directed for
+ * another row, so a beat the bands left alone kept its id once the bands were met (TP-4697).
+ */
+function idsFor(beat: PlanBeat): Pick<BeatDirective, "ids"> {
+  const ids = [...new Set(spokenIds(beat).map((id) => id.text))];
+  return ids.length > 0 ? { ids } : {};
+}
+
+/**
  * Per-beat directives for the failing target rows. Round 1 plans numbers, triads and sentence shape; round 2 is
  * called on round 1's text with fresh rows and plans the numbers and triads still there, plus a shape for each
  * beat still under the mean floor while a shape row fails. While phrases is aimed, each beat that speaks a stock
- * phrase is directed to replace it, directed for another row or not; a directed beat also carries why the previous
- * round refused it.
+ * phrase is directed to replace it, directed for another row or not, and each beat that says an id is directed to cut
+ * it; a directed beat also carries why the previous round refused it.
  */
 export function planRegisterEdits(script: { beats: readonly PlanBeat[] }, rows: readonly L0Result[], options: PlanOptions = {}): RegisterEditPlan {
   const { round = 1, cap = MAX_VETTED_SENTENCE_WORDS, refused } = options;
   if (!isRound(round)) throw new RangeError(`rewrite round ${round} is outside 1..${MAX_REWRITE_ROUNDS}`);
   const shape = shapeFailing(rows) ? (round === 1 ? planShape(script.beats, cap) : planStillShort(script.beats, cap)) : undefined;
   const aimed = phrasesAimed(script.beats, rows);
+  const cuts = cutsByBeat(script.beats, rows);
   const directives = script.beats.flatMap((beat, i): BeatDirective[] => {
     const planned = shape?.shapes[i];
-    const directive = { ...spanDirectives(beat, rows), ...(planned ? { shape: planned } : {}), ...phrasesFor(beat, aimed) };
+    const directive = { ...spanDirectives(beat, rows), ...cutsFor(cuts, beat.id), ...(planned ? { shape: planned } : {}), ...phrasesFor(beat, aimed), ...idsFor(beat) };
     if (Object.keys(directive).length === 0) return [];
     return [{ beat: beat.id, chapter: beat.chapter, ...directive, ...refusedFor(beat.id, refused) }];
   });

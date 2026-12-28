@@ -2,11 +2,11 @@ import { z } from "zod";
 import { readEdges, taskTree, type Task } from "@titan-design/pm";
 import { EXIT } from "@titan-design/registry";
 import { branchStateReader, type BranchStateReader, type BranchStates } from "./branch-prs.js";
-import { failure, type ActiveWork, type ReadResult, type WireDeliverable, type WireTask } from "./active-work.js";
+import { CLOSED_TASK_STATUSES, failure, type ActiveWork, type ReadResult, type WireDeliverable, type WireTask } from "./active-work.js";
 import { readCommand } from "./owner-guard.js";
 import { gitEvidenceReader, indexByTaskId, type EvidenceReader, type RepoEvidence } from "./repo-evidence.js";
 import { sessionsForTask, type SessionsSource, type TaskSessions } from "./sessions.js";
-import { listPage, listRow, tasksArgs, type TaskListPage, type TasksArgs } from "./task-list.js";
+import { listPage, listRow, ownerTagOf, tasksArgs, type TaskListPage, type TasksArgs } from "./task-list.js";
 import { deriveStage, taskIdsIn, type PrEvidence, type RefEvidence, type StageEvidence, type StageRule, type TaskStage } from "./task-stage.js";
 import { isPersonal, slugsForPrefix, taskRowOf, type WorkOptions } from "./work.js";
 
@@ -21,7 +21,7 @@ export interface TasksSource {
 }
 
 type TaskRow = ReturnType<typeof taskRowOf> & {
-  status: "open" | "done";
+  status: WireTask["status"];
   stage: TaskStage;
   stageRule: StageRule;
   stageReason: string;
@@ -121,7 +121,7 @@ function deferredTaskCommands(source: TasksSource, branches: BranchStateReader) 
 }
 
 /** Repositories named by any initiative's artifacts; worktree paths resolve to the same clone. */
-async function readEvidence(activeWork: ActiveWork, reader: EvidenceReader): Promise<RepoEvidence[]> {
+export async function readEvidence(activeWork: ActiveWork, reader: EvidenceReader): Promise<RepoEvidence[]> {
   const { items } = await activeWork.read("artifact.list", { all_initiatives: true });
   return reader(items.flatMap(({ artifacts }) => [...artifacts.branches.map((branch) => branch.repo), ...artifacts.worktrees.map((tree) => tree.repo)]));
 }
@@ -143,7 +143,7 @@ async function readTasks(source: TasksSource, reader: EvidenceReader, args: Task
     personalSlugs(source.activeWork, source.work),
   ]);
   const evidence = stageEvidence(list.tasks, repos);
-  const rows = list.tasks.filter((task) => keeps(personal)(task.slug)).map((task) => listRow(stagedRow(task, evidence)));
+  const rows = list.tasks.filter((task) => keeps(personal)(task.slug)).map((task) => listRow({ ...stagedRow(task, evidence), ...ownerTagOf(task.tags) }));
   return { fetchedAt: new Date().toISOString(), ...listPage(rows, args), evidence: summary(repos) };
 }
 
@@ -162,7 +162,7 @@ function summary(repos: readonly RepoEvidence[], more: readonly string[] = []): 
 }
 
 function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[]): StageEvidence {
-  const open = tasks.filter((task) => task.status === "open");
+  const open = tasks.filter((task) => !CLOSED_TASK_STATUSES.has(task.status));
   const openChildren = new Map<string, number>();
   for (const task of open) {
     const { parent } = readEdges(asPmTask(task));

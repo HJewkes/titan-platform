@@ -1,26 +1,24 @@
 import { createHash } from "node:crypto";
 import { GITHUB_ACTIONS_APP_ID } from "./readiness.js";
-import { COMPARE_COMMIT_CAP, COMPARE_FILE_CAP, PR_COMMITS_CAP, PR_FILES_CAP } from "./port.js";
+import { PR_COMMITS_CAP, PR_FILES_CAP } from "./port-types.js";
 import type { CreateCheckRunRequest } from "./check-run-create.js";
 import { FORCE_PUSHES_CAP, type ForcePush } from "./force-pushes.js";
+import { fakePrOutcome } from "./fake-pr-outcome.js";
 import type { OpenPrRequest } from "./pr-list.js";
-import type { CheckRun, GitHubWire, LoggedCommit, MergeMethod, PrFile, PullRequest, PutFileRequest } from "./port.js";
+import type { CheckRun, GitHubWire, LoggedCommit, MergeMethod, PrFile, PullRequest, PutFileRequest } from "./port-types.js";
 import type { FakeEffects, FakeFaultyRead, FakeGitHub } from "./fake-types.js";
 import { fakeMergeIntoBranch } from "./fake-merge-into-branch.js";
 import { fakeContentBytes } from "./fake-bytes.js";
+import { fakeListDirectory } from "./fake-directory.js";
 import { fakeAncestry, fakeLsRemote } from "./fake-ancestry.js";
 import { revalidateOpenPrs, revalidateRef, revalidateRulesets } from "./fake-conditional-reads.js";
+import { compareCommits, compareFiles } from "./fake-compare.js";
+import { fakeReviewWire } from "./fake-reviews.js";
+import { FakeHttpError } from "./fake-http-error.js";
 
 export type { FakeEffects, FakeFaultyRead, FakeGitHub } from "./fake-types.js";
 
-export class FakeHttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(`HTTP ${status}: ${message}`);
-  }
-}
+export { FakeHttpError };
 
 const attemptKey = (run: CheckRun): string => `${run.name}\u0000${run.appId}\u0000${run.workflowRunId}`;
 
@@ -51,7 +49,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
   const repo = options.repo ?? "o/r";
   let counter = 0;
   const nextSha = (tag: string): string => fakeSha(`${tag}${++counter}`);
-  const effects: FakeEffects = { createRef: 0, deleteRef: 0, putContent: 0, createPr: 0, updateBranch: 0, updateRef: 0, merge: 0, rerunFailedJobs: 0 };
+  const effects: FakeEffects = { createRef: 0, deleteRef: 0, putContent: 0, createPr: 0, updateBranch: 0, updateRef: 0, merge: 0, rerunFailedJobs: 0, createReview: 0, dismissReview: 0 };
   const prs = new Map<number, PullRequest>();
   const runs = new Map<string, CheckRun[]>();
   const runStatus = new Map<number, string>();
@@ -68,6 +66,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     branchProtected: false,
     createdCheckRuns: [],
     commits: new Map(),
+    refActivity: new Map(),
     statuses: new Map(),
     readFaults: {},
     refs: new Map([[base, options.baseSha ?? fakeSha("base")]]),
@@ -89,7 +88,10 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     compares: new Map(),
     comments: new Map(),
     reviewComments: new Map(),
+    reviews: new Map(),
+    appLogin: "fake-app[bot]",
     forcePushes: new Map(),
+    outcomes: new Map(),
     addPr(fields) {
       const number = prs.size + 1;
       const pr: PullRequest = {
@@ -105,6 +107,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     pushHead: (number, sha) => {
       mustPr(prs, number).headSha = sha;
     },
+    cleanMergeTree: async (baseParent, reviewed) => mergeTreeOf(baseParent, reviewed),
   };
   const record = <T>(name: string, value: T): T => (fake.calls.push(name), value);
   const read = <T>(name: FakeFaultyRead, answer: () => T): T => {
@@ -131,6 +134,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     getDefaultBranch: async () => read("getDefaultBranch", () => base),
     getContent: async (_repo, path, ref) => record("getContent", getContent(fake, path, ref)),
     getContentBytes: async (_repo, path, ref, maxBytes) => record("getContentBytes", fakeContentBytes(fake, path, ref, maxBytes)),
+    listDirectory: async (_repo, path, ref) => record("listDirectory", fakeListDirectory(fake, path, ref)),
     putContent: async (_repo, request) => record("putContent", putContent(fake, request, nextSha)),
     listPrs: async (_repo, headBranch) => record("listPrs", [...prs.values()].filter((pr) => pr.headRef === headBranch).map((pr) => ({ ...pr }))),
     listOpenPrs: async () => record("listOpenPrs", [...prs.values()].filter((pr) => pr.state === "open").map((pr) => ({ ...pr }))),
@@ -146,6 +150,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     listCheckRuns: async (_repo, sha, filter) => read("listCheckRuns", () => (filter === "all" ? [...(runs.get(sha) ?? [])] : latestAttempts(runs.get(sha) ?? []))),
     createCheckRun: async (target, request) => record("createCheckRun", createCheckRun(fake, runs, options.appId ?? FAKE_APP_ID, target, request, ++counter)),
     getCommit: async (_repo, sha) => record("getCommit", fake.commits.get(sha) ?? { sha, parents: [], tree: fakeSha(`tree:${sha}`) }),
+    listRefActivity: async (_repo, branch) => read("listRefActivity", () => (fake.refActivity.get(branch) ?? []).map((entry) => ({ ...entry }))),
     resolveCommit: async (_repo, sha) => read("resolveCommit", () => resolveCommit(fake, runs, sha)),
     listCommitStatuses: async (_repo, sha) => read("listCommitStatuses", () => (fake.statuses.get(sha) ?? []).map((status) => ({ ...status }))),
     getWorkflowRunStatus: async (_repo, runId) => record("getWorkflowRunStatus", runStatus.get(runId) ?? openJobStatus(runs, runId) ?? "completed"),
@@ -180,6 +185,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     listCommits: async (_repo, since) => record("listCommits", listCommits(fake, since)),
     compareAncestry: async (_repo, base, head) => read("compareAncestry", () => fakeAncestry({ commits: fake.commits, refs: fake.refs, prs }, base, head)),
     compareFiles: async (_repo, base, head) => record("compareFiles", compareFiles(fake, base, head)),
+    compareCommits: async (_repo, base, head) => record("compareCommits", compareCommits(fake, base, head)),
     getAuthenticatedLogin: async () => record("getAuthenticatedLogin", fake.actor),
     listIssueComments: async (_repo, number) => record("listIssueComments", (fake.comments.get(number) ?? []).map((comment) => ({ ...comment }))),
     createComment: async (_repo, number, body) => {
@@ -188,6 +194,8 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     },
     listReviewComments: async (_repo, number) => record("listReviewComments", (fake.reviewComments.get(number) ?? []).map((comment) => ({ ...comment }))),
     listForcePushes: async (_repo, number) => record("listForcePushes", listForcePushes(fake, number)),
+    getPrOutcome: async (_repo, number) => record("getPrOutcome", fakePrOutcome(fake, number, (one) => mustPr(prs, one))),
+    ...fakeReviewWire(() => fake, (number) => mustPr(prs, number).number, record, () => 7000 + ++counter),
   };
   const fake: FakeGitHub = Object.assign(state, { wire, gitExec: fakeLsRemote(prs, () => read("lsRemote", () => undefined)) });
   return fake;
@@ -248,12 +256,6 @@ function listPrFiles(fake: FakeGitHub, number: number): { files: PrFile[]; chang
 function listCommits(fake: FakeGitHub, since: string): LoggedCommit[] {
   const after = fake.history.filter((commit) => Date.parse(commit.committedAt) >= Date.parse(since));
   return after.sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt)).map(({ sha, message }) => ({ sha, message }));
-}
-
-function compareFiles(fake: FakeGitHub, base: string, head: string): { mergeBaseSha: string; files: string[]; truncated: boolean } {
-  const input = fake.compares.get(`${base}...${head}`) ?? { mergeBaseSha: fake.refs.get(base) ?? base, files: [] };
-  const truncated = input.files.length >= COMPARE_FILE_CAP || (input.totalCommits ?? 0) > COMPARE_COMMIT_CAP;
-  return { mergeBaseSha: input.mergeBaseSha, files: input.files.slice(0, COMPARE_FILE_CAP), truncated };
 }
 
 function createComment(fake: FakeGitHub, number: number, body: string, id: number): { id: number } {
@@ -339,10 +341,13 @@ function updateBranch(fake: FakeGitHub, pr: PullRequest, expected: string, nextS
   landUpdate(fake, pr, nextSha);
 }
 
+const mergeTreeOf = (baseParent: string, reviewed: string): string => fakeSha(`tree:merge:${reviewed}:${baseParent}`);
+
 function landUpdate(fake: FakeGitHub, pr: PullRequest, nextSha: (tag: string) => string): void {
   fake.effects.updateBranch += 1;
   const merged = nextSha("update");
-  fake.commits.set(merged, { sha: merged, parents: [pr.headSha, fake.refs.get(pr.baseRef) ?? ""] });
+  const baseTip = fake.refs.get(pr.baseRef) ?? "";
+  fake.commits.set(merged, { sha: merged, parents: [pr.headSha, baseTip], tree: mergeTreeOf(baseTip, pr.headSha) });
   pr.headSha = merged;
   pr.behind = false;
 }

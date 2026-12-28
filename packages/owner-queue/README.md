@@ -15,8 +15,11 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   `DEPOSIT_LENS[kind]`. A repeated `depositId` from one asker yields the same item id.
 - `op` (`ownerOpSchema`, optional on an item and a deposit) is the typed target of an owner
   action, a strict union by `kind`: `resolve-gate`, `release-hold` (`HOLD_CLASSES`),
-  `merge-at-head`, `close-pr`, `factory-config-set`, `deploy-pause-clear` and `retire-agent`.
-  It names a target and grants nothing: whoever acts re-reads the live state. `fromDeposit`
+  `merge-at-head`, `close-pr`, `factory-config-set`, `deploy-pause-clear`, `retire-agent`, and the
+  owner's planning ops `plan-bet-select` (an initiative, an ISO week and the bet ids), `plan-outcome-edit`
+  (an outcome id, the new `statement` or `measure`, and the `from` text the owner read back) and
+  `plan-freeze-set` (set a freeze, with its tag or selector, reason, pm `end_condition` and owner-intent
+  reference, or end one by id). It names a target and grants nothing: whoever acts re-reads the live state. `fromDeposit`
   appends the keys `opKeys(op)` implies, `pr:<repo>#<n>@<head>` for a PR op, so the deposit
   merges with that PR's item at the same head. No op yields a `gate:` key.
 - `audience` (`AUDIENCES`: `owner` or `operator`) is optional on an item and a deposit; absent
@@ -50,6 +53,13 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   with given keys. Each withdraw and restore appends to `withdrawals.jsonl`, recording the asker
   (`by`) and the `actor` who ran it. A refusal throws
   `WithdrawRefusedError` (`unknown` or `refused`).
+- Sittings: a `do` deposit may carry `steps` (1 to 20, each `{ title, command, op?, verify? }`),
+  one item however many steps it holds. `@titan-design/owner-queue/sitting`:
+  `recordStep(dir, id, n, { outcome, as, actor })` writes `<id>.step-<n>` once (asker only; the
+  first outcome stands) and logs to `sittings.jsonl`; when every step is done or skipped it
+  writes the answer `sitting complete: <n> done, <n> skipped` (by class `asker`, channel
+  `inbox-step`). `withStepOutcomes(dir, item)` reads the outcomes onto the item's steps. A
+  refusal throws `StepRefusedError` (`unknown` or `refused`).
 - `collapseRepeats(items)` folds open items one asker filed with the same `alarm:<source>` key
   (`alarmKey`) into the newest, with `repeats` set to the count.
 - Code anchors: an item and each option may carry `anchors` (`head/<path>#L10-L20`,

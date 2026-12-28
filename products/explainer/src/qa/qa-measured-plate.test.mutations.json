@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "content-fill measures plated beats too",
+      "file": "products/explainer/src/qa/qa-measured.ts",
+      "find": "...fillFindings(settled.filter(unplated), input.stage),",
+      "replace": "...fillFindings(settled, input.stage),",
+      "kills": [
+        "measured fill checks on a plated beat skips content-fill and stage-empty for a beat a supplied plate fills"
+      ]
+    },
+    {
+      "name": "stage-empty measures plated beats too",
+      "file": "products/explainer/src/qa/qa-measured.ts",
+      "find": "...emptyStageRuns(input.probed.filter(unplated).map(stageMoment),",
+      "replace": "...emptyStageRuns(input.probed.map(stageMoment),",
+      "kills": [
+        "measured fill checks on a plated beat skips content-fill and stage-empty for a beat a supplied plate fills"
+      ]
+    },
+    {
+      "name": "the unplated filter drops every beat",
+      "file": "products/explainer/src/qa/qa-measured.ts",
+      "find": "const unplated = (moment: ProbedMoment): boolean => !input.plated?.has(moment.beat);",
+      "replace": "const unplated = (_moment: ProbedMoment): boolean => false;",
+      "kills": [
+        "measured fill checks on a plated beat reads an empty page with no plate as unfilled and empty"
+      ]
+    }
+  ]
+}

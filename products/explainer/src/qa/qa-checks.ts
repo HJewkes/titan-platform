@@ -2,6 +2,7 @@ import type { CaptionRule } from "./caption-check.js";
 import type { Check } from "../workflow/records.js";
 import { MAX_FLASHES_PER_S, type FlashReport } from "./flash-scan.js";
 import { QaReportSchema, qaSummary, type MediaScanReport, type QaReport } from "./qa-report.js";
+import { BEAT_MAX_WPM, OVERALL_WPM_BAND } from "./speech-rate.js";
 import { TIMING_GATES, type TimingGate } from "./timing-gates.js";
 
 type Verdict = Pick<Check, "pass" | "detail">;
@@ -101,9 +102,17 @@ export function flashVerdict(input: QaCheckInput): Verdict {
 export function textContrastVerdict(input: QaCheckInput): Verdict {
   const { contrast } = report(input);
   if (contrast === undefined) return { pass: false, detail: "qa.json has no contrast report" };
-  const { below } = contrast.text;
+  const { below, unmeasured } = contrast.text;
   const shown = below.slice(0, DETAIL_FINDINGS).map(({ beat, text, px, ratio, need }) => `[${beat}] "${text}" ${px} px ${ratio}:1 (needs ${need}:1)`).join("; ");
-  return { pass: below.length === 0, detail: below.length === 0 ? "no text under the contrast thresholds" : `${below.length} text runs under contrast: ${shown}` };
+  const verdict = below.length === 0 ? "no text under the contrast thresholds" : `${below.length} text runs under contrast: ${shown}`;
+  return { pass: below.length === 0, detail: `${verdict}${unmeasuredDetail(unmeasured)}` };
+}
+
+/** Text runs with no ratio, named apart from the verdict: an unmodelled ground neither passes nor fails a run. */
+function unmeasuredDetail(unmeasured: readonly { beat: string; text: string; reason: string }[]): string {
+  if (unmeasured.length === 0) return "";
+  const shown = unmeasured.slice(0, DETAIL_FINDINGS).map(({ beat, text, reason }) => `[${beat}] "${text}" unmeasured: ${reason}`).join("; ");
+  return `; ${unmeasured.length} text runs unmeasured: ${shown}`;
 }
 
 /** Chart marks under the non-text ratio against their ground: none passes; a qa.json from before the check fails. */
@@ -114,4 +123,23 @@ export function chartMarkContrastVerdict(input: QaCheckInput): Verdict {
   const shown = below.slice(0, DETAIL_FINDINGS).map(({ beat, mark, colour, ground, ratio }) => `[${beat}] ${mark} ${colour} on ${ground} ${ratio.toFixed(2)}:1`).join("; ");
   const need = contrast.thresholds.nonText;
   return { pass: below.length === 0, detail: below.length === 0 ? `${checked} chart marks at ${need}:1 or more` : `${below.length}/${checked} chart marks under ${need}:1: ${shown}` };
+}
+
+const NOT_MEASURED: Verdict = { pass: true, detail: "not measured" };
+
+/** The overall measured rate against its band; a qa.json with no speech-rate report is not measured, so it passes. */
+export function speechRateOverallVerdict(input: QaCheckInput): Verdict {
+  const { speechRate } = report(input);
+  if (speechRate === undefined) return NOT_MEASURED;
+  const band = `${OVERALL_WPM_BAND.min}-${OVERALL_WPM_BAND.max}`;
+  if (speechRate.overallWpm === null) return { pass: speechRate.overallInBand, detail: `no voiced beats (band ${band} wpm)` };
+  return { pass: speechRate.overallInBand, detail: `${speechRate.overallWpm} wpm overall (band ${band} wpm)` };
+}
+
+/** Beats spoken faster than the per-beat limit, named; a qa.json with no speech-rate report is not measured, so it passes. */
+export function speechRateBeatsVerdict(input: QaCheckInput): Verdict {
+  const { speechRate } = report(input);
+  if (speechRate === undefined) return NOT_MEASURED;
+  const { fastBeats } = speechRate;
+  return { pass: fastBeats.length === 0, detail: fastBeats.length === 0 ? `no beat over ${BEAT_MAX_WPM} wpm` : `${fastBeats.length} beats over ${BEAT_MAX_WPM} wpm: ${fastBeats.join(", ")}` };
 }

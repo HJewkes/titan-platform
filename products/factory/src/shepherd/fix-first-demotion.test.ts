@@ -47,7 +47,7 @@ const said = (who: ReviewerAgent, text: string): ReviewerMessage => ({
   locator: locatorOf(who.sessionId),
 });
 
-const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
+const block = (verdict: string, head: string) => `Probes: an empty list -> refused\nAuthority: unchanged\nVerdict: ${verdict}\nPR: ${REPO}#1\nHead: ${head}\n`;
 const fixFirstText = (head: string) => `1. A quoted \`git\` word still slips past the deny rule.\n\nDefect class: unnormalised command words.\n\n${block("FIX_FIRST", head)}`;
 
 /** What each reviewer says: the convergence reviewer as the scene picks, the adversary MERGE, and correctness FIX_FIRST at `fixFirstAt`. */
@@ -181,6 +181,8 @@ describe("D8: a replay of tp#1808, three FIX_FIRSTs on a tool-guard PR", () => {
 
 describe("D8 with GATE_DEMOTIONS.fixFirstRunaway false", () => {
   withDemotionOff("fixFirstRunaway");
+  // "As before" is also before TP-4759, whose seat gate would take the runaway this repo's seat is named for.
+  withDemotionOff("deadEndSeat");
 
   it("gates the third FIX_FIRST at approve-merge as before, with no convergence review", async () => {
     const w = tp1808Run({ convergence: () => "MERGE", fixFirstAt: RUNAWAY_AT_H3 });

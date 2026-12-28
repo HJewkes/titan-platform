@@ -178,9 +178,14 @@ describe("guardBeat", () => {
   const longSentence =
     "The desk server checks each scan and retries 3 times before it writes the rows to the ledger, which keeps them so that every courier sees the same state afterwards.";
 
-  it("rejects a sentence over the cap when no speech verdict is given", () => {
+  it("rejects a sentence over the plain cap when the speech verdict calls it unclean", () => {
     const after = { spoken: longSentence, labelsAdded: [] };
-    expect(rules(beatWith(), after)).toContain("sentence-cap");
+    expect(rules(beatWith(), after, { speechClean: () => false })).toContain("sentence-cap");
+  });
+
+  it("accepts that sentence pending a hand vet when no speech verdict is given", () => {
+    const after = { spoken: longSentence, labelsAdded: [] };
+    expect(rules(beatWith(), after)).not.toContain("sentence-cap");
   });
 
   it("accepts that sentence when the speech verdict calls it clean", () => {
@@ -216,6 +221,18 @@ describe("guardBeat", () => {
       labelsAdded: ["Alder store", "Birch store", "Cedar store"],
     };
     expect(rules(beatWith({}, LISTED), after)).not.toContain("list-lost");
+  });
+
+  it("does not call a list item lost when labels carry the noun of a verb-led first item", () => {
+    const before = beatWith({}, "On a failure the triager picks restart, retry, or skip. It logs the choice. The ledger keeps it.");
+    const after = { spoken: "On a failure the triager makes a choice and logs it. The ledger keeps it.", labelsAdded: ["Restart", "Retry", "Skip"] };
+    expect(rules(before, after)).not.toContain("list-lost");
+  });
+
+  it("still calls a verb-led list item lost when its noun is in no label", () => {
+    const before = beatWith({}, "On a failure the triager picks restart, retry, or skip. It logs the choice. The ledger keeps it.");
+    const after = { spoken: "On a failure the triager makes a choice and logs it. The ledger keeps it.", labelsAdded: ["Retry", "Skip"] };
+    expect(rules(before, after)).toContain("list-lost");
   });
 
   it("does not count a new term as spoken when only a longer word holds it", () => {
@@ -319,27 +336,32 @@ describe("guardBeat", () => {
 });
 
 describe("guardBeat entities and inherited sentences", () => {
-  const WITH_ID = "The desk server checks each scan. M10 shrinks the charter. The ledger keeps them.";
+  const WITH_NAME = "The desk server checks each scan. Then the Kestrel desk shrinks the charter. The ledger keeps them.";
   const moved = (labelsAdded: string[]): BeatRewrite => ({
-    spoken: "The desk server checks each scan. The charter shrinks. The ledger keeps them.",
+    spoken: "The desk server checks each scan. Then the charter shrinks. The ledger keeps them.",
     labelsAdded,
   });
 
   it("accepts an entity moved to an appended label", () => {
-    expect(rules(beatWith({}, WITH_ID), moved(["M10 shrinks the charter"]))).not.toContain("entity");
+    expect(rules(beatWith({}, WITH_NAME), moved(["Kestrel shrinks the charter"]))).not.toContain("entity");
   });
 
   it("rejects a dropped entity that no label carries", () => {
-    expect(rules(beatWith({}, WITH_ID), moved([]))).toContain("entity");
+    expect(rules(beatWith({}, WITH_NAME), moved([]))).toContain("entity");
   });
 
-  it("does not let a longer id in a label carry a shorter one", () => {
-    const before = beatWith({}, WITH_ID.replace("M10", "F1"));
-    expect(rules(before, moved(["F12 shrinks the charter"]))).toContain("entity");
+  it("does not let a longer name in a label carry a shorter one", () => {
+    expect(rules(beatWith({}, WITH_NAME), moved(["Kestrels shrink the charter"]))).toContain("entity");
+  });
+
+  it("lets a script id leave the line with no label to carry it", () => {
+    const before = beatWith({}, "The desk server checks each scan. Then M10 shrinks the charter. The ledger keeps them.");
+
+    expect(rules(before, moved([]))).not.toContain("entity");
   });
 
   describe("sentence-cap", () => {
-    const LONG = `The desk server ${"checks each scan and then ".repeat(6)}writes the rows`;
+    const LONG = `The desk server ${"checks each scan and then ".repeat(13)}writes the rows`;
     const before = beatWith({}, `${LONG}. The ledger keeps them.`);
 
     it("exempts a long sentence copied unchanged from the original", () => {

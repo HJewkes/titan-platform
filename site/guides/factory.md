@@ -69,10 +69,11 @@ sudo. It leaves a link that points at another checkout alone unless you add `--f
 (`products/factory/src/config.ts`). The database holds runs, gates and Shepherd
 registrations. Nothing else is written.
 
-A failed Shepherd run's `workflow_run.error` starts with its failure class, one of
-`[ci-timeout]`, `[gh-api-5xx]`, `[gh-rate-limit]`, `[land-rules]`, `[update-branch]` or `[other]`.
-`titan-factory shepherd stats --failures` counts failed runs by class per repo and ISO week, and
-classifies older rows without the prefix from their text. See [Stats](/guides/shepherd#stats).
+A failed Shepherd run records its failure class in `workflow_run.error_class`, set where it failed:
+`ci-timeout`, `gh-api-5xx`, `gh-rate-limit`, `land-rules`, `update-branch` or `other`. Its
+`workflow_run.error` also starts with the class as a `[<class>]` prefix, for people reading it.
+`titan-factory shepherd stats --failures` counts failed runs by class per repo and ISO week. Only rows
+written before the column existed are classified from their text. See [Stats](/guides/shepherd#stats).
 
 ## The config file
 
@@ -153,17 +154,23 @@ stays out of the repo.
   last checkout's inodes, whichever is more. Each such deferral keeps the review's place in the
   queue.
 - `shepherd.repos` maps an `owner/name` repo to `path`, its main checkout, `advisory`,
-  `stackRestack` and `statusContexts`. All four keys are optional, and an unknown one fails the load. Keys match in any case. The
-  reviewer starts in `path` when no seat binds the repo, so Shepherd can review with no
-  `seatsDir` at all. A seat's own path for the repo wins. The map is re-read on every
+  `stackRestack` and `statusContexts`. All four keys are optional, and an unknown one fails the load. Keys match in any case. For a
+  repo a seat lists, the reviewer starts in that seat's own path and `path` is never read. `path` applies only to a repo no
+  seat lists, which only a run registered before registration required a seat can still be. Registering needs a seat
+  that lists the repo, so with no `seatsDir` `shepherd register` refuses every PR. The map is re-read on every
   spawn, as the seat book is.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge
   step, or at `update-branch` when the PR is behind on a strict repo. A wake still resumes or
   messages the PR's own implementer, but never spawns a successor, and a red main never
   spawns a fixer. Clear the flag and the
-  held run merges on its next poll. Under the hold, the GitHub port itself refuses every
-  merge, branch update, empty-commit push and ref delete for the repo, whatever route asks.
+  held run merges on its next poll. Under the hold, the GitHub port Shepherd's routes use
+  refuses all ten branch and PR writes for the repo, whatever route asks: merge, branch
+  update, PR close, empty-commit push, ref delete, branch create, file commit, PR retarget,
+  merge into a branch and PR open. So the consumer bump and toolchain sweeps skip the repo
+  with a refusal note. Factory build is the one exception: it still creates its own branch
+  and opens its PR there, because an open PR is what the owner merges by hand, and the
+  Shepherd run it registers holds that PR's merge like any other.
   The flag fails closed: the serve process reads it at start and on every check, and only
   a config file that loads cleanly and leaves it off clears it. A file that is missing, half written or invalid
   keeps the repo advisory, but only if this serve process has already read the flag. A serve
@@ -186,7 +193,13 @@ stays out of the repo.
   context as a check run: `success` is green, `pending` holds, `failure` or `error` is red, and a
   context with no status yet holds until the wait times out. A failed status read fails that poll,
   so it is read again rather than judged. A repo without the key reads only its check runs, as
-  before. The list is re-read on every check-run read.
+  before. The list is re-read on every check-run read. When GitHub refuses the repo's rules read
+  with its free-plan 403 ("Upgrade to GitHub Pro"), these contexts stand in as the required
+  contexts, so the merge-evidence gate and the coordinator's evidence read judge them instead of
+  failing closed (TP-6922). The GitHub wire answers that refusal as no rules marked
+  `planRefused`, and only that mark falls back. Serve logs `required contexts of <repo>@<base>
+  from config (rules unreadable: GitHub's free plan refused the read)` each time. Readable rules, empty or not, and any other read error are
+  unchanged, and a repo without the key still fails closed.
 - `shepherd.redSeat` says where serve's [main CI watch](/guides/shepherd#main-ci-watch) sends a
   red-main event: `{ "repos": { "acme/widgets": "widgets-coord" }, "fallback": "ops-coord" }`.
   The repo's entry wins (keys match in any case), then `fallback`, and either one wins over the
@@ -375,7 +388,7 @@ nothing that names the mode, so a case cannot skip one by branching.
 2. an A17 title carries `.skip`, `.todo`, `.only`, `.skipIf` or `.runIf`.
 
 A case with no GitHub input, such as the M0 deploy probe cases, stays single-mode and is listed in `NOT_EVENT`
-(`test-support/a17/not-event.ts`) with the file, the title as written and a reason. The guard also fails on an entry whose
+(`a17/not-event.ts`) with the file, the title as written and a reason. The guard also fails on an entry whose
 file no longer carries its title. CI reruns the whole factory package when anything in it changes, so the guard runs on
 every factory change.
 
@@ -923,6 +936,25 @@ titan-factory digest run             # write <date>-<HH>.md to the digest dir an
 The digest covers every seat in the seat book in under 400 words: Needs you, Decided for you
 (the decider's answers, each with its overrule command), Merged, Stuck, Seats and Spend. A source that cannot be read becomes a Gaps line instead of a failure. The
 `digest` config block and the sources are in the package README, under "Owner digest".
+
+## `owner-gates`
+
+```sh
+titan-factory owner-gates report [--since 14d] [--json] [--deposit]
+titan-factory owner-gates audit --week 2026-W41 --dry-run   # print last week's sample, write nothing
+titan-factory owner-gates audit                             # write the previous week's audit file
+titan-factory owner-gates weekly                            # audit the previous week, then report --deposit
+```
+
+`report` gives the owner's approve rate per decision class and flags rubber-stamp candidates.
+`audit` samples 5 owner-resolved gates from one ISO week. The sample is seeded by the week, so
+a re-run draws the same gates. For each gate it reads the 72 h outcome (a revert, a red main, or
+a deploy incident linked to the merge) and adds a sonnet judge note. It writes
+`<active root>/titan-platform/sources/owner-gate-audit-<YYYY-Www>.md`. If the incident log or
+ancestry cannot be read, the item reads `incidents unknown`. If the judge fails, that item reads
+`judge unavailable`, and the file is still written. `weekly` is what the Monday timer
+`ops/systemd/titan-owner-gates.timer` runs. The env file and install steps are in the package
+README, under "Owner gates: weekly report and audit".
 
 ## Install as a service
 

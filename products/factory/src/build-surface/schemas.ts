@@ -30,7 +30,7 @@ export const GateRunSchema = z.object({
 });
 export type GateRun = z.infer<typeof GateRunSchema>;
 
-export const ReviewRowSchema = z.object({
+const ReviewRowSchema = z.object({
   rubric: z.number().int().min(1),
   result: z.enum(["pass", "fail"]),
   file: z.string().optional(),
@@ -42,8 +42,8 @@ export const ReviewRowSchema = z.object({
 export const ReviewReportSchema = z.object({ head: Sha, verdict: z.enum(["PASS", "BLOCK"]), rows: z.array(ReviewRowSchema) });
 export type ReviewReport = z.infer<typeof ReviewReportSchema>;
 
-/** What a validator command said: accepted, or one rejection per line of its stdout. */
-export const ValidationSchema = z.object({ accepted: z.boolean(), rejections: z.array(z.string()) });
+/** What a validator command said: accepted, or one rejection per line of its stdout. `infra` marks a command that failed for its environment, so its rejections say nothing about the work. */
+export const ValidationSchema = z.object({ accepted: z.boolean(), rejections: z.array(z.string()), infra: z.boolean().optional() });
 export type Validation = z.infer<typeof ValidationSchema>;
 
 export const AgentStepSchema = <T extends z.ZodType>(report: T) => z.object({ agent: z.string(), sessionId: z.string(), report });
@@ -70,7 +70,6 @@ export const CommandResultSchema = z.object({ pass: z.boolean(), status: z.numbe
 /** `task` is the filed `<initiative>/<id>`, or null with why it could not be filed. */
 export const FiledTaskSchema = z.object({ task: z.string().nullable(), detail: z.string() });
 export const ExtractSchema = z.object({ targets: z.unknown(), costUsd: z.number().optional() });
-export const PlanSchema = z.object({ spec: z.unknown() });
 
 export const DeviceAnswer = (headSha: string) => z.object({ decision: z.enum(["pass", "fail"]), headSha: z.literal(headSha), note: z.string().optional() });
 export const InfraParkAnswer = (headSha: string) => z.object({ decision: z.enum(["retry", "stop"]), headSha: z.literal(headSha) });

@@ -400,7 +400,7 @@ what each review costs and how long it takes, and what each PR's reviews cost in
   A repeat call prices nothing again, so it costs a SQL read.
 - A round's cost is the agent-chat retire row of its reviewer's session, read from every `logs/*/dispatch.jsonl` under
   `AUTONOMY_ROOT` (default `$ACTIVE_ROOT/claude-channels/sources/autonomy`, and `ACTIVE_ROOT` defaults to
-  active-work's XDG data directory). A round with no retire row is priced once from its transcript, else it stays unpriced.
+  active-work's data directory: the platform data directory (Application Support on macOS, the XDG data directory on Linux)). A round with no retire row is priced once from its transcript, else it stays unpriced.
 
 `--from` and `--to` filter by verdict day in UTC, both inclusive. `--json` prints the v1 shape:
 `{ v: 1, at, range, perReview, perPr, rows?, refresh }`.
@@ -481,6 +481,103 @@ unset, that reader uses `<active root>/claude-channels/sources/autonomy/queues`.
 absolute. `consoleOrigin` (for example `https://console.example.ts.net`) is the origin of the digest's
 stale-gate alarm links; it must be https and not loopback, and without it the alarm prints with no links.
 
+## Owner gates: weekly report and audit
+
+`titan-factory owner-gates report` prints, per decision class over the trailing 14 days, the
+owner-answered gates, the approve rate, cancelled-unanswered and the median wait. It flags a class
+at 95% or more approve over 20 or more answered gates. `--deposit` files one two-way demotion card
+per flagged class.
+
+`titan-factory owner-gates audit [--week <YYYY-Www>] [--dry-run] [--force] [--no-judge]` checks
+whether those approvals held up:
+
+- It samples 5 owner-resolved gates from the ISO week (default: the previous week), or all of
+  them when there are fewer. The shuffle is seeded by sha256 of the week, so a re-run draws the
+  same sample.
+- For each gate it reads the 72 h outcome: a revert, a red `sh-main-ci` or a deploy incident.
+  Incidents come from `deploy-incidents.jsonl` in the factory state dir, linked to the merge through
+  ancestry in the deploy checkout. If that log is missing, or ancestry cannot answer, the item
+  reads `incidents unknown`, never "no incident". If the window is still open, the item says so
+  instead of reading clean.
+- It adds one sonnet note per gate (`claude -p`, one turn, no tools, $1 cap). If the judge fails,
+  the file is still written and that gate reads `judge unavailable: <kind>`.
+- It writes `<active root>/titan-platform/sources/owner-gate-audit-<YYYY-Www>.md`. The active
+  root comes from `ACTIVE_ROOT`. The verb refuses to replace an existing week without
+  `--force`, and `--dry-run` prints the markdown instead of writing it.
+
+`titan-factory owner-gates weekly` audits the previous ISO week, keeping a file that is already
+written. It then runs `report --deposit` with that audit consulted, so a class where the sample
+found a bad outcome is held rather than proposed for demotion.
+
+The Monday 06:00 timer is `ops/systemd/titan-owner-gates.{service,timer}`. It runs `weekly` from
+the deploy checkout. Install it once per host:
+
+```sh
+install -m 0600 /dev/null ~/.config/titan-factory/owner-gates.env   # then set the keys below
+cp ops/systemd/titan-owner-gates.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now titan-owner-gates.timer
+```
+
+The env file sets `CLAUDE_CONFIG_DIR` (a pool account's profile, never the owner's own),
+`ACTIVE_ROOT` and `TITAN_FACTORY_DB`. Smoke check under that config dir:
+`claude -p --model sonnet --max-turns 1 "reply ok"`, then
+`titan-factory owner-gates audit --dry-run`.
+
+## Review stats: daily refresh
+
+`titan-factory shepherd stats --reviews` refreshes `review-stats.sqlite3` beside the ledger, then prints the report. A round
+whose run recorded no own-diff id takes one from the git-cache, read-only: a head the cache lacks stays without an id and the
+refresh line counts it.
+
+The 05:00 timer is `ops/systemd/titan-review-stats.{service,timer}`. It runs from the deploy checkout and reads the same env
+file as the owner-gates unit. Install it once per host:
+
+```sh
+cp ops/systemd/titan-review-stats.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now titan-review-stats.timer
+```
+
+## Dispatcher shadow
+
+`titan-factory dispatch shadow-tick` runs the dispatcher's eligibility and admission checks and writes shadow rows. It
+dispatches nothing and spawns nothing. The tick is inert unless the rule file sets `shadow.enabled: true`.
+
+The timer is `ops/systemd/titan-dispatch-shadow.{service,timer}`. It fires at :07 and :37 of each hour and reads the same
+env file as the owner-gates unit. The unit carries no path and no flag, because the tick reads its rule file from the
+default place, `~/.config/titan-factory/dispatcher.json`. For a one-off run, the verb takes `--rule-file <path>`. The shadow directory has a space in its path, so it lives in that
+file and never in the unit.
+
+Two owner-only steps install it:
+
+1. Write `~/.config/titan-factory/dispatcher.json` with `"shadow": {"enabled": true, "dir": "<shadow dir>"}`. This is the
+   shadow flag flip. Set it back to `false`, or delete the file, to turn shadow off.
+2. Link and enable the timer:
+
+```sh
+systemctl --user link ~/projects/titan-platform/ops/systemd/titan-dispatch-shadow.service ~/projects/titan-platform/ops/systemd/titan-dispatch-shadow.timer && systemctl --user enable --now titan-dispatch-shadow.timer
+```
+
+The tick needs the active-work daemon. Without it a lane cannot be read, so the tick writes a `refused` row with code
+`signal-unreadable` and exits 69.
+
+### Ready-stock floors
+
+A lane may set `floor`, its ready-stock floor, and `coordinator`, the agent-chat peer that refills it:
+
+```json
+"lanes": [{ "initiative": "<slug>", "tag": "<lane tag>", "floor": 20, "coordinator": "<peer name>" }]
+```
+
+After writing its rows, each tick counts a floored lane's dispatchable tasks by the work-supply census rule: an open task
+tagged `brief:ready` with no owner, needs-decision, parked or held, blocked, plan-first or superseded class
+(`src/eligibility/shadow/census.ts`). Under the floor, the tick sends one refill request naming the count and the floor
+to the lane's `coordinator`, or to `compare.operator` (default `tp-operator`) when the lane names none. It sends at most
+one per lane per UTC day, recorded in `<shadow dir>/refill/<YYYY-MM-DD>.jsonl`. A failed send is reported on stderr and
+not recorded, so the next tick tries again. The request goes over `shepherd.agentChatBin`; with none configured the tick
+reports the lane and sends nothing. Floors are absent by default, and a lane with no floor is never counted.
+
 ## Owner-queue sources
 
 `src/needs/` holds the factory's `QueueSource` adapters for `@titan-design/owner-queue`. Each
@@ -516,6 +613,22 @@ stderr and the command exits 69 after printing the rest.
 
 `titan-factory digest run` reads its "Needs you" section from this same list, minus `know`
 items, which are news and not asks.
+
+### Who sees which needs items
+
+Every needs read names its caller, `owner` or `agent`, and `src/caller.ts` resolves it once.
+Serve's HTTP route (the console) is the owner; MCP is an agent. The `needs` and `digest run`
+verbs are the owner only in a shell where none of `AGENT_CHAT_NAME`, `AGENT_CHAT_AGENT_ID` or
+`CLAUDECODE` is set, so the owner running them inside Claude Code gets the agent view, and so
+does `digest run --dry-run` in an agent shell.
+
+The owner gets every item. For an agent, `collectNeeds` drops every item whose `initiative` is
+not on the allow list it reads from active-work's `inventory`: the rows whose
+`withheld_from_agents` is `false`. That holds for every source (tasks, agent-chat asks whose
+meta names an initiative, Morning items, gates). Items with no initiative stay. A row without the
+field, a slug inventory does not list, and an unreachable daemon all withhold, and an unreachable
+daemon also adds a gap line. `needs-caller-boundary.test.ts` keeps the agent env reads in
+`caller.ts` and the caller decision in `needs/merged.ts`.
 
 ## Measurement audit
 
@@ -766,6 +879,8 @@ A failed install or build also writes `deploy-build.log` beside `deploy.json`: t
 target, time, exit code and the redacted last 200 lines of stderr and stdout. The record's `why`
 keeps a 20-line tail and names the log; the file holds only the newest failure.
 
+After an exit-0 deploy whose service runs the deploy checkout, `service deploy` also repoints a factory-build symlink at `~/.local/bin/titan-factory` to that checkout's `dist/bin.js` (atomic rename). A regular file, a foreign symlink or an absent path is left alone, and a failed relink only warns.
+
 A seat's Morning queue can hold deploys too. A numbered item under `## Morning queue (owner
 only)` in a `<seat>.md` queue file whose text starts with `DEPLOY HOLD:` (case-sensitive, bold
 allowed) sets the manual hold with the item's reason and `source: morning:<seat>:<n>`, for example
@@ -872,6 +987,7 @@ a minute, with a 10 s timeout, so a health request never waits on gh.
 | `src/shepherd/commands.ts`, `src/shepherd/view.ts` | The `shepherd.*` registry commands, and the watch-row and timeline read model they return |
 | `src/shepherd/review-stats-store.ts`, `src/shepherd/review-stats.ts`, `src/shepherd/review-stats-report.ts` | The review stats store, its incremental refresh, and the `stats --reviews` report (see Review stats) |
 | `src/workflows/land.ts` | The land core (see below) |
+| `src/a17/` | `report.ts` (the A17 report check run by `scripts/a17.mjs`) and `not-event.ts` (the single-mode case list); source the script imports, so they sit outside the carried `test-support/` path |
 | `src/test-support/a17/` | The A17 dual-mode harness: `a17Event` registers a case under `sources=webhook` and `sources=polling`, `structure.test.ts` fails the suite on an event case that bypasses it or is skipped, and `not-event.ts` lists the single-mode cases (see the factory guide, "A17 invariant tests") |
 | `src/ingress/` | The webhook ingress: a second loopback listener on 7411 that verifies GitHub's HMAC, projects a delivery and appends one event, behind the `github.ingress` kill switch (see [Webhook ingress](/guides/factory#webhook-ingress)); `doc-pins.test.ts` fails when the guide drifts from its constants |
 | `src/bot-token-fingerprint.ts`, `src/bot-token-scan.ts`, `src/cli-bot-token.ts` | serve's published bot-token fingerprint, the A17 leak scan over its injectable places, and the `bot-token scan` verb (see The bot token's A17 leak scan) |
@@ -924,11 +1040,12 @@ Two keys under `shepherd` in the config file turn the review phase on. Both are 
 | `shepherd.review.fallbackConfigDirs` | Optional list. Claude config directories a review moves to, tried in order, while `review.configDir` is out of usage; an account marked exhausted is skipped. A reviewer or fixer spawn the broker refuses with `reviewer_account_limit` is retried on each later account in turn (TP-4507). Same rules as `review.configDir`. Absent means a review whose account is exhausted holds and alerts only |
 | `shepherd.review.verdictTimeoutMs` | Optional, default 30 minutes. How long `sh-await-verdict` waits for the reviewer's verdict before it answers `none` |
 | `shepherd.review.sessionStartTimeoutMs` | Optional, default 5 minutes. How long `sh-review` waits for the spawned reviewer's session to show on the roster before it answers `none` |
-| `shepherd.review.codewatchRepos` | Optional `owner/name` list. For these repos `sh-review` reads the head's `codewatch-report` CI artifact through `gh` and puts up to 3 of its questions ahead of the others in the brief, and the step records `codewatch: { found, schema, questions }`. A missing artifact, a wrong schema or a failed fetch adds no questions and never blocks the review |
+| `shepherd.review.codewatchRepos` | Optional `owner/name` list. For these repos `sh-review` reads the head's `codewatch-report` CI artifact through `gh` and puts up to 3 of its questions ahead of the others in the brief, and the step records `codewatch: { found, schema, questions }`. A question is kept only when the `path:N[-M]` it cites exists at the PR head; the first refusals go in `anchorDrops`, and a head that cannot be read keeps no questions. A missing artifact, a wrong schema or a failed fetch adds no questions and never blocks the review |
 | `shepherd.review.minFreeBytes` | Optional, default 5 GiB. The spawn gate defers a reviewer while the filesystem that holds review checkouts (the app data dir's `checkouts/reviews`) has fewer free bytes |
 | `shepherd.review.minFreeInodesPct` | Optional, default 15. The spawn gate defers a reviewer while that filesystem's free inodes are under this percent of its total, or under twice the inodes the last measured checkout took, whichever is more. A filesystem with no fixed inode table has no inode floor |
 | `shepherd.review.maxConcurrent` | Optional, default 3. The spawn gate defers a reviewer while this many reviewers run |
 | `shepherd.taskClose` | Optional, `keep` (default) or `last-slice-only`, read live. When a merged PR closes its `--task`; see `sh-cleanup` above |
+| `shepherd.checkCandidates` | Optional, `off`, `record` (default) or `propose`. Whether the reviewers' check candidates are kept in the `check_candidates` table (`src/shepherd/check-candidates-store.ts`): one row per repo, PR, head and class key, with each member's own verdict. `propose` records as `record` does; filing check-proposal tasks from the rows is not built yet. Any other value fails the load |
 | `shepherd.fixer.configDir` | Optional. The Claude config directory of the fixer a red main spawns; absent means agent-chat's default. Same rules as `review.configDir`. A red main's fixer and a fix-round successor start here (or on `review.configDir` when absent) and moves through `review.fallbackConfigDirs` while the account is out of usage |
 
 The load fails, with `invalid config <path>: <reason>`, on any of these:
@@ -1034,6 +1151,17 @@ moved) or `answered-elsewhere`, and records `withdrawn {reason, outcome}` (`with
 `kept-answered`). It pushes one `Visual review withdrawn: <repo>#<pr>` line (`new head <sha8>` or `PR closed`) only
 for `closed` and `new-head` when the outcome is `withdrawn`. A withdraw that fails records `failed` (`withdraw`) with
 the stderr line and pushes nothing. ntfy cannot retract a message, so the withdrawn line is a second message.
+
+### Waking the burndown tick on a merge: `shepherd.mergeWake`
+
+With `"mergeWake": {"argv": ["systemctl", "--user", "start", "--no-block", "agent-chat-burndown.service"]}` set,
+each shepherd-pr run's recorded `sh-landed` step arms a settle window (`src/merge-wake.ts`). Later merges inside it
+are absorbed, and when it ends serve runs the argv once, with no shell, and logs `shepherd: merge-wake ran` or
+`failed`. `settleMs` defaults to 20000 and may not exceed 30000; `cwd` and `timeoutMs` (default 10 minutes) are as for
+`postMerge`. A wake failure never fails the step. Absent, no merge wakes the tick. The 10-minute timer stays as the
+backstop: a serve restart inside the window drops the pending wake, and a merge during a running oneshot joins that
+run. On macOS the argv is `launchctl kickstart gui/<uid>/<label>`, without `-k`. TP-1558 moves this onto the host
+scheduler's event trigger and deletes the module.
 
 ### A reviewer account out of usage
 
@@ -1242,11 +1370,19 @@ Add the gate to `gate-brief.test.ts`, which runs every brief through `snapshotBr
 
 `factoryRegistry` (`src/registry/steps/index.ts`) holds one entry per step id the factory workflows declare, split by family in `src/registry/steps/{core,shepherd,audit,build-surface,gates}.ts`. An entry names the step's op, its kind (software, AGENT or OWNER) and its effect class. The host's `abandonsOrphan` is `abandonsOrphan(stepId)`: a restart drops the orphan of a step whose entry is `read`, and parks every other class. `restart-contract.test.ts` checks the registry's parking and dropped steps against the independent lists in `restart-contract.fixture.ts`. `census.test.ts` fails when a declared step has no entry.
 
-A fact entry's `body` module is hashed with everything it imports, workspace sources included, into `src/registry/closure.lock.json`. CI's `pnpm registry:closure` fails when that lock is stale, or when a step's closure changed against `origin/main` with neither a new schema hash, a new `version.bump`, nor a row in `src/registry/attestations.json` naming the new closure. After a change, run `pnpm build`, then `pnpm registry:closure --write`.
+A fact entry's `body` module is hashed with everything it imports, workspace sources included, into `src/registry/closure.lock.json`. CI's `pnpm registry:closure` fails when that lock is stale, or when a step's closure changed against `origin/main` with neither a new schema hash, a new `version.bump`, nor an attestation row naming the new closure. After a change, run `pnpm build`, then `pnpm registry:closure --write`.
+
+To bump a step, add `src/registry/bumps/<pr>.json`, an array of `{ step, pr }` whose `pr` is the file's own number, rather than editing `version.bump` in `steps/`. A fact step's bump is its declared `version.bump` plus one per distinct PR whose row names it, read at load from the checkout the build runs from. Two concurrent PRs that bump one step each write their own file, so when one lands the other's row still moves the sum: the merged lock carries both, and only `pnpm registry:closure --write` is needed, never a re-bump (TP-5705). A row already on the base counts on both sides, so it never covers a later PR's change. The check fails an added row naming another PR (stacked parents aside), a row naming no fact step, and a base row removed from the tree, since a lower sum would pass as a version change.
+
+Attestation rows live one file per PR, `src/registry/attestations/<pr>.json`, an array of `{ step, closure, pr }` whose `pr` is the file's own number, so two PRs that each add rows never touch the same file. Shepherd's `readClaims` and the closure check read the directory as the union at the base and at the head; a ref from before the directory falls back to the retired single `attestations.json`, which the check refuses in a working tree. `closure.lock.json` merges through the `closure-lock` git driver (`.gitattributes`, registered by `pnpm install`): rows that only one side moved merge cleanly, and a step both sides moved keeps ours, which the stale-lock failure then sends to `pnpm registry:closure --write`. GitHub's own merge runs no custom driver, so a PR that moves the same step as a newer main still shows a conflict there; that PR's merged closure is new and needs a fresh attestation anyway.
 
 ### Marker shadow (M1b): `src/markers/shadow.ts`
 
 `FactoryHostOptions.markerShadow` wraps each workflow's guarded context in `shadowContext`. Before each call to a step that has a fact entry, the shadow sends the fact's marker verdict to the option's `sink`: either the call would fast-forward or it would run. The step then runs live, unchanged. Afterwards the shadow appends a marker joined to the run id and memo key, unless the current row already records the same digests. The option is off by default and serve does not set it, so `step_results` stays authoritative. A shadow error goes to the sink and never reaches the run.
+
+### Inserting a step (C28): `src/runner/not-after.ts`
+
+A step inserted before a live call site would park every in-flight run whose record continues past that point, since strict replay refuses a call the record does not hold. Declare the step with `notAfter: "<fact>"` and call it through `unlessPast(ctx, stepId, () => …)`. When the run's record continues past this point without the step, the run took that path before the step existed, so `unlessPast` skips the call and returns `{ skipped: true }`; otherwise the step runs or replays as usual. The host refuses a `notAfter` naming a fact no registered step meets, and one on a recipe's first declaration (no call has been answered yet, so the rule cannot tell). `unlessPast` throws for an undeclared step and inside concurrent children (`all`). With the marker shadow on, a skip counts as a visit for the orphan trap and sends a `not-after-skip` line, and a live run whose `notAfter` fact already has a valid marker sends an `advisory` line.
 
 ## Land core: `src/workflows/land.ts`
 

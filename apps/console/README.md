@@ -169,6 +169,9 @@ commands are in [docs/lan.md](docs/lan.md).
 | `POST /rpc/work.tasks` | Open tasks across initiatives, each with a `stage` from titan-design's task-stage vocabulary, the `stageRule` and `stageReason` behind it, `stageGuessed` when no evidence was found, and `parent`, `dep` and `deliverables` read with `@titan-design/pm`'s `readEdges` (the field, else the edge tags) |
 | `POST /rpc/work.task` | `{ id }` in; that task with its stage, notes, done_when, mentions, `artifacts.yml` rows with PR state, live refs and open PRs, the sessions whose `session_origin.task_ids` name it, its `children`, and each deliverable id joined to its `deliverable.list` record (`null` when unknown; `deliverablesDegraded` when the registry is unread). An unknown id is not found (66) |
 | `POST /rpc/work.initiative` | `{ slug }` in; that initiative's brief, the 200 most urgent open tasks with the full count, 20 most recent sessions, open loops, notes, top-level sources and a count of nested ones out |
+| `POST /rpc/work.loops` | `{ fetchedAt, board, unavailable, tierWritesOff }`: active-work's `loop.board` (the contract is `server/loop-board.ts`), every open loop with its advisory tier and rank, status, seat, motion, emphasis, tasks, PRs and blockers, plus the tech tree. A daemon with no `loop.board` (older than active-work 0.25) answers `board: null` with `unavailable: "active-work ≥ 0.25 needed"`, never an empty board; any other failure is an error envelope. `tierWritesOff` is the owner guard's refusal for this caller, or null when it may re-tier |
+| `POST /rpc/work.loop-tier` | `{ id, tier, before? }` in, `tier` one of `S`, `A`, `B`, `C`, `parked` or `unsorted`; `{ id, tier, tierRank }` out. An `owner-write` that calls active-work's `loop.tier`, kept in `WRITES` apart from `READS` |
+| `POST /rpc/work.task-done` | `{ slug, id, undo? }` in; `{ id, status }` out. An `owner-write` that calls active-work's `task.done`, or with `undo` its `task.edit` on `status` to `open`; also kept in `WRITES`. The task page's Mark done and Undo buttons send it |
 | `POST /rpc/work.notes` | Notes and top-level sources across every initiative, newest change first, each with its `note:<slug>/<file>` or `source:<slug>/<path>` ref |
 | `POST /rpc/work.record` | `{ ref }` in; that note or source with its markdown body and `truncated` when active-work's read cap cut it. A ref with a `..` segment is refused (65) and a missing file is not found (66) |
 | `POST /rpc/work.search` | `{ q }` in; active-work's `search` hits by ref, and the retrievers that failed under `degraded` |
@@ -424,8 +427,8 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
   instead of a shell `command`. The op is a pointer, not authority. A `resolve-gate` or
   `release-hold` op maps onto the live Shepherd row's own gate or hold action, at the row's head,
   and a hold of another class offers nothing. A kind on `CONSOLE_OPS` (today `merge-at-head`,
-  `retire-agent`, `close-pr` and `deploy-pause-clear`) becomes an `owner-op` tap whose read-back comes
-  from the factory. Any other kind stays on the terminal until its factory effect lands. A
+  `retire-agent`, `close-pr`, `deploy-pause-clear` and the planning ops) becomes an `owner-op` tap whose
+  read-back comes from the factory. Any other kind stays on the terminal until its factory effect lands. A
   `retire-agent` op is offered only as a plain retire. The agent must still hold the name under the
   op's `agentId`, its session must have exited, and it must work on no live Shepherd run. A
   `force: true` op always stays on the terminal. A `close-pr` tap
@@ -436,6 +439,16 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
   the deposit names (`pausedAt` and `target`) and no deployer is running. The op is posted as
   deposited and never re-pinned to a newer pause. A manual hold (`service pause --set`) is never
   cleared by this tap; the read-back says when one will keep deploys held.
+- **Planning ops (TP-5453).** Only the owner selects bets, edits an outcome or sets an owner freeze,
+  and only through these taps. The factory reads every fact from active-work's plan store. A
+  `plan-bet-select` tap ("Select bets") reads back, for each bet, its rank, the outcome it serves,
+  its prediction (metric, direction, baseline, expected value, read-by date) and its tasks or
+  selector. It is offered only while every bet named is of the op's week and proposed or already
+  selected. A `plan-outcome-edit` tap shows each changed field before and after. The record posts
+  the before, so the factory refuses the tap if the outcome changed since. A `plan-freeze-set` tap
+  shows what the freeze stops, why, and when it ends. Setting one writes `set_by: owner`, and ending
+  one writes `ended_on`. active-work's own `plan freeze add` records `decider` and refuses
+  `--set-by owner`.
 - **Retire from the agent page.** An agent page offers Retire for an exited agent that agent-chat
   spawned (`taps.prepare` and `taps.act`, keyed by `{kind: "retire-agent", name}`, behind the same
   `TITAN_CONSOLE_INBOX_ACTIONS` switch and owner-write guard). It needs no deposit: the console
@@ -461,6 +474,31 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
 - **Repeat alarms.** A deposit may carry one `alarm:<source>` key (owner-queue's `alarmKey`).
   Open deposits from one asker with the same alarm key show as one item, the newest, with
   `repeats` set to how many there are. The rest stay in the spool, untouched.
+
+### Sittings: several owner steps as one deposit
+
+A sitting is a `do` deposit with `steps`: 1 to 20 ordered owner steps, each with a `title`, the
+`command` to paste, an optional typed `op` and an optional one-line `verify` hint. It counts once
+against the 5-per-asker cap, however many steps it holds, so a multi-step terminal session goes
+in the inbox, not in a script or ledger.
+
+```sh
+titan-console inbox file '{"depositId":"sitting-1","asker":"my-agent","kind":"do","door":"two-way","summary":"Reinstall two tools","context":"Run in order.","steps":[{"title":"Reinstall the CLI","command":"example-cli install --global","verify":"example-cli --version prints 1.2.3"},{"title":"Restart the daemon","command":"example-daemon restart"}]}'
+titan-console inbox step deposit:<32 hex> 1 --done --as my-agent --actor my-agent
+titan-console inbox step deposit:<32 hex> 2 --skipped --as my-agent --actor my-agent
+```
+
+- **The page.** The inbox lists the steps in order, each with its status and a copy button for its
+  command. A sitting refuses `options` and an item-level `op`.
+- **Taps.** The item's tap is the current step's: the first step with no outcome. When that step
+  carries an `op` the console taps (a merge-at-head, say), the tap is the same one a deposit with
+  that `op` gets. Otherwise the owner can answer the sitting in a word, which closes it.
+- **Outcomes.** Only the asker records a step, once: `<id>.step-<n>` beside the deposit, and a line
+  in `sittings.jsonl`. A second record of the same step keeps the first outcome. When every step is
+  done or skipped, the sitting is answered `sitting complete: <n> done, <n> skipped`, by class
+  `asker` on channel `inbox-step`, and it stops counting against the cap.
+- **No auto-resolve.** A sitting is a `do` item with nothing to pick, so it never resolves by
+  recommendation.
 
 ### Withdrawing a deposit
 
@@ -718,7 +756,7 @@ round is never withdrawn. Every path below goes through `server/round-withdraw.t
 titan-console rounds withdraw <id> --reason <new-head[:<sha>]|closed|answered-elsewhere|superseded-by:<id>> [--json]
 titan-console rounds sweep                       # dry run: what would be withdrawn, and why; writes nothing
 titan-console rounds sweep --apply               # withdraws everything the dry run lists
-titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE)
+titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE, else <active-work root>/claude-channels/sources/autonomy/decisions.md if present)
 titan-console rounds sweep --json                # one line: {applied, superseded, decisions, gaps}
 ```
 
@@ -970,10 +1008,10 @@ blocks. hitl gates carry no `pr:` key yet (TP-2053), so a gate sits in a topic g
 with the one action a tap takes, or the terminal command and why the console offers none. Beside them, `nudges`
 lists the rounds waiting over six hours (see "The round age nudge"). A write action's target
 comes only from a system of record: a hitl gate joined to a live Shepherd row, or a deposit's typed `op` (see "Owner
-inbox deposits"). A deposit with no `op` never gets one. While TP-3918 is open (a gate on a replay-diverged run is
-consumed with no merge), a gate whose row's stall reason reads "replay diverged" is read-only with "resolve from
-Morning (TP-3918)". So is every gate with no Shepherd row: a land run's gate and one a replaced diverged run left
-behind look the same in the item.
+inbox deposits"). A deposit with no `op` never gets one. A gate whose row's stall reason reads "replay diverged" gets
+the same tap as a healthy row's, pinned to that row's PR and head: the diverged sweep merges the parked run on the
+owner's merge answer at the gated head, and restarts it to ask again if the head moved (TP-3918). A gate with no
+Shepherd row is read-only with its command and "no live Shepherd row pins this gate's PR and head".
 
 The **Blocking** section holds only items whose answer unblocks running work, as one rule per source
 (`server/inbox-blocking.ts`, TP-4352). A hitl gate blocks when its live Shepherd row is pending on that gate at a PR head
@@ -1047,9 +1085,11 @@ the record's sha256 as the confirm event. The console pins the route's answers i
 | 200 `retired` (with `name`, `caveats`) | "Retired `name`", plus agent-chat's caveats: a `retire-agent` op ran a plain retire |
 | 200 `pr-closed` (with `closedHead`) | "PR closed at `abc1234`; its branch is kept": a `close-pr` op closed the PR at the pinned head |
 | 200 `pause-cleared` (with `clearedPause`, `stillHeld`) | "Deploy pause cleared; the deploy pacer may deploy within about a minute", or that deploys stay held by hand, with the hold's reason |
+| 200 `plan-applied` (with `op`, `ids`) | "Selected `alpha/B1, alpha/B3`; plan bet list --week now returns them", "Outcome `id` updated" or "Freeze `id` written as yours" |
 | 200 `already` | "Already done by this confirmation": a replay reposts the same record bytes |
 | 409 `moved` | "PR moved to `abc1234`, read again"; with `currentAgentId`, the name is now a different agent; for a deploy pause (with `currentPause`), "A deploy pause from `<time>` stands instead and is kept, read again" |
 | 409 `refused` `deploying` | the reason: a deployer holds the deploy lock, so tap again once it ends |
+| 409 `refused` `plan-busy` | the reason: another plan writer holds the initiative's plan lock, so tap again |
 | 410 `gone`, 403 or 422 `refused` | the reason |
 | 404 | the route is not mounted: the factory has no `consoleAnswers.actionsDir` |
 | 5xx, a redirect, no answer | unreachable; the tap may be retried with the same confirm |
@@ -1114,8 +1154,10 @@ replay of a released confirm is answered `already` from its outcome file, withou
 `/rpc/<command>` on loopback with a ten second timeout, and it can call only the reads in its
 `READS` table: `list`, `task.list`, `inventory`, `session.list`, `loops` (offline, so a page
 view never makes active-work call GitHub), `note.list`, `note.read`, `source.list`, `source.read`,
-`search`, `artifact.list`, `artifact.status`, `context.graph` and `deliverable.list`
-(active-work 0.23 on, read only for a task that names a deliverable). Each
+`search`, `artifact.list`, `artifact.status`, `context.graph`, `deliverable.list`
+(active-work 0.23 on, read only for a task that names a deliverable) and `loop.board`
+(active-work 0.25 on). Its writes, `loop.tier`, `task.done` and `task.edit` (status only), sit in a separate `WRITES` table and are
+called only by the owner-writes `work.loop-tier` and `work.task-done`. Each
 answer is parsed against the part of the shape the console uses. The browser never calls
 active-work, and no absolute file path is sent to it.
 
@@ -1155,6 +1197,8 @@ Hash routes, because a page opened from disk has no server to answer a pushed pa
 | `#/initiatives` | Work | Initiative portfolio: cards by state, then record counts per initiative | TP-861 |
 | `#/initiatives/<slug>` | Work | One initiative: header, open loops, brief, and tabs for open tasks, sessions, notes and sources | TP-861 |
 | `#/tasks`, `#/tasks/<id>` | Tasks | Tasks grouped by derived stage, and task detail | TP-866a |
+| `#/loops` | Loops | Open loops in rows by advisory tier (Unsorted tray, S, A, B, C, Parked), each tier in tier-rank order. A card shows the loop's status, days since motion (stale from 7 days), owner emphasis, initiative, seat, task and PR chips, done-when and owner-gated blockers, and filters narrow by initiative and status. With owner writes allowed a card moves by drag (native HTML5 drag and drop, dropped ahead of the card it lands on) or by its Move to menu, the phone and keyboard path; the move shows at once, `work.loop-tier` saves it and the board is read again, and a refusal moves the card back and shows the reason. Otherwise every control is read-only and the page names the guard's reason. On a daemon without `loop.board` it says active-work ≥ 0.25 is needed | TP-4314 |
+| `#/tree`, `#/tree?layout=lanes` | Tree | The tech tree from the same `work.loops` read, read-only. Dependencies (the default) is a layered DAG with an edge from each prerequisite to the node it unlocks; Goal lanes puts each goal in its own band on the same columns. The toggle is held in `?layout=` so a link keeps it. A node shows its state (done, in progress, not started, or locked: not started with an unfinished dependency) and its closed-in-14-days count, with ⚠ for high churn and no done-when progress. Selecting a node lists its loops, each linking to `#/loops`. Lanes use react-ui's `laneLayout` once a release exports it, and a local layout over `layeredLayout` until then | TP-4315 |
 | `#/sessions`, `#/sessions/<id>` | Sessions | Sessions list, and one session with its conversation first | TP-862 |
 | `#/agents`, `#/agents/<name>` | Agents | Roster, spawn tree and message feed, and one agent | TP-864a, TP-865a |
 | `#/knowledge` | Notes | Browse tab: notes and sources in one table, filtered by `initiative`, `kind` and `since` in the query string. Search tab: hits by ref for `?tab=search&q=<q>`. The Graph tab is TP-1064 | TP-869 |

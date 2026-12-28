@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/explainer",
-  "version": "0.2.1",
+  "version": "0.3.9",
   "description": "Explainer video pipeline: beats.json and digest.json schemas, packet builder, finding attribution",
   "type": "module",
   "main": "./dist/index.js",
@@ -16,6 +16,7 @@
     "doctrine",
     "stage-bumps",
     "rubrics",
+    "assets",
     "README.md"
   ],
   "author": "Henry Jewkes",
@@ -44,6 +45,7 @@
     "@titan-design/agent-dispatch": "workspace:^",
     "@titan-design/agent-protocol": "workspace:^",
     "@titan-design/app-paths": "workspace:^",
+    "@titan-design/autoresearch": "workspace:^",
     "@titan-design/code-graph": "workspace:^",
     "@titan-design/code-read": "workspace:^",
     "@titan-design/evidence": "workspace:^",
@@ -53,7 +55,7 @@
     "@titan-design/hitl": "workspace:^",
     "@titan-design/owner-queue": "workspace:^",
     "@titan-design/pm": "workspace:^",
-    "@titan-design/react-ui": "^0.23.1",
+    "@titan-design/react-ui": "^0.24.0",
     "@titan-design/render-qa": "workspace:^",
     "@titan-design/rpc-protocol": "workspace:^",
     "@titan-design/session-read": "workspace:^",

@@ -1,41 +1,56 @@
 import { DEFAULT_TABLE, evaluate, type AgentIdentity, type CarryFact, type CheckRunFact, type MergeFacts } from "@titan-design/authority";
-import { GITHUB_ACTIONS_APP_ID, type CheckRun, type GitHubPort, type PrFile, type PullRequest, type RepoSlug } from "@titan-design/github";
+import { GITHUB_ACTIONS_APP_ID, latestPerName, type CheckRun, type GitHubPort, type PrFile, type PullRequest, type RepoSlug } from "@titan-design/github";
 import type { CiPolicy, SourceTextLocator } from "@titan-design/session-read";
-import { readRequiredChecks, statusOf } from "../required-checks.js";
+import type { AttestJudgment, AttestVerdicts } from "./attest-evidence.js";
+import { attestGate, type AttestDecided } from "./attest-read.js";
+import { readRequiredChecks } from "../required-checks.js";
 import type { GateDecision, PolicyRule } from "../gate-policy.js";
 import type { CiPolicyFileChange } from "./ci-policy-changes.js";
 import { isGithubPath, withCiPolicyRead } from "./ci-policy-read.js";
-import { errorClass } from "./error-class.js";
+import type { CiPolicyClass } from "./ci-policy-class.js";
+import { ciPolicyGate, unknownAndCiPolicy } from "./ci-policy-guard.js";
 import { grantWithheldField, withGrantWithheld, type GrantWithheldField } from "./grant-withheld.js";
-import { CI_POLICY_MALFORMED_REASON, CI_POLICY_WEAKENED_PREFIX, GITHUB_PATH_REASON_PREFIX, SKILL_REASON_PREFIX, VISUAL_REASON_PREFIX, evidenceComment, evidenceMarker } from "./evidence-comment.js";
+import { SKILL_REASON_PREFIX, VISUAL_REASON_PREFIX, evidenceComment, evidenceMarker } from "./evidence-comment.js";
 import type { PlanApproval } from "./plan-approval.js";
 import { planHonour, type PlanHonour } from "./plan-approval-cover.js";
+import { withoutEditRunSkips } from "./fix-proof-jobs.js";
 import { pinnedPaths } from "./pr-changed-paths.js";
 import { REVIEW_CHECK_NAME } from "./publish-review.js";
-import type { ShepherdStoreRef } from "./store.js";
 import { skillPathsIn } from "./skill-paths.js";
 import { baselineCheckGreen, changedBaselines, shownPaths, visualClearance, visualMatches } from "./visual-gate.js";
 import type { VisualBaselines, VisualPolicy } from "./policy-schema.js";
 import { remergeFact, type CarryRule, type RemergeResult } from "./remerge-carry.js";
-import { ownerHoldOf, riskFactsOf, riskTier } from "./risk-tier.js";
+import { reviewBypassable } from "./review-bypass.js";
+import { riskFactsOf, riskTier } from "./risk-tier.js";
+import { lowTierPolicyTouch } from "./g10-low-tier.js";
+import type { KindRead } from "./registered-kind.js";
+import { authorityLineOf, ownerTierGate, ownerTierNoted, ownerTierStamp, type OwnerTierField, type OwnerTierWiring } from "./owner-tier.js";
+import { withLaterGates } from "./owner-tier-next.js";
+import { ownerValidateDecided, ownerValidateOf, type OwnerValidateField, type OwnerValidateWiring } from "./g10-owner-validate-read.js";
 import type { CarryResult } from "./tree-carry.js";
 import { evidenceRecord, type EvidenceRecord } from "./evidence-record.js";
 import { readVisualDelta, type VisualDelta, type VisualThreshold } from "./visual-delta-read.js";
 import { thresholdClearance, unclearedBaselines, visualDeltaGate } from "./visual-threshold-gate.js";
+import { oldPathGate, oldPathOf, type OldPathField, type OldPathWiring } from "../old-path/freeze-gate.js";
+import { readVisualTier, tierClearance, tierOutcome } from "./visual-tier-guard.js";
+import { asyncVisualNote, visualChangedField, visualGateField } from "./visual-gate-mode.js";
+import type { VisualGateMode } from "./visual-gate-config.js";
 
 export { isGithubPath };
-export type { EvidenceRecord };
+export { registeredKind } from "./registered-kind.js";
+export { budgetAt } from "./ci-policy-guard.js";
+export type { EvidenceRecord, OldPathWiring };
 
 export const MERGE_EVIDENCE_STEP = "sh-merge-evidence";
 
 /** The rules that let Shepherd merge without the owner; any other allow still gates. */
 export const MERGE_BY_REVIEWER_RULE = "MRG-AU-RV";
-export const MERGE_BY_CARRIED_VERDICT_RULE = "MRG-AU-RC";
+const MERGE_BY_CARRIED_VERDICT_RULE = "MRG-AU-RC";
 const MERGE_BY_REMERGED_VERDICT_RULE = "MRG-AU-RM";
 const AUTO_MERGE_RULES: readonly string[] = [MERGE_BY_REVIEWER_RULE, MERGE_BY_CARRIED_VERDICT_RULE, MERGE_BY_REMERGED_VERDICT_RULE];
 
 /** Authority pins no app, so Shepherd trusts check runs from GitHub Actions only. */
-export const ALLOWED_CHECK_APPS: readonly number[] = [GITHUB_ACTIONS_APP_ID];
+const ALLOWED_CHECK_APPS: readonly number[] = [GITHUB_ACTIONS_APP_ID];
 
 /** The check only the Shepherd App may satisfy; no App configured leaves it with no counting app, so a required one gates. */
 function reviewContextApps(reviewAppId: number | undefined): Record<string, number[]> {
@@ -85,10 +100,12 @@ export interface MergeEvidenceInput extends GrantWithheldField {
   proofUnverified?: string;
   /** The base branch the head's fix-proof line says it judged, when the line names one. */
   proofBase?: string;
+  /** The `Attests:` tokens of the accepted MERGE and of a panel's adversary member; absent attests nothing. */
+  attest?: AttestVerdicts;
 }
 
 /** The facts observed at one head, and the record of what they decided there. */
-export interface MergeEvidence extends GrantWithheldField {
+export interface MergeEvidence extends GrantWithheldField, OldPathField, OwnerTierField, OwnerValidateField {
   head: string;
   merge: MergeFacts;
   record: EvidenceRecord;
@@ -101,11 +118,19 @@ export interface MergeEvidence extends GrantWithheldField {
   changedFilesUnread?: string;
   /** The reviewer's CI-policy line, kept beside the facts because authority reads no reviewer text. */
   ciPolicy?: CiPolicy;
+  /** On a weakened line, budget or weakening (ci-policy-class.ts); absent reads as weakening. */
+  ciPolicyClass?: CiPolicyClass;
   visualDelta?: VisualDelta;
+  visualTier?: unknown;
+  /** Stamped by the evidence step under `shepherd.visualGate: async` (TP-5408); absent decides as `owner`. */
+  visualGate?: "async";
+  attest?: AttestDecided;
+  /** The input's `Attests:` tokens, so a re-read at this head judges the same lines. */
+  attestVerdicts?: AttestVerdicts;
 }
 
 /** Just what `decideAutoMerge` reads, so the evidence step can decide before its record exists. */
-export interface DecidableEvidence extends GrantWithheldField {
+export interface DecidableEvidence extends GrantWithheldField, OldPathField, OwnerTierField, OwnerValidateField {
   head: string;
   merge: MergeFacts;
   /** `headBlobs` is read only to check a weakened CI policy against an owner's plan approval. */
@@ -115,14 +140,19 @@ export interface DecidableEvidence extends GrantWithheldField {
   unreadFacts?: string[];
   changedFilesUnread?: string;
   ciPolicy?: CiPolicy;
+  ciPolicyClass?: CiPolicyClass;
   visualDelta?: VisualDelta;
+  /** The TP-4761 tier, read back unvalidated from a stored record; visual-tier-guard.ts parses it before it decides. */
+  visualTier?: unknown;
+  visualGate?: "async";
+  attest?: AttestDecided;
 }
 
 /** Every row the merge guard gates on; the owner section words each one (why-asked.ts), as do the evidence comment and the decision class. */
-export const MERGE_GUARD_ROWS = ["no-facts", "head-mismatch", "files-unread", "skill-path", "visual-path", "required-checks-unknown", "merge-state-unsettled", "github-path", "ci-policy-weakened", "ci-policy-malformed"] as const;
+export const MERGE_GUARD_ROWS = ["no-facts", "head-mismatch", "files-unread", "skill-path", "visual-path", "required-checks-unknown", "merge-state-unsettled", "github-path", "ci-policy-weakened", "ci-policy-budget", "ci-policy-malformed", "attest-unmet", "attest-deploy-skew", "old-path-untagged", "owner-tier", "owner-validate"] as const;
 export type MergeGuardRow = (typeof MERGE_GUARD_ROWS)[number];
 
-function guardRule(rowId: MergeGuardRow): PolicyRule {
+export function guardRule(rowId: MergeGuardRow): PolicyRule {
   return { table: "shepherd-merge-guard", rowId, version: 1 };
 }
 
@@ -152,13 +182,10 @@ function withUnreadFacts(decision: GateDecision, evidence: DecidableEvidence | u
  * weakened CI-policy rows only when one approval of that gate covers the head (plan-approval-cover.ts, owner decision 551).
  */
 export function decideAutoMerge(
-  headSha: string,
-  evidence: DecidableEvidence | undefined,
-  visualPaths?: readonly string[],
-  visualBaselines?: VisualBaselines,
-  approved?: readonly PlanApproval[],
+  headSha: string, evidence: DecidableEvidence | undefined, visualPaths?: readonly string[], visualBaselines?: VisualBaselines, approved?: readonly PlanApproval[],
 ): GateDecision {
-  return withUnreadFacts(decideOnFacts(headSha, evidence, { visualPaths, visualBaselines }, planHonour(approved)), evidence);
+  const decision = decideOnFacts(headSha, evidence, { visualPaths, visualBaselines }, planHonour(approved));
+  return withUnreadFacts(ownerValidateDecided(decision, evidence?.ownerValidate, approved, guardRule("owner-validate")), evidence);
 }
 
 function decideOnFacts(headSha: string, evidence: DecidableEvidence | undefined, visual: VisualPolicy, honour: PlanHonour): GateDecision {
@@ -166,15 +193,26 @@ function decideOnFacts(headSha: string, evidence: DecidableEvidence | undefined,
   if (evidence.head !== headSha || evidence.merge.head !== headSha) {
     return { outcome: "gate", rule: guardRule("head-mismatch"), reason: `merge facts were collected at ${evidence.head}, not ${headSha}` };
   }
-  const pathGate = changedFilesGate(evidence, visual, honour);
-  if (pathGate) return pathGate;
-  const policyGate = ciPolicyGate(evidence, honour);
-  if (policyGate) return policyGate;
+  const pathGate = changedFilesGate(evidence, visual, honour) ?? ownerTierGate(evidence, guardRule("owner-tier"));
+  if (pathGate) return withLaterGates(pathGate, evidence, honour, headSha);
+  const policyGate = ciPolicyGate(evidence, honour, headSha);
+  if (policyGate && policyGate.rule.rowId !== "ci-policy-budget") return policyGate;
+  const decision = ownerTierNoted(decideAfterPolicy(headSha, evidence, visual, honour), evidence);
+  return policyGate && decision.outcome === "allow" ? policyGate : decision;
+}
+
+/** Everything after the CI-policy row; a budget class gates only where the rest would allow, so no other gate hides behind it. */
+function decideAfterPolicy(headSha: string, evidence: DecidableEvidence, visual: VisualPolicy, honour: PlanHonour): GateDecision {
+  const judged = attestGate(evidence.attest) ?? oldPathGate(evidence.oldPath);
+  if (judged !== undefined) return { outcome: "gate", rule: guardRule(judged.row), reason: judged.reason };
   if (evidence.requiredChecksUnknown !== undefined) return { outcome: "gate", rule: guardRule("required-checks-unknown"), reason: evidence.requiredChecksUnknown };
   if (evidence.mergeableState === "unknown") return { outcome: "gate", rule: guardRule(UNSETTLED_ROW), reason: `mergeable_state unknown after ${SETTLE_MAX_READS} reads` };
-  const decision = evaluate(DEFAULT_TABLE, { action: "merge", actor: AUTHORITY_ACTOR, tainted: false, subject: { repo: evidence.record.repo, pr: String(evidence.record.pr) }, facts: { merge: evidence.merge } });
+  const subject = { repo: evidence.record.repo, pr: String(evidence.record.pr) };
+  const decision = evaluate(DEFAULT_TABLE, { action: "merge", actor: AUTHORITY_ACTOR, tainted: false, subject, facts: { merge: evidence.merge } });
   if (decision.verdict === "allow" && AUTO_MERGE_RULES.includes(decision.ruleId)) {
-    const clearance = visualClearance(evidence.merge.changedPaths, evidence.head, visual, thresholdClearance(evidence.visualDelta));
+    const { changedPaths } = evidence.merge;
+    const visualNotes = tierClearance(evidence.visualTier, changedPaths, visual.visualPaths) + asyncVisualNote(evidence.visualGate, changedPaths, visual.visualPaths);
+    const clearance = visualClearance(changedPaths, evidence.head, visual, thresholdClearance(evidence.visualDelta)) + visualNotes;
     return { outcome: "allow", rule: authorityRule(decision.ruleId), reason: `${decision.ruleId} holds at ${headSha}${clearance}${honour.note()}` };
   }
   const reason = decision.verdict === "allow" ? `${decision.ruleId} allows, but only ${AUTO_MERGE_RULES.join(" and ")} merge without the owner` : decision.reason;
@@ -193,14 +231,18 @@ function changedFilesGate(evidence: DecidableEvidence, { visualPaths, visualBase
   if (skills.length > 0 && !honour.coversPaths("skill", skills)) {
     return { outcome: "gate", rule: guardRule("skill-path"), reason: `${SKILL_REASON_PREFIX}${shownPaths(skills)}${honour.unplanned("skill")}` };
   }
-  const deltaGate = visualDeltaGate(evidence.visualDelta);
+  const deltaGate = evidence.visualGate === "async" ? undefined : visualDeltaGate(evidence.visualDelta);
   if (deltaGate !== undefined) return { outcome: "gate", rule: guardRule("visual-path"), reason: `${VISUAL_REASON_PREFIX}${deltaGate}` };
   if (visualPaths === undefined) return undefined;
   if (evidence.merge.changedPaths.length === 0) return { outcome: "gate", rule: guardRule("files-unread"), reason: `no changed files were read at ${evidence.head}${asVisual}; the owner decides` };
+  if (evidence.visualGate === "async") return undefined;
   const visual = visualMatches(evidence.merge.changedPaths, visualPaths);
   if (visual.length === 0 || honour.coversPaths("visual", visual)) return undefined;
-  const globGate: GateDecision = { outcome: "gate", rule: guardRule("visual-path"), reason: `${VISUAL_REASON_PREFIX}${shownPaths(visual)}${honour.unplanned("visual")}` };
-  return visualBaselines === undefined ? globGate : baselineGate(evidence.merge, visualBaselines, globGate, evidence.visualDelta);
+  const tier = tierOutcome(evidence.visualTier, visual);
+  const tierNote = tier?.clears === false ? tier.note : "";
+  const globGate: GateDecision = { outcome: "gate", rule: guardRule("visual-path"), reason: `${VISUAL_REASON_PREFIX}${shownPaths(visual)}${honour.unplanned("visual")}${tierNote}` };
+  if (visualBaselines !== undefined) return baselineGate(evidence.merge, visualBaselines, globGate, evidence.visualDelta);
+  return tier?.clears ? undefined : globGate;
 }
 
 /**
@@ -216,24 +258,6 @@ function baselineGate(merge: MergeFacts, baselines: VisualBaselines, globGate: G
   return baselineCheckGreen(merge, baselines.check, ALLOWED_CHECK_APPS) ? undefined : globGate;
 }
 
-/**
- * A reviewer who says CI policy is weakened, or writes the line in a shape the parser refuses, gates any PR for the owner.
- * A `.github/` change, rename sources included, with no line gates too, so a stored record from before the line existed
- * fails closed. A weakened line clears only under a plan approval pinning everything the PR merges; a malformed one never does.
- */
-function ciPolicyGate(evidence: DecidableEvidence, honour: PlanHonour): GateDecision | undefined {
-  const { ciPolicy } = evidence;
-  if (ciPolicy?.kind === "malformed") return { outcome: "gate", rule: guardRule("ci-policy-malformed"), reason: CI_POLICY_MALFORMED_REASON };
-  if (ciPolicy?.kind === "weakened") {
-    if (honour.coversCiPolicy({ keys: ciPolicy.keys, changed: evidence.merge.changedPaths, headBlobs: evidence.record.headBlobs })) return undefined;
-    return { outcome: "gate", rule: guardRule("ci-policy-weakened"), reason: `${CI_POLICY_WEAKENED_PREFIX}${shownPaths(ciPolicy.keys)}${honour.unplanned("ci-policy")}` };
-  }
-  if (ciPolicy?.kind === "unchanged") return undefined;
-  const github = evidence.merge.changedPaths.filter(isGithubPath);
-  if (github.length === 0) return undefined;
-  return { outcome: "gate", rule: guardRule("github-path"), reason: `${GITHUB_PATH_REASON_PREFIX}${shownPaths(github)}` };
-}
-
 /** A run with no app id is counted from no app, so it cannot satisfy a required context. */
 function runFact(run: CheckRun): CheckRunFact {
   return { name: run.name, appId: run.appId ?? -1, headSha: run.headSha, conclusion: run.conclusion };
@@ -243,21 +267,6 @@ function runFact(run: CheckRun): CheckRunFact {
 function mergeTreeClean(pr: PullRequest, head: string, reviewBypassable: boolean): boolean {
   const mergeable = MERGEABLE.has(pr.mergeableState) || (pr.mergeableState === "blocked" && reviewBypassable);
   return pr.state === "open" && !pr.merged && pr.headSha === head && pr.mergeSha !== null && mergeable;
-}
-
-interface Bypass {
-  bypassable: boolean;
-  unread?: string;
-}
-
-/** GitHub reports a review-only block as `blocked`; an unreadable ruleset is not bypassable, so the merge gates. */
-async function reviewBypassable(port: GitHubPort, repo: RepoSlug, pr: PullRequest): Promise<Bypass> {
-  if (pr.mergeableState !== "blocked") return { bypassable: false };
-  try {
-    return { bypassable: await port.reviewRulesBypassable(repo, pr.baseRef) };
-  } catch (error) {
-    return { bypassable: false, unread: `review rules of ${repo}@${pr.baseRef} are unreadable: ${statusOf(error)}` };
-  }
 }
 
 /** Only `unknown` is transient; every other state is judged on the first read. */
@@ -279,28 +288,10 @@ interface Observed {
   changedFilesUnread?: string;
   changedLines?: number;
   ciPolicyChanges?: CiPolicyFileChange[];
+  ciPolicyClass?: CiPolicyClass;
   headBlobs?: Record<string, string | null>;
   /** The pinned changed files with their statuses, or why they could not be read. */
   prFiles: PrFile[] | string;
-}
-
-interface KindRead {
-  kind?: string;
-  /** Why the registration could not be read. */
-  unread?: string;
-  /** The owner's own hold or gate on the run, for the risk tier. */
-  ownerHold?: string;
-}
-
-/** A store that is not bound or fails reads as no kind, which fails MRG-AU-RC closed instead of failing the evidence step. */
-export function registeredKind(store: ShepherdStoreRef, runId: string): KindRead {
-  try {
-    const registration = store.get().byRun(runId);
-    const ownerHold = ownerHoldOf(registration);
-    return { ...(registration?.kind !== undefined && { kind: registration.kind }), ...(ownerHold !== undefined && { ownerHold }) };
-  } catch (error) {
-    return { unread: `the registered kind is unreadable: store unreadable: ${errorClass(error)}` };
-  }
 }
 
 /** Only an equal tree probe or a carrying remerge probe for this head becomes a fact; the reviewer's text never does. */
@@ -313,23 +304,22 @@ function carryFact(carry: MergeEvidenceInput["carry"], head: string): CarryFact 
 }
 
 /** Every fact is read from GitHub, the run's own step outputs or its registration (`kind`), never from the reviewer's text. */
-export async function collectMergeFacts(port: GitHubPort, input: MergeEvidenceInput, isFrozen: IsFrozen, { kind, unread }: KindRead = {}, clock: SettleClock = REAL_CLOCK, reviewAppId?: number): Promise<Observed> {
+export async function collectMergeFacts(
+  port: GitHubPort, input: MergeEvidenceInput, isFrozen: IsFrozen, { kind, unread }: KindRead = {}, clock: SettleClock = REAL_CLOCK, reviewAppId?: number,
+): Promise<Observed> {
   const pr = await settledPr(port, input.repo, input.pr, clock);
   const [required, runs, paths, frozen, bypassable] = await Promise.all([
     readRequiredChecks(port, input.repo, pr.baseRef),
-    port.latestCheckRuns(input.repo, input.head),
+    port.checkRuns(input.repo, input.head).then((all) => latestPerName(withoutEditRunSkips(all))),
     pinnedPaths(port, input, pr.headSha),
     isFrozen(input.repo, input.pr),
     reviewBypassable(port, input.repo, pr),
   ]);
   const merge: MergeFacts = {
-    head: input.head,
-    resolver: input.resolver,
-    dispatchedReviewer: input.dispatchedReviewer,
+    head: input.head, resolver: input.resolver, dispatchedReviewer: input.dispatchedReviewer,
     verdict: { value: input.verdict.value, head: input.verdict.head },
     requiredContexts: required.readable ? required.checks.contexts : [],
-    allowedApps: [...ALLOWED_CHECK_APPS],
-    contextApps: reviewContextApps(reviewAppId),
+    allowedApps: [...ALLOWED_CHECK_APPS], contextApps: reviewContextApps(reviewAppId),
     checkRuns: runs.map(runFact),
     mergeTreeClean: mergeTreeClean(pr, input.head, bypassable.bypassable),
     repoFrozen: frozen,
@@ -340,14 +330,20 @@ export async function collectMergeFacts(port: GitHubPort, input: MergeEvidenceIn
   if (carry) merge.carry = carry;
   if (kind !== undefined) merge.kind = kind;
   const read = await withCiPolicyRead(port, input, { baseRef: pr.baseRef, paths: paths.paths, unread: [bypassable.unread, unread] });
-  const unknown = { ...(!required.readable && { requiredChecksUnknown: required.reason }), ...(paths.unread !== undefined && { changedFilesUnread: paths.unread }) };
-  return { pr, merge, runs, prFiles: paths.unread ?? paths.files, ...unknown, ...read, ...(paths.changedLines !== undefined && { changedLines: paths.changedLines }) };
+  const facts = unknownAndCiPolicy(input, { prBody: pr.body, merge, read }, required, paths.unread);
+  return { pr, merge, runs, prFiles: paths.unread ?? paths.files, ...facts, ...(paths.changedLines !== undefined && { changedLines: paths.changedLines }) };
 }
 
-/** What the evidence step reads beyond its input: the App `shepherd/review` counts from, and the repo's `shepherd.visualThreshold`. */
-interface EvidenceReads {
+/** What the evidence step reads beyond its input: the App `shepherd/review` counts from, the repo's `shepherd.visualThreshold`, the attestation judge and the old-path judge. */
+interface EvidenceReads extends OldPathWiring, OwnerTierWiring, OwnerValidateWiring {
   reviewAppId?: number;
   threshold?: VisualThreshold;
+  /** Raw `shepherd.visualTier` for the repo; absent records no tier. */
+  tier?: unknown;
+  /** `shepherd.visualGate`, read at each head; absent means `owner`. */
+  visualGate?: VisualGateMode;
+  /** Judges the head's attestation claims at the PR's base; absent judges none. */
+  attest?: (input: MergeEvidenceInput, baseRef: string) => Promise<AttestJudgment | undefined>;
 }
 
 /** Off, or no threshold for the repo, reads nothing, so a repo that never opted in pays no blob reads. */
@@ -357,18 +353,32 @@ async function visualDeltaOf(port: GitHubPort, input: MergeEvidenceInput, { pr, 
 }
 
 /** The body of the sh-merge-evidence step: observe, decide, and post one comment per head. */
-export async function mergeEvidence(port: GitHubPort, input: MergeEvidenceInput, isFrozen: IsFrozen, kind?: KindRead, clock?: SettleClock, reads: EvidenceReads = {}): Promise<MergeEvidence & { commentId: number }> {
+export async function mergeEvidence(
+  port: GitHubPort, input: MergeEvidenceInput, isFrozen: IsFrozen, kind?: KindRead, clock?: SettleClock, reads: EvidenceReads = {},
+): Promise<MergeEvidence & { commentId: number }> {
   const observed = await collectMergeFacts(port, input, isFrozen, kind, clock, reads.reviewAppId);
-  const { pr, merge, requiredChecksUnknown, unreadFacts, changedFilesUnread } = observed;
-  const mergeableState = pr.mergeableState;
+  const { pr, pr: { mergeableState }, merge, requiredChecksUnknown, unreadFacts, changedFilesUnread } = observed;
   const unknown = { ...(requiredChecksUnknown !== undefined && { requiredChecksUnknown }), ...(unreadFacts && { unreadFacts }), ...(changedFilesUnread !== undefined && { changedFilesUnread }) };
-  const ciPolicy = input.ciPolicy && { ciPolicy: input.ciPolicy };
-  const visual = await visualDeltaOf(port, input, observed, reads.threshold);
-  const decidable: DecidableEvidence = { head: input.head, merge, record: input, mergeableState, ...unknown, ...ciPolicy, ...visual, ...grantWithheldField(input) };
-  const decision = decideAutoMerge(input.head, decidable, input.visualPaths, input.visualBaselines);
+  const ciPolicy = input.ciPolicy && { ciPolicy: input.ciPolicy, ...(observed.ciPolicyClass && { ciPolicyClass: observed.ciPolicyClass }) };
+  const tier = await readVisualTier(port, merge, { repo: input.repo, baseRef: pr.baseRef, visualPaths: input.visualPaths, config: reads.tier });
+  const judged = await reads.attest?.(input, pr.baseRef);
+  const attest = { ...(judged && { attest: judged }), ...(input.attest && { attestVerdicts: input.attest }) };
+  const oldPath = await oldPathOf(reads.oldPath, input.repo, observed.prFiles, kind ?? {});
+  const visual = { ...(await visualDeltaOf(port, input, observed, reads.threshold)), ...tier, ...visualGateField(reads.visualGate) };
+  const authority = authorityLineOf(input.attest, kind);
+  const read = { ...unknown, ...ciPolicy, ...visual, ...attest, ...oldPath, ...authority };
+  const decidable: DecidableEvidence = { head: input.head, merge, record: input, mergeableState, ...read, ...grantWithheldField(input) };
+  const ownerTier = { ...authority, ...ownerTierStamp(reads.ownerTier, decidable) };
+  const stamps = { ...ownerTier, ...(await ownerValidateOf(reads, kind ?? {})) };
+  const decision = decideAutoMerge(input.head, { ...decidable, ...stamps }, input.visualPaths, input.visualBaselines);
   const visualPaths = input.visualPaths && { visualPaths: input.visualPaths };
-  const risk = riskFactsOf({ paths: merge.changedPaths, changedLines: observed.changedLines, unread: changedFilesUnread, ...ciPolicy, ...visualPaths, ownerHold: kind?.ownerHold ?? kind?.unread });
-  const record = evidenceRecord(input, observed, decision, { ...ciPolicy, riskTier: riskTier(risk), ...visual });
+  const ownerHold = kind?.ownerHold ?? kind?.unread;
+  const riskRead = { paths: merge.changedPaths, changedLines: observed.changedLines, unread: changedFilesUnread, ...ciPolicy, ...visualPaths, ownerHold, visualGate: reads.visualGate, ...authority };
+  const risk = riskFactsOf(riskRead);
+  const lowTier = risk.touches.includes("policy") ? { lowTier: lowTierPolicyTouch(riskRead) } : undefined;
+  const visualChanged = visualChangedField(reads.visualGate, merge.changedPaths, input.visualPaths);
+  const tiers = { riskTier: riskTier(risk), ...lowTier, ...stamps };
+  const record = evidenceRecord(input, observed, decision, { ...ciPolicy, ...tiers, ...visual, ...visualChanged, ...(judged && { attest: judged }), ...oldPath });
   const comment = await port.upsertComment(input.repo, input.pr, evidenceMarker(input.head), evidenceComment(record));
-  return { head: input.head, merge, record, mergeableState, ...unknown, ...ciPolicy, ...visual, ...grantWithheldField(input), commentId: comment.id };
+  return { head: input.head, merge, record, mergeableState, ...unknown, ...ciPolicy, ...visual, ...attest, ...oldPath, ...stamps, ...grantWithheldField(input), commentId: comment.id };
 }

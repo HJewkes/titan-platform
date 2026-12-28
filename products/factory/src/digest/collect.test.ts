@@ -140,7 +140,7 @@ describe("collectDigest with the merged owner list", () => {
 
   it("reads needsYou from the merged list, asks only (no news), not the separate gate, queue and chat reads", async () => {
     const [first, second] = await sources10_05();
-    const list = await collectNeeds([first!, second!]);
+    const list = await collectNeeds([first!, second!], { caller: "owner" });
     const sources = fakeSources({ gates: async () => [gateFact()], needs: async () => list });
 
     const model = await collectDigest({ sources, now: NOW, windowMinutes: 360, slot: SLOT });
@@ -197,7 +197,7 @@ describe("collectDigest with the merged owner list", () => {
 
   it("lists factory gates first, then Morning items, tasks and broker asks, whatever order the sources read in", async () => {
     const [chat, hitl, morning, tasks] = await sources10_05();
-    const list = await collectNeeds([chat!, tasks!, morning!, hitl!]);
+    const list = await collectNeeds([chat!, tasks!, morning!, hitl!], { caller: "owner" });
 
     const model = await collectDigest({ sources: fakeSources({ needs: async () => list }), now: NOW, windowMinutes: 360, slot: SLOT });
 
@@ -245,5 +245,18 @@ describe("owner gates passed on a demotion rule", () => {
     const model = await collectDigest({ sources: fakeSources({ rows: async () => [watchRow({})] }), now: NOW, windowMinutes: 360, slot: SLOT });
 
     expect(model.autoPassed).toBeUndefined();
+  });
+
+  it("attestations merged in the last 7 days are listed, older ones are not", async () => {
+    const meeters = [{ name: "rev-a", shape: "correctness" as const }];
+    const at = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+    const rows = [
+      watchRow({ pr: 5, attested: [{ step: "ci-wait", closure: "4e0d912b0000", meeters, at: at(3) }] }),
+      watchRow({ pr: 6, attested: [{ step: "ci-wait", closure: "aaaaaaaa0000", meeters, at: at(8) }] }),
+    ];
+
+    const model = await collectDigest({ sources: fakeSources({ rows: async () => rows }), now: NOW, windowMinutes: 360, slot: SLOT });
+
+    expect(model.attested).toEqual([{ ref: "acme/widgets#5", step: "ci-wait", closure: "4e0d912b0000", meeters }]);
   });
 });

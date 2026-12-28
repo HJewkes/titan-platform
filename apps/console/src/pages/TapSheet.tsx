@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, ButtonText, Drawer, DrawerBody, DrawerFooter, Spinner, Typography, VStack } from "@titan-design/react-ui";
+import { Alert, Button, ButtonText, Drawer, DrawerBody, DrawerFooter, Typography, VStack } from "@titan-design/react-ui";
+import { Spinner } from "../shell/Loading.js";
 import type { JsonEnvelope } from "@titan-design/registry";
 import { useInvalidate } from "../data/rpc.js";
 import { useAnswerSource } from "../data/submit.js";
@@ -22,7 +23,7 @@ interface Acted {
 
 type Sheet<R> = { status: "reading" } | { status: "refused"; reason: string } | { status: "ready"; prepared: R } | { status: "acting"; prepared: R } | { status: "acted"; prepared: R; acted: Acted } | { status: "failed"; prepared?: R; error: string };
 
-const LANDED = new Set(["resolved", "released", "accepted", "approved", "retired", "pr-closed", "pause-cleared", "already"]);
+const LANDED = new Set(["resolved", "released", "accepted", "approved", "retired", "pr-closed", "pause-cleared", "already", "plan-applied", "plan-approved", "answered"]);
 
 const isRecord = (data: unknown): data is Record<string, unknown> => typeof data === "object" && data !== null;
 const isPrepared = <R extends TapReady>(data: unknown): data is Prepared<R> => isRecord(data) && (data.status === "ready" || data.status === "no-action");
@@ -94,13 +95,17 @@ interface TapSheetProps<R extends TapReady> {
   renderReadBack: (prepared: R) => ReactNode;
   /** The confirming taps a read-back offers; none, or no function, keeps the one Confirm. */
   choicesOf?: (prepared: R) => readonly TapConfirmChoice[];
+  /** Args the one Confirm adds to the act, such as the answer's typed text. */
+  confirmArgs?: Record<string, unknown>;
+  /** Holds the one Confirm off, such as while a required text field is empty. */
+  confirmDisabled?: boolean;
   /** The prefix of every test id on the sheet. */
   testID: string;
   onClose: () => void;
 }
 
 /** The confirm sheet: the read-back of what the tap does, then Confirm as the second tap. Cancel sends nothing. */
-export function TapSheet<R extends TapReady>({ commands, verb, reading, command, renderReadBack, choicesOf, testID, onClose }: TapSheetProps<R>): ReactNode {
+export function TapSheet<R extends TapReady>({ commands, verb, reading, command, renderReadBack, choicesOf, confirmArgs, confirmDisabled = false, testID, onClose }: TapSheetProps<R>): ReactNode {
   const { sheet, confirm } = useTap<R>(commands);
   const done = sheet.status === "acted" || sheet.status === "failed" || sheet.status === "refused";
   const choices = sheet.status === "ready" ? (choicesOf?.(sheet.prepared) ?? []) : [];
@@ -120,7 +125,7 @@ export function TapSheet<R extends TapReady>({ commands, verb, reading, command,
         ) : (
           // Pressable applies a changed isDisabled in a passive effect, so a press as the read-back paints would hit the
           // stale disabled config and drop. Remounting on each status builds the responder with the live config instead.
-          <Button key={sheet.status} color="success" className={PHONE_TAP} isDisabled={sheet.status !== "ready"} onPress={() => void confirm()} testID={`${testID}-ok`}>
+          <Button key={`${sheet.status}-${confirmDisabled}`} color="success" className={PHONE_TAP} isDisabled={sheet.status !== "ready" || confirmDisabled} onPress={() => void confirm(confirmArgs)} testID={`${testID}-ok`}>
             <ButtonText>Confirm</ButtonText>
           </Button>
         )}
@@ -146,7 +151,7 @@ function SheetBody<R extends TapReady>({ sheet, reading, command, renderReadBack
   // The outcome leads, so a short phone sheet never scrolls it out of sight below the read-back.
   return (
     <>
-      {sheet.status === "acting" ? <Spinner size="sm" label="Sending" /> : null}
+      {sheet.status === "acting" ? <Spinner size="sm" label="Sending" mutation /> : null}
       {sheet.status === "acted" ? <Alert status={LANDED.has(sheet.acted.outcome.status) ? "success" : "warning"} message={sheet.acted.message} testID={`${testID}-outcome`} /> : null}
       {sheet.status === "acted" && sheet.acted.next !== undefined ? <Typography variant="body2" testID={`${testID}-next`}>{`Now: ${sheet.acted.next.detail}`}</Typography> : null}
       {sheet.status === "failed" ? <TerminalFallback message={`Not done: ${sheet.error}`} command={command} testID={testID} /> : null}

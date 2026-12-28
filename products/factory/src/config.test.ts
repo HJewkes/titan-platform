@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { configPath, loadConfig, resolveDbPath } from "./config.js";
+import { checkCandidatesMode, configPath, loadConfig, resolveDbPath } from "./config.js";
 import { arConfigFixture } from "./test-support/autoresearch.js";
 
 const dirs: string[] = [];
@@ -113,6 +113,11 @@ describe("loadConfig", () => {
     expect(() => loadConfig(configPath(xdg({ digest: { push: { url: "https://ntfy.example/t", tokenFile: "relative" } } })))).toThrow(/absolute/);
   });
 
+  it("reads an App's [bot] login as shepherd.releaseAppLogin and refuses a bare slug, which a user could register", () => {
+    expect(loadConfig(configPath(xdg({ shepherd: { releaseAppLogin: "demo-release[bot]" } }))).shepherd?.releaseAppLogin).toBe("demo-release[bot]");
+    expect(() => loadConfig(configPath(xdg({ shepherd: { releaseAppLogin: "demo-release" } })))).toThrow(/releaseAppLogin/);
+  });
+
   it("refuses an unknown digest key", () => {
     expect(() => loadConfig(configPath(xdg({ digest: { copyDir: "/a" } })))).toThrow(/invalid config .*copyDir/);
   });
@@ -196,6 +201,14 @@ describe("loadConfig", () => {
     expect(() => load({ ...reviewCheck, token: "x" })).toThrow(/reviewCheck/);
   });
 
+  it.each(["my-app", " ", "my-app[bot] ", "other app[bot]"])("rejects %j as the review-check App's login, which must be a bot login", (login) => {
+    const reviewCheck = { appId: 101, installationId: 202, privateKeyPath: "/keys/app.pem" };
+    const load = (block: object) => loadConfig(configPath(xdg({ shepherd: { reviewCheck: block } })));
+
+    expect(load({ ...reviewCheck, login: "my-app[bot]" }).shepherd?.reviewCheck?.login).toBe("my-app[bot]");
+    expect(() => load({ ...reviewCheck, login })).toThrow(/reviewCheck/);
+  });
+
   it.each(["https://github.com/acme/dotfiles", "acme/dotfiles.git"])("rejects %s as a hard-stop repo", (repo) => {
     expect(() => loadConfig(configPath(xdg({ shepherd: { charterPath: "/charter.md", hardStopRepos: { "dotfiles-merge": [repo] } } })))).toThrow(/hardStopRepos/);
   });
@@ -224,6 +237,20 @@ describe("loadConfig", () => {
     ["a NUL in the cwd", { argv: ["chore"], cwd: "/work\0x" }, /postMerge\.cwd: must not contain a NUL/],
   ])("rejects a post-merge command with %s", (_label, postMerge, key) => {
     expect(() => loadConfig(configPath(xdg({ postMerge })))).toThrow(key);
+  });
+
+  it("reads the merge wake as an argv with its settle window", () => {
+    const mergeWake = { argv: ["systemctl", "--user", "start", "--no-block", "burndown.service"], timeoutMs: 10_000, settleMs: 20_000 };
+
+    expect(loadConfig(configPath(xdg({ shepherd: { mergeWake } }))).shepherd?.mergeWake).toEqual(mergeWake);
+  });
+
+  it.each([
+    ["a settle window over the 30 s wake deadline", { argv: ["wake"], settleMs: 30_001 }, /mergeWake\.settleMs/],
+    ["a shell flag", { argv: ["wake"], shell: true }, /mergeWake.*shell/],
+    ["a shell string argv", { argv: "wake now" }, /mergeWake\.argv/],
+  ])("rejects a merge wake with %s", (_label, mergeWake, key) => {
+    expect(() => loadConfig(configPath(xdg({ shepherd: { mergeWake } })))).toThrow(key);
   });
 
   it("reads the gate notifier with the owner-remote class and the titan-factory label by default", () => {
@@ -278,6 +305,19 @@ describe("loadConfig", () => {
   it("leaves review.panel unset when the config names none, and rejects a misspelt mode", () => {
     expect(loadConfig(configPath(xdg({ shepherd: { agentChatBin: "/opt/bin/agent-chat", review: { profile: "rv" } } }))).shepherd?.review?.panel).toBeUndefined();
     expect(() => loadConfig(configPath(xdg({ shepherd: { agentChatBin: "/opt/bin/agent-chat", review: { profile: "rv", panel: "shaddow" } } })))).toThrow(/panel/);
+  });
+
+  it("checkCandidates defaults to record", () => {
+    const load = (shepherd: object) => checkCandidatesMode(loadConfig(configPath(xdg({ shepherd }))));
+
+    expect(checkCandidatesMode({})).toBe("record");
+    expect(load({})).toBe("record");
+    expect(load({ checkCandidates: "off" })).toBe("off");
+    expect(load({ checkCandidates: "propose" })).toBe("propose");
+  });
+
+  it("rejects an unknown checkCandidates mode", () => {
+    expect(() => loadConfig(configPath(xdg({ shepherd: { checkCandidates: "shadow" } })))).toThrow(/checkCandidates/);
   });
 
   it("rejects a role table naming a class that does not exist", () => {

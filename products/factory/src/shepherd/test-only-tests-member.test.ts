@@ -1,4 +1,5 @@
 import { CONFIG_PATH, formatResultLine } from "@titan-design/fix-proof";
+import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub, type PrFile } from "@titan-design/github";
 import type { ReviewerAgent, ReviewerDispatch, ReviewerMessage, ReviewerReader } from "@titan-design/review-panel";
 import type { SourceTextLocator } from "@titan-design/session-read";
@@ -71,7 +72,7 @@ type TestsSays = "MERGE" | "FIX_FIRST" | "nothing";
 
 function verdictText(said: "MERGE" | "FIX_FIRST"): string {
   const findings = said === "FIX_FIRST" ? "- The changed test still passes with the bound removed.\n\n" : "";
-  return `${findings}Probes: removed bound -> test fails\n\nVerdict: ${said}\nPR: ${REPO}#1\nHead: ${H}\n`;
+  return `${findings}Probes: removed bound -> test fails\nAuthority: unchanged\n\nVerdict: ${said}\nPR: ${REPO}#1\nHead: ${H}\n`;
 }
 
 function reviewers(tests: TestsSays, now: () => number) {
@@ -116,7 +117,7 @@ async function review({ tests = "MERGE", files = TESTS_ONLY, line = vacuousLine,
   seedDiffReads(fake, files);
   let clock = 10_000;
   const store = shepherdStoreRef();
-  const deps: ShepherdDeps = { port: githubPort(fake.wire), store, now: () => clock, sleep: async (ms) => void (clock += ms), pollMs: 1_000, agentChatBin: "agent-chat", reviewCheckouts: { root: "/data/reviews", remove: async () => undefined }, noReproProceed: "on" };
+  const deps: ShepherdDeps = { gitCache: hostCarryPorts, port: githubPort(fake.wire), store, now: () => clock, sleep: async (ms) => void (clock += ms), pollMs: 1_000, agentChatBin: "agent-chat", reviewCheckouts: { root: "/data/reviews", remove: async () => undefined }, noReproProceed: "on" };
   const { dispatch, reader, spawns } = reviewers(tests, () => clock);
   const results: Record<string, unknown> = {};
   const record = (stepId: string, outcome: Awaited<ReturnType<StepRoute["runner"]["run"]>>) => {
@@ -194,7 +195,9 @@ describe("a g10 head with an unproven or error fix-proof and a correctness + adv
 
     expect(spawns.some((spawn) => spawn.name.endsWith("-tests"))).toBe(false);
     expect(panel).toMatchObject({ outcome: "no-verdict", fixProofShortfall: true });
-    expect(verdicts).toEqual([{ kind: "none", cause: "no-verdict", reason: "every dispatched panel member answered, but the fix-proof needs a tests member the panel never planned" }]);
+    const adversaryMerge = expect.objectContaining({ shape: "adversary", verdict: "MERGE" });
+    const reason = "every dispatched panel member answered, but the fix-proof needs a tests member the panel never planned";
+    expect(verdicts).toEqual([{ kind: "none", cause: "no-verdict", reason, panel: expect.objectContaining({ members: expect.arrayContaining([adversaryMerge]) }) }]);
   });
 });
 

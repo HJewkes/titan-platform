@@ -9,7 +9,7 @@ import {
   VERSION_PACKAGES_BRANCH,
   blockedOnlyByNpm,
   decideRelease,
-  isReleaseFile,
+  nonReleaseFiles,
   npmRegistry,
   publishedSince,
   releaseGuard,
@@ -18,7 +18,8 @@ import {
   type PackageRegistry,
   type ReleasePreflight,
 } from "./release.js";
-import { ShepherdStore, holdReviewerMigration, shepherdMigration, sliceMigration } from "./store.js";
+import { shepherdEventMigration } from "./events.js";
+import { ShepherdStore, holdReviewerMigration, holdSatisfiedMigration, holdSlotsMigration, shepherdMigration, sliceMigration } from "./store.js";
 
 const REPO = "octo/demo";
 const HEAD = fakeSha("version-packages-head");
@@ -56,21 +57,48 @@ function versionPackagesPr(files: PrFile[] = []): FakeGitHub {
 
 const preflight = (fake: FakeGitHub, registry: PackageRegistry = onNpm("@demo/widget")) => releasePreflight(githubPort(fake.wire), registry, { repo: REPO, pr: 1, head: HEAD });
 
-describe("isReleaseFile", () => {
+describe("nonReleaseFiles", () => {
   it.each<[PrFile, boolean]>([
     [{ path: "packages/widget/package.json", status: "modified" }, true],
-    [{ path: "packages/widget/CHANGELOG.md", status: "added" }, true],
+    [{ path: "packages/widget/CHANGELOG.md", status: "modified" }, true],
     [{ path: "pnpm-lock.yaml", status: "modified" }, false],
     [{ path: "packages/widget/package.json", status: "added" }, false],
     [{ path: "CAPABILITIES.md", status: "modified" }, true],
     [{ path: "site/guides/capabilities.md", status: "modified" }, true],
+    [{ path: "packages/widget/CHANGELOG.md", status: "changed" }, false],
+    [{ path: "CAPABILITIES.md", status: "changed" }, false],
+    [{ path: "site/guides/capabilities.md", status: "removed" }, false],
     [{ path: ".changeset/brave-otters.md", status: "removed" }, true],
     [{ path: ".changeset/brave-otters.md", status: "added" }, false],
     [{ path: "packages/widget/src/index.ts", status: "modified" }, false],
     [{ path: ".github/workflows/package.json", status: "added" }, false],
     [{ path: "packages/widget/package.json", status: "renamed", previousPath: "src/package.json" }, false],
   ])("reads %o as a file changesets writes: %s", (file, expected) => {
-    expect(isReleaseFile(file)).toBe(expected);
+    expect(nonReleaseFiles([file])).toEqual(expected ? [] : [file]);
+  });
+
+  it("rejects an added CHANGELOG.md whose directory's package.json the PR does not modify", () => {
+    const changelog: PrFile = { path: "packages/widget/CHANGELOG.md", status: "added" };
+    const otherManifest: PrFile = { path: "packages/gadget/package.json", status: "modified" };
+
+    expect(nonReleaseFiles([changelog, otherManifest])).toEqual([changelog]);
+  });
+
+  it("accepts an added CHANGELOG.md beside a package.json the PR modifies, the root one included", () => {
+    const files: PrFile[] = [
+      { path: "packages/widget/CHANGELOG.md", status: "added" },
+      { path: "packages/widget/package.json", status: "modified" },
+      { path: "CHANGELOG.md", status: "added" },
+      { path: "package.json", status: "modified" },
+    ];
+
+    expect(nonReleaseFiles(files)).toEqual([]);
+  });
+
+  it("rejects an added CHANGELOG.md beside a renamed package.json", () => {
+    const changelog: PrFile = { path: "packages/widget/CHANGELOG.md", status: "added" };
+
+    expect(nonReleaseFiles([changelog, { path: "packages/widget/package.json", status: "renamed", previousPath: "packages/old/package.json" }])).toContainEqual(changelog);
   });
 });
 
@@ -106,6 +134,14 @@ describe("releasePreflight", () => {
 
   it("throws when the registry cannot be read, so no blocked result exists for a head npm never answered for", async () => {
     await expect(preflight(versionPackagesPr(), async () => Promise.reject(new Error("HTTP 503")))).rejects.toThrow("HTTP 503");
+  });
+
+  it("throws when the PR's file list cannot be read, so an unread diff never passes as a release", async () => {
+    const fake = versionPackagesPr();
+    const port = githubPort(fake.wire);
+    const unreadable = { ...port, listPrFiles: async () => Promise.reject(new Error("HTTP 502")) };
+
+    await expect(releasePreflight(unreadable, onNpm("@demo/widget"), { repo: REPO, pr: 1, head: HEAD })).rejects.toThrow("HTTP 502");
   });
 
   it("blocks a file changesets does not write", async () => {
@@ -180,7 +216,7 @@ describe("releaseGuard", () => {
     const fake = versionPackagesPr();
     fake.addPr({ headSha: fakeSha("other-head") });
     const db = openDatabase(":memory:");
-    runMigrations(db, [shepherdMigration(4), sliceMigration(8), holdReviewerMigration(9)]);
+    runMigrations(db, [shepherdMigration(4), sliceMigration(8), holdReviewerMigration(9), holdSatisfiedMigration(11), shepherdEventMigration(16), holdSlotsMigration(19)]);
     let clock = Date.parse("2026-01-01T00:00:00Z");
     const store = new ShepherdStore(db, () => clock);
     store.register({ repo: REPO, pr: 1, branch: VERSION_PACKAGES_BRANCH, runId: "run-vp", task: "demo/version-packages", implementer: "changesets", policy: AUTO });
@@ -218,6 +254,24 @@ describe("releaseGuard", () => {
     stale.advance(RELEASE_FREEZE_MS + 1);
 
     expect([await merged.reason(OTHER), await moved.reason(OTHER), await stale.reason(OTHER)]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("lets other merges go when the ready Version Packages PR is itself held and so cannot land first", async () => {
+    const { store, reason } = scene();
+    store.setReleaseReady("run-vp", HEAD);
+    const freezing = await reason(OTHER);
+    store.hold("run-vp", "g10-adversary: security touch");
+
+    expect([freezing, await reason(OTHER)]).toEqual([`the Version Packages PR #1 is ready at ${HEAD} and lands first`, undefined]);
+  });
+
+  it("still freezes other merges when the Version Packages PR's hold is satisfied at the ready head", async () => {
+    const { store, reason } = scene();
+    store.setReleaseReady("run-vp", HEAD);
+    store.hold("run-vp", "g10-adversary: security touch", "reviewer-a");
+    store.satisfyHold("run-vp", "reviewer-a", HEAD, { agentId: "agent-a", sessionId: "session-a", locator: {} });
+
+    expect(await reason(OTHER)).toBe(`the Version Packages PR #1 is ready at ${HEAD} and lands first`);
   });
 });
 

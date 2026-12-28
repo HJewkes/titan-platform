@@ -3,6 +3,7 @@ import { usePreCalibrationStatuses } from "./writing-statuses-fixtures.test-help
 import type { JudgeHarness } from "./eval-harness.js";
 import { runL0, type L0Result } from "./eval-l0.js";
 import { registerCheck } from "./lint-register.js";
+import type { SpeechVerdict } from "./lint-voice.js";
 import { sonnet } from "./judge-fakes.test-helpers.js";
 import { bandDistance, chapterRefusal, rewriteScript } from "./rewrite-pass.js";
 import { REWRITE_TARGET_ROWS } from "./rewrite-plan.js";
@@ -15,7 +16,7 @@ usePreCalibrationStatuses();
 
 const isRoundTwo = (prompt: string): boolean => prompt.includes("Change only what the lines above name");
 
-const rewrite = (script: ScriptV1, fake = fakeRewriter(), options: { rounds?: number } = {}) =>
+const rewrite = (script: ScriptV1, fake = fakeRewriter(), options: { rounds?: number; speechClean?: SpeechVerdict } = {}) =>
   rewriteScript(script, { harness: fake.harness, judge: sonnet, ...options });
 
 const targets = (s: ScriptV1) => runL0(s, undefined, [registerCheck]).filter((row) => (REWRITE_TARGET_ROWS as readonly string[]).includes(row.check_id));
@@ -174,9 +175,11 @@ describe("rewriteScript guard and revert", () => {
     expect(spokenOf(out, "k3")).toBe(BEATS.k3![1].after);
   });
 
-  // The goals block caps at 70 words (25 s at 2.8 w/s); ch4's three beats speak 68, and the compliant c1 and c2 add 6.
+  // The goals block caps at 77 words (25 s at 2.8 w/s x daily-overview's 1.1 voice); ch4's three beats speak 74 once c3
+  // carries a six-word aside, and the compliant c1 and c2 add 6.
   it("reverts the beats that grew a profile block past its cap, and not the one that shrank", async () => {
-    const draft = cuedChoppy();
+    const aside = " Nobody asked twice about it today.";
+    const draft = cuedChoppy({ c3: { spoken: BEATS.c3![1].before + aside } });
     const asBlock = (chapter: string): string => (chapter === "ch4" ? "goals" : chapter);
     const script: ScriptV1 = {
       ...draft,
@@ -184,7 +187,7 @@ describe("rewriteScript guard and revert", () => {
       chapters: draft.chapters.map((chapter) => ({ ...chapter, id: asBlock(chapter.id) })),
       beats: draft.beats.map((beat) => ({ ...beat, chapter: asBlock(beat.chapter) })),
     };
-    const shortC3 = BEATS.c3![1].before.replace("first, then", "then");
+    const shortC3 = (BEATS.c3![1].before + aside).replace("first, then", "then");
     const shrinksC3: Rewriter = (id, prompt) => (id === "c3" ? { id, spoken: shortC3, labels_added: [] } : compliant(id, prompt));
 
     const { script: out, report } = await rewrite(script, fakeRewriter(shrinksC3), { rounds: 1 });
@@ -274,7 +277,7 @@ describe("rewriteScript rounds", () => {
     };
     const fake = fakeRewriter(refusesH3KeepsC2);
 
-    const { report } = await rewrite(cuedChoppy(), fake);
+    const { report } = await rewrite(cuedChoppy(), fake, { speechClean: () => false });
 
     const sectionOf = (id: string): string => fake.prompts.filter(isRoundTwo).flatMap((prompt) => prompt.split("\n\n")).find((part) => part.startsWith(`## ${id}\n`))!;
     expect(report.rounds[0]!.rejected.map((r) => [r.beat, r.rejections.map((rejection) => rejection.rule)])).toEqual([["h3", ["sentence-cap"]]]);
@@ -301,15 +304,15 @@ describe("rewriteScript rounds", () => {
 describe("rewriteScript with a speech verdict", () => {
   const LONG = "The desk refuses ghost labels. When a courier at the front counter asks for a label, the desk looks for the parcel row in the ledger and waits for that answer before it prints.";
 
-  it("keeps a vetted long sentence that the plain cap would refuse", async () => {
+  it("keeps a long sentence speech-vet calls clean, which an unclean verdict refuses", async () => {
     const longH1: Rewriter = (id, prompt) => (id === "h1" ? { id, spoken: LONG, labels_added: [] } : compliant(id, prompt));
 
     // LONG is 34 words, so h1 gets the seconds to speak it.
     const roomy = (): ScriptV1 => cuedChoppy({ h1: { plannedS: 13 } });
-    const plain = await rewrite(roomy(), fakeRewriter(longH1), { rounds: 1 });
+    const unclean = await rewrite(roomy(), fakeRewriter(longH1), { rounds: 1, speechClean: () => false });
     const vetted = await rewriteScript(roomy(), { harness: fakeRewriter(longH1).harness, judge: sonnet, rounds: 1, speechClean: () => true });
 
-    expect(plain.report.rounds[0]!.rejected.map((r) => r.beat)).toEqual(["h1"]);
+    expect(unclean.report.rounds[0]!.rejected.map((r) => r.beat)).toEqual(["h1"]);
     expect(spokenOf(vetted.script, "h1")).toBe(LONG);
     expect(vetted.report.rounds[0]!.reverted).toEqual([]);
   });

@@ -22,8 +22,8 @@
     {
       "name": "actOnOp refuses only a deny verdict",
       "file": "products/factory/src/console-action/op.ts",
-      "find": "if (decision.verdict === \"gate\" && !GATE_ENFORCED_DOWNSTREAM.has(op.kind))",
-      "replace": "if (decision.verdict === \"gate\" && GATE_ENFORCED_DOWNSTREAM.has(op.kind) && false)",
+      "find": "if (decision.verdict === \"gate\" && !runsOnGate(op.kind))",
+      "replace": "if (decision.verdict === \"gate\" && runsOnGate(op.kind) && false)",
       "kills": [
         "actOnOp refuses with class every op gated for the owner whose effect would act on the record's word alone, running nothing",
         "POST /owner/console-action owner ops refuses with 403 class a close-pr record carrying no owner presence, leaving the PR open and logging nothing"

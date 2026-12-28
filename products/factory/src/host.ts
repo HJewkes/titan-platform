@@ -12,9 +12,14 @@ import { githubApiPoolMigration } from "./github-api/pool-state.js";
 import { GateBatchStore, gateBatchMigration } from "./gate-batch-store.js";
 import { botIntentMigration } from "./bot-intent.js";
 import { markerTableMigration } from "./markers/marker-table.js";
+import { shadowLogMigration } from "./markers/shadow-diff/log.js";
 import type { PinSources } from "./markers/pins.js";
-import { shadowContext, type ShadowSink } from "./markers/shadow.js";
+import type { EntryBudget } from "./markers/budget.js";
+import { beginEntry } from "./markers/entry.js";
+import type { CarryProbe } from "./markers/shadow-diff/carry-rows.js";
+import type { ShadowSink } from "./markers/shadow.js";
 import { mergeLogMigration } from "./merge-log.js";
+import { runnerContext } from "./runner/not-after.js";
 import { reconcilerCursorMigration } from "./reconciler/cursor.js";
 import { SqliteGateStore, gateBriefMigration, gateDelegateMigration, gateEvidenceMigration, gateMigration, gateResolverMigration, gateRuleMigration } from "@titan-design/hitl/sqlite";
 import { openDatabase, runMigrations, type Db, type Migration } from "@titan-design/store-sqlite";
@@ -27,6 +32,7 @@ import {
   type WorkflowEvent,
   workflowMigration,
   workflowNameIndexMigration,
+  workflowErrorClassMigration,
   workflowOwnershipMigration,
   type WorkflowRun,
   WorkflowRunStore,
@@ -37,7 +43,7 @@ import { composeRoutes } from "./compose-routes.js";
 import type { ConfigRef } from "./config-ref.js";
 import type { ShepherdServices } from "./shepherd/services.js";
 import { abandonsOrphan, factoryRegistry } from "./registry/steps/index.js";
-import { assertDistinctStepIds, assertRegistered, dispatchStepIds, guardedContext, type RegisteredSteps, type WorkflowDefinition } from "./definition.js";
+import { assertDistinctStepIds, assertNotAfter, assertRegistered, dispatchStepIds, guardedContext, type RegisteredSteps, type WorkflowDefinition } from "./definition.js";
 
 /** State a route set keeps in the factory database: the host runs its migrations after its own and binds it while open. */
 export interface DatabaseTenant {
@@ -75,8 +81,8 @@ export interface FactoryHostOptions {
   onEvent?: (event: WorkflowEvent) => void;
   /** Reached only through `ctx.capability`; serve passes the bot identity's here and nowhere else. */
   capabilities?: Record<string, WorkflowCapability>;
-  /** Computes marker verdicts and appends markers beside `step_results` (M1b). Absent by default; serve does not set it (TP-3111 does). */
-  markerShadow?: { sink: ShadowSink; diffPin?: PinSources["diffPin"]; treeOf?: PinSources["treeOf"] };
+  /** Computes marker verdicts and appends markers beside `step_results` (M1b). Absent by default; serve sets it only under `markers.shadow.enabled`. */
+  markerShadow?: { sink: ShadowSink; diffPin?: PinSources["diffPin"]; treeOf?: PinSources["treeOf"]; carryProbe?: CarryProbe; entryBudget?: EntryBudget };
 }
 
 export interface PendingGate {
@@ -95,6 +101,8 @@ export interface ResumeReport {
   resumed: WorkflowRun[];
   held: HeldRun[];
   gates: PendingGate[];
+  /** Resumed runs this process stopped driving unfinished, because it lost their lease; each can be resumed again. */
+  lost?: string[];
 }
 
 export interface FactoryHost {
@@ -122,10 +130,10 @@ const SETTLED: ReadonlySet<WorkflowRun["status"]> = new Set(["completed", "faile
 
 /** The migrations every factory database runs; the harness opens its own database from this so it cannot drift from serve. */
 export function factoryMigrations(): Migration[] {
-  return [gateMigration(1), workflowMigration(2), workflowOwnershipMigration(3), gateResolverMigration(7), gateBriefMigration(13), gateEvidenceMigration(14), gateBatchMigration(15), gateAskMigration(20), gateRuleMigration(27), gateDelegateMigration(28), mergeLogMigration(29), eventLogMigration(30), headEpochMigration(34), githubApiPoolMigration(35), reconcilerCursorMigration(36), botIntentMigration(37), workflowNameIndexMigration(47), markerTableMigration(49)];
+  return [gateMigration(1), workflowMigration(2), workflowOwnershipMigration(3), gateResolverMigration(7), gateBriefMigration(13), gateEvidenceMigration(14), gateBatchMigration(15), gateAskMigration(20), gateRuleMigration(27), gateDelegateMigration(28), mergeLogMigration(29), eventLogMigration(30), headEpochMigration(34), githubApiPoolMigration(35), reconcilerCursorMigration(36), botIntentMigration(37), workflowNameIndexMigration(47), markerTableMigration(49), shadowLogMigration(50), workflowErrorClassMigration(52)];
 }
 
-/** One SQLite file holds runs, gates and the routes' tenant; 1-3 match the codewatch triage host, 7 follows the shepherd tenant's 4-6, 13 to 15 follow the tenant's 12, the tenant's 16 follows them, 20 follows the tenant's 19, 27 and 28 follow the tenant's 26, 29 is the merge log, 30 the event log, 34 the head epoch, 35 the github-api pool state, 36 the reconciler cursor, 37 the bot intent rows, 47 the run table's workflow-and-status index, and 49 the marker table, after the tenant's 48 (31-33 are the Shepherd tenant's). */
+/** One SQLite file holds runs, gates and the routes' tenant; 1-3 match the codewatch triage host, 7 follows the shepherd tenant's 4-6, 13 to 15 follow the tenant's 12, the tenant's 16 follows them, 20 follows the tenant's 19, 27 and 28 follow the tenant's 26, 29 is the merge log, 30 the event log, 34 the head epoch, 35 the github-api pool state, 36 the reconciler cursor, 37 the bot intent rows, 47 the run table's workflow-and-status index, 49 the marker table, after the tenant's 48, 50 the shadow disagreement log and 52 the run table's error class, after the tenant's 51, and the tenant's 53 follows it (31-33 are the Shepherd tenant's). */
 export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
   if (options.dbPath !== ":memory:") mkdirSync(dirname(options.dbPath), { recursive: true });
   const db = openDatabase(options.dbPath);
@@ -169,40 +177,62 @@ function createRuntime(db: Db, gates: SqliteGateStore, options: FactoryHostOptio
     capabilities: options.capabilities,
   });
   const registered = new Set(options.workflows);
-  const shadow = shadowWrapper(db, options);
+  const drive = shadowDriver(db, options, runtime);
   for (const definition of [...options.workflows, ...(options.routes.workflows ?? [])]) {
     assertDistinctStepIds(definition);
     const registry = registered.has(definition) ? options.registry : undefined;
     if (registry) assertRegistered(definition, registry);
+    assertNotAfter(definition, registry);
     runner.assertRoutes(definition.name, dispatchStepIds(definition));
-    runtime.register(definition.name, (ctx) => definition.run(shadow(guardedContext(ctx, definition, registry))), { abandonsOrphan, strictReplay: true });
+    runtime.register(definition.name, (ctx) => drive(definition, guardedContext(ctx, definition, registry)), { abandonsOrphan, strictReplay: true });
   }
   return runtime;
 }
 
-/** The shadow wraps the guard, so the guard still refuses every undeclared or unregistered call and the shadow answers none. */
-function shadowWrapper(db: Db, options: FactoryHostOptions): (ctx: WorkflowContext) => WorkflowContext {
+type Drive = (definition: WorkflowDefinition, ctx: WorkflowContext) => Promise<void>;
+
+/**
+ * The shadow wraps the guard, so the guard still refuses every undeclared or unregistered call and the shadow answers none.
+ * Each drive is one entry: the orphan trap runs when it settles, however it settles, and changes nothing the run records.
+ */
+function shadowDriver(db: Db, options: FactoryHostOptions, runtime: WorkflowRuntime): Drive {
   const shadow = options.markerShadow;
-  if (!shadow) return (ctx) => ctx;
+  if (!shadow) return (definition, ctx) => definition.run(runnerContext(ctx, definition));
   const blobs = { blobDir: join(dirname(options.dbPath), "marker-blobs"), capabilities: new CapabilityVault(options.capabilities ?? {}) };
   const now = (): string => new Date((options.now ?? Date.now)()).toISOString();
-  return (ctx) => shadowContext(ctx, { ...shadow, db, blobs, registry: factoryRegistry, now });
+  const resultsOf = (runId: string): Record<string, unknown> => runtime.status(runId)?.stepResults ?? {};
+  const recordedOf = (runId: string): string[] => Object.keys(resultsOf(runId));
+  const deps = { ...shadow, db, blobs, registry: factoryRegistry, now, clock: options.now ?? Date.now, recordedOf, resultsOf, closedRuns: new Set<string>(), sentOrphans: new Set<string>() };
+  return async (definition, ctx) => {
+    const entry = beginEntry(ctx, definition, deps);
+    try {
+      await definition.run(runnerContext(entry.ctx, definition, entry.notAfter));
+    } finally {
+      await entry.end();
+    }
+  };
 }
 
 async function resume(runtime: WorkflowRuntime, pendingGates: () => PendingGate[], pollMs: number, now: () => number): Promise<ResumeReport> {
   const resumedIds = await runtime.hydrate();
-  await Promise.all(resumedIds.map((id) => untilSettledOrGated(runtime, pendingGates, id, pollMs)));
+  const outcomes = await Promise.all(resumedIds.map((id) => untilSettledOrGated(runtime, pendingGates, id, pollMs)));
   const resumed = resumedIds.map((id) => runtime.status(id)).filter((run): run is WorkflowRun => run !== undefined);
-  const report: ResumeReport = { resumed, held: heldRuns(runtime, new Set(resumedIds), now()), gates: pendingGates() };
+  const lost = resumedIds.filter((_, index) => outcomes[index] === "ownership-lost");
+  const report: ResumeReport = { resumed, held: heldRuns(runtime, new Set(resumedIds), now()), gates: pendingGates(), ...(lost.length > 0 ? { lost } : {}) };
   runtime.shutdown();
   return report;
 }
 
-export async function untilSettledOrGated(runtime: WorkflowRuntime, pendingGates: () => PendingGate[], runId: string, pollMs: number): Promise<void> {
+/** How a wait on one run ended: the run settled, it waits on a human, or this process no longer drives it and it is still unfinished. */
+export type DriveOutcome = "settled" | "gated" | "ownership-lost";
+
+/** A run this runtime dropped unfinished, after its lease lapsed or another owner took it, would never move again here, so the wait ends. */
+export async function untilSettledOrGated(runtime: WorkflowRuntime, pendingGates: () => PendingGate[], runId: string, pollMs: number): Promise<DriveOutcome> {
   for (;;) {
     const run = runtime.status(runId);
-    if (!run || SETTLED.has(run.status)) return;
-    if (run.status === "paused" && pendingGates().some((pending) => pending.runId === runId)) return;
+    if (!run || SETTLED.has(run.status)) return "settled";
+    if (run.status === "paused" && pendingGates().some((pending) => pending.runId === runId)) return "gated";
+    if (!runtime.isLive(runId)) return "ownership-lost";
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }
