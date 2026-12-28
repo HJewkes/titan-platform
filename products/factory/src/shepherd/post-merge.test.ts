@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GITHUB_ACTIONS_APP_ID, fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub, type GitHubPort } from "@titan-design/github";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
@@ -26,9 +26,9 @@ const MERGE = fakeSha("merge");
 const OTHER_APP = 999;
 const input: MainCiInput = { repo: REPO, mergeSha: MERGE, after: [] };
 
-function clockedTiming() {
+function clockedTiming(startedAt?: number) {
   let clock = 0;
-  return { now: () => clock, sleep: async (ms: number) => void (clock += ms), pollMs: 30_000, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
+  return { now: () => clock, sleep: async (ms: number) => void (clock += ms), pollMs: 30_000, timeoutMs: SH_MAIN_CI_TIMEOUT_MS, startedAt };
 }
 
 const read = (fake: FakeGitHub, timing = clockedTiming(), given: MainCiInput = input) => readMainCi(githubPort(fake.wire), given, timing, new AbortController().signal);
@@ -42,6 +42,18 @@ describe("readMainCi", () => {
     const result = await read(fake);
 
     expect(result).toMatchObject({ verdict: "red", mergeSha: MERGE });
+  });
+
+  it.each([
+    { spentMin: 5 * 60, leftMin: 0 },
+    { spentMin: 50, leftMin: 10 },
+  ])("waits only what is left when a restart comes $spentMin min after the first start", async ({ spentMin, leftMin }) => {
+    const timing = clockedTiming(-spentMin * 60_000);
+
+    const result = await read(fakeGitHub(), timing);
+
+    expect(result.verdict).toBe("none");
+    expect(timing.now()).toBe(leftMin * 60_000);
   });
 
   it("does not count a run from an app that is not allowed", async () => {
@@ -838,7 +850,7 @@ describe("shepherd-pr after land", () => {
   it("takes a status-context repo's green PR head as main CI when the merge commit records the head's tree", async () => {
     const seat = seatNotices();
     const sameTree = (port: GitHubPort): GitHubPort => ({ ...port, getCommit: async (_repo, sha) => ({ sha, parents: [], tree: fakeSha("one-tree") }) });
-    const w = shepherdWorld(() => [], undefined, undefined, { wrap: sameTree, exitNotice: seat.exitNotice, statusContexts: () => ["validate"] });
+    const w = shepherdWorld(() => [], undefined, undefined, { wrap: sameTree, exitNotice: seat.exitNotice, statusContexts: () => ["validate", "dag-check"] });
     const runId = await runToMerge(w);
 
     await w.host.runtime.wait(runId);
@@ -848,9 +860,29 @@ describe("shepherd-pr after land", () => {
     expect(seat.told).toEqual([]);
   });
 
+  it("follows main's red, not the green PR head, when a status-context repo's red appears only after the first read", async () => {
+    const seat = seatNotices();
+    const mergeReads = { count: 0 };
+    const redLater = (port: GitHubPort): GitHubPort => ({
+      ...port,
+      getCommit: async (_repo, sha) => ({ sha, parents: [], tree: fakeSha("one-tree") }),
+      checkRuns: async (repo, sha) => {
+        if (sha === H1 || (mergeReads.count += 1) === 1) return port.checkRuns(repo, sha);
+        return [successRun("validate", 7, undefined, "failure", undefined, sha), successRun("dag-check", 8, undefined, undefined, undefined, sha)];
+      },
+    });
+    const w = shepherdWorld(() => [], undefined, undefined, { wrap: redLater, exitNotice: seat.exitNotice, statusContexts: () => ["validate", "dag-check"] });
+    const runId = await runToMerge(w);
+
+    await vi.waitFor(() => expect(resultOf(w, runId, "sh-main-ci")).toMatchObject({ result: { verdict: "red" } }));
+
+    expect(mergeReads.count).toBeGreaterThan(1);
+    expect(stepIds(w, runId)).not.toContain("sh-main-notice");
+  });
+
   it("falls back to reading main, with the notice, when a status-context repo's merge commit records another tree", async () => {
     const seat = seatNotices();
-    const w = shepherdWorld(() => [], undefined, undefined, { exitNotice: seat.exitNotice, statusContexts: () => ["validate"] });
+    const w = shepherdWorld(() => [], undefined, undefined, { exitNotice: seat.exitNotice, statusContexts: () => ["validate", "dag-check"] });
     const runId = await runToMerge(w);
 
     await w.host.runtime.wait(runId);

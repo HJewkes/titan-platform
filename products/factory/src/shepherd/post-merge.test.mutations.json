@@ -9,6 +9,25 @@
       "kills": [
         "shepherd-pr on a red main spawns the fixer before the rerun resolves, then thaws on Shepherd's green rerun with the fixer left on the flake task"
       ]
+    },
+    {
+      "name": "the head is consulted before main is read",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "      const main = await readMainCi(",
+      "replace": "      const early = await headForUnreadMain(mainReads, deps.statusContexts?.(input.repo) ?? [], input, { verdict: \"none\" });\n      if (early.verdict !== \"none\") return { mergeSha: input.mergeSha, after: input.after, ...early };\n      const main = await readMainCi(",
+      "kills": [
+        "shepherd-pr after land follows main's red, not the green PR head, when a status-context repo's red appears only after the first read"
+      ]
+    },
+    {
+      "name": "a restart renews the main CI wait",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "let { clock, rechecks } = resumedWait(timing, SH_MAIN_CI_RECHECKS);",
+      "replace": "let { clock, rechecks } = resumedWait({ ...timing, startedAt: undefined }, SH_MAIN_CI_RECHECKS);",
+      "kills": [
+        "readMainCi waits only what is left when a restart comes 300 min after the first start",
+        "readMainCi waits only what is left when a restart comes 50 min after the first start"
+      ]
     }
   ]
 }

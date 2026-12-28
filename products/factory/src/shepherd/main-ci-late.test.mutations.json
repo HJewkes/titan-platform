@@ -31,21 +31,21 @@
       ]
     },
     {
-      "name": "a malformed policy is ignored",
-      "file": "products/factory/src/shepherd/main-ci-tree.ts",
-      "find": "!mainOnly.readable || mainOnly.contexts.length > 0",
-      "replace": "mainOnly.readable && mainOnly.contexts.length > 0",
-      "kills": [
-        "main CI read off a status-context repo's PR head is unread when the required-checks policy file is malformed"
-      ]
-    },
-    {
       "name": "an unposted status counts as an unfinished run",
       "file": "products/factory/src/shepherd/main-ci-tree.ts",
       "find": " && !isUnposted(run)",
       "replace": "",
       "kills": [
         "main CI read off a status-context repo's PR head is green when nobody posted the status context at the merge commit, whose stand-in run reads queued"
+      ]
+    },
+    {
+      "name": "a required context outside the status contexts is taken from the head",
+      "file": "products/factory/src/shepherd/main-ci-tree.ts",
+      "find": "  if (required.checks.contexts.some((name) => !statusContexts.includes(name))) return undefined;\n",
+      "replace": "",
+      "kills": [
+        "main CI read off a status-context repo's PR head is unread when a required context is no status context, so main may run it and has reported nothing"
       ]
     }
   ]

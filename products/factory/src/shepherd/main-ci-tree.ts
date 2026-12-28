@@ -32,7 +32,9 @@ async function mainUnsettled(port: GitHubPort, repo: RepoSlug, mergeSha: string)
  * after a fast-forward or a merge of a head already holding its base. Undefined for a repo with no status contexts, a
  * base that requires nothing, a head not green on every required context, or a tree that differs or reads as unknown.
  * Undefined too when the main-only policy is unreadable or names a context, which no head ever ran, or when a run at the
- * merge commit failed or is unfinished: equal trees do not make main's own red green.
+ * merge commit failed or is unfinished: equal trees do not make main's own red green. A required context outside the
+ * configured status contexts may run on main, so its missing result there is never taken from the head. The caller asks
+ * only after its own read of main found no completed run.
  */
 export async function headGreenOnSameTree(port: GitHubPort, statusContexts: readonly string[], input: SameTreeInput): Promise<HeadGreen | undefined> {
   const { repo, mergeSha, headSha, baseRef } = input;
@@ -40,10 +42,21 @@ export async function headGreenOnSameTree(port: GitHubPort, statusContexts: read
   const [required, mainOnly] = await Promise.all([readBaseRequiredChecks(port, repo, baseRef), readMainOnlyContexts(port, repo, baseRef)]);
   if (!mainOnly.readable || mainOnly.contexts.length > 0) return undefined;
   if (!required.readable || required.checks.contexts.length === 0) return undefined;
+  if (required.checks.contexts.some((name) => !statusContexts.includes(name))) return undefined;
   const rules = { contexts: required.checks.contexts, pins: required.checks.pins ?? {} };
   if (judgeMain(headSha, await port.checkRuns(repo, headSha), rules).findings.length > 0) return undefined;
   if (await mainUnsettled(port, repo, mergeSha)) return undefined;
   const [merge, head] = await Promise.all([port.getCommit(repo, mergeSha), port.getCommit(repo, headSha)]);
   if (merge.tree === undefined || merge.tree !== head.tree) return undefined;
   return { verdict: "green", headSha, detail: `merge ${mergeSha} records the tree of PR head ${headSha}, which is green on every required context` };
+}
+
+/**
+ * Main's own read, unless it ended `none` and the head stands in for it. The head is asked only then, so a result main
+ * reports late is judged by that read and never hidden by the head's green; a failed read here keeps the `none`.
+ */
+export async function headForUnreadMain<M extends { verdict: string }>(port: GitHubPort, statusContexts: readonly string[], input: SameTreeInput, main: M): Promise<M | (M & HeadGreen)> {
+  if (main.verdict !== "none") return main;
+  const green = await headGreenOnSameTree(port, statusContexts, input).catch(() => undefined);
+  return green === undefined ? main : { ...main, ...green };
 }

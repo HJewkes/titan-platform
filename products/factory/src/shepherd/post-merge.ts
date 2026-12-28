@@ -11,9 +11,9 @@ import { failureOf } from "./error-class.js";
 import { judgeMain, mainRulesReader, onlyCancels, warningOf, type BaseReader, type MainRules, type RulesReader } from "./main-verdict.js";
 import { CleanupResult, runCleanup, type CleanupInput } from "./cleanup.js";
 import { clearedOnGreen } from "./main-green-ack.js";
-import { MainCiReads } from "./main-ci-reads.js";
+import { MainCiReads, resumedWait } from "./main-ci-reads.js";
 import { MAIN_LATE_STEPS, baseReader, mainLateRoutes, recordedTimeoutGate, watchUnreadMain } from "./main-ci-late.js";
-import { headGreenOnSameTree } from "./main-ci-tree.js";
+import { headForUnreadMain } from "./main-ci-tree.js";
 import { rerunAlongsideFixer, rerunRedMain, type RerunInput } from "./main-rerun.js";
 import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput } from "./main-red.js";
 import type { ShepherdDeps } from "./phases.js";
@@ -186,7 +186,10 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   const timing = { now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? SH_MAIN_CI_POLL_MS, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
   const mainReads = new MainCiReads(deps.port, deps.now, timing.pollMs).over(deps.port);
   return [
-    codeRoute("sh-main-ci", deps.now, async (input: MainCiInput, signal) => (await sameTreeMainCi(mainReads, deps, input)) ?? readMainCi(mainReads, input, timing, signal)),
+    codeRoute("sh-main-ci", deps.now, async (input: MainCiInput, signal, clock) => {
+      const main = await readMainCi(mainReads, input, { ...timing, startedAt: clock.firstStartedAtMs }, signal);
+      return headForUnreadMain(mainReads, deps.statusContexts?.(input.repo) ?? [], input, main);
+    }),
     ...mainLateRoutes(mainReads, timing, deps.exitNotice),
     ...mainRedRoutes(deps, mainRed),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
@@ -195,18 +198,13 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   ];
 }
 
-/** A failed read falls back to polling main, so it can only cost the wait the tree check would have saved. */
-async function sameTreeMainCi(port: GitHubPort, deps: ShepherdDeps, input: MainCiInput): Promise<MainCi | undefined> {
-  const contexts = deps.statusContexts?.(input.repo) ?? [];
-  const green = await headGreenOnSameTree(port, contexts, input).catch(() => undefined);
-  return green && { mergeSha: input.mergeSha, after: input.after, ...green };
-}
-
 interface Timing {
   now: () => number;
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   pollMs: number;
   timeoutMs: number;
+  /** When the step first started; a restart resumes the waits already spent instead of renewing them. */
+  startedAt?: number | undefined;
 }
 
 type Read = { verdict: "green"; detail: string; warning?: string } | { verdict: "red"; detail: string } | { verdict: "pending"; detail: string; queued?: true } | { verdict: "newer"; sha: string; detail: string };
@@ -238,13 +236,13 @@ export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: T
   const acknowledge = greenContainingReader(main);
   const rules = mainRulesReader(port, input.repo, main.base);
   const watch: Watch = { sha: input.mergeSha, last: "no read yet", queued: false };
-  let clock = deadline(timing);
-  let rechecks = 0;
+  const freshWait = () => deadline({ ...timing, startedAt: undefined });
+  let { clock, rechecks } = resumedWait(timing, SH_MAIN_CI_RECHECKS);
   for (;;) {
     const wasRed = watch.red !== undefined;
     const settled = await pollOnce(main, watch, acknowledge, rules).catch((error: unknown) => failedPoll(watch, error));
     if (settled !== undefined) return { ...base, ...awaited(watch), ...settled };
-    if (!wasRed && watch.red !== undefined) clock = deadline(timing);
+    if (!wasRed && watch.red !== undefined) clock = freshWait();
     if (watch.red !== undefined && (clock.expired() || watch.awaiting !== undefined)) {
       const read = await heldRed(main, watch.red, watch.awaiting, await rules(), timing.now());
       if (read.verdict !== "awaiting") return { ...base, ...awaited(watch), ...read };
@@ -255,7 +253,7 @@ export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: T
       const unsettled = watch.awaiting === undefined ? await unsettledAtLimit(main, watch, await rules(), rechecks, timing.timeoutMs) : undefined;
       if (unsettled !== undefined) return { ...base, ...unsettled };
       rechecks += 1;
-      clock = deadline(timing);
+      clock = freshWait();
     }
     await clock.sleep(timing.pollMs, signal);
   }

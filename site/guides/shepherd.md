@@ -364,12 +364,15 @@ commit that contains the merge and is green on every required context, such as a
 the main tip by hand. A run recorded or paused on the old `main-ci-timeout` gate replays that gate.
 
 **Status-context repos.** A repo whose `statusContexts` CI posts only on pull request heads never
-runs on main. For such a repo, `sh-main-ci` first compares the merge commit's tree with the merged
-head's tree. When they match, as after a fast-forward or a merge of a head that already held its
-base, and the head is green on every required context, main CI is that head's green, recorded as
-`headSha`. The head never stands in for main when `.github/required-checks.json` is malformed or
-names `mainContexts`, or when a run or status at the merge commit failed or is unfinished. Any
-other case reads main as above.
+runs on main. `sh-main-ci` still reads main first, for the whole wait, so a result main reports
+late is judged like any other repo's. Only when that read ends with no completed run does it
+compare the merge commit's tree with the merged head's tree. When they match, as after a
+fast-forward or a merge of a head that already held its base, and the head is green on every
+required context, main CI is that head's green, recorded as `headSha`. The head never stands in
+for main when a required context is not one of the `statusContexts`, when
+`.github/required-checks.json` is malformed or names `mainContexts`, or when a run or status at
+the merge commit failed or is unfinished. Any of these leaves main unread, as above. A serve
+restart resumes the wait from the step's first start.
 
 **Red.** The run freezes the repo, then works through four steps:
 

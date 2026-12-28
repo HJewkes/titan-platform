@@ -1,4 +1,5 @@
 import type { CheckRun, GitHubPort } from "@titan-design/github";
+import { deadline, type Deadline, type DeadlineTiming } from "../workflows/deadline.js";
 
 interface SharedRead {
   at: number;
@@ -42,4 +43,11 @@ export class MainCiReads {
     if (reads === undefined) this.repos.set(key, (reads = new Map()));
     return reads;
   }
+}
+
+/** The wait and re-checks a restarted read has left, counted from the step's first start; a spent budget still polls once. */
+export function resumedWait(timing: DeadlineTiming, maxRechecks: number): { clock: Deadline; rechecks: number } {
+  const start = Math.min(timing.startedAt ?? Number.POSITIVE_INFINITY, timing.now());
+  const rechecks = Math.min(Math.floor((timing.now() - start) / timing.timeoutMs), maxRechecks);
+  return { clock: deadline({ ...timing, startedAt: start + rechecks * timing.timeoutMs }), rechecks };
 }

@@ -79,6 +79,8 @@ describe("a run paused on the main-ci-timeout gate before TP-2400 b", () => {
 describe("main CI read off a status-context repo's PR head", () => {
   const input = { repo: REPO, mergeSha: MERGE, headSha: HEAD, baseRef: "main" };
 
+  const STATUS = ["validate", "dag-check"];
+
   interface MainSide {
     mergeRuns?: CheckRun[];
     policy?: string;
@@ -99,15 +101,19 @@ describe("main CI read off a status-context repo's PR head", () => {
   const policyOf = (branch: object) => JSON.stringify({ version: 1, branches: { main: { contexts: ["validate"], ...branch } } });
 
   it("is green on the head when the merge commit records the head's tree and the head is green on every required context", async () => {
-    expect(await headGreenOnSameTree(world(), ["validate"], input)).toMatchObject({ verdict: "green", headSha: HEAD });
+    expect(await headGreenOnSameTree(world(), STATUS, input)).toMatchObject({ verdict: "green", headSha: HEAD });
   });
 
   it("is unread when the merge commit records another tree", async () => {
-    expect(await headGreenOnSameTree(world(undefined, "other"), ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(world(undefined, "other"), STATUS, input)).toBeUndefined();
   });
 
   it("is unread when the head misses a required context", async () => {
-    expect(await headGreenOnSameTree(world([successRun("validate", 1)]), ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(world([successRun("validate", 1)]), STATUS, input)).toBeUndefined();
+  });
+
+  it("is unread when a required context is no status context, so main may run it and has reported nothing", async () => {
+    expect(await headGreenOnSameTree(world(), ["validate"], input)).toBeUndefined();
   });
 
   it("is unread for a repo with no status contexts, whose main runs its own CI", async () => {
@@ -115,39 +121,40 @@ describe("main CI read off a status-context repo's PR head", () => {
   });
 
   it("is unread when the merge named no head, as for a PR merged elsewhere", async () => {
-    expect(await headGreenOnSameTree(world(), ["validate"], { repo: REPO, mergeSha: MERGE, baseRef: "main" })).toBeUndefined();
+    expect(await headGreenOnSameTree(world(), STATUS, { repo: REPO, mergeSha: MERGE, baseRef: "main" })).toBeUndefined();
   });
 
   it("is unread when a required context is red at the merge commit, though the trees match", async () => {
     const port = withMain({ mergeRuns: [successRun("validate", 3, undefined, "failure")] });
 
-    expect(await headGreenOnSameTree(port, ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(port, STATUS, input)).toBeUndefined();
   });
 
   it("is unread while a run at the merge commit is still going", async () => {
     const port = withMain({ mergeRuns: [{ ...successRun("push-only", 3), status: "in_progress", conclusion: null, completedAt: null }] });
 
-    expect(await headGreenOnSameTree(port, ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(port, STATUS, input)).toBeUndefined();
   });
 
   it("is unread when the repo names a main-only context, which never ran on the head", async () => {
     const port = withMain({ policy: policyOf({ mainContexts: ["test-shard"] }) });
 
-    expect(await headGreenOnSameTree(port, ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(port, STATUS, input)).toBeUndefined();
   });
 
   it("is unread when the required-checks policy file is malformed", async () => {
-    expect(await headGreenOnSameTree(withMain({ policy: "{" }), ["validate"], input)).toBeUndefined();
+    expect(await headGreenOnSameTree(withMain({ policy: "{" }), STATUS, input)).toBeUndefined();
   });
 
   it("is green when the policy names no main-only context and main's own runs passed", async () => {
     const port = withMain({ policy: policyOf({}), mergeRuns: [successRun("validate", 3)] });
 
-    expect(await headGreenOnSameTree(port, ["validate"], input)).toMatchObject({ verdict: "green" });
+    expect(await headGreenOnSameTree(port, STATUS, input)).toMatchObject({ verdict: "green" });
   });
 
   const statusPort = (state?: "failure" | "pending") => {
     const fake = fakeWorld();
+    fake.rules = { contexts: ["ci/gate"], strict: false };
     const status = { context: "ci/gate", description: null, targetUrl: null };
     fake.statuses.set(HEAD, [{ ...status, state: "success" }]);
     if (state !== undefined) fake.statuses.set(MERGE, [{ ...status, state }]);
