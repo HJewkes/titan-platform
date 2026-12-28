@@ -127,7 +127,7 @@ export function stopProvider(read: StopSignalRead): (ctx: StopContext) => Promis
   return async function stopHolds(ctx) {
     if (ctx.eligible.length === 0) return { holds: [] };
     const { initiative } = ctx.lane;
-    const wanted = new Set(ctx.eligible.flatMap(({ task, bet }) => [`${initiative}/${task.id}`, ...(bet.tasks ?? [])]));
+    const wanted = new Set(ctx.eligible.flatMap(({ task, bet }) => [`${initiative}/${task.id}`, ...(bet?.tasks ?? [])]));
     const dir = ctx.rules.shadow.dir;
     const signals = await read({ initiative, wanted, verbs: ctx.verbs, marksFile: dir === undefined ? undefined : join(dir, "..", "state", "stops.json") });
     return { holds: stopRuleHolds({ initiative, candidates: ctx.eligible, signals, rules: ctx.rules.stop }) };
