@@ -8,13 +8,15 @@ import { claimedRows, type Attestation } from "../registry/attest.js";
 export const ATTESTATIONS_DIR = "products/factory/src/registry/attestations";
 /** The single file every PR appended to before TP-4745; a ref with no attestations directory still holds its rows here. */
 export const LEGACY_ATTESTATIONS_PATH = "products/factory/src/registry/attestations.json";
-const PR_FILE = /^[1-9][0-9]*\.json$/;
+/** `<pr>.json`, or the head branch with each "/" written "~" for rows committed before the PR had a number (TP-6970). */
+const ROW_FILE = /^(?:[1-9][0-9]*|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+)\.json$/;
 
-/** The path a PR writes its own rows to. */
+/** The path a PR writes rows naming its number to. */
 export const attestationsFileOf = (pr: number): string => `${ATTESTATIONS_DIR}/${pr}.json`;
 
 /** The PR's author writes these files, so a row in any other shape makes the whole read unread rather than partly claimed. */
-const AttestationsFile = z.array(z.strictObject({ step: z.string().min(1), closure: z.string().min(1), pr: z.number().int().positive() }));
+const claim = { step: z.string().min(1), closure: z.string().min(1) };
+const AttestationsFile = z.array(z.union([z.strictObject({ ...claim, pr: z.number().int().positive() }), z.strictObject({ ...claim, branch: z.string().min(1) })]));
 
 /** A directory entry no PR file could be, or a listed file that reads as absent: the layout itself is malformed. */
 class MalformedLayout extends Error {}
@@ -30,8 +32,8 @@ type ClaimsRead = { claimed: Attestation[] } | { unread: string };
 /** The ref's PR files, or undefined when the ref has no attestations directory; anything else in it is malformed. */
 async function listingAt(port: GitHubPort, repo: RepoSlug, ref: string): Promise<RepoEntry[] | undefined> {
   const entries = await port.listFiles(repo, ATTESTATIONS_DIR, ref);
-  const stray = entries?.find((entry) => !PR_FILE.test(entry.path.slice(ATTESTATIONS_DIR.length + 1)));
-  if (stray) throw new MalformedLayout(`${stray.path} is not a <pr>.json file`);
+  const stray = entries?.find((entry) => !ROW_FILE.test(entry.path.slice(ATTESTATIONS_DIR.length + 1)));
+  if (stray) throw new MalformedLayout(`${stray.path} is not a <pr>.json or <branch>.json file`);
   return entries ?? undefined;
 }
 

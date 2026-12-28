@@ -1,10 +1,14 @@
 import type { ReviewerAgent } from "@titan-design/review-panel";
 
-/** One row of an `attestations/<pr>.json` file, the shape of the closure check's own: the PR claims `step`'s behaviour is unchanged at import closure `closure`. */
+/**
+ * One row of an attestations file, the shape of the closure check's own: the PR claims `step`'s behaviour is unchanged at
+ * import closure `closure`. It names its PR by number, or by head branch when written before the PR was opened (TP-6970).
+ */
 export interface Attestation {
   step: string;
   closure: string;
-  pr: number;
+  pr?: number;
+  branch?: string;
 }
 
 /** A step and the first 12 hex of the closure a reviewer's `Attests:` line names. */
@@ -62,7 +66,7 @@ function parseAttestTokens(tokens: readonly string[]): AttestToken[] {
 
 /** The head rows with no identical row at base: a row carried over unchanged was attested before and is not claimed again. */
 export function claimedRows(base: readonly Attestation[], head: readonly Attestation[]): Attestation[] {
-  return head.filter((row) => !base.some((old) => old.step === row.step && old.closure === row.closure && old.pr === row.pr));
+  return head.filter((row) => !base.some((old) => old.step === row.step && old.closure === row.closure && old.pr === row.pr && old.branch === row.branch));
 }
 
 /** Why one verdict does not meet `row`, or undefined when it does. */

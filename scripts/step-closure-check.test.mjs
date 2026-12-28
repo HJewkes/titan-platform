@@ -172,7 +172,7 @@ it("a row in a file named for another PR fails, so each PR writes only its own f
 it("a file in the attestations directory that no PR could have written fails", () => {
   const result = checkRows({ baseRows: [], headRows: [], prNumber: 8, headFiles: { [`${ATTESTATIONS_DIR}/notes.json`]: "[]" } });
 
-  expect(result.failures).toEqual([`${ATTESTATIONS_DIR}/notes.json: not a <pr>.json attestations file`]);
+  expect(result.failures).toEqual([`${ATTESTATIONS_DIR}/notes.json: not a <pr>.json or <branch>.json attestations file`]);
 });
 
 it("the retired single attestations file left in the tree fails", () => {

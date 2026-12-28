@@ -117,6 +117,22 @@ describe("readClaims", () => {
     expect(read).toEqual({ unread: `${ATTESTATIONS_DIR} is unreadable: malformed` });
   });
 
+  it("a row in the head branch's own file, committed before the PR had a number, is claimed", async () => {
+    const byBranch = { step: "ci-wait", closure: closure("ci-wait"), branch: "agent-chat/impl-a" };
+    const fake = world([MERGE_STEP], [MERGE_STEP]);
+    fake.files.set(`${HEAD}:${ATTESTATIONS_DIR}/agent-chat~impl-a.json`, { content: JSON.stringify([byBranch]), blobSha: "by-branch" });
+
+    const read = await readClaims(githubPort(fake.wire), { repo: REPO, base: "main", head: HEAD });
+
+    expect(read).toEqual({ claimed: [byBranch] });
+  });
+
+  it("a row naming both a PR and a branch reads unread", async () => {
+    const read = await readClaims(githubPort(world([], [{ ...CI_WAIT, branch: "agent-chat/impl-a" }]).wire), { repo: REPO, base: "main", head: HEAD });
+
+    expect(read).toEqual({ unread: `${ATTESTATIONS_DIR} is unreadable: malformed` });
+  });
+
   it("a file in the directory no PR could have written reads unread", async () => {
     const fake = world([], [CI_WAIT]);
     fake.files.set(`${HEAD}:${ATTESTATIONS_DIR}/notes.json`, { content: "[]", blobSha: "stray" });
