@@ -21,7 +21,7 @@ export const G10_RELEASE_STEPS: readonly StepDeclaration[] = [{ id: G10_RELEASE_
  * `shepherd.gateReset.twoMergeRelease`; every other class waits for a seat.
  */
 const G10_REVIEW_CLASS = "g10-review";
-export const G10_ADVERSARY_CLASS = "g10-adversary";
+const G10_ADVERSARY_CLASS = "g10-adversary";
 
 /**
  * Decision 422(1)'s stopgap, superseded at M5: D-M5-03 (TP-3153) deletes it with the hold slots, and its merge-up carry goes at M3
