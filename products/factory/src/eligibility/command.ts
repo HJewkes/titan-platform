@@ -1,15 +1,18 @@
 import type { Command } from "commander";
+import { TaskSchema, type Task } from "@titan-design/pm";
+import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
 import type { Verbs } from "../cli-types.js";
 import { configPath, loadConfig, type FactoryConfig } from "../config.js";
 import { EXIT } from "../exit-codes.js";
 import { errorMessage } from "../narrow.js";
 import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { isoWeek } from "../shepherd/stats.js";
-import { readEligibility, readLaneTasks } from "./active-work.js";
+import { readEligibility, readLaneTasks, type EligibilityCommands } from "./active-work.js";
 import { admitLane, DEFAULT_LIMITS, filingFlow, holdsFor, type Admission, type BackPressureLimits, type Filing, type LaneSignals } from "./back-pressure.js";
 import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
-import type { Eligibility } from "./rules.js";
+import { explainRank, RankSchema } from "./rank.js";
+import { rankEligible, type Eligibility } from "./rules.js";
 import { registerShadowVerbs } from "./shadow/command.js";
 
 interface EligibleOptions {
@@ -17,6 +20,8 @@ interface EligibleOptions {
   week?: string;
   tag?: string;
   json?: boolean;
+  /** `true` for every task, or the one task id to explain. */
+  explain?: true | string;
 }
 
 interface LaneReport {
@@ -70,7 +75,7 @@ function report(result: Eligibility, week: string, lane: LaneReport, admission: 
   return {
     admission: lane,
     week,
-    eligible: result.eligible.map((entry) => ({ id: entry.task.id, bet: entry.bet.id, class: entry.task.class ?? null, created: entry.task.created, held: heldCodes(admission, entry) })),
+    eligible: result.eligible.map((entry) => ({ id: entry.task.id, bet: entry.bet?.id ?? null, class: entry.task.class ?? null, created: entry.task.created, held: heldCodes(admission, entry), ...(entry.why && { why: entry.why }) })),
     refused: result.refused,
     counts: { eligible: result.eligible.length, refused: result.refused.length, byCode: refusalCounts(result) },
   };
@@ -89,21 +94,47 @@ function laneLines(lane: LaneReport): string[] {
   ];
 }
 
+const refusedLine = ({ id, refusals }: Eligibility["refused"][number]): string => `refused ${id} ${refusals.map((refusal) => refusal.code).join(",")}`;
+
 function text(result: Eligibility, week: string, lane: LaneReport, admission: Admission): string {
   const counts = Object.entries(refusalCounts(result)).map(([code, n]) => `${code}=${n}`);
   const lines = [...laneLines(lane), `week ${week}: ${result.eligible.length} eligible, ${result.refused.length} refused${counts.length ? ` (${counts.join(" ")})` : ""}`];
   for (const entry of result.eligible) {
     const held = heldCodes(admission, entry);
-    lines.push(`eligible ${entry.task.id} ${entry.bet.id} ${entry.task.class ?? "-"} ${entry.task.created}${held.length ? ` held=${held.join(",")}` : ""}`);
+    lines.push(`eligible ${entry.task.id} ${entry.bet?.id ?? "-"} ${entry.task.class ?? "-"} ${entry.task.created}${held.length ? ` held=${held.join(",")}` : ""}`);
+    if (entry.why) lines.push(`why ${explainRank(entry.task.id, entry.why)}`);
   }
-  for (const { id, refusals } of result.refused) lines.push(`refused ${id} ${refusals.map((refusal) => refusal.code).join(",")}`);
+  lines.push(...result.refused.map(refusedLine));
   return `${lines.join("\n")}\n`;
+}
+
+/** The open tasks the shadow tick would rank this lane against, so `--explain` prints the numbers a row carries. */
+async function readOpenTasks(source: LiveSourceOptions, lane: { initiative: string; tag?: string }): Promise<Task[]> {
+  const client = createRpcClient<EligibilityCommands>(liveSource(source));
+  const { tasks } = await client.call("task.list", { slug: lane.initiative, status: "open", ...(lane.tag !== undefined && { tag: lane.tag }) });
+  return tasks.flatMap((row) => TaskSchema.safeParse(row).data ?? []);
+}
+
+class UnknownTask extends Error {}
+
+/** The result narrowed to the one task `--explain` names. */
+function only(result: Eligibility, id: string): Eligibility {
+  const named = { eligible: result.eligible.filter((entry) => entry.task.id === id), refused: result.refused.filter((entry) => entry.id === id) };
+  if (named.eligible.length + named.refused.length === 0) throw new UnknownTask(`${id} is not an open task of this lane`);
+  return named;
+}
+
+/** The lane's eligibility; under `--explain`, re-ordered by rank v2 at its starting weights. */
+async function readResult(source: LiveSourceOptions, lane: { initiative: string; tag?: string }, query: { week: string; today: string }, explain: boolean): Promise<Eligibility> {
+  const [result, openTasks] = await Promise.all([readEligibility(source, { ...lane, ...query }), explain ? readOpenTasks(source, lane) : []]);
+  if (!explain) return result;
+  return { ...result, eligible: rankEligible(result.eligible, { initiative: lane.initiative, today: query.today, openTasks }, RankSchema.parse({})) };
 }
 
 async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string; today: string }, now: number): Promise<string> {
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
-  const [result, laneTasks] = await Promise.all([readEligibility(source, { ...lane, ...query }), readLaneTasks(source, lane)]);
+  const [result, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain !== undefined), readLaneTasks(source, lane)]);
   const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
   const components = laneComponents(lane);
@@ -119,7 +150,8 @@ async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string;
     filing: filingFlow(laneTasks.tasks, now, limits.inflowWeeks),
     next,
   };
-  return opts.json ? `${JSON.stringify(report(result, query.week, laneReport, admission))}\n` : text(result, query.week, laneReport, admission);
+  const shown = typeof opts.explain === "string" ? only(result, opts.explain) : result;
+  return opts.json ? `${JSON.stringify(report(shown, query.week, laneReport, admission))}\n` : text(shown, query.week, laneReport, admission);
 }
 
 async function run(opts: EligibleOptions, verbs: Verbs): Promise<number> {
@@ -135,7 +167,7 @@ async function run(opts: EligibleOptions, verbs: Verbs): Promise<number> {
     return EXIT.OK;
   } catch (error) {
     io.stderr(`error: ${errorMessage(error)}\n`);
-    return EXIT.UNAVAILABLE;
+    return error instanceof UnknownTask ? EXIT.USAGE : EXIT.UNAVAILABLE;
   }
 }
 
@@ -148,6 +180,7 @@ export function registerDispatch(program: Command, verbs: Verbs): void {
     .requiredOption("--initiative <slug>", "the initiative whose tasks and plan are read")
     .option("--week <YYYY-Www>", "the ISO week whose selected bets apply (default: this week, UTC)")
     .option("--tag <tag>", "only tasks carrying this tag (a lane, such as console)")
+    .option("--explain [id]", "order by rank v2 (shadow) at its starting weights and print each task's score components, or only the named task")
     .option("--json", "print { admission, week, eligible, refused, counts } as JSON")
     .action(async (opts: EligibleOptions) => verbs.setExit(await run(opts, verbs)));
   registerShadowVerbs(dispatch, verbs);

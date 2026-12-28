@@ -190,4 +190,43 @@ describe("dispatch eligible", () => {
     expect(JSON.parse(stdout).admission).toMatchObject({ decision: "admit", holds: [], limits: { laneOpenPrs: 4 } });
     expect(["alpha/AL-1", "alpha/AL-2", "alpha/AL-3"].map((key) => scopes[0]!.inLane(key))).toEqual([true, true, false]);
   });
+
+  describe("--explain", () => {
+    const rpc = () =>
+      fakeRpc({
+        tasks: [row(1, { severity: "low", estimate: 8 }), row(2, { severity: "high", estimate: 2, dep: ["AL-1"], tags: ["kind:security"] }), row(3, { done_when: undefined })],
+        bets: [selectedBet(1, 1, ["alpha/AL-1", "alpha/AL-2", "alpha/AL-3"])],
+      });
+
+    it("eligible --explain prints components that sum to the printed score", async () => {
+      const { code, stdout } = await eligible(["--week", "2026-W47", "--explain"], rpc().fetch);
+
+      const lines = [...stdout.matchAll(/^why (\S+) (\S+) = \((\S+)×(\S+) \+ (\S+) \+ (\S+)\) \/ \((\S+)×(\S+)\) · D3$/gm)];
+      expect(code).toBe(EXIT.OK);
+      expect(lines.map((line) => line[1])).toEqual(["AL-2", "AL-1"]);
+      for (const line of lines) {
+        const [score, lane, severity, unblock, age, estimate, risk] = line.slice(2).map(Number) as [number, number, number, number, number, number, number];
+        expect(((lane * severity + unblock + age) / (estimate * risk)).toFixed(2)).toBe(score.toFixed(2));
+      }
+      expect(stdout).toContain("next AL-2");
+      expect(stdout).toContain("refused AL-3 no-done-when\n");
+    });
+
+    it("naming a task explains it alone, a refused one by its codes", async () => {
+      const one = await eligible(["--week", "2026-W47", "--json", "--explain", "AL-1"], rpc().fetch);
+      const refused = await eligible(["--week", "2026-W47", "--explain", "AL-3"], rpc().fetch);
+
+      expect(JSON.parse(one.stdout).eligible).toEqual([expect.objectContaining({ id: "AL-1", why: expect.objectContaining({ direction: { d: 3, source: "selected-bet" } }) })]);
+      expect(JSON.parse(one.stdout).refused).toEqual([]);
+      expect(refused.stdout).toContain("refused AL-3 no-done-when\n");
+      expect(refused.stdout).not.toContain("AL-1");
+    });
+
+    it("naming a task the lane does not have is a usage error", async () => {
+      const { code, stderr } = await eligible(["--week", "2026-W47", "--explain", "AL-99"], rpc().fetch);
+
+      expect(code).toBe(EXIT.USAGE);
+      expect(stderr).toContain("AL-99 is not an open task");
+    });
+  });
 });
