@@ -17,9 +17,7 @@ import { OWNER_GATE_POLICY } from "./policy.js";
 import type { EffectivePolicy } from "./policy-schema.js";
 import type { MAIN_CI_ROUTES } from "./route-table.js";
 import { shepherdStoreRef } from "./store.js";
-import type { Waiting } from "./waiting-schema.js";
 import { expectBrief } from "../test-support/brief.js";
-import { callCommand } from "../test-support/shepherd.js";
 import { OWNER } from "../test-support/resolver.js";
 import { LEAKY_MESSAGE, expectNoLeak } from "../test-support/leak.js";
 import type { CleanupPorts, ExitNoticePorts } from "./ports.js";
@@ -816,17 +814,18 @@ describe("shepherd-pr after land", () => {
 
   it("closes the watch on a later main commit containing the merge that turns green only after the main CI wait", async () => {
     const tip = fakeSha("posted-green");
-    let w: ReturnType<typeof shepherdWorld> | undefined;
+    const fake = fakeGitHub();
+    fake.addPr({ headSha: H1 });
     const greenLater: ExitNoticePorts = {
       ...seatNotices().exitNotice,
       send: async () => {
-        const sha = w!.fake.pr(1).mergeSha!;
-        w!.fake.compares.set(`${sha}...${tip}`, { mergeBaseSha: sha, files: [] });
-        w!.fake.setRuns(tip, [successRun("validate", 7), successRun("dag-check", 8)]);
-        w!.fake.refs.set("main", tip);
+        const sha = fake.pr(1).mergeSha!;
+        fake.compares.set(`${sha}...${tip}`, { mergeBaseSha: sha, files: [] });
+        fake.setRuns(tip, [successRun("validate", 7), successRun("dag-check", 8)]);
+        fake.refs.set("main", tip);
       },
     };
-    w = shepherdWorld(() => [], undefined, undefined, { exitNotice: greenLater });
+    const w = shepherdWorld(() => [], undefined, undefined, { exitNotice: greenLater, deploy: { dbPath: ":memory:", fake } });
     const runId = await runToMerge(w);
 
     await w.host.runtime.wait(runId);
