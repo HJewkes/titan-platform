@@ -205,7 +205,7 @@ describe("dispatch eligible", () => {
       expect(code).toBe(EXIT.OK);
       expect(lines.map((line) => line[1])).toEqual(["AL-2", "AL-1"]);
       for (const line of lines) {
-        const [score, lane, severity, unblock, age, estimate, risk] = line.slice(2).map(Number) as [number, number, number, number, number, number, number];
+        const [score = NaN, lane = NaN, severity = NaN, unblock = NaN, age = NaN, estimate = NaN, risk = NaN] = line.slice(2).map(Number);
         expect(((lane * severity + unblock + age) / (estimate * risk)).toFixed(2)).toBe(score.toFixed(2));
       }
       expect(stdout).toContain("next AL-2");

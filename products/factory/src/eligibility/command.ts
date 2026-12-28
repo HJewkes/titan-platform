@@ -72,10 +72,11 @@ function refusalCounts(result: Eligibility): Record<string, number> {
 const heldCodes = (lane: Admission, entry: Eligibility["eligible"][number]): string[] => [...new Set(holdsFor(lane, entry.task.owner_steps).map((hold) => hold.code))];
 
 function report(result: Eligibility, week: string, lane: LaneReport, admission: Admission): Record<string, unknown> {
+  const shown = (entry: Eligibility["eligible"][number]) => ({ id: entry.task.id, bet: entry.bet?.id ?? null, class: entry.task.class ?? null, created: entry.task.created });
   return {
     admission: lane,
     week,
-    eligible: result.eligible.map((entry) => ({ id: entry.task.id, bet: entry.bet?.id ?? null, class: entry.task.class ?? null, created: entry.task.created, held: heldCodes(admission, entry), ...(entry.why && { why: entry.why }) })),
+    eligible: result.eligible.map((entry) => ({ ...shown(entry), held: heldCodes(admission, entry), ...(entry.why && { why: entry.why }) })),
     refused: result.refused,
     counts: { eligible: result.eligible.length, refused: result.refused.length, byCode: refusalCounts(result) },
   };
