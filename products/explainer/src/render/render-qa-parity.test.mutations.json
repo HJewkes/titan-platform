@@ -4,8 +4,8 @@
     {
       "name": "render's pre-capture gate samples the cue moments only",
       "file": "products/explainer/src/render/qa-gate.ts",
-      "find": ", { lead: leadLines(timeline), sweep: true }",
-      "replace": ", { lead: leadLines(timeline) }",
+      "find": ", { lead: leadLines(timeline), sweep: true, ",
+      "replace": ", { lead: leadLines(timeline), ",
       "kills": [
         "an off-frame card seen only on sweep samples between cue moments is refused by render"
       ]

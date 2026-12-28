@@ -4,6 +4,7 @@ import { applyAudit } from "./audit-apply.js";
 import { AUDIT_TABLES, FACET_TABLE } from "./audit-schema.js";
 import { unreadableStatus } from "./unreadable.js";
 import type { SessionGraph } from "./graph.js";
+import { rewritingSessionCost } from "./session-cost-schema.js";
 
 /** The one facet today: the eight audit tables, all written from the same extraction. */
 export const AUDIT_FACET = "audit";
@@ -87,8 +88,10 @@ async function backfillOne(graph: SessionGraph, { row, transcript }: Candidate, 
     return null;
   }
   graph.db.transaction(() => {
-    for (const table of AUDIT_TABLES) graph.db.prepare(`DELETE FROM "${table}" WHERE transcript_id = ?`).run(row.sourceId);
-    applyAudit(graph.db, row.sourceId, delta);
+    rewritingSessionCost(graph.db, row.sourceId, () => {
+      for (const table of AUDIT_TABLES) graph.db.prepare(`DELETE FROM "${table}" WHERE transcript_id = ?`).run(row.sourceId);
+      applyAudit(graph.db, row.sourceId, delta);
+    });
     writeFacet(graph.db, row.sourceId, version, delta.lastByteOffset);
   })();
   return delta.sessions.map((s) => s.sessionId);

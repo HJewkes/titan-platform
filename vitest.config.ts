@@ -71,6 +71,10 @@ const sharedGraphNeedsIsolation = [
 // Per-RPC time budgets (TP-4403 d1) run alone in one fork, as their own CI job, so other tests' CPU does not leak into
 // their medians.
 const perfTests = ["apps/*/server/**/*.perf.test.ts"];
+// onnxruntime-node binds its native state to the first worker's isolate; a second smoke file in a fresh worker thread
+// of the same process aborts in InferenceSession.run ("Entering the V8 API without proper locking"). Each runs in its
+// own forked process instead.
+const nativeSmokeTests = ["products/perception/src/**/*.smoke.test.ts"];
 
 const notShared = ["**/node_modules/**", ...REPO_TIER_INCLUDE, ...needsProcess, ...perfTests, ...sharedGraphNeedsIsolation];
 
@@ -151,6 +155,7 @@ export default defineConfig({
             ...REPO_TIER_INCLUDE,
             ...needsProcess,
             ...perfTests,
+            ...nativeSmokeTests,
             ...factoryTests,
             ...explainerTests,
             ...consoleTests,
@@ -220,6 +225,10 @@ export default defineConfig({
           execArgv: forksHeap,
           include: perfTests,
         },
+      },
+      {
+        extends: true,
+        test: { name: "native-smoke", pool: "forks", isolate: true, execArgv: forksHeap, include: nativeSmokeTests },
       },
       {
         extends: true,

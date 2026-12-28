@@ -28,6 +28,8 @@ export interface CueGateResult {
 interface CueGateOptions {
   /** Beats whose stage holds only a lead line, which late-fill must not read as an empty stage. */
   lead?: ReadonlySet<string>;
+  /** Beats shown over a supplied plate, which fills the frame where the DOM shows nothing; late-fill skips them. */
+  plated?: ReadonlySet<string>;
   /** Where to write an annotated crop of each held error; no crops without it. */
   cropDir?: string;
   /** Adds render-qa's 2 Hz sweep to the cue moments; off by default; the qa stage and render's gates both ask for it. */
@@ -45,11 +47,11 @@ export async function cueGate(engine: Pick<QaEngine, "open">, url: string, timel
   const options: InspectOptions = { ...DEFAULT_OPTIONS, ...gate.inspect };
   const cues = qaCues(timeline);
   const moments = qaSampleMoments(timeline, opts.sweep === true);
-  const lead = opts.lead ?? new Set<string>();
+  const skipLateFill = new Set([...(opts.lead ?? []), ...(opts.plated ?? [])]);
   const page = forwardOnly(await engine.open(url, options, cues));
   try {
     const { frames, probed } = await sampleFrames(page, moments, options, opts.probe === true);
-    addLateFill(frames.filter((frame) => !lead.has(frame.beat)), cues, new Map(timeline.beats.map((beat) => [beat.id, beat.durationS])));
+    addLateFill(frames.filter((frame) => !skipLateFill.has(frame.beat)), cues, new Map(timeline.beats.map((beat) => [beat.id, beat.durationS])));
     const held = classify(frames, { gate: gate.gate });
     if (opts.cropDir !== undefined && held.errors.length > 0) await page.crops(held.errors, opts.cropDir, options);
     return { held, moments: moments.length, sampled: moments, probed };

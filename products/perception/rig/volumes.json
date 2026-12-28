@@ -1,0 +1,10 @@
+{
+  "$comment": "rig volume rows (PX-12 plan S0b step 2). mic and speakers are placeholders: pass the real device names at run time with --mic and --speakers. rig run refuses to start when the default output is not the speakers it was given.",
+  "mic": "Test Mic",
+  "speakers": "Test Speakers",
+  "rows": [
+    { "id": "low", "volume": 25 },
+    { "id": "mid", "volume": 50 },
+    { "id": "high", "volume": 75 }
+  ]
+}

@@ -1,0 +1,4 @@
+[
+  { "step": "ci-wait", "pr": 4106 },
+  { "step": "merge", "pr": 4106 }
+]

@@ -20,6 +20,7 @@ import { defaultCompositionPage, servePage, treeSha, type BuiltPage } from "./co
 import { stageCustomLayers, withCustomLayers, type PageLayer } from "./custom-layers.js";
 import { QaRefused, refusalCause, type EncodedQa } from "./qa-gate.js";
 import { renderBoard } from "./render-board.js";
+import { withPlate, type RenderPlate } from "./plate-track.js";
 import { renderManifestJson, VoiceBlockSchema, type RenderManifest } from "./render-manifest.js";
 import { renderVideo, RenderWordsSchema, type RenderInput, type RenderResult, type RenderWords } from "./render-video.js";
 
@@ -50,6 +51,8 @@ interface RenderConfig {
   spillDir?: string;
   /** The run's StepUsage rows for the stages before render, from their records; render appends its own. */
   steps?: readonly StepUsageRow[];
+  /** A background plate under the render; each beat it covers is marked `plate: true` so its stage stays transparent. */
+  plate?: RenderPlate;
 }
 
 interface RenderStageInput extends Omit<ModelStageInput, "store"> {
@@ -73,10 +76,10 @@ const qaConfigFor = ({ gate, profile, timing }: RenderConfig): QaConfig => ({ ..
 
 /** qa's report core over the MP4 render just encoded, on the page it captured and the artifacts the qa stage reads. */
 function encodedQa(input: RenderStageInput, config: RenderConfig, qa: QaEngine, outDir: string): EncodedQa {
-  return (pageUrl, { mp4, vtt }) => {
+  return (pageUrl, { mp4, vtt }, plated) => {
     const sources = {
       pageUrl, mp4, timeline: JSON.parse(readFileSync(path.join(outDir, "timeline.json"), "utf8")), words: json(input, "words"), script: json(input, "script"),
-      resolved: json(input, "resolved"), vtt: readFileSync(vtt, "utf8"), lead: leadLineBeats(input), cropDir: path.join(outDir, "qa-crops"),
+      resolved: json(input, "resolved"), vtt: readFileSync(vtt, "utf8"), lead: leadLineBeats(input), plated, cropDir: path.join(outDir, "qa-crops"),
       put: (name: string, text: string) => input.store.putText(text, name, input.from),
     };
     return qaCoreReport(sources, qa, qaConfigFor(config));
@@ -136,7 +139,8 @@ async function prepare(input: RenderStageInput, config: RenderConfig, engine: Re
   const pageDir = path.join(scratch, "page");
   stagedPage(await engine.page(), config.styleCss, pageDir);
   const { layers, notes } = await pageLayers(input, custom, scratch, pageDir);
-  const timeline = withCustomLayers(compileTimeline(board, words, { extras, custom: new Set(custom.values()) }), layers);
+  const compiled = withCustomLayers(compileTimeline(board, words, { extras, custom: new Set(custom.values()) }), layers);
+  const timeline = config.plate ? withPlate(compiled, config.plate) : compiled;
   const audio = { words: RenderWordsSchema.parse(words), wavDir: linkedWavs(input, ids, scratch) };
   return { timeline, pageDir, pageSha: treeSha(pageDir), audio, chapters: timelineChapters(input, timeline, ids), notes };
 }
@@ -163,7 +167,8 @@ async function renderOnce(run: Prepared, config: RenderConfig, engine: RenderEng
   try {
     const qa = { mode: config.noQa ? "skip" : "gate", gate: config.gate, ...(encoded ? { encoded } : {}) } as const;
     const spill = config.spillDir ? { spillDir: config.spillDir } : {};
-    return await engine.render({ timeline: run.timeline, pageUrl: served.url, pageSha: run.pageSha, audio: run.audio, workers: config.workers, outDir, stem: STEM, qa, ...spill });
+    const plate = config.plate ? { plate: config.plate } : {};
+    return await engine.render({ timeline: run.timeline, pageUrl: served.url, pageSha: run.pageSha, audio: run.audio, workers: config.workers, outDir, stem: STEM, qa, ...spill, ...plate });
   } finally {
     await served.close();
   }

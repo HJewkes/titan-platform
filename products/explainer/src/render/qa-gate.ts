@@ -17,10 +17,12 @@ export interface GateBeat {
   cues?: Readonly<Record<string, number>>;
   /** The fill's page hints as `timeline.json` carries them; only `qaLeadLine` is read here. */
   hints?: { qaLeadLine?: true };
+  /** The page leaves this beat's stage transparent for a plate composited behind it. */
+  plate?: true;
 }
 
-/** qa's report on the encoded MP4, captured from the page at `pageUrl`. */
-export type EncodedQa = (pageUrl: string, files: { mp4: string; vtt: string }) => Promise<QaReport>;
+/** qa's report on the encoded MP4, captured from the page at `pageUrl`; `plated` beats sit on a plate the DOM cannot see. */
+export type EncodedQa = (pageUrl: string, files: { mp4: string; vtt: string }, plated: ReadonlySet<string>) => Promise<QaReport>;
 
 /** `gate` holds the render while errors are held; `skip` renders unchecked and the manifest says so. */
 export interface RenderQa {
@@ -30,7 +32,8 @@ export interface RenderQa {
   encoded?: EncodedQa;
 }
 
-export type RenderQaGate = (pageUrl: string, timeline: { beats: readonly GateBeat[] }, gate: QaGate) => Promise<CueGateResult>;
+/** `plated` beats sit on a plate the page cannot see, so late-fill skips them. */
+export type RenderQaGate = (pageUrl: string, timeline: { beats: readonly GateBeat[] }, gate: QaGate, plated?: ReadonlySet<string>) => Promise<CueGateResult>;
 
 /** The qa gate rows that failed, by name. */
 export const failedQaGates = (checks: readonly Check[]): string[] => checks.filter((check) => check.gate === true && !check.pass).map((check) => check.name);
@@ -64,12 +67,12 @@ function leadLines({ beats }: { beats: readonly GateBeat[] }): Set<string> {
 
 /** render-qa's gate over the served page at the cue moments and the 2 Hz sweep, the same samples the qa stage holds errors on. */
 export function qaGateWith(engine: Pick<QaEngine, "open">): RenderQaGate {
-  return (pageUrl, timeline, gate) => cueGate(engine, pageUrl, qaTimeline(timeline), gate, { lead: leadLines(timeline), sweep: true });
+  return (pageUrl, timeline, gate, plated) => cueGate(engine, pageUrl, qaTimeline(timeline), gate, { lead: leadLines(timeline), sweep: true, ...(plated ? { plated } : {}) });
 }
 
 /** The gate on real Chromium, in `browser` when one is lent. */
 export function chromiumQaGate(browser?: Browser): RenderQaGate {
-  return (pageUrl, timeline, gate) => qaGateWith(chromiumQaEngine(undefined, browser))(pageUrl, timeline, gate);
+  return (pageUrl, timeline, gate, plated) => qaGateWith(chromiumQaEngine(undefined, browser))(pageUrl, timeline, gate, plated);
 }
 
 /** The gate's verdict beside the render, so a refusal points at the held errors by kind and beat. */

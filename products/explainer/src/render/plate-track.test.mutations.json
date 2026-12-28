@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a plate shorter than its span is not held",
+      "file": "products/explainer/src/render/plate-track.ts",
+      "find": "fps=${fps},tpad=stop=-1:stop_mode=clone",
+      "replace": "fps=${fps}",
+      "kills": [
+        "writePlateTrack cuts a whole-video plate to the render's frame count, holding its last frame past its end"
+      ]
+    },
+    {
+      "name": "a beat with no plate takes the next beat's plate",
+      "file": "products/explainer/src/render/plate-track.ts",
+      "find": "file: plate.beats[beat.id], frames",
+      "replace": "file: plate.beats[beat.id] ?? Object.values(plate.beats)[0], frames",
+      "kills": [
+        "writePlateTrack lays per-beat plates end to end on each beat's frames, with black under a beat that has none"
+      ]
+    },
+    {
+      "name": "unknown plate beats are not refused",
+      "file": "products/explainer/src/render/plate-track.ts",
+      "find": "  if (unknown.length > 0) throw",
+      "replace": "  if (unknown.length > 9) throw",
+      "kills": [
+        "writePlateTrack refuses a per-beat plate for a beat the timeline does not have"
+      ]
+    }
+  ]
+}

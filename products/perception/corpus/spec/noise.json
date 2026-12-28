@@ -1,0 +1,19 @@
+{
+  "$comment": "Generated noise beds, so the mix path works without public data. mix: which speech clips get the SNR grid. quiet: long clips with no speech, for wakes per hour.",
+  "seed": 20261210,
+  "snrDb": [0, 5, 10],
+  "bedSeconds": 30,
+  "beds": [
+    { "id": "pink", "kind": "pink", "levelDbfs": -20 },
+    { "id": "machine", "kind": "tone-burst", "levelDbfs": -20, "toneHz": 120, "burstMs": 250, "periodMs": 700 }
+  ],
+  "mix": { "voice": "af_heart", "kind": "technical" },
+  "quiet": [
+    { "id": "silence", "kind": "silence", "seconds": 300 },
+    { "id": "pink-low", "kind": "pink", "levelDbfs": -60, "seconds": 300 },
+    { "id": "pink-mid", "kind": "pink", "levelDbfs": -40, "seconds": 300 },
+    { "id": "machine-low", "kind": "tone-burst", "levelDbfs": -55, "toneHz": 120, "burstMs": 250, "periodMs": 700, "seconds": 300 },
+    { "id": "machine-mid", "kind": "tone-burst", "levelDbfs": -35, "toneHz": 120, "burstMs": 250, "periodMs": 700, "seconds": 300 },
+    { "id": "hum", "kind": "tone-burst", "levelDbfs": -45, "toneHz": 60, "burstMs": 1000, "periodMs": 1000, "seconds": 300 }
+  ]
+}

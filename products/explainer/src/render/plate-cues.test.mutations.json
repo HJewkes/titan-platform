@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a beat plate is measured from the video's start",
+      "file": "products/explainer/src/render/plate-cues.ts",
+      "find": "return own === undefined ? undefined : beat.startS + own;",
+      "replace": "return own;",
+      "kills": [
+        "checkPlateDurations measures a beat plate from its beat's start, not the video's"
+      ]
+    },
+    {
+      "name": "the duration check drops its one-frame tolerance",
+      "file": "products/explainer/src/render/plate-cues.ts",
+      "find": "atS > endS + toleranceS + FLOAT_SLACK_S",
+      "replace": "atS > endS + FLOAT_SLACK_S",
+      "kills": [
+        "checkPlateDurations passes a plate one frame short of its beat, within the tolerance"
+      ]
+    },
+    {
+      "name": "a plate shorter than its beat is not flagged",
+      "file": "products/explainer/src/render/plate-cues.ts",
+      "find": "const short = late(beatEndS) ?",
+      "replace": "const short = false ?",
+      "kills": [
+        "checkPlateDurations flags only the beat a short whole-video plate runs out on",
+        "checkPlateDurations flags a beat plate shorter than its beat and the cue past its end"
+      ]
+    },
+    {
+      "name": "cues past the plate's end are not flagged",
+      "file": "products/explainer/src/render/plate-cues.ts",
+      "find": ".filter(([, atS]) => late(atS))",
+      "replace": ".filter(() => false)",
+      "kills": [
+        "checkPlateDurations flags a beat plate shorter than its beat and the cue past its end"
+      ]
+    },
+    {
+      "name": "a plate for an unknown beat is not flagged",
+      "file": "products/explainer/src/render/plate-cues.ts",
+      "find": "    ...unknown.map((id) => `${id}: plate for an unknown beat`),\n",
+      "replace": "",
+      "kills": [
+        "checkPlateDurations names a plate for a beat the timeline lacks"
+      ]
+    }
+  ]
+}

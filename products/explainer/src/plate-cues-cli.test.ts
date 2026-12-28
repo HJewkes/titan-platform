@@ -21,9 +21,9 @@ function fixture(): { dir: string; beats: string; audio: string; out: string } {
 }
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-const run = async (argv: string[]) => {
+const run = async (argv: string[], durationS?: (file: string) => Promise<number>) => {
   const err: string[] = [];
-  const code = await runPlateCuesCli(argv, { out: () => undefined, err: (text) => err.push(text) });
+  const code = await runPlateCuesCli(argv, { out: () => undefined, err: (text) => err.push(text), ...(durationS ? { durationS } : {}) });
   return { code, err: err.join("") };
 };
 
@@ -57,6 +57,44 @@ describe("runPlateCuesCli", () => {
     const { code } = await run(["plate-cues", f.beats, "--out", f.out]);
 
     expect(code).toBe(1);
+  });
+
+  it("exits 1 naming the beat when a --plate-beats plate is shorter than its beat, and 0 when it is long enough", async () => {
+    // Arrange
+    const f = fixture();
+    const map = join(f.dir, "plates.json");
+    writeFileSync(map, JSON.stringify({ "beat-01": "short.mp4" }));
+    const lengths: Record<string, number> = { [join(f.dir, "short.mp4")]: 2 };
+    const probe = async (file: string) => lengths[file] ?? Number.NaN;
+    const argv = ["plate-cues", f.beats, "--audio", f.audio, "--out", f.out, "--plate-beats", map];
+
+    // Act
+    const short = await run(argv, probe);
+    lengths[join(f.dir, "short.mp4")] = 4.5;
+    const enough = await run(argv, probe);
+
+    // Assert
+    expect(short.code).toBe(1);
+    expect(short.err).toContain("beat-01: plate ends at 2 s, before the beat ends at 4.5 s");
+    expect(enough.code).toBe(0);
+  });
+
+  it("probes a --plate video and holds it to the video's end", async () => {
+    // Arrange
+    const f = fixture();
+    const probed: string[] = [];
+    const probe = async (file: string) => {
+      probed.push(file);
+      return 1;
+    };
+
+    // Act
+    const { code, err } = await run(["plate-cues", f.beats, "--audio", f.audio, "--out", f.out, "--plate", join(f.dir, "whole.mp4")], probe);
+
+    // Assert
+    expect(probed).toEqual([join(f.dir, "whole.mp4")]);
+    expect(code).toBe(1);
+    expect(err).toContain("beat-01: plate ends at 1 s, before the beat ends at 4.5 s");
   });
 
   it("exits 2 on usage errors", async () => {

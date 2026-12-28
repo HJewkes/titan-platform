@@ -361,4 +361,48 @@ interface CtcTokenSpan {
  */
 declare function ctcForcedAlign(logits: CtcLogits, targetIds: readonly number[], frameS?: number): CtcTokenSpan[];
 
-export { type AlignVoice, type AlignWordsOptions, type AsrChunk, type AsrFactory, type AsrOutput, type AsrPipeline, type Audio, type Block, CTC_BLANK_ID, CTC_START_OFFSET_S, type CtcFactory, type CtcLoadOptions, type CtcLogits, type CtcRecognition, type CtcSession, type CtcTokenSpan, type DiffOptions, type ModuleImporter, type Opcode, type OpcodeTag, type PhonesCache, type Segment, SegmentSchema, SequenceMatcher, type SequenceMatcherOptions, type SttCapabilities, type SttProvider, type Transcript, type TranscriptCache, TranscriptSchema, type VoiceFamily, WAV2VEC2_MODEL, WAV2VEC2_REVISION, type Wav2vec2Dtype, type Wav2vec2Options, type Wav2vec2Recognizer, type WhisperSttOptions, type Word, type WordDiff, WordSchema, align, alignWords, argmaxFrames, ctcForcedAlign, ctcGreedyDecode, diff, loadTransformersCtc, loadTransformersPipeline, normalize, normalizeInput, resample, roundHalfEven, tokenizeIpa, wav2vec2Recognizer, whisperStt };
+type WordEdit = {
+    op: "match" | "substitution";
+    ref: string;
+    hyp: string;
+} | {
+    op: "deletion";
+    ref: string;
+} | {
+    op: "insertion";
+    hyp: string;
+};
+interface WordErrorRate {
+    /** `(substitutions + deletions + insertions) / refWords`; see `wordErrorRate` for an empty reference. */
+    wer: number;
+    substitutions: number;
+    deletions: number;
+    insertions: number;
+    refWords: number;
+    /** One minimum-edit path over the normalised words, in order. */
+    alignment: WordEdit[];
+}
+interface Term {
+    term: string;
+    /** The ways a recogniser may write the term; include the term itself if that counts. */
+    aliases: string[];
+}
+interface TermRecall {
+    /** Terms heard over terms asked for; 1 when no terms are asked for. */
+    recall: number;
+    terms: {
+        term: string;
+        heard: boolean;
+    }[];
+}
+/**
+ * Word-level Levenshtein distance over the `normalize`d texts, each edit costing 1.
+ *
+ * An empty reference has no words to divide by: `wer` is 0 when the hypothesis is also
+ * empty, and otherwise `Infinity`, with `insertions` holding the hypothesis word count.
+ */
+declare function wordErrorRate(ref: string, hyp: string): WordErrorRate;
+/** A term is heard when any alias appears as a contiguous run of whole words in `hyp`. */
+declare function termRecall(terms: Term[], hyp: string): TermRecall;
+
+export { type AlignVoice, type AlignWordsOptions, type AsrChunk, type AsrFactory, type AsrOutput, type AsrPipeline, type Audio, type Block, CTC_BLANK_ID, CTC_START_OFFSET_S, type CtcFactory, type CtcLoadOptions, type CtcLogits, type CtcRecognition, type CtcSession, type CtcTokenSpan, type DiffOptions, type ModuleImporter, type Opcode, type OpcodeTag, type PhonesCache, type Segment, SegmentSchema, SequenceMatcher, type SequenceMatcherOptions, type SttCapabilities, type SttProvider, type Term, type TermRecall, type Transcript, type TranscriptCache, TranscriptSchema, type VoiceFamily, WAV2VEC2_MODEL, WAV2VEC2_REVISION, type Wav2vec2Dtype, type Wav2vec2Options, type Wav2vec2Recognizer, type WhisperSttOptions, type Word, type WordDiff, type WordEdit, type WordErrorRate, WordSchema, align, alignWords, argmaxFrames, ctcForcedAlign, ctcGreedyDecode, diff, loadTransformersCtc, loadTransformersPipeline, normalize, normalizeInput, resample, roundHalfEven, termRecall, tokenizeIpa, wav2vec2Recognizer, whisperStt, wordErrorRate };

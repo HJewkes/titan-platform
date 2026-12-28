@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a rollup leaves the other holders of a copied request stale",
+      "file": "packages/session-graph/src/session-cost-schema.ts",
+      "find": "  UNION ${sessionsSharing(\"own.session_id IN (SELECT value FROM json_each(@sessionIds))\")}`;",
+      "replace": "`;",
+      "kills": [
+        "session_cost for a request copied into a forked session moves the cost off the fork when the original is rolled up after it"
+      ]
+    },
+    {
+      "name": "sessions sharing a deleted copy are not read before the delete",
+      "file": "packages/session-graph/src/session-cost-schema.ts",
+      "find": "  const before = affected();\n",
+      "replace": "  const before: string[] = [];\n",
+      "kills": [
+        "session_cost for a request copied into a forked session moves the cost to the fork when the original's transcript is purged",
+        "session_cost for a request copied into a forked session moves the cost to the fork when a facet backfill drops the original's copy",
+        "session_cost after a purge drops the row of a session whose only requests were in the purged transcript"
+      ]
+    }
+  ]
+}

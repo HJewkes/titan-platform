@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
-import { MarkdownProse, type ProseLinker } from "@titan-design/react-ui";
+import { MarkdownProse } from "@titan-design/react-ui";
 
 /**
- * Round text as markdown (TP-3768). react-ui 0.20's `MarkdownProse` knows headings, bullets, bold and code but
- * not `[text](url)`, has no inline mode and no URL policy, so links come in through its linkers and the inline
- * half lives here until react-ui grows both. Inline links are plain anchors: react-ui 0.20's `Link` is a block
- * view, which would break a prompt's line. Only http(s), mailto and relative targets link; anything else,
- * `javascript:` included, shows its text and links nowhere.
+ * Round text as markdown (TP-3768). Blocks go through react-ui's `MarkdownProse`, which links `[text](url)` under
+ * its own safe-URL policy. The inline half lives here: inline links are plain anchors so a prompt keeps its line.
+ * Only http(s), mailto and relative targets link; anything else, `javascript:` included, shows its text and links
+ * nowhere.
  */
 const SAFE_LINK = /\[[^\]\n]+\]\((?:(?:https?:\/\/|mailto:)[^()\s]*|[^():\s]+)\)/;
 /** Any other link target, one level of parentheses included, so `javascript:alert(1)` is caught whole. */
@@ -18,19 +17,10 @@ const whole = (pattern: RegExp): RegExp => new RegExp(`^(?:${pattern.source})$`)
 
 const linkText = (ref: string): string => ref.slice(1, ref.indexOf("]("));
 const linkTarget = (ref: string): string => ref.slice(ref.indexOf("](") + 2, -1);
-const openTarget = (ref: string): void => {
-  window.open(linkTarget(ref), "_blank", "noopener");
-};
-
-/** The safe link is listed first, so a target both patterns match links; one only `ANY_LINK` matches stays text. */
-const LINKERS: ProseLinker[] = [
-  { id: "round-link", pattern: SAFE_LINK, tone: "link", label: linkText, onPress: openTarget },
-  { id: "round-link-refused", pattern: ANY_LINK, tone: "muted", label: linkText },
-];
 
 /** A block of round text: context, a section's notes, a recommendation's rationale. */
 export function RoundProse({ text, testID }: { text: string; testID?: string }): ReactNode {
-  return <MarkdownProse body={text} linkers={LINKERS} testID={testID} />;
+  return <MarkdownProse body={text} testID={testID} />;
 }
 
 const KINDS = [

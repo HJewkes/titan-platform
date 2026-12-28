@@ -11,6 +11,7 @@ import { sha256 } from "../workflow/artifacts.js";
 import { toVtt, type CaptionWord } from "./captions.js";
 import { assertDurationAgreement } from "./duration-check.js";
 import { chromiumQaGate, failedQaGates, QaRefused, writeGateReport, type GateBeat, type RenderQa, type RenderQaGate } from "./qa-gate.js";
+import { platedBeats, writePlateTrack, type RenderPlate } from "./plate-track.js";
 import { collectRenderHost, renderManifestJson, type RenderHost, type RenderManifest } from "./render-manifest.js";
 import { silentMix } from "./silent-mix.js";
 import { chromiumStageFitScan, StageOverflow, type StageFitScan } from "./stage-fit-scan.js";
@@ -53,13 +54,16 @@ export interface RenderInput {
   spillDir?: string;
   /** The pre-capture QA gate; without it the manifest records `qaGate: "absent"`. */
   qa?: RenderQa;
+  /** A plate under the page: capture keeps alpha, the frames are composited over it, and qa's encoded check reads the composite. */
+  plate?: RenderPlate;
 }
 
 export interface RenderDeps {
   captureFrames: (options: FramesOptions, sink: (index: number, png: Buffer) => Promise<void>) => Promise<FramesResult>;
-  startEncoder: (out: string, fps: number, audio: string) => Encoder;
+  startEncoder: (out: string, fps: number, audio: string, plate?: string) => Encoder;
   mixAudio: typeof mixAudio;
   silentMix: typeof silentMix;
+  writePlateTrack: typeof writePlateTrack;
   host: () => Promise<RenderHost>;
   now: () => number;
   qaGate: RenderQaGate;
@@ -70,7 +74,7 @@ export interface RenderDeps {
 export function chromiumRenderDeps(browser?: Browser): RenderDeps {
   return {
     captureFrames: (options, sink) => captureFrames({ ...options, browser }, sink),
-    startEncoder, mixAudio, silentMix, host: () => collectRenderHost(browser), now: () => performance.now(), qaGate: chromiumQaGate(browser),
+    startEncoder, mixAudio, silentMix, writePlateTrack, host: () => collectRenderHost(browser), now: () => performance.now(), qaGate: chromiumQaGate(browser),
     stageFit: chromiumStageFitScan(browser),
   };
 }
@@ -92,11 +96,13 @@ interface OutPaths {
   vtt: string;
   manifest: string;
   qa: string;
+  plate: string;
 }
 
 function outPaths({ outDir, stem }: RenderInput): OutPaths {
   return {
     mix: path.join(outDir, "mix.wav"),
+    plate: path.join(outDir, "plate.mp4"),
     mp4: path.join(outDir, `${stem}.mp4`),
     vtt: path.join(outDir, "captions.vtt"),
     manifest: path.join(outDir, "render-manifest.json"),
@@ -119,11 +125,17 @@ async function writeMix(input: RenderInput, out: string, deps: RenderDeps): Prom
   return deps.mixAudio(input.timeline.beats, (id) => path.join(wavDir, `${id}.wav`), out);
 }
 
+function encoderFor(input: RenderInput, paths: OutPaths, deps: RenderDeps): Encoder {
+  if (!input.plate) return deps.startEncoder(paths.mp4, RENDER_FPS, paths.mix);
+  return deps.startEncoder(paths.mp4, RENDER_FPS, paths.mix, paths.plate);
+}
+
 async function capture(input: RenderInput, paths: OutPaths, deps: RenderDeps): Promise<FramesResult> {
-  const encoder = deps.startEncoder(paths.mp4, RENDER_FPS, paths.mix);
+  const encoder = encoderFor(input, paths, deps);
   const options: FramesOptions = {
     url: input.pageUrl, fps: RENDER_FPS, frames: Math.round(mixDurationS(input.timeline) * RENDER_FPS),
     workers: input.workers, spillDir: input.spillDir ?? input.outDir, beatStartsS: input.timeline.beats.map((beat) => beat.startS), ...VIEWPORT,
+    ...(input.plate ? { transparent: true } : {}),
   };
   try {
     const frames = await deps.captureFrames(options, (_, png) => encoder.write(png));
@@ -143,7 +155,7 @@ type QaVerdict = Pick<RenderManifest, "qaGate" | "qa">;
 async function gateQa(input: RenderInput, qaJson: string, deps: RenderDeps): Promise<QaVerdict> {
   if (!input.qa) return { qaGate: "absent" };
   if (input.qa.mode === "skip") return { qaGate: "skipped" };
-  const result = await deps.qaGate(input.pageUrl, input.timeline, input.qa.gate);
+  const result = await deps.qaGate(input.pageUrl, input.timeline, input.qa.gate, platedBeats(input.plate, input.timeline.beats));
   await writeGateReport(qaJson, result, input.qa.gate);
   const held = result.held.errors.length;
   if (held > 0) throw new QaRefused(input.stem, qaJson, held);
@@ -153,7 +165,7 @@ async function gateQa(input: RenderInput, qaJson: string, deps: RenderDeps): Pro
 /** After encode, qa's report on the MP4 goes to `qa.json` and qa's gate rows over it; a failing gate row refuses the render. */
 async function gateEncoded(input: RenderInput, paths: OutPaths): Promise<Check[]> {
   if (input.qa?.mode !== "gate" || input.qa.encoded === undefined) return [];
-  const report = await input.qa.encoded(input.pageUrl, { mp4: paths.mp4, vtt: paths.vtt });
+  const report = await input.qa.encoded(input.pageUrl, { mp4: paths.mp4, vtt: paths.vtt }, platedBeats(input.plate, input.timeline.beats));
   const text = `${JSON.stringify(report, null, 1)}\n`;
   await writeFile(paths.qa, text);
   const checks = qaGateChecks(text);
@@ -170,11 +182,12 @@ interface Run {
 async function manifestFor(input: RenderInput, paths: OutPaths, { frames, wallS, qa }: Run, host: RenderHost): Promise<RenderManifest> {
   const [mix, mp4, vtt] = await Promise.all([fileSha(paths.mix), fileSha(paths.mp4), fileSha(paths.vtt)]);
   const words = input.audio ? sha256(canonicalJson(input.audio.words)) : undefined;
+  const plate = input.plate ? await fileSha(paths.plate) : undefined;
   return {
     schema: "explainer.render-manifest/v1", workers: input.workers, fps: RENDER_FPS, frames: frames.frames,
     durationS: mixDurationS(input.timeline), pageDurationS: frames.pageDurationS, renderWallS: Number(wallS.toFixed(2)),
     draft: !input.audio || input.timeline.provisional === true, ...qa, host,
-    shas: { timeline: sha256(canonicalJson(input.timeline)), page: input.pageSha, mix, mp4, vtt, ...(words ? { words } : {}) },
+    shas: { timeline: sha256(canonicalJson(input.timeline)), page: input.pageSha, mix, mp4, vtt, ...(words ? { words } : {}), ...(plate ? { plate } : {}) },
   };
 }
 
@@ -182,6 +195,7 @@ async function manifestFor(input: RenderInput, paths: OutPaths, { frames, wallS,
 async function encodeChecked(input: RenderInput, paths: OutPaths, deps: RenderDeps): Promise<FramesResult> {
   try {
     await writeMix(input, paths.mix, deps);
+    if (input.plate) await deps.writePlateTrack(input.plate, input.timeline.beats, { fps: RENDER_FPS, ...VIEWPORT }, paths.plate);
     const frames = await capture(input, paths, deps);
     assertDurationAgreement(frames.pageDurationS, mixDurationS(input.timeline));
     return frames;
