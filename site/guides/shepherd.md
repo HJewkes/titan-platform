@@ -358,7 +358,8 @@ saying why; a task id the registered initiative does not hold is never closed.
 **Unread.** No completed main run contains the merge sha within the wait. The run freezes
 nothing and opens no gate (TP-2400 b). `sh-main-notice` tells the repo's seat, falling back to the
 hub seat, and records whether the message went. `sh-main-ci-late` then reads main for up to 24
-hours, with waits that double from 5 minutes to an hour. It closes the watch on the first main
+hours from its first start, which a serve restart does not renew, with waits that double from 5
+minutes to an hour. It closes the watch on the first main
 commit that contains the merge and is green on every required context, such as a status posted on
 the main tip by hand. A run recorded or paused on the old `main-ci-timeout` gate replays that gate.
 
@@ -366,7 +367,9 @@ the main tip by hand. A run recorded or paused on the old `main-ci-timeout` gate
 runs on main. For such a repo, `sh-main-ci` first compares the merge commit's tree with the merged
 head's tree. When they match, as after a fast-forward or a merge of a head that already held its
 base, and the head is green on every required context, main CI is that head's green, recorded as
-`headSha`. Any other case reads main as above.
+`headSha`. The head never stands in for main when `.github/required-checks.json` is malformed or
+names `mainContexts`, or when a run or status at the merge commit failed or is unfinished. Any
+other case reads main as above.
 
 **Red.** The run freezes the repo, then works through four steps:
 
@@ -2266,7 +2269,7 @@ closed is skipped.
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
 | `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
-| `main-ci-timeout` | no completed main CI run contains the merge within the wait | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
+| `main-ci-timeout` | only a run recorded before TP-2400 b holds it: no completed main CI run contained the merge within the wait. A newer run opens no gate and tells the seat | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
 | `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 | `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 

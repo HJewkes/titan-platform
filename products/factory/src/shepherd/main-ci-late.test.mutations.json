@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a restart renews the late watch's limit",
+      "file": "products/factory/src/shepherd/main-ci-late.ts",
+      "find": "startedAt: clock.firstStartedAtMs }",
+      "replace": "startedAt: undefined }",
+      "kills": [
+        "the late main watch across a serve restart ends after one read when its first start is over 24 h old",
+        "the late main watch across a serve restart waits only what is left of the 24 h when restarted partway"
+      ]
+    },
+    {
+      "name": "main's own red at the merge commit is never read",
+      "file": "products/factory/src/shepherd/main-ci-tree.ts",
+      "find": "  if (await mainUnsettled(port, repo, mergeSha)) return undefined;\n",
+      "replace": "",
+      "kills": [
+        "main CI read off a status-context repo's PR head is unread when a required context is red at the merge commit, though the trees match",
+        "main CI read off a status-context repo's PR head is unread while a run at the merge commit is still going"
+      ]
+    },
+    {
+      "name": "main-only contexts are dropped",
+      "file": "products/factory/src/shepherd/main-ci-tree.ts",
+      "find": "!mainOnly.readable || mainOnly.contexts.length > 0",
+      "replace": "!mainOnly.readable",
+      "kills": [
+        "main CI read off a status-context repo's PR head is unread when the repo names a main-only context, which never ran on the head"
+      ]
+    },
+    {
+      "name": "a malformed policy is ignored",
+      "file": "products/factory/src/shepherd/main-ci-tree.ts",
+      "find": "!mainOnly.readable || mainOnly.contexts.length > 0",
+      "replace": "mainOnly.readable && mainOnly.contexts.length > 0",
+      "kills": [
+        "main CI read off a status-context repo's PR head is unread when the required-checks policy file is malformed"
+      ]
+    },
+    {
+      "name": "an unposted status counts as an unfinished run",
+      "file": "products/factory/src/shepherd/main-ci-tree.ts",
+      "find": " && !isUnposted(run)",
+      "replace": "",
+      "kills": [
+        "main CI read off a status-context repo's PR head is green when nobody posted the status context at the merge commit, whose stand-in run reads queued"
+      ]
+    }
+  ]
+}

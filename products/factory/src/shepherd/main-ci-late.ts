@@ -2,6 +2,7 @@ import type { GitHubPort, RepoSlug } from "@titan-design/github";
 import type { StepRoute, WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import type { StepDeclaration } from "../definition.js";
+import { deadline } from "../workflows/deadline.js";
 import { codeRoute, step } from "../workflows/land.js";
 import { failureOf } from "./error-class.js";
 import { liveRoute, toldDetail } from "./exit-notice.js";
@@ -52,15 +53,17 @@ interface NoticeInput {
 
 /** Never throws: a notice nobody can take is recorded as unsent, and the run goes on. */
 async function sendMainNotice(ports: ExitNoticePorts | undefined, input: NoticeInput): Promise<z.infer<typeof NoticeResult>> {
-  const seat = ports?.seatFor(input.repo) ?? ports?.hubSeat?.();
-  if (ports === undefined || seat === undefined) return { sent: false, detail: `no seat owns ${input.repo} and no hub seat is set` };
-  const route = await liveRoute(ports, input.repo, seat);
-  if ("none" in route) return { sent: false, detail: route.none };
+  let seat: string | undefined;
   try {
-    await ports.send(route.seat, input.text);
-    return { sent: true, seat: route.seat, detail: toldDetail(route, `told ${route.seat}`) };
+    seat = ports?.seatFor(input.repo) ?? ports?.hubSeat?.();
+    if (ports === undefined || seat === undefined) return { sent: false, detail: `no seat owns ${input.repo} and no hub seat is set` };
+    const route = await liveRoute(ports, input.repo, seat);
+    if ("none" in route) return { sent: false, detail: route.none };
+    seat = route.seat;
+    await ports.send(seat, input.text);
+    return { sent: true, seat, detail: toldDetail(route, `told ${seat}`) };
   } catch (error) {
-    return { sent: false, seat: route.seat, detail: `send failed: ${failureOf(error)}` };
+    return { sent: false, ...(seat !== undefined && { seat }), detail: `the notice failed: ${failureOf(error)}` };
   }
 }
 
@@ -93,22 +96,29 @@ interface LateTiming {
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
-/** Reads main with doubling waits, capped at an hour, until a main commit containing the merge is green on every required context. */
-async function watchLateGreen(port: GitHubPort, input: BaseInput & { mergeSha: string }, timing: LateTiming, signal: AbortSignal): Promise<z.infer<typeof LateResult>> {
+interface LateWatchTiming extends LateTiming {
+  startedAt: number | undefined;
+}
+
+/**
+ * Reads main with doubling waits, capped at an hour, until a main commit containing the merge is green on every required
+ * context. The limit runs from `startedAt`, the step's first start, so a serve restart resumes it rather than renewing it.
+ */
+async function watchLateGreen(port: GitHubPort, input: BaseInput & { mergeSha: string }, timing: LateWatchTiming, signal: AbortSignal): Promise<z.infer<typeof LateResult>> {
   const base = baseReader(port, input);
   const rules = mainRulesReader(port, input.repo, base);
-  const start = timing.now();
+  const clock = deadline({ ...timing, timeoutMs: LATE_WATCH_MS });
   for (let wait = LATE_FIRST_WAIT_MS; ; wait = Math.min(wait * 2, LATE_MAX_WAIT_MS)) {
     const green = await greenContaining({ port, repo: input.repo, base }, input.mergeSha, await rules(), timing.now()).catch(() => undefined);
     if (green !== undefined) return { closed: true, greenSha: green, detail: `main commit ${green} contains the merge and is green on every required context` };
-    if (timing.now() - start >= LATE_WATCH_MS) return { closed: false, detail: `no main commit containing ${input.mergeSha} read green within ${LATE_WATCH_MS / 3_600_000} h` };
-    await timing.sleep(wait, signal);
+    if (clock.expired()) return { closed: false, detail: `no main commit containing ${input.mergeSha} read green within ${LATE_WATCH_MS / 3_600_000} h` };
+    await clock.sleep(wait, signal);
   }
 }
 
 export function mainLateRoutes(port: GitHubPort, timing: LateTiming, notice: ExitNoticePorts | undefined): StepRoute[] {
   return [
     codeRoute(MAIN_NOTICE_STEP, timing.now, (input: NoticeInput) => sendMainNotice(notice, input)),
-    codeRoute(MAIN_LATE_STEP, timing.now, (input: BaseInput & { mergeSha: string }, signal) => watchLateGreen(port, input, timing, signal)),
+    codeRoute(MAIN_LATE_STEP, timing.now, (input: BaseInput & { mergeSha: string }, signal, clock) => watchLateGreen(port, input, { ...timing, startedAt: clock.firstStartedAtMs }, signal)),
   ];
 }
