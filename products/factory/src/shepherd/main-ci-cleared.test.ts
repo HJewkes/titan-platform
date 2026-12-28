@@ -1,5 +1,5 @@
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineWorkflow } from "../definition.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { TEST_BRIEF } from "../test-support/brief.js";
@@ -14,6 +14,9 @@ import { MAIN_GREEN } from "./main-green-ack.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import { SHEPHERD_WORKFLOW } from "./services.js";
 import { shepherdStoreRef } from "./store.js";
+
+/** Live runs no longer open main-ci-timeout (TP-2400 b); the sweep still clears the gates runs recorded before it hold, so every run here replays as one. */
+vi.mock("./main-ci-late.js", async (original) => ({ ...(await original<typeof import("./main-ci-late.js")>()), recordedTimeoutGate: () => true }));
 
 type Run = ReturnType<typeof successRun>;
 
