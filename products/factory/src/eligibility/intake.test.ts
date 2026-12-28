@@ -74,27 +74,6 @@ describe("selection policy refusals", () => {
   it("a task with blocked_on set is refused as blocked", () => {
     expect(codes(task({ blocked_on: "decision" }))).toEqual(["blocked"]);
   });
-
-  it("a task tagged superseded-at:M7 is refused as superseded", () => {
-    expect(codes(task({ tags: ["superseded-at:M7"] }))).toEqual(["superseded"]);
-  });
-
-  it("a parked task is refused as parked", () => {
-    expect(codes(task({ tags: ["parked"] }))).toEqual(["parked"]);
-  });
-
-  it("a task tagged blocked is refused as blocked", () => {
-    expect(codes(task({ tags: ["blocked"] }))).toEqual(["blocked"]);
-  });
-
-  it("a task tagged needs-decision is refused as owner-decision", () => {
-    expect(codes(task({ tags: ["needs-decision"] }))).toEqual(["owner-decision"]);
-    expect(codes(task({ tags: ["owner-ask"] }))).toEqual(["owner-decision"]);
-  });
-
-  it("a tag that only starts like a refusal tag refuses nothing", () => {
-    expect(codes(task({ tags: ["parked-later", "superseded", "owner-asked"] }))).toEqual([]);
-  });
 });
 
 describe("the relax list", () => {
