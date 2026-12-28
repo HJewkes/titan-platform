@@ -3,6 +3,7 @@ import { partialFake } from "@titan-design/test-kit";
 import { describe, expect, it } from "vitest";
 import { fakeLocator } from "../test-support/fakes.js";
 import { decideAutoMerge, mergeEvidence, noFreezeStoreUntilTp523, type MergeEvidenceInput } from "./merge-facts.js";
+import type { VisualBaselines } from "./policy-schema.js";
 import { ownerHoldOf, riskFactsOf, riskTier } from "./risk-tier.js";
 import { requiredSignoffs } from "./signoffs.js";
 import type { Registration } from "./store.js";
@@ -27,14 +28,20 @@ const input: MergeEvidenceInput = {
   visualPaths: VISUAL_PATHS,
 };
 
+/** What a seat with `visual_baselines` adds: its policy, and how its baseline check ended, absent when it never ran. */
+interface DesignSeat {
+  baselines?: VisualBaselines;
+  visualRun?: "success" | "skipped";
+}
+
 /** An open PR at HEAD with green required checks, a clean test merge and a reviewer MERGE. */
-async function evidenceAt(files: PrFile[] | number, visualGate: VisualGateMode | undefined) {
+async function evidenceAt(files: PrFile[] | number, visualGate: VisualGateMode | undefined, { baselines, visualRun }: DesignSeat = {}) {
   const fake = fakeGitHub();
   fake.addPr({ headSha: HEAD, mergeSha: fakeSha("test-merge") });
-  fake.setRuns(HEAD, [successRun("validate", 1), successRun("dag-check", 2)]);
+  fake.setRuns(HEAD, [successRun("validate", 1), successRun("dag-check", 2), ...(visualRun ? [successRun("visual", 3, undefined, visualRun)] : [])]);
   if (typeof files === "number") fake.prChangedFiles.set(1, files);
   else fake.prFiles.set(1, files);
-  return mergeEvidence(githubPort(fake.wire), input, noFreezeStoreUntilTp523, { kind: "feature" }, undefined, { ...(visualGate && { visualGate }) });
+  return mergeEvidence(githubPort(fake.wire), { ...input, ...(baselines && { visualBaselines: baselines }) }, noFreezeStoreUntilTp523, { kind: "feature" }, undefined, { ...(visualGate && { visualGate }) });
 }
 
 const visualPr: PrFile[] = [{ path: BUTTON, status: "modified" }];
@@ -65,6 +72,20 @@ describe("shepherd.visualGate on the merge guard's visual-path row", () => {
     const evidence = await evidenceAt(5, "async");
 
     expect(evidence.record.decision).toMatchObject({ outcome: "gate", rule: { rowId: "files-unread" } });
+  });
+
+  it.each([undefined, "skipped", "success"] as const)("under async the allow never writes a baseline pass into the merge evidence (visual check %s)", async (visualRun) => {
+    const baselines = { check: "visual", paths: ["packages/ui/baseline/**"] };
+    const files: PrFile[] = [...visualPr, { path: "packages/ui/baseline/button.png", status: "modified" }];
+
+    const evidence = await evidenceAt(files, "async", { baselines, ...(visualRun && { visualRun }) });
+
+    const atDecide = decideAutoMerge(HEAD, evidence, VISUAL_PATHS, baselines);
+    for (const { outcome, reason } of [evidence.record.decision, atDecide]) {
+      expect(outcome).toBe("allow");
+      expect(reason).toContain(`visual changed ${BUTTON}, reviewed after merge`);
+      expect(reason).not.toMatch(/baseline|visual passed at/);
+    }
   });
 
   it("decides a stored async record the same way at decide time, and an unstamped one as owner", async () => {
