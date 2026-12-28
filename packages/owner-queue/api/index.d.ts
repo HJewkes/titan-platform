@@ -642,6 +642,8 @@ interface ByRecSubject {
     /** The decision-routing D-row. */
     decisionClass?: string;
     authorityRows?: readonly string[];
+    /** The table the authority rows come from; any table but `authority` refuses. */
+    authorityTable?: string;
     ownerAtHead?: readonly string[];
     paths?: readonly string[];
     /** Set by a sweep whose own guard-path table matched a changed path. */
@@ -662,11 +664,15 @@ interface ByRecSubject {
     text?: readonly string[];
 }
 type FloorRule = readonly [reason: string, refuses: (subject: ByRecSubject) => boolean];
-/** Authority and guard files: the authority package, g10 rules, hold and policy files, and this policy itself. */
-declare function isGuardPath(path: string): boolean;
+/**
+ * Authority and guard files: the authority package, g10 rules, hold and policy files, CI workflows, merge-lint,
+ * CODEOWNERS, settings, and this policy itself. A path that does not canonicalize counts as guard.
+ */
+declare function isGuardPath(rawPath: string): boolean;
 /**
  * The exclusion floor, in code: a policy file can add exclusions but never remove one of these. Every rule refuses on
- * presence, and the g10 and authority-row rules match by prefix, so a new class under a known prefix fails closed.
+ * presence. The g10 rule matches by prefix, so a new g10 class fails closed, and the authority-row rule refuses every
+ * family not on the auto-resolvable list, so a new table family fails closed.
  */
 declare const BY_REC_FLOOR: readonly FloorRule[];
 /** The first floor class the subject falls in, or undefined when none does. */
@@ -687,8 +693,12 @@ type ByRecDecision = {
  * logs. Shadow mode decides the same way as live; only the sweep's action differs. A skip that is only waiting on the
  * clock carries `at`, so a countdown can show when it becomes eligible.
  */
-declare function byRecDecision(subject: ByRecSubject, now: Date, policy: ByRecPolicy): ByRecDecision;
-/** An owner-queue item (a deposit, or a round question read back) as a by-rec subject. */
+declare function byRecDecision(rawSubject: ByRecSubject, now: Date, policy: ByRecPolicy): ByRecDecision;
+/**
+ * An owner-queue item (a deposit, or a round question read back) as a by-rec subject. The floor refuses only on facts
+ * that are present, so every item field a floor rule keys on is mapped here. Hold classes, owner-at-head rows, the head
+ * ref and plan approval are not item fields; a sweep that knows them sets them itself.
+ */
 declare function byRecSubjectOfItem(item: OwnerItem): ByRecSubject;
 
 /**
