@@ -59,7 +59,7 @@ describe("byRecFactsSchema", () => {
   });
 
   it.each(Object.keys(byRecFactsSchema.shape))("deleting any one fact is malformed: %s", (fact) => {
-    const { [fact]: _removed, ...rest } = FACTS as Record<string, unknown>;
+    const rest = Object.fromEntries(Object.entries(FACTS).filter(([name]) => name !== fact));
 
     expect(malformed(rest)).toEqual([fact]);
   });
