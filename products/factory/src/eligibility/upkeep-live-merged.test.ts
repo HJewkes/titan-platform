@@ -4,7 +4,8 @@ import { partialFake } from "@titan-design/test-kit";
 import type { WorkflowRun } from "@titan-design/workflow";
 import { WorkflowRunStore } from "@titan-design/workflow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Verbs } from "../cli-types.js";
+import type { CliDeps, Verbs } from "../cli-types.js";
+import type { Runner } from "../dispatch/runner.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { ShepherdStore } from "../shepherd/store.js";
 import { factoryRoutes, factoryWorkflows } from "../workflows.js";
@@ -68,7 +69,7 @@ function seedFiles(cacheFile: string, files: Record<number, string[]>): void {
   writeFileSync(cacheFile, JSON.stringify({ v: 1, files: Object.fromEntries(Object.entries(files).map(([pr, list]) => [`${REPO}#${pr}`, list])) }));
 }
 
-async function tickOver(host: FactoryHost, files: Record<number, string[]>): Promise<RefusedRow[]> {
+async function tickOver(host: FactoryHost, files: Record<number, string[]>, deps: Pick<CliDeps, "ghRead"> = {}): Promise<RefusedRow[]> {
   const home = shadowHome();
   writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home)));
   const loaded = loadRuleFile(join(home.dir, "dispatcher.json"))!;
@@ -76,7 +77,7 @@ async function tickOver(host: FactoryHost, files: Record<number, string[]>): Pro
   const rpc = fakeRpc({ tasks: [task(1, { class: "upkeep" }), task(2, { class: "product", created: "2026-11-02" })], bets: [selectedBet(1, 1, ["alpha/AL-1", "alpha/AL-2"])] });
   const verbs = partialFake<Verbs>({
     io: { stdout: () => {}, stderr: () => {}, env: home.env },
-    deps: { workflows: [], routes: [], fetch: rpc.fetch, laneSignals: async () => calm },
+    deps: { workflows: [], routes: [], fetch: rpc.fetch, laneSignals: async () => calm, ...deps },
     withHost: async (fn) => void (await fn(host, factoryRoutes())),
   });
   const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [upkeepCapHolds] });
@@ -108,6 +109,24 @@ describe("live merged PRs from a seeded Shepherd store", () => {
     const host = seededHost([{ pr: 4, task: "alpha/AL-2", merged: false, at: IN_WINDOW }]);
 
     expect(await tickOver(host, { 4: ["apps/console/src/f.tsx"] })).toEqual([]);
+  });
+
+  it("reads an uncached PR's files through the injected gh reader", async () => {
+    const asked: string[][] = [];
+    const ghRead: Runner = (bin, args) => (asked.push([bin, ...args]), { status: 0, stdout: JSON.stringify({ filename: "products/factory/src/a.ts", previous: null }) });
+
+    const rows = await tickOver(seededHost([{ pr: 1, task: "alpha/AL-1", merged: true, at: IN_WINDOW }]), {}, { ghRead });
+
+    expect(rows.map(({ task: id, codes }) => ({ id, codes }))).toEqual([{ id: "alpha/AL-1", codes: ["upkeep-cap"] }]);
+    expect(asked.map(([bin, verb]) => [bin, verb])).toEqual([["gh", "api"]]);
+  });
+
+  it("holds upkeep work as unread when no gh reader is wired and a PR's files are not cached", async () => {
+    const rows = await tickOver(seededHost([{ pr: 1, task: "alpha/AL-1", merged: true, at: IN_WINDOW }]), {});
+
+    expect(rows.map(({ task: id, codes, details }) => ({ id, codes, details }))).toEqual([
+      { id: "alpha/AL-1", codes: ["signal-unreadable"], details: ["upkeep share unread: no gh reader is wired to read merged files"] },
+    ]);
   });
 });
 

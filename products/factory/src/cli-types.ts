@@ -7,6 +7,7 @@ import type { CliLinkPorts } from "./deploy-cli-link.js";
 import type { DeployPorts } from "./deploy.js";
 import type { GitBehindProbe } from "./deploy-behind.js";
 import type { DeployWatch } from "./deploy-watch.js";
+import type { Runner } from "./dispatch/runner.js";
 import type { LaneSignalRead } from "./eligibility/back-pressure.js";
 import type { GateNotifyOptions } from "./gate-notify-sweep.js";
 import type { ConsoleAnswersOptions } from "./gate-answer-rpc.js";
@@ -74,6 +75,8 @@ export interface CliDeps {
   ciTimingFallback?: (env: NodeJS.ProcessEnv) => CiTimingFallbackPorts | undefined;
   /** How the shadow tick sends a ready-stock refill request; absent, or undefined for an env, means it reports the lane and sends none. */
   refillSend?: (env: NodeJS.ProcessEnv) => ((to: string, text: string) => Promise<void>) | undefined;
+  /** What the shadow tick reads merged PRs' changed paths through, `gh api` GETs only; absent leaves the upkeep share unread, which holds upkeep work. */
+  ghRead?: Runner;
   /** The serve verb's gate notifier; absent, or undefined for an env, means serve posts no gate to agent-chat. */
   gateNotify?: (env: NodeJS.ProcessEnv) => GateNotifyOptions | undefined;
   /** The serve verb's console Ship route; absent, or undefined for an env, means serve does not mount it. */
