@@ -27,6 +27,15 @@
       "kills": [
         "a bump file named for a branch fails, since bumps are summed per PR number"
       ]
+    },
+    {
+      "name": "any file name passes as a branch",
+      "file": "scripts/step-closure-check.mjs",
+      "find": "(?:~[A-Za-z0-9._-]+)+)\\.json$/;",
+      "replace": "(?:~[A-Za-z0-9._-]+)*)\\.json$/;",
+      "kills": [
+        "a file in the attestations directory named for neither a PR nor a branch with a slash fails"
+      ]
     }
   ]
 }

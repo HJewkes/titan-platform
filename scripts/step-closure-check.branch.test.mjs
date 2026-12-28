@@ -111,3 +111,9 @@ it("a child stacked on an open parent keeps the parent's branch rows, and fails 
   expect(kept.notices).toContain(`rows of ${PARENT} accepted: this branch is stacked on it`);
   expect(edited.failures).toContain(`merge@bbbbbbbbbbbb: an added attestation row names branch ${PARENT}, not this PR #${PR}`);
 });
+
+it("a file in the attestations directory named for neither a PR nor a branch with a slash fails", () => {
+  const result = checkInCi(repoWith({ [BRANCH_FILE]: [rowBy({ branch: BRANCH })], [`${ATTESTATIONS_DIR}/notes.json`]: [] }));
+
+  expect(result.failures).toEqual([`${ATTESTATIONS_DIR}/notes.json: not a <pr>.json or <branch>.json attestations file`]);
+});
