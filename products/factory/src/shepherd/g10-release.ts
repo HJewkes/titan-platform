@@ -36,6 +36,11 @@ export const LOW_TIER_RULE = "g10-review/low-tier";
 
 export const holdClassOf = (reason: string | null | undefined): string | undefined => (reason?.includes(":") ? reason.slice(0, reason.indexOf(":")) : undefined);
 
+/** Whether the run owes an adversary MERGE: the panel planned one, or the registration's hold is a g10-adversary hold. */
+export function adversaryRequired(attest: { adversaryPlanned?: true } | undefined, holdReason: string | null | undefined): boolean {
+  return attest?.adversaryPlanned === true || holdClassOf(holdReason) === G10_ADVERSARY_CLASS;
+}
+
 /** Profiles whose model is Opus: the G10 review is an opus reviewer's, and the profile name is all Shepherd can read of the model. */
 const OPUS_PROFILES: ReadonlySet<string> = new Set(["bd-reviewer"]);
 export const isOpusProfile = (profile: string | undefined): boolean => profile !== undefined && (OPUS_PROFILES.has(profile) || /(^|[-_])opus([-_]|$)/i.test(profile));

@@ -98,16 +98,11 @@ function boundaryEdges(fenced: string[]): string[] {
  * leads anywhere forbidden, so the list only shrinks.
  */
 const ALLOWED_BOUNDARY_EDGES: string[] = [
-  "eligibility/intake-signals.ts -> shepherd/watch-rows.ts", // TP-6157
-  "eligibility/landed-signals.ts -> shepherd/view.ts", // TP-6157
   "eligibility/shadow/rule-file.ts -> config.ts", // TP-6157
   "eligibility/shadow/tick.ts -> config.ts", // TP-6157
   "eligibility/shadow/tick.ts -> eligibility/command.ts", // TP-6157
   "eligibility/shadow/tick.ts -> eligibility/lane-signals.ts", // TP-6157
-  "eligibility/stop-signals.ts -> shepherd/view.ts", // TP-6157
   "eligibility/stop-signals.ts -> shepherd/wake.ts", // TP-6157
-  "eligibility/upkeep-signals.ts -> eligibility/gh-api-read.ts", // TP-6157
-  "eligibility/upkeep-signals.ts -> shepherd/view.ts", // TP-6157
 ];
 
 describe("launchImports", () => {
