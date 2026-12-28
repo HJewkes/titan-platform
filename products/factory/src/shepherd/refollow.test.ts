@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeGitHub, fakeSha, githubPort, type FakeGitHub } from "@titan-design/github";
@@ -77,8 +77,11 @@ const landStandIn = defineWorkflow({
   },
 });
 
-/** An origin with the approved head on `feature` and one clean merge-up of main on top; `fix` adds a commit of the fixer's own. */
-function repoWithMergeUp(root: string, fix: boolean): { origin: string; approved: string; head: string } {
+/** What follows the approved head: a clean merge of main, one whose conflict was resolved by hand, or a clean one plus a fixer commit. */
+type Move = "clean" | "resolved" | "fix";
+
+/** An origin with the approved head on `feature` and `move` on top. */
+function repoWithMergeUp(root: string, move: Move): { origin: string; approved: string; head: string } {
   const origin = join(root, "origin");
   const git = gitIn(origin);
   seedRepo(origin, {});
@@ -87,10 +90,14 @@ function repoWithMergeUp(root: string, fix: boolean): { origin: string; approved
     { files: { "a.txt": "a0\nx\ny\nz\n" }, message: "seed" },
     { branch: "feature", from: ":1", files: { "a.txt": "a1\nx\ny\nz\n" }, message: "pr change" },
   ])[1]!;
-  withHistory(origin, [{ files: { "main-1.txt": "m1\n" }, message: "main 1" }]);
+  withHistory(origin, [{ files: { "main-1.txt": "m1\n", ...(move === "resolved" && { "a.txt": "a9\nx\ny\nz\n" }) }, message: "main 1" }]);
   git("checkout", "-q", "feature");
-  git("merge", "-q", "--no-ff", "--no-edit", "main");
-  if (fix) withHistory(origin, [{ branch: "feature", files: { "a.txt": "a2\nx\ny\nz\n" }, message: "fixer change" }]);
+  if (move === "resolved") {
+    expect(() => git("merge", "-q", "--no-ff", "--no-edit", "main")).toThrow();
+    writeFileSync(join(origin, "a.txt"), "a1 and a9\nx\ny\nz\n");
+    git("commit", "-q", "-a", "--no-edit");
+  } else git("merge", "-q", "--no-ff", "--no-edit", "main");
+  if (move === "fix") withHistory(origin, [{ branch: "feature", files: { "a.txt": "a2\nx\ny\nz\n" }, message: "fixer change" }]);
   return { origin, approved, head: git("rev-parse", "feature") };
 }
 
@@ -110,10 +117,10 @@ const pendingIds = (w: World): string[] => w.host.pendingGates().map(({ gate: pe
 const stepsOf = (w: World, prefix: string): string[] => Object.keys(w.host.runtime.status(w.runId)?.stepResults ?? {}).filter((key) => key.startsWith(prefix));
 
 /** A registered correctness run paused on land's gate at the approved head, over a real origin. */
-async function world(fix = false): Promise<World> {
+async function world(move: Move = "clean"): Promise<World> {
   const root = mkdtempSync(join(tmpdir(), "refollow-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const { origin, approved, head } = repoWithMergeUp(root, fix);
+  const { origin, approved, head } = repoWithMergeUp(root, move);
   const gh = fakeGitHub({ repo: REPO });
   gh.addPr({ headSha: approved });
   const port = githubPort(gh.wire);
@@ -148,6 +155,48 @@ async function ownerMergedThenMovedUp(w: World): Promise<void> {
   await vi.waitFor(() => expect(pendingIds(w)).toEqual([gateId(w, 1)]));
 }
 
+const carriedAt = (w: World): unknown => w.host.runtime.status(w.runId)?.stepResults[`${APPROVAL_CARRY_STEP}:${w.head}:0`]?.data;
+
+describe("an owner approval meeting a moved head (TP-7006)", { timeout: 60_000 }, () => {
+  /** The owner approves the first head, the PR is already at the moved one, and its own review is a MERGE. */
+  async function approvedThenMoved(move: Move): Promise<World> {
+    const w = await world(move);
+    standing.add(w.head);
+    w.gh.pushHead(1, w.head);
+    w.host.gates.resolve(gateId(w, 0), { decision: "merge", headSha: w.approved }, OWNER);
+    return w;
+  }
+
+  it("a clean merge-up after owner approval lands with no new gate", async () => {
+    const w = await approvedThenMoved("clean");
+
+    await vi.waitFor(() => expect(w.host.runtime.status(w.runId)?.status).toBe("completed"));
+
+    expect(gate(w, 1)).toBeUndefined();
+  });
+
+  it("a carried approval is recorded with the approved head and the carried head", async () => {
+    const w = await approvedThenMoved("clean");
+
+    await vi.waitFor(() => expect(w.host.runtime.status(w.runId)?.status).toBe("completed"));
+
+    expect(carriedAt(w)).toMatchObject({ result: { decision: "merge", fromHead: w.approved, headSha: w.head, rule: "remerge-empty" } });
+  });
+
+  async function expectRegated(move: Move): Promise<void> {
+    const w = await approvedThenMoved(move);
+
+    await vi.waitFor(() => expect(pendingIds(w)).toEqual([gateId(w, 1)]));
+
+    expect(gate(w, 1)?.prompt).toBe(landPrompt(w.head));
+    expect(carriedAt(w)).toBeUndefined();
+  }
+
+  it("a merge-up with a conflict resolution re-gates", () => expectRegated("resolved"));
+
+  it("a fixer commit after approval re-gates", () => expectRegated("fix"));
+});
+
 describe("shepherd refollow (TP-4812)", { timeout: 60_000 }, () => {
   it("a refollowed gate whose run holds an owner merge and only clean merge-ups since is answered by the approval carry, and no gate row records a coordinator merge", async () => {
     const w = await world();
@@ -161,11 +210,11 @@ describe("shepherd refollow (TP-4812)", { timeout: 60_000 }, () => {
     expect(gate(w, 1)?.reason?.startsWith(REFOLLOWED)).toBe(true);
     expect(gate(w, 2)).toBeUndefined();
     expect([gate(w, 0), gate(w, 1)].filter((row) => row?.status === "resolved").map((row) => row?.resolvedBy?.class)).toEqual(["owner-terminal"]);
-    expect(w.host.runtime.status(w.runId)?.stepResults[`${APPROVAL_CARRY_STEP}:${w.head}:0`]?.data).toMatchObject({ result: { decision: "merge", headSha: w.head, fromHead: w.approved, rule: "remerge-empty" } });
+    expect(carriedAt(w)).toMatchObject({ result: { decision: "merge", headSha: w.head, fromHead: w.approved, rule: "remerge-empty" } });
   });
 
   it("a refollowed gate the carry refuses opens the owner's gate again at the same head", async () => {
-    const w = await world(true);
+    const w = await world("fix");
     standing.add(w.head);
     await ownerMergedThenMovedUp(w);
 
@@ -203,7 +252,7 @@ describe("shepherd refollow (TP-4812)", { timeout: 60_000 }, () => {
   });
 
   it("refollow does not cancel the same head twice", async () => {
-    const w = await world(true);
+    const w = await world("fix");
     standing.add(w.head);
     await ownerMergedThenMovedUp(w);
     await refollowGates(w.host, w.services);
@@ -228,7 +277,7 @@ describe("shepherd refollow (TP-4812)", { timeout: 60_000 }, () => {
   });
 
   it("refollow keeps the head's review: no reviewer is dispatched", async () => {
-    const w = await world(true);
+    const w = await world("fix");
     standing.add(w.head);
     await ownerMergedThenMovedUp(w);
 
