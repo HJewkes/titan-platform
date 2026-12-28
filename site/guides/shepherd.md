@@ -355,7 +355,18 @@ notes the landing and leaves its task open for the seat to close after live evid
 slices block with slices unlanded, or that is tagged `epic`, `slices` or `multi-slice`, is left open too, with a note
 saying why; a task id the registered initiative does not hold is never closed.
 
-**Unread.** No run appeared at the merge sha. The run opens `main-red` and freezes nothing.
+**Unread.** No completed main run contains the merge sha within the wait. The run freezes
+nothing and opens no gate (TP-2400 b). `sh-main-notice` tells the repo's seat, falling back to the
+hub seat, and records whether the message went. `sh-main-ci-late` then reads main for up to 24
+hours, with waits that double from 5 minutes to an hour. It closes the watch on the first main
+commit that contains the merge and is green on every required context, such as a status posted on
+the main tip by hand. A run recorded or paused on the old `main-ci-timeout` gate replays that gate.
+
+**Status-context repos.** A repo whose `statusContexts` CI posts only on pull request heads never
+runs on main. For such a repo, `sh-main-ci` first compares the merge commit's tree with the merged
+head's tree. When they match, as after a fast-forward or a merge of a head that already held its
+base, and the head is green on every required context, main CI is that head's green, recorded as
+`headSha`. Any other case reads main as above.
 
 **Red.** The run freezes the repo, then works through four steps:
 
