@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a backlog task takes the bet it names rather than the one that lists it",
+      "file": "products/factory/src/eligibility/rules.ts",
+      "find": "const bet = plan.basis === \"backlog\" ? listingBet(task, plan) : plan",
+      "replace": "const bet = plan",
+      "kills": [
+        "the backlog basis resolves a task to the bet that lists it, never to one the task only names"
+      ]
+    },
+    {
+      "name": "a backlog task with no bet is dropped from the eligible list",
+      "file": "products/factory/src/eligibility/rules.ts",
+      "find": "(bet !== undefined || plan.basis === \"backlog\")",
+      "replace": "bet !== undefined",
+      "kills": [
+        "the backlog basis admits a task with done_when and no bet, fold or owner_steps"
+      ]
+    }
+  ]
+}

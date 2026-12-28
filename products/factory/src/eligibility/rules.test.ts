@@ -41,7 +41,7 @@ describe("dispatch eligibility rules", () => {
     const result = evaluateEligibility([task(1)], plan());
 
     expect(result.refused).toEqual([]);
-    expect(result.eligible.map((entry) => [entry.task.id, entry.bet.id])).toEqual([["AL-1", "alpha/B1"]]);
+    expect(result.eligible.map((entry) => [entry.task.id, entry.bet?.id])).toEqual([["AL-1", "alpha/B1"]]);
   });
 
   it("a task without a bet is refused with no-bet", () => {

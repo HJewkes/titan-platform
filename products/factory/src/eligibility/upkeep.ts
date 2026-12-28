@@ -55,15 +55,16 @@ function upkeepShare(prs: readonly MergedPrFiles[], paths: UpkeepPaths = UPKEEP_
   return { upkeepFiles, allFiles, prs: prs.length, share: allFiles === 0 ? 0 : upkeepFiles / allFiles };
 }
 
-/** Upkeep by its tag, or untagged work toward one of the factory's own outcomes; product work is never capped. */
-export function capsTask(task: Task, bet: Bet, rules: UpkeepRules): boolean {
+/** Upkeep by its tag, or untagged work toward one of the factory's own outcomes (its own `serves` when no bet lists it); product work is never capped. */
+export function capsTask(task: Task, bet: Bet | undefined, rules: UpkeepRules): boolean {
   if (task.class !== undefined) return task.class === "upkeep";
-  return rules.factoryOutcomes.includes(bet.outcome);
+  const outcome = bet?.outcome ?? task.serves;
+  return outcome !== undefined && rules.factoryOutcomes.includes(outcome);
 }
 
 interface UpkeepInput {
   initiative: string;
-  candidates: readonly { task: Task; bet: Bet }[];
+  candidates: readonly { task: Task; bet?: Bet }[];
   read: UpkeepRead;
   rules: UpkeepRules;
   paths?: UpkeepPaths;

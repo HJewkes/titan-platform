@@ -27,6 +27,15 @@
       "kills": [
         "programme-checkpoint 6 admit, and 10 with only the 5 checkpoint hold"
       ]
+    },
+    {
+      "name": "a task in no bet skips the fix-round cap too",
+      "file": "products/factory/src/eligibility/stop-rules.ts",
+      "find": "fixCapHold(key, signals, rules), spend.hold,",
+      "replace": "bet && fixCapHold(key, signals, rules), spend.hold,",
+      "kills": [
+        "a task in no bet still meets the task's own stop rules, and no bet's"
+      ]
     }
   ]
 }

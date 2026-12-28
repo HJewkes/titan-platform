@@ -1,17 +1,27 @@
+import type { RankWhy } from "../rank.js";
+
 /*
- * Shadow row v1 (TP-5755 PLAN 5.5): one JSON object per line, task keys only and never titles, so a row is safe to quote
+ * Shadow row (TP-5755 PLAN 5.5): one JSON object per line, task keys only and never titles, so a row is safe to quote
  * in a public pull request. `kind` is a closed union with no `dispatched` member: the shadow can only say what it would do.
+ * v2 (TP-6960) is v1 plus the optional `why`, so `v` stays 1 on a row without it and every v1 reader still reads both.
  */
 
 interface RowLane {
   initiative: string;
   tag: string | null;
+  /** Set on a lane that takes only this repo's tasks. */
+  repo?: string;
+  /** Set on the lane that takes the tasks no other lane claims. */
+  catch_all?: true;
 }
 
 export type Stage = "eligibility" | "admission" | "upkeep" | "intake" | "stop";
 
-/** Which bets the lane was judged against: the owner's selected ones, or its phase-2 sheet's proposed ones while none is selected. */
-type Basis = "selected" | "proposed-sheet";
+/**
+ * What the lane was judged against: the owner's selected bets, its phase-2 sheet's proposed ones while none is selected,
+ * or its open backlog with no bet required.
+ */
+type Basis = "selected" | "proposed-sheet" | "backlog";
 
 interface WakeRow {
   v: 1;
@@ -47,11 +57,14 @@ interface LaneRowBase {
 export interface WouldDispatchRow extends LaneRowBase, RelaxedFields {
   kind: "would-dispatch";
   task: string;
-  bet: string;
+  /** Null under the backlog basis for a task in no bet. */
+  bet: string | null;
   rank: number;
   slot: number;
   free: number;
   class: string | null;
+  /** The rank v2 components, when the rule file has a `rank` block. */
+  why?: RankWhy;
 }
 
 export interface RefusedRow extends LaneRowBase, RelaxedFields {

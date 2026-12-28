@@ -73,6 +73,14 @@ describe("which tasks the cap holds", () => {
     expect(holdsOver(everything, [factoryWork, otherWork]).map((hold) => hold.task)).toEqual(["alpha/AL-1"]);
   });
 
+  it("an untagged task in no bet is held only when it serves one of the factory's outcomes itself", () => {
+    const candidates = [{ task: task(1, { serves: "alpha/factory-health" }) }, { task: task(2, { serves: "alpha/faster-landing" }) }, { task: task(3) }];
+
+    const holds = upkeepHolds({ initiative: "alpha", candidates, read: { ok: true, prs: everything }, rules: RULES });
+
+    expect(holds.map((hold) => hold.task)).toEqual(["alpha/AL-1"]);
+  });
+
   it("an unread share holds the upkeep tasks and never the product ones", () => {
     const read: UpkeepRead = { ok: false, why: "gh could not read the files of acme/app#4" };
     const candidates = [{ task: upkeepTask, bet: bet() }, { task: task(2, { class: "product" }), bet: bet() }];
