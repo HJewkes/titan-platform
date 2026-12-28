@@ -38,12 +38,12 @@
       ]
     },
     {
-      "name": "a superseded tag refuses nothing",
-      "file": "products/factory/src/eligibility/intake.ts",
-      "find": "else if (tag.startsWith(\"superseded-at:\")) refusals.push",
-      "replace": "else if (tag === \"superseded-at:\") refusals.push",
+      "name": "bet-field no longer resolves the task to the bet that lists it",
+      "file": "products/factory/src/eligibility/rules.ts",
+      "find": "policy.relax.includes(\"bet-field\") ? listingBet(task, plan) : undefined",
+      "replace": "policy.relax.includes(\"bet-field\") ? undefined : undefined",
       "kills": [
-        "selection policy refusals a task tagged superseded-at:M7 is refused as superseded"
+        "the relax list bet-field admits a task its bet lists without task.bet, keeping the strict no-bet verdict"
       ]
     }
   ]
