@@ -23,7 +23,17 @@ export interface SelectionPolicy {
   stoppedPrs: ReadonlySet<string> | "unread";
 }
 
-export type PolicyCode = "intake-low-severity" | "intake-from-stopped-pr" | "intake-expired" | "serves-other-outcome" | "outcome-retired" | "blocked" | "signal-unreadable";
+export type PolicyCode =
+  | "intake-low-severity"
+  | "intake-from-stopped-pr"
+  | "intake-expired"
+  | "serves-other-outcome"
+  | "outcome-retired"
+  | "blocked"
+  | "parked"
+  | "superseded"
+  | "owner-decision"
+  | "signal-unreadable";
 
 interface PolicyRefusal {
   code: PolicyCode;
@@ -69,8 +79,22 @@ function outcomeRefusals(task: Task, bet: Bet | undefined, outcomes: readonly Ou
   return refusals;
 }
 
+/** Tags that take a task out of an implementer's hands: parked or superseded work waits, and an owner decision goes to the round. */
+const OWNER_DECISION_TAGS: ReadonlySet<string> = new Set(["needs-decision", "owner-ask"]);
+
+function tagRefusals(task: Task): PolicyRefusal[] {
+  const refusals: PolicyRefusal[] = [];
+  for (const tag of task.tags ?? []) {
+    if (tag === "parked") refusals.push({ code: "parked", detail: "tagged parked" });
+    else if (tag === "blocked") refusals.push({ code: "blocked", detail: "tagged blocked" });
+    else if (tag.startsWith("superseded-at:")) refusals.push({ code: "superseded", detail: `tagged ${tag}` });
+    else if (OWNER_DECISION_TAGS.has(tag)) refusals.push({ code: "owner-decision", detail: `tagged ${tag}, so it goes to the owner round` });
+  }
+  return refusals;
+}
+
 /** Every policy reason the task may not be dispatched under the bet it resolved to (none when it resolved to no bet). */
 export function policyRefusals(task: Task, bet: Bet | undefined, outcomes: readonly Outcome[], policy: SelectionPolicy): PolicyRefusal[] {
   const blocked: PolicyRefusal[] = task.blocked_on === undefined ? [] : [{ code: "blocked", detail: `blocked on ${task.blocked_on}` }];
-  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked];
+  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked, ...tagRefusals(task)];
 }

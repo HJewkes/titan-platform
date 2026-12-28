@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the CPU limit holds only above it",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "cpu >= cpuSomeAvg60",
+      "replace": "cpu > cpuSomeAvg60",
+      "kills": ["lane admission on the resources model CPU PSI some avg60 at 40 holds every lane as machine-cpu"]
+    },
+    {
+      "name": "the memory floor holds at it",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "memory.freePct < freeMemoryPct",
+      "replace": "memory.freePct <= freeMemoryPct",
+      "kills": ["lane admission on the resources model memory under 15% free holds as machine-memory"]
+    },
+    {
+      "name": "an unread account reads as headroom",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "usedPct !== undefined && usedPct <",
+      "replace": "usedPct === undefined || usedPct <",
+      "kills": ["lane admission on the resources model an account nobody could read is skipped, never taken as headroom"]
+    },
+    {
+      "name": "a queued-up repo holds every lane",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "(repos ?? byRepo.keys())",
+      "replace": "byRepo.keys()",
+      "kills": ["lane admission on the resources model 11 queued Actions runs on one repo hold only that repo's lanes"]
+    },
+    {
+      "name": "open PRs no longer lower the lane's rank",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "scoreLostPerOpenPr: 0.5",
+      "replace": "scoreLostPerOpenPr: 0",
+      "kills": ["lane admission on the resources model under the resources model 5 open PRs in a lane do not hold but lower rank"]
+    }
+  ]
+}

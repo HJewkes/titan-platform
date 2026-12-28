@@ -14,7 +14,10 @@ import { OWNER_GATE_POLICY } from "../shepherd/policy.js";
 import { shepherdStoreRef } from "../shepherd/store.js";
 import { REPO } from "../test-support/land.js";
 import { factoryRoutesFor } from "../workflows.js";
+import { admitLane, DEFAULT_LIMITS } from "./back-pressure.js";
 import { liveLaneSignals } from "./lane-signals.js";
+import { calmPorts, githubAnswering } from "./resource-signals.test-helpers.js";
+import type { ResourcePorts } from "./resource-signals.js";
 
 const NOW = Date.parse("2026-10-07T12:00:00Z");
 const RUNNING = "a".repeat(40);
@@ -54,6 +57,8 @@ interface Seed {
   /** Minutes before now of each commit on origin/main the running build lacks. */
   originCommits?: number[];
   review?: object;
+  model?: "landing" | "resources";
+  ports?: Partial<ResourcePorts>;
 }
 
 let prs = 0;
@@ -71,7 +76,7 @@ async function seedRun(host: FactoryHost, routes: FactoryRoutes, workflow: strin
 /** serve answers `/health` with a deploy block that keeps no git reading, so the deploy check asks git, which holds `originCommits`. */
 async function seeded(seed: Seed) {
   const config = join(mkdtempSync(join(tmpdir(), "lane-signals-")), "config.json");
-  writeFileSync(config, JSON.stringify(seed.review ? { shepherd: { agentChatBin: "/opt/agent-chat/bin", review: { profile: "reviewer", ...seed.review } } } : {}));
+  writeFileSync(config, JSON.stringify(seed.review || seed.model ? { shepherd: { agentChatBin: "/opt/agent-chat/bin", ...(seed.review && { review: { profile: "reviewer", ...seed.review } }), ...(seed.model && { backPressure: { model: seed.model } }) } } : {}));
   const shepherd = factoryRoutesFor({ port: githubPort(fakeGitHub().wire), store: shepherdStoreRef() });
   const routes = routesOf(shepherd);
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [landing, waiting], routes });
@@ -85,7 +90,7 @@ async function seeded(seed: Seed) {
     deps: { workflows: [], routes: [], serveWaitMs: 50, deployBehind: async () => ({ commitTimes: (seed.originCommits ?? []).map(minutesAgo) }) },
     withHost: async (fn) => void (await fn(host, routes)),
   });
-  return { host, read: () => liveLaneSignals(verbs)({ inLane: () => true }) };
+  return { host, read: () => liveLaneSignals(verbs, { ...calmPorts, ...seed.ports })({ inLane: () => true }) };
 }
 
 describe("liveLaneSignals merged-not-deployed", () => {
@@ -155,5 +160,37 @@ describe("liveLaneSignals reviewers", () => {
     const { read } = await seeded({});
 
     expect((await read()).reviewers).toEqual({ accounts: 1, exhausted: 0 });
+  });
+});
+
+describe("liveLaneSignals back-pressure model", () => {
+  const untouched = vi.fn((): never => {
+    throw new Error("a resource was read");
+  });
+
+  it.each([undefined, "landing" as const])("absent model keeps today's landing holds (model %s)", async (model) => {
+    const { read } = await seeded({ open: 3, ...(model && { model }), ports: { readFile: untouched, machine: untouched, roster: untouched, accounts: untouched, github: untouched } });
+
+    const signals = await read();
+
+    expect(signals).not.toHaveProperty("resources");
+    expect(untouched).not.toHaveBeenCalled();
+    expect(admitLane(signals, DEFAULT_LIMITS).holds.map((hold) => hold.code)).toEqual(["lane-open-prs"]);
+  });
+
+  it("resources reads the repo's PRs and queue beside the machine, and 3 open PRs no longer hold", async () => {
+    const { read } = await seeded({ merged: [1], open: 3, model: "resources" });
+
+    const signals = await read();
+
+    expect(signals.unread).toEqual({});
+    expect(signals.resources).toMatchObject({ repoOpenPrs: { [REPO.toLowerCase()]: 3 }, actionsQueue: [{ repo: REPO.toLowerCase(), queue: { queued: 0, oldestMinutes: 0 } }] });
+    expect(admitLane(signals, DEFAULT_LIMITS)).toMatchObject({ decision: "admit", scoreAdjustment: -1.5 });
+  });
+
+  it("a refused Actions read holds the lane", async () => {
+    const { read } = await seeded({ open: 1, model: "resources", ports: { github: githubAnswering(() => ({ status: 404, body: {} })) } });
+
+    expect(admitLane(await read(), DEFAULT_LIMITS).holds.map((hold) => hold.code)).toEqual(["signal-unreadable"]);
   });
 });

@@ -6,6 +6,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { seededRandom } from "../corpus/noise.js";
+import { readBargeRule } from "./barge.js";
 import { chirpSignal } from "./fake-probe.test-helpers.js";
 import { addScoreCommand } from "./score.js";
 
@@ -43,13 +44,21 @@ interface Scene {
 
 const INTERRUPTION = { id: "t1-interruption", type: "interruption", condition: "none" };
 
+/**
+ * The scorer's alignments are FFTs over a whole take, rounded up to a power of two, so the take is kept just short
+ * enough for half the size an 8 s reply needs. The echo warm-up shrinks with it: see `writeRule`.
+ */
+const REPLY_MS = 3500;
+const OWNER_AT_MS = 1500;
+const WARMUP_MS = 1000;
+
 /** Render-counter layout of one take: start chirp, gap, reply, gap, end chirp. */
 const LAYOUT = (() => {
   const startIdx = 4800;
   const replyStart = startIdx + ms(20) + ms(500);
-  const replyEnd = replyStart + ms(8000);
+  const replyEnd = replyStart + ms(REPLY_MS);
   const endIdx = replyEnd + ms(500);
-  const ownerRen = replyStart + ms(4500);
+  const ownerRen = replyStart + ms(OWNER_AT_MS);
   return { startIdx, replyStart, replyEnd, endIdx, ownerRen, duckIdx: ownerRen + ms(1000), stopIdx: ownerRen + ms(1600) };
 })();
 const DUCK_RAMP = ms(50);
@@ -97,7 +106,7 @@ function logLines(): string[] {
 async function writeTake(dir: string, scene: Scene): Promise<void> {
   const { startIdx, endIdx, ownerRen } = LAYOUT;
   const take = scene.take ?? INTERRUPTION;
-  const ref = renderStream(babble(ms(8000), 3, take.type === "ownerOnly" ? 0 : 0.4));
+  const ref = renderStream(babble(ms(REPLY_MS), 3, take.type === "ownerOnly" ? 0 : 0.4));
   const owner = ownerClip();
   const witness = new Float32Array(endIdx - startIdx + scene.lag + ms(600));
   const noise = seededRandom(11);
@@ -118,7 +127,7 @@ async function writeTake(dir: string, scene: Scene): Promise<void> {
   }
   const stream = { firstIdx: startIdx, droppedSamples: 0, sampleRate: RATE };
   const meta = {
-    take: { replyId: take.type === "ownerOnly" ? undefined : "r", replyMs: 8000, ownerId: "owner/a", onsetMs: 4500, volume: "mid", ...take },
+    take: { replyId: take.type === "ownerOnly" ? undefined : "r", replyMs: REPLY_MS, ownerId: "owner/a", onsetMs: OWNER_AT_MS, volume: "mid", ...take },
     streams: { ref: { file: "ref.wav", counter: "render", ...stream }, mic: { file: "mic.wav", counter: "capture", ...stream }, witness: { file: "witness.wav", counter: "witness" } },
     chirps: { startIdx, endIdx },
     clockOffsetsNs: [],
@@ -130,9 +139,18 @@ async function writeTake(dir: string, scene: Scene): Promise<void> {
 }
 
 let root: string;
+let rule: string;
+
+/** The shipped barge-in rule with only the echo warm-up shortened, so the short reply still has windows after it. */
+async function writeRule(path: string): Promise<void> {
+  const shipped = readBargeRule();
+  await writeFile(path, JSON.stringify({ ...shipped, score: { ...shipped.score, echoWarmupMs: WARMUP_MS } }));
+}
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "rig-score-"));
+  rule = join(root, "rule.json");
+  await writeRule(rule);
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -171,7 +189,7 @@ async function scoreRun(run: string, args: string[] = ["--vad", "none"], deps: {
   const lines: string[] = [];
   const program = new Command().exitOverride();
   addScoreCommand(program.command("rig"), { write: (l) => lines.push(l), clip: () => Promise.resolve(ownerClip()), ...deps });
-  await program.parseAsync(["rig", "score", "--run", run, "--out", join(root, "out"), ...args], { from: "user" });
+  await program.parseAsync(["rig", "score", "--run", run, "--out", join(root, "out"), "--rule", rule, ...args], { from: "user" });
   const out = join(root, "out", basename(run));
   return { json: z.looseObject({}).parse(JSON.parse(await readFile(join(out, "report.json"), "utf8"))), md: await readFile(join(out, "report.md"), "utf8"), lines };
 }
@@ -242,15 +260,21 @@ describe("rig score inputs from the run", () => {
     await expect(scoreRun(run, ["--vad", "v6.3"])).rejects.toThrow("--vad v6.3 disagrees with the VAD row v4 the takes recorded");
   });
 
-  it("gives near-end attenuation against the none run's owner-only level: 0 dB raw, 20 dB where AEC3 takes 20 dB off", async () => {
+  it("gives the none run no near-end attenuation against its own owner-only level", async () => {
     const bypass = await writeRun("none", [BASE, { ...BASE, take: OWNER_ONLY }]);
+
+    const own = nearEndOf((await scoreRun(bypass)).json);
+
+    expect(own.attenuationDb.mic.p50).toBeCloseTo(0, 1);
+  });
+
+  it("gives near-end attenuation against the none run's owner-only level: 0 dB raw, 20 dB where AEC3 takes 20 dB off", async () => {
+    const bypass = await writeRun("none", [{ ...BASE, take: OWNER_ONLY }]);
     const aec3Take = { ...INTERRUPTION, condition: "aec3" };
     const run = await writeRun("aec3", [{ ...BASE, aec3: { delay: 430, gain: 0.1 }, take: aec3Take }]);
 
-    const own = nearEndOf((await scoreRun(bypass)).json);
     const { json, md } = await scoreRun(run, ["--vad", "none", "--bypass", bypass]);
 
-    expect(own.attenuationDb.mic.p50).toBeCloseTo(0, 1);
     const nearEnd = nearEndOf(json);
     expect(nearEnd.referenceDb.p50).toBeCloseTo(20 * Math.log10(0.25), 1);
     expect(nearEnd.attenuationDb.mic.p50).toBeCloseTo(0, 1);

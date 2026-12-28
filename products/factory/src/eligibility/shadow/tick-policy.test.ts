@@ -167,3 +167,38 @@ describe("shadow tick selection policy", () => {
     expect(unread.rows[1]).toMatchObject({ task: "alpha/AL-1", codes: ["signal-unreadable"] });
   });
 });
+
+describe("shadow tick rank block", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) }));
+  afterEach(() => void vi.useRealTimers());
+
+  const tasks = [task(1, { severity: "low", estimate: 1 }), task(2, { severity: "high", estimate: 8 })];
+
+  async function ranked(extra: Record<string, unknown>) {
+    const home = homeWith();
+    // One shadow dir for every run, so only the rank block can change the hash.
+    const file = join(home.dir, "dispatcher.json");
+    writeFileSync(file, JSON.stringify(enabledRules("/synthetic/shadow", extra)));
+    const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks, bets: [bet] }).fetch, laneSignals: async () => calm } });
+    const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
+    const picks = rows.filter((row) => row.kind === "would-dispatch");
+    return { hash: rows.flatMap((row) => (row.kind === "wake" ? [row.rule_hash] : []))[0], picks };
+  }
+
+  it("changing a rank weight in the rule file changes the wake's rule_hash and the order", async () => {
+    const starting = await ranked({ rank: {} });
+    const heavier = await ranked({ rank: { severity: { high: 80 } } });
+
+    expect(starting.picks.map((row) => row.task)).toEqual(["alpha/AL-1", "alpha/AL-2"]);
+    expect(heavier.picks.map((row) => row.task)).toEqual(["alpha/AL-2", "alpha/AL-1"]);
+    expect(heavier.hash).not.toBe(starting.hash);
+    expect(heavier.picks[0]!.why).toMatchObject({ direction: { d: 3, source: "selected-bet" }, value: { severity: 80 }, cost: { estimate: 8, risk: 1 } });
+  });
+
+  it("a rule file without a rank block writes no why", async () => {
+    const { picks } = await ranked({});
+
+    expect(picks).toHaveLength(2);
+    expect(picks.every((row) => !("why" in row))).toBe(true);
+  });
+});
