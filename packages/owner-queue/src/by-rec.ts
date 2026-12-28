@@ -66,6 +66,13 @@ export function byRecDecision(subject: ByRecSubject, now: Date, policy: ByRecPol
   return { eligible: true, at, answer: recommendation.answer, rationale };
 }
 
+/** The repo paths an item's code anchors name: `head/<path>#L1` without its side, line range or `.` segments. */
+function anchoredPaths(item: OwnerItem): string[] {
+  const anchors = [...(item.anchors ?? []), ...(item.options ?? []).flatMap((option) => option.anchors ?? [])];
+  const pathOf = (anchor: string): string => anchor.replace(/#[^#]*$/, "").split("/").slice(1).filter((part) => part !== ".").join("/");
+  return [...new Set(anchors.map(pathOf))];
+}
+
 /** An owner-queue item (a deposit, or a round question read back) as a by-rec subject. */
 export function byRecSubjectOfItem(item: OwnerItem): ByRecSubject {
   const { recommended } = item;
@@ -83,6 +90,7 @@ export function byRecSubjectOfItem(item: OwnerItem): ByRecSubject {
     default: item.default,
     options: item.options?.map((option) => option.id),
     decisionClass: item.class,
+    paths: anchoredPaths(item),
     category: item.category,
     op: item.op?.kind,
     audience: item.audience,

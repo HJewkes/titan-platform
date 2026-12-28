@@ -33,7 +33,7 @@ import { consoleContextFor, createConsoleRegistry } from "./registry.js";
 import { mountRoundMedia } from "./round-clip.js";
 import type { LiveReader } from "./round-live.js";
 import { mountStoryRoutes } from "./story-origin.js";
-import { createSources } from "./upstreams.js";
+import { createSources, humanOnlyFrom } from "./upstreams.js";
 import { mountVideoMedia } from "./videos.js";
 
 interface ConsoleDaemonOptions {
@@ -84,7 +84,7 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
 /** The events relay and the hourly deposit by-rec sweep (TP-6774); closing stops the sweep and ends the relay. */
 function startBackground(hub: DaemonHandle["hub"], sources: KeptSources, config: ConsoleConfig, logger: Logger): EventsRelay {
   const relay = relayEvents(hub, sources, config, logger);
-  const byRec = startDepositByRecSweep({ stateDir: config.stateDir, inboxDir: config.inboxDir, ...(sources.decisionLog && { decisionLog: sources.decisionLog }), logger });
+  const byRec = startDepositByRecSweep({ stateDir: config.stateDir, inboxDir: config.inboxDir, humanOnly: humanOnlyFrom(sources.activeWork), ...(sources.decisionLog && { decisionLog: sources.decisionLog }), logger });
   return {
     close: () => {
       byRec.stop();

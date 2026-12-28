@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { depositItemId, type OwnerItemDeposit } from "@titan-design/owner-queue";
+import { askKey, consolidate, depositItemId, type OwnerItemDeposit } from "@titan-design/owner-queue";
 import { readAnswer, withdrawnFileName, writeAnswer, writeDeposit } from "@titan-design/owner-queue/spool";
 import { spoolQueueItems } from "./approval-items.js";
-import { createDecisionLog, type DecisionLog } from "./decision-log.js";
-import { sweepDeposits } from "./deposit-by-rec.js";
+import { createDecisionLog, type DecisionLog, type HumanOnly } from "./decision-log.js";
+import { sweepDeposits as sweepWith } from "./deposit-by-rec.js";
 
 const ASKER = "seat-alpha";
 const HOUR = 3_600_000;
@@ -18,6 +18,10 @@ let dir: string;
 const stateDir = () => path.join(dir, "state");
 const inboxDir = () => path.join(dir, "deposits");
 const idOf = (depositId = "pick-colour") => depositItemId(ASKER, depositId);
+
+const known = (...initiatives: string[]) => async (): Promise<HumanOnly> => ({ known: true, initiatives: new Set(initiatives), shown: new Set(["sample-site"]) });
+type SweepOptions = Parameters<typeof sweepWith>[0];
+const sweepDeposits = (options: Omit<SweepOptions, "humanOnly"> & Partial<SweepOptions>) => sweepWith({ humanOnly: known(), ...options });
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "deposit-by-rec-"));
@@ -154,6 +158,7 @@ describe("deposit by-rec sweep, live", () => {
     ["an operator-audience item", { audience: "operator" }, "floor:operator-audience"],
     ["no recommendation", { recommended: undefined }, "floor:no-recommendation"],
     ["no options", { options: undefined }, "no-options"],
+    ["an anchor on a guard file", { anchors: ["head/packages/authority/src/table.json#L1"], pins: { repo: "example/sample", head: SHA } }, "floor:guard-path"],
     ["a dollar amount", { context: "The sample plan costs $40 a month." }, "floor:money"],
   ];
 
@@ -165,6 +170,20 @@ describe("deposit by-rec sweep, live", () => {
     expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason }]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
     expect(await rows()).toEqual([]);
+  });
+
+  it("leaves the owner's one-way item in the queue when it shares the answered deposit's ask key", async () => {
+    const keys = [askKey("shared/colour")];
+    await file({ depositId: "delete-archive", summary: "Delete the sample archive?", door: "one-way", irreversible: "Deletes the sample archive", onSilence: { action: "wait" }, keys });
+    const opened = await file({ keys });
+
+    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), now: () => opened + 24 * HOUR });
+    const { open, answered } = await spoolQueueItems(inboxDir());
+    const flow = consolidate(open, { answered });
+
+    expect(report.outcomes).toContainEqual({ id: idOf(), result: "resolved" });
+    expect(flow.order.map(({ id }) => id)).toEqual([idOf("delete-archive")]);
+    expect(flow.dropped).toEqual([]);
   });
 
   it("ledgers the answer as the decider's, not the owner's, with the automation named", async () => {
@@ -213,5 +232,35 @@ describe("deposit by-rec sweep, shadow and off", () => {
     expect(report.mode).toBe("off");
     expect(report.gaps).toEqual(["auto-by-rec-policy.json could not be read; the deposit sweep is off"]);
     expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
+  });
+});
+
+describe("deposit by-rec sweep, human-only initiatives", () => {
+  const withheld: Array<[string, Partial<OwnerItemDeposit>, SweepOptions["humanOnly"], string]> = [
+    ["a human-only initiative", { initiative: "garden-plan" }, known("garden-plan"), "human-only-initiative"],
+    ["an initiative active-work never listed", { initiative: "unlisted" }, known(), "human-only-initiative"],
+    ["an unknown human-only list", {}, async () => ({ known: false }), "human-only unknown"],
+    ["a human-only reader that throws", {}, () => Promise.reject(new Error("down")), "human-only unknown"],
+  ];
+
+  it.each(["live", "shadow"].flatMap((mode) => withheld.map((each) => [mode, ...each] as const)))("in %s, writes no answer and no row for %s", async (mode, _name, overrides, humanOnly, reason) => {
+    const opened = await file(overrides);
+    await mkdir(stateDir(), { recursive: true });
+    await setPolicy({ mode });
+
+    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), humanOnly, now: () => opened + 48 * HOUR });
+
+    expect(report.outcomes).toEqual([{ id: idOf(), result: "skipped", reason }]);
+    expect(await readAnswer(inboxDir(), idOf())).toBeUndefined();
+    expect(await rows()).toEqual([]);
+  });
+
+  it("answers a deposit of an initiative agents may see", async () => {
+    const opened = await file({ initiative: "sample-site" });
+    await live();
+
+    const report = await sweepDeposits({ stateDir: stateDir(), inboxDir: inboxDir(), humanOnly: known("garden-plan"), now: () => opened + 24 * HOUR });
+
+    expect(report.outcomes).toEqual([{ id: idOf(), result: "resolved" }]);
   });
 });

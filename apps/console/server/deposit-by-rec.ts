@@ -7,6 +7,9 @@
  * gets one `would-resolve` row in `<stateDir>/auto-by-rec.jsonl` and nothing else. Live, the answer is filed with
  * `writeAnswer`, the same once-only file an owner's console answer writes and the asker reads, then recorded in the
  * decision log and given one `resolved` row. A policy file that cannot be read turns the sweep off for that pass.
+ *
+ * In both modes a deposit of a human-only initiative, or any deposit while active-work cannot say which initiatives are
+ * human-only, is skipped before anything is written: the verdict the decision log takes.
  */
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -16,7 +19,7 @@ import { BY_REC_POLICY_SCHEMA, BY_REC_RESOLVER, BY_REC_ROW_SCHEMA, byRecDecision
 import { writeAnswer } from "@titan-design/owner-queue/spool";
 import { readWithdrawal } from "@titan-design/owner-queue/withdraw";
 import { spoolQueueItems } from "./approval-items.js";
-import type { DecisionLog } from "./decision-log.js";
+import { exclusionReason, readOnce, type DecisionLog, type HumanOnly } from "./decision-log.js";
 
 const POLICY_FILE = "auto-by-rec-policy.json";
 const LOG_FILE = "auto-by-rec.jsonl";
@@ -30,6 +33,7 @@ type SweepLogger = { warn(fields: Record<string, unknown>, message: string): voi
 interface DepositSweepOptions {
   stateDir: string;
   inboxDir: string;
+  humanOnly: () => Promise<HumanOnly>;
   decisionLog?: DecisionLog;
   now?: () => number;
   logger?: SweepLogger;
@@ -109,9 +113,11 @@ async function shadow(ctx: SweepContext, item: OwnerItem, decision: Eligible): P
   return { id: item.id, result: "would-resolve" };
 }
 
+const answerOf = (ctx: SweepContext, decision: Eligible): OwnerAnswer => ({ optionId: decision.answer, by: BY_REC_ANSWERER, at: ctx.at.toISOString() });
+
 /** The answer file is the once-guard: an owner answer filed first, or an earlier sweep's, leaves this one unwritten. */
 async function resolve(ctx: SweepContext, item: OwnerItem, decision: Eligible): Promise<DepositOutcome> {
-  const answer: OwnerAnswer = { optionId: decision.answer, by: BY_REC_ANSWERER, at: ctx.at.toISOString() };
+  const answer = answerOf(ctx, decision);
   const { created } = await writeAnswer(ctx.inboxDir, item.id, answer);
   if (!created) return { id: item.id, result: "already" };
   await ctx.decisionLog?.record(item, answer);
@@ -140,6 +146,8 @@ async function sweepItem(ctx: SweepContext, item: OwnerItem): Promise<DepositOut
   if ((item.options ?? []).length === 0) return { id: item.id, result: "skipped", reason: "no-options" };
   const decision = byRecDecision(byRecSubjectOfItem(item), ctx.at, ctx.policy);
   if (!decision.eligible) return { id: item.id, result: "skipped", reason: decision.reason };
+  const excluded = await exclusionReason(item, answerOf(ctx, decision), ctx.humanOnly);
+  if (excluded !== null) return { id: item.id, result: "skipped", reason: excluded };
   try {
     return await (ctx.policy.mode === "live" ? resolve(ctx, item, decision) : shadow(ctx, item, decision));
   } catch (error) {
@@ -153,7 +161,7 @@ export async function sweepDeposits(options: DepositSweepOptions): Promise<Depos
   const { policy, gap } = await readPolicy(options.stateDir);
   const gaps = gap === undefined ? [] : [gap];
   if (policy.mode === "off") return { mode: policy.mode, outcomes: [], gaps };
-  const ctx: SweepContext = { ...options, policy, at: new Date((options.now ?? Date.now)()) };
+  const ctx: SweepContext = { ...options, humanOnly: readOnce(options.humanOnly), policy, at: new Date((options.now ?? Date.now)()) };
   const spool = await spoolQueueItems(options.inboxDir);
   const outcomes: DepositOutcome[] = [];
   for (const item of spool.open) outcomes.push(await sweepItem(ctx, item));

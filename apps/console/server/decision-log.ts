@@ -153,7 +153,8 @@ function ledgerRow(item: DecisionItem, answer: DecisionAnswer, file: string) {
   return { wire, extras };
 }
 
-async function exclusionReason(item: DecisionItem, answer: DecisionAnswer, humanOnly: DecisionLogOptions["humanOnly"]): Promise<Reason | null> {
+/** Why an item must stay out of every automated record, or null. An unreadable human-only list excludes it. */
+export async function exclusionReason(item: DecisionItem, answer: DecisionAnswer, humanOnly: DecisionLogOptions["humanOnly"]): Promise<Reason | null> {
   if (item.personal) return "personal";
   const known = await humanOnly().catch((): HumanOnly => ({ known: false }));
   if (!known.known) return "human-only unknown";
@@ -268,7 +269,7 @@ function withReason(result: Omit<DecisionLogResult, "reason">, reason: Reason | 
 }
 
 /** The first call reads; later calls share its promise, a rejection included, which each caller still reads as unknown. */
-function readOnce(humanOnly: DecisionLogOptions["humanOnly"]): DecisionLogOptions["humanOnly"] {
+export function readOnce(humanOnly: DecisionLogOptions["humanOnly"]): DecisionLogOptions["humanOnly"] {
   let read: Promise<HumanOnly> | undefined;
   return () => (read ??= humanOnly());
 }

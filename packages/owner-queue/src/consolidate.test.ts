@@ -162,6 +162,16 @@ describe("consolidate: shipBlockedBy", () => {
     expect(flow.groups[0]!.shipBlockedBy).toEqual([]);
   });
 
+  it.each(["automation", "asker"])("keeps the owner's change request blocking after a newer %s answer to the same ask", (byClass) => {
+    const requested = answered(question("q"), { changeRequested: true }, 2);
+    const newer = answered(question("q"), { optionId: "keep", by: { class: byClass, id: "seat-a", channel: "test" } }, 3);
+    const ship = item({ id: "ship", kind: "approve", keys: [pr], openedAt: at(4) });
+
+    const flow = consolidate([ship], { answered: [requested, { ...newer, id: "q-again" }] });
+
+    expect(flow.groups[0]!.shipBlockedBy).toEqual([{ itemId: "q", reason: "change-requested", at: at(2) }]);
+  });
+
   it("gives topic groups no ship gate", () => {
     const flow = consolidate([item({ id: "loose", keys: ["topic:copy"] })]);
 

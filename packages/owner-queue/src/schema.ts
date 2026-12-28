@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BY_REC_RESOLVER } from "./by-rec-schema.js";
 import { ownerOpSchema } from "./op.js";
 
 export const SOURCE_SYSTEMS = ["agent-chat", "hitl", "morning", "active-work", "round", "plan", "deposit"] as const;
@@ -78,6 +79,13 @@ export const STEP_OUTCOMES = ["done", "skipped"] as const;
  * item only: the asker is self-declared, so the answer never settles or flags another item (`recheck`).
  */
 export const ASKER_ANSWER_CLASS = "asker";
+const OWN_ITEM_ONLY_CLASSES: ReadonlySet<string> = new Set([ASKER_ANSWER_CLASS, BY_REC_RESOLVER.class]);
+
+/** True for an answer the owner did not give. It closes its own item, and never settles, flags or replaces another's. */
+export function closesOwnItemOnly(answer: Pick<OwnerAnswer, "by">): boolean {
+  return OWN_ITEM_ONLY_CLASSES.has(answer.by.class);
+}
+
 export const MAX_SITTING_STEPS = 20;
 
 /** One owner step in a sitting: the command to paste, an optional typed op the console can tap, and how to tell it worked. */

@@ -549,7 +549,8 @@ const decision = byRecDecision(byRecSubjectOfItem(item), new Date(), policy);
 - **Subject.** `ByRecSubject` normalizes a gate, a round question or a deposit: open time,
   recommendation, kind, door, hold classes, D-row, authority rows, owner-at-head rows, changed
   paths, category, op, audience and the text to scan. `byRecSubjectOfItem(item)` builds one
-  from an `OwnerItem`; a gate sweep builds its own from facts it re-reads.
+  from an `OwnerItem`, taking the changed paths from its code anchors and its options'; a gate
+  sweep builds its own from facts it re-reads.
 - **Policy file** (`titan/auto-by-rec-policy@1`, strict): `mode` (`off`, `shadow` by
   default, `live`), `afterHours` (24 by default), an optional `minConfidence`, and `exclude`
   rules `{ field, value }` over `source`, `id`, `class`, `category`, `by` (exact) and `hold`,
@@ -570,6 +571,8 @@ const decision = byRecDecision(byRecSubjectOfItem(item), new Date(), policy);
   `openedAt`, `resolvedAt`, the facts read, `mode`, `result` (`would-resolve`, `resolved`,
   `skipped`, `failed`) and `resolver`, always `BY_REC_RESOLVER`
   (`{ class: "automation", id: "auto-by-rec" }`).
+- **Reach.** An answer of that class closes its own item only: `recheck` never drops or flags
+  another item on it, and `consolidate` never lets it replace an owner's change request.
 
 ## What it deliberately does not do
 

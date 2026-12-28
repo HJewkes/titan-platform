@@ -202,10 +202,23 @@ describe("byRecSubjectOfItem", () => {
     ["money", { context: "This costs $120 a year" }],
     ["ship", { kind: "approve", sources: [{ system: "round", ref: "r1#q1" }] }],
     ["irreversible", { irreversible: "Deletes the archive" }],
+    ["guard-path", { anchors: ["diff/packages/authority/src/table.json#L1-R4"] }],
+    ["guard-path", { anchors: ["head/./packages/authority/src/table.json#L1"] }],
+    ["guard-path", { options: [{ id: "a", label: "Keep" }, { id: "b", label: "Raise", anchors: ["base/config/merge-policy.json#L2-L3"] }] }],
   ])("carries the %s floor over from the item", (reason, overrides) => {
     const decision = byRecDecision(byRecSubjectOfItem({ ...deposit, ...overrides }), after(48 * HOUR), policy());
 
     expect(decision).toEqual({ eligible: false, reason: `floor:${reason}` });
+  });
+});
+
+describe("byRecSubjectOfItem policy paths", () => {
+  it("lets a path exclusion match an anchored file", () => {
+    const anchored = item({ openedAt: OPENED, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }], recommended: { optionId: "a", by: "example-seat" }, anchors: ["head/apps/console/web/x.ts#L3"] });
+
+    const decision = byRecDecision(byRecSubjectOfItem(anchored), after(48 * HOUR), policy({ exclude: [{ field: "path", value: "apps/console/" }] }));
+
+    expect(decision).toEqual({ eligible: false, reason: "excluded:path=apps/console/" });
   });
 });
 

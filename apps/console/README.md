@@ -270,11 +270,29 @@ Three rules hold for every later slice.
   active-work daemon, the broker and the factory at `127.0.0.1:<port>`; only the port is configurable.
 - **It starts nothing.** A probe is one `GET /health` with a one second timeout. An upstream
   that does not answer is reported as unreachable, and the console never spawns it.
-- **Read-only, apart from three writes.** `inbox.deposit` files an item but cannot answer one.
+- **Read-only, apart from four writes.** `inbox.deposit` files an item but cannot answer one.
   `config.report` stores another host's config report under the state dir and applies nothing.
   `rounds.submit`, an `owner-write`, records the owner's answers to a round as its
-  `feedback.json` and resolves nothing itself. No command controls an agent. A later write must
-  take a class below.
+  `feedback.json` and resolves nothing itself. The hourly by-rec sweep can answer a silent deposit,
+  as the automation (see below). No command controls an agent. A later write must take a class below.
+
+### The deposit by-rec sweep
+
+Every hour the daemon looks for open deposits that carry a recommended option and that the owner has
+left silent for 24 h, or for the deposit's own `onSilence apply-default afterHours`. The owner's
+policy file, `$TITAN_CONSOLE_STATE/auto-by-rec-policy.json` (`titan/auto-by-rec-policy@1`), sets
+the mode:
+
+- `shadow`, the default when the file is absent: one `would-resolve` row per deposit in
+  `$TITAN_CONSOLE_STATE/auto-by-rec.jsonl`, and no answer.
+- `live`: the sweep files the recommended option as the deposit's answer, attributed to
+  `automation:auto-by-rec`, records it in the decision log and writes one `resolved` row.
+- `off`: nothing. A policy file that cannot be read also turns the sweep off.
+
+The floor in `@titan-design/owner-queue` (one-way, guard paths, money and the rest) always applies,
+and the policy file can only add exclusions. A deposit of a human-only initiative, or any deposit
+while active-work cannot say which initiatives are human-only, gets no answer and no row. A by-rec
+answer closes its own deposit only: it never settles, flags or replaces an answer to another item.
 
 ### The decision log
 
