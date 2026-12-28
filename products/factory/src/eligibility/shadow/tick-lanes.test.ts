@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { EXIT } from "../../cli.js";
 import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
 
@@ -25,7 +26,9 @@ async function tickWith(lanes: Row[], first: Row = {}): Promise<Row[]> {
   return readRows(home.shadowDir)[0]!.rows.filter((row) => row.kind !== "wake");
 }
 
-const tasksOf = (rows: readonly Row[], tag: string | null): unknown[] => rows.filter((row) => (row.lane as { tag: string | null }).tag === tag).map((row) => row.task);
+const laneTag = (row: Row): string | null => z.object({ tag: z.string().nullable() }).parse(row.lane).tag;
+
+const tasksOf = (rows: readonly Row[], tag: string | null): unknown[] => rows.filter((row) => laneTag(row) === tag).map((row) => row.task);
 
 describe("shadow lanes by repo and catch-all", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) }));
