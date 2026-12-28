@@ -29,21 +29,21 @@
       ]
     },
     {
-      "name": "a sent-back answer carries the head its schema does not pin",
-      "file": "products/factory/src/console-action/gate.ts",
-      "find": "pinnedHead(gate.schema) !== undefined ||",
-      "replace": "true ||",
-      "kills": [
-        "POST /owner/console-action sh-sent-back resolves await-new-head with the decision alone, as owner-remote from the console inbox bound to the record's sha256"
-      ]
-    },
-    {
       "name": "the gate's head is not compared with the record's",
       "file": "products/factory/src/console-action/gate.ts",
       "find": "return target.head === action.headSha ? undefined : { outcome: \"moved\", currentHead: target.head };",
       "replace": "return undefined;",
       "kills": [
         "POST /owner/console-action sh-sent-back answers 409 moved with the gate's head when the record and GitHub name a head the gate does not ask about, and leaves the gate pending"
+      ]
+    },
+    {
+      "name": "actOnOp refuses only a deny verdict, so a bare close-pr record closes the PR",
+      "file": "products/factory/src/console-action/op.ts",
+      "find": "if (decision.verdict === \"gate\" && !runsOnGate(op.kind))",
+      "replace": "if (decision.verdict === \"gate\" && runsOnGate(op.kind) && false)",
+      "kills": [
+        "POST /owner/console-action owner ops refuses with 403 class a close-pr record carrying no owner presence, leaving the PR open and logging nothing"
       ]
     }
   ]

@@ -25,8 +25,16 @@
       "find": "if (decision.verdict === \"gate\" && !runsOnGate(op.kind))",
       "replace": "if (decision.verdict === \"gate\" && runsOnGate(op.kind) && false)",
       "kills": [
-        "actOnOp refuses with class every op gated for the owner whose effect would act on the record's word alone, running nothing",
-        "POST /owner/console-action owner ops refuses with 403 class a close-pr record carrying no owner presence, leaving the PR open and logging nothing"
+        "actOnOp refuses with class every op gated for the owner whose effect would act on the record's word alone, running nothing"
+      ]
+    },
+    {
+      "name": "the planning ops are refused like the other gated ops",
+      "file": "products/factory/src/console-action/op.ts",
+      "find": "GATE_ENFORCED_DOWNSTREAM.has(kind) || PLAN_OPS.has(kind)",
+      "replace": "GATE_ENFORCED_DOWNSTREAM.has(kind)",
+      "kills": [
+        "actOnOp admits a 'plan-bet-select' op as the owner's own verb, gated to owner-remote under HV-OR"
       ]
     }
   ]
