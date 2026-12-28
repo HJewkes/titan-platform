@@ -12,6 +12,8 @@ import { judgeMain, mainRulesReader, onlyCancels, warningOf, type BaseReader, ty
 import { CleanupResult, runCleanup, type CleanupInput } from "./cleanup.js";
 import { clearedOnGreen } from "./main-green-ack.js";
 import { MainCiReads } from "./main-ci-reads.js";
+import { MAIN_LATE_STEPS, baseReader, mainLateRoutes, recordedTimeoutGate, watchUnreadMain } from "./main-ci-late.js";
+import { headGreenOnSameTree } from "./main-ci-tree.js";
 import { rerunAlongsideFixer, rerunRedMain, type RerunInput } from "./main-rerun.js";
 import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput } from "./main-red.js";
 import type { ShepherdDeps } from "./phases.js";
@@ -36,6 +38,7 @@ export const POST_MERGE_STEPS: readonly StepDeclaration[] = [
   { id: "sh-main-ci", kind: "dispatch" },
   { id: REDEPLOY_STEP, kind: "dispatch" },
   ...MAIN_RED_STEPS,
+  ...MAIN_LATE_STEPS,
   { id: "main-red", kind: "assisted" },
   { id: "main-ci-timeout", kind: "assisted" },
   { id: "main-red-again", kind: "assisted" },
@@ -61,6 +64,8 @@ const MainCiResult = z.looseObject({
   acknowledgedSha: z.string().optional(),
   /** Set when a red that stood its wait was held for the run at this later main commit containing it (TP-4273). */
   awaitedSha: z.string().optional(),
+  /** Set when a status-context repo's main CI was taken from this PR head, whose tree the merge commit records. */
+  headSha: z.string().optional(),
   after: AfterStagesSchema,
   detail: z.string(),
   /** Set when a job outside the base branch's required contexts was red: recorded here, and never a freeze. */
@@ -83,18 +88,19 @@ const OwnerAck = z.object({ decision: z.literal("acknowledged"), mergeSha: z.str
 
 /**
  * Reads main CI on the merge commit once and records it. Green redeploys the factory when the merge is into its own repo,
- * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode; an unread main goes to
- * the owner. Then cleans up. Runs no after stage.
+ * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode; an unread main tells the
+ * seat and keeps reading, with no gate, unless the run was recorded on the old gate. Then cleans up. Runs no after stage.
  */
 export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget, after: readonly AfterStage[], fixer = false, demotions: GateDemotions = GATE_DEMOTIONS): Promise<MainCi> {
   await restackLanded(ctx, target);
-  const result = await step(ctx, "sh-main-ci", { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, after, ...(target.landed && { baseRef: target.landed.baseRef }) }, MainCiResult);
+  const result = await step(ctx, "sh-main-ci", { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, after, ...(target.landed && { baseRef: target.landed.baseRef, headSha: target.landed.headSha }) }, MainCiResult);
   const red = { repo: target.repo, pr: target.pr, mergeSha: result.verdict === "red" ? (result.readSha ?? target.mergeSha) : target.mergeSha, runId: ctx.runId };
   if (result.verdict === "green") {
     await redeployStep(ctx, { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, ...(result.readSha !== undefined && { greenSha: result.readSha }) });
     await onMainGreen(ctx, red);
   }
   else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail, demotions);
+  else if (target.mergeSha !== "" && !recordedTimeoutGate(ctx)) await watchUnreadMain(ctx, target, result.detail);
   else if (target.mergeSha !== "") await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
   else await mainRedAck(ctx, demotions, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
   if (result.after.length > 0) await askOwner(ctx, "after-stages", `PR #${target.pr} in ${target.repo} merged as ${target.mergeSha} with after stages [${result.after.join(", ")}]. Shepherd runs none of them; do them by hand, then acknowledge.`, { ...target, headline: `PR #${target.pr} in ${target.repo} merged with after stages`, detail: `Do by hand: ${result.after.join(", ")}.` });
@@ -169,6 +175,8 @@ export interface MainCiInput {
   /** The base the run's own merge landed in; with it the PR is never read. */
   baseRef?: string;
   mergeSha: string;
+  /** The PR head the run's own merge landed; a status-context repo reads main CI from it when the trees match. */
+  headSha?: string;
   after: AfterStage[];
 }
 
@@ -177,12 +185,20 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   const timing = { now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? SH_MAIN_CI_POLL_MS, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
   const mainReads = new MainCiReads(deps.port, deps.now, timing.pollMs).over(deps.port);
   return [
-    codeRoute("sh-main-ci", deps.now, (input: MainCiInput, signal) => readMainCi(mainReads, input, timing, signal)),
+    codeRoute("sh-main-ci", deps.now, async (input: MainCiInput, signal) => (await sameTreeMainCi(mainReads, deps, input)) ?? readMainCi(mainReads, input, timing, signal)),
+    ...mainLateRoutes(mainReads, timing, deps.exitNotice),
     ...mainRedRoutes(deps, mainRed),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
     ...stackLandRoutes(deps),
     codeRoute("sh-cleanup", deps.now, (input: CleanupInput, signal) => runCleanup(deps, input, signal)),
   ];
+}
+
+/** A failed read falls back to polling main, so it can only cost the wait the tree check would have saved. */
+async function sameTreeMainCi(port: GitHubPort, deps: ShepherdDeps, input: MainCiInput): Promise<MainCi | undefined> {
+  const contexts = deps.statusContexts?.(input.repo) ?? [];
+  const green = await headGreenOnSameTree(port, contexts, input).catch(() => undefined);
+  return green && { mergeSha: input.mergeSha, after: input.after, ...green };
 }
 
 interface Timing {
@@ -260,22 +276,6 @@ interface MainRead {
   repo: RepoSlug;
   mergeSha: string;
   base: BaseReader | undefined;
-}
-
-/**
- * The base branch from the step input, else the merged PR's, read once a run; a failed read is tried again next time.
- * Undefined with no PR, so nothing is followed to a newer push or acknowledged on a guess.
- */
-function baseReader(port: GitHubPort, input: MainCiInput): BaseReader | undefined {
-  const { pr, baseRef } = input;
-  if (pr === undefined) return undefined;
-  if (baseRef !== undefined) return async () => baseRef;
-  let read: Promise<string> | undefined;
-  const forget = (error: unknown): never => {
-    read = undefined;
-    throw error;
-  };
-  return () => (read ??= port.getPr(input.repo, pr).then((found) => found.baseRef, forget));
 }
 
 /** One poll: green settles; red, cancelled or missing asks for a green main commit containing the merge. */

@@ -80,6 +80,8 @@ export interface FactoryRouteDeps extends Omit<LandPrDeps, "gitCache" | keyof Po
   advisory?: IsAdvisory;
   /** Repos whose stacked children Shepherd restacks after its own merge; defaults to none. */
   stackRestack?: StackRestackOn;
+  /** The commit-status contexts a repo's CI posts instead of Actions runs; defaults to none. */
+  statusContexts?: (repo: string) => readonly string[];
   /** Serve's GitHub gateway for `shepherd.ghRead` and `shepherd.ghBudget`; absent means those refuse as unavailable. */
   gateway?: GhGateway;
   /** `on` lets a g10 hold gate only the merge, so a held run repairs as usual; absent means `off`. A getter is read per check. */

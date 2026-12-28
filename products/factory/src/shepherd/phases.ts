@@ -158,6 +158,8 @@ export interface ShepherdDeps {
   prFiles?: PrFilesRead;
   /** Repos whose stacked children Shepherd restacks after its own merge; absent means none. */
   stackRestack?: (repo: RepoSlug) => boolean;
+  /** The commit-status contexts a repo's CI posts instead of Actions runs; absent means none, so main CI is never read off a PR head. */
+  statusContexts?: (repo: RepoSlug) => readonly string[];
   /** `on` repairs a run held only under a g10 class while the hold keeps gating its merge; absent means `off`. */
   heldRepair?: "off" | "on";
   /** `shepherd.gateReset.lowTierPolicy` (TP-5403): whether a low-tier policy touch is held `g10-review`; absent means `shadow`. */
