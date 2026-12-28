@@ -210,8 +210,8 @@ const remoteFactoryUrl = z.string().refine(isRemoteFactoryUrl, "must be an http 
 const misspeltRemoteFactory = (key: string): boolean => key !== "remoteFactory" && key.toLowerCase().replace(/[^a-z]/g, "").startsWith("remotefactory");
 
 const whole = (min: number, max: number) => z.number().int().min(min).max(max).optional();
-/** The limits `dispatch eligible` judges a lane by (TP-5453 P4b); an absent key means its starting value in eligibility/back-pressure.ts. */
-const BackPressureConfigSchema = z.strictObject({ laneOpenPrs: whole(1, 64), ownerQueue: whole(0, 1000), inflowWeeks: whole(1, 12) });
+/** The limits `dispatch eligible` judges a lane by (TP-5453 P4b); an absent key means its starting value in eligibility/back-pressure.ts, and an absent `model` means `landing`. */
+const BackPressureConfigSchema = z.strictObject({ model: z.enum(["landing", "resources"]).optional(), laneOpenPrs: whole(1, 64), ownerQueue: whole(0, 1000), inflowWeeks: whole(1, 12) });
 
 /** Owner-specific bindings live here, outside the public repo; later slices add repos and device keys. */
 export const FactoryConfigSchema = z.object({
