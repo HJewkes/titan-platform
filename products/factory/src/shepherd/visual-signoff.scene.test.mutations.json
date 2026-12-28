@@ -9,6 +9,25 @@
       "kills": [
         "a visual PR under shepherd.visualGate async a visual PR of a visual-signoff task raises approve-merge on visual-path under async"
       ]
+    },
+    {
+      "name": "an absent visualGate reads as async",
+      "file": "products/factory/src/shepherd/visual-gate-mode.ts",
+      "find": "return value === \"async\" ? \"async\" : \"owner\";",
+      "replace": "return value === \"owner\" ? \"owner\" : \"async\";",
+      "kills": [
+        "a visual PR under shepherd.visualGate async absent visualGate still gates visual-path to the owner"
+      ]
+    },
+    {
+      "name": "an async merge records no visualChanged",
+      "file": "products/factory/src/shepherd/visual-gate-mode.ts",
+      "find": "return changed.length > 0 ? { visualChanged: changed } : {};",
+      "replace": "return {};",
+      "kills": [
+        "a visual PR under shepherd.visualGate async a titan-design visual-path PR under visualGate async with MERGE at head and green CI merges with no approve-merge gate and records visualChanged",
+        "a visual PR under shepherd.visualGate async visual-week lists an async-merged visual PR in its week's sheet"
+      ]
     }
   ]
 }
