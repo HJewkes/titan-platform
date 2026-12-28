@@ -1,6 +1,12 @@
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineWorkflow } from "../definition.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WorkflowContext } from "@titan-design/workflow";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { defineWorkflow, type WorkflowDefinition } from "../definition.js";
+import { acknowledgeBrief } from "../gate-brief.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { TEST_BRIEF } from "../test-support/brief.js";
 import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
@@ -15,9 +21,6 @@ import { shepherdPrWorkflow } from "./pr.js";
 import { SHEPHERD_WORKFLOW } from "./services.js";
 import { shepherdStoreRef } from "./store.js";
 
-/** Live runs no longer open main-ci-timeout (TP-2400 b); the sweep still clears the gates runs recorded before it hold, so every run here replays as one. */
-vi.mock("./main-ci-late.js", async (original) => ({ ...(await original<typeof import("./main-ci-late.js")>()), recordedTimeoutGate: () => true }));
-
 type Run = ReturnType<typeof successRun>;
 
 const LATER = fakeSha("later-main");
@@ -25,9 +28,42 @@ const required = (id: number, conclusion?: string): Run[] => [successRun("valida
 const running = (id: number): Run[] => [{ ...successRun("validate", id), status: "in_progress", conclusion: null }, successRun("dag-check", id + 1)];
 
 const hosts: FactoryHost[] = [];
-afterEach(() => hosts.splice(0).forEach((host) => host.close()));
+const dirs: string[] = [];
+afterEach(() => {
+  hosts.splice(0).forEach((host) => host.close());
+  dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+});
 
-/** A registered Shepherd run whose merge's main run was cancelled with nothing newer, so it waits on main-ci-timeout. */
+const OwnerAck = z.object({ decision: z.literal("acknowledged"), mergeSha: z.string() });
+
+/** The main-ci-timeout gate post-merge opened, before TP-2400 b, where an unread main now tells the seat. */
+async function timeoutGate(ctx: WorkflowContext, input: { repo: string; pr: number; mergeSha: string }): Promise<never> {
+  const about = { repo: input.repo, mergeSha: input.mergeSha, headline: `No completed main CI run on ${input.repo} contains the merge`, detail: "unread" };
+  await ctx.assisted("main-ci-timeout", `Main CI on ${input.repo} at merge ${input.mergeSha} (PR #${input.pr}) is not red, but unread. Acknowledge.`, { schema: OwnerAck, brief: acknowledgeBrief(about), recordCancel: true });
+  throw new Error("the build before TP-2400 b is closed before its gate is answered");
+}
+
+/** shepherd-pr as built before TP-2400 b: the same steps up to the unread main, which then opened main-ci-timeout. */
+function beforeTp2400b(): WorkflowDefinition {
+  const current = shepherdPrWorkflow();
+  const legacy = (ctx: WorkflowContext): WorkflowContext => {
+    const dispatch: WorkflowContext["dispatch"] = (stepId, template, options) =>
+      stepId === "sh-main-notice" ? timeoutGate(ctx, JSON.parse(String(options?.vars?.CODE_STEP_INPUT))) : ctx.dispatch(stepId, template, options);
+    return new Proxy(ctx, {
+      get: (target, key) => {
+        if (key === "dispatch") return dispatch;
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+  return { ...current, run: (ctx) => current.run(legacy(ctx)) };
+}
+
+/**
+ * A registered Shepherd run paused on main-ci-timeout by the build before TP-2400 b, after its merge's main run was
+ * cancelled with nothing newer, then adopted by this build, which keeps the recorded gate.
+ */
 async function timedOut() {
   const fake = fakeGitHub();
   fake.addPr({ headSha: H1 });
@@ -37,13 +73,24 @@ async function timedOut() {
   const port = { ...base, checkRuns: async (repo: string, sha: string) => (cancelledAtMerge(sha), base.checkRuns(repo, sha)) };
   let clock = 0;
   const store = shepherdStoreRef();
-  const routes = factoryRoutesFor({ port, store, freeze: freezeStoreRef(() => clock), now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)) });
-  const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow()], routes, gatePollMs: 5 });
-  hosts.push(host);
-  const runId = host.runtime.start(SHEPHERD_WORKFLOW, { repo: REPO, pr: "1", policy: JSON.stringify(OWNER_GATE_POLICY) });
+  const freeze = freezeStoreRef(() => clock);
+  const dir = mkdtempSync(join(tmpdir(), "main-ci-cleared-"));
+  dirs.push(dir);
+  const open = (workflow: WorkflowDefinition) => {
+    const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)) });
+    const host = openFactoryHost({ dbPath: join(dir, "factory.sqlite3"), workflows: [workflow], routes, gatePollMs: 5 });
+    hosts.push(host);
+    return { host, routes };
+  };
+  const first = open(beforeTp2400b()).host;
+  const runId = first.runtime.start(SHEPHERD_WORKFLOW, { repo: REPO, pr: "1", policy: JSON.stringify(OWNER_GATE_POLICY) });
   store.get().register({ repo: REPO, pr: 1, runId, task: "demo/1", implementer: "impl-a", policy: OWNER_GATE_POLICY });
-  await gateOpened(host, gateId(runId, "approve-merge"));
-  host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
+  await gateOpened(first, gateId(runId, "approve-merge"));
+  first.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
+  await gateOpened(first, gateId(runId, "main-ci-timeout"));
+  first.close();
+  const { host, routes } = open(shepherdPrWorkflow());
+  await host.adopt();
   await gateOpened(host, gateId(runId, "main-ci-timeout"));
   return { host, fake, store, runId, services: routes.shepherd! };
 }
