@@ -137,3 +137,13 @@ describe("programme-checkpoint", () => {
     expect(codes({ runs: [...merged(4), run(1, { pr: "acme/app#100", outcome: "merged" })] })).toEqual([]);
   });
 });
+
+describe("a task in no bet", () => {
+  it("still meets the task's own stop rules, and no bet's", () => {
+    const signals: StopSignals = { tasks: [task(1)], runs: [...merged(5), run(1, { fixRounds: 3, createdAt: "2026-11-12T00:00:00Z" })], spend: { ok: true, usd: new Map() }, marks: NO_MARKS };
+
+    const holds = stopRuleHolds({ initiative: "alpha", candidates: [{ task: task(1) }], signals, rules: RULES });
+
+    expect(holds.flatMap((hold) => hold.codes)).toEqual(["task-fix-cap"]);
+  });
+});
