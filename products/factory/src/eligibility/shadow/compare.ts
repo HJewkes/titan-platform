@@ -74,7 +74,10 @@ interface CompareInput {
 
 export const laneKey = (lane: ShadowRowRead["lane"]): string => (lane === undefined ? "unlaned" : `${lane.initiative}/${lane.tag ?? "*"}`);
 
-const isUnreadRow = (row: ShadowRowRead): boolean => (row.task ?? null) === null && (row.codes ?? []).includes("signal-unreadable");
+/** Lane-level codes that mean the shadow judged nothing for the lane: its inputs, or its bet sheet, could not be read. */
+const UNREAD_CODES: ReadonlySet<string> = new Set(["signal-unreadable", "sheet-unreadable"]);
+
+const isUnreadRow = (row: ShadowRowRead): boolean => (row.task ?? null) === null && (row.codes ?? []).some((code) => UNREAD_CODES.has(code));
 
 function groupWakes(rows: readonly ShadowRowRead[]): Wake[] {
   const byWake = new Map<string, ShadowRowRead[]>();

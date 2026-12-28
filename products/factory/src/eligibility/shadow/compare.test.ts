@@ -28,6 +28,7 @@ function wake(id: string, when: number, rows: Judged[]): ShadowRowRead[] {
 const would = (n: number, rank: number, extra: Partial<Judged> = {}): Judged => ({ kind: "would-dispatch", task: `zeta/ZZ-${n}`, rank, bet: "zeta/B1", basis: "selected", ...extra });
 const refused = (n: number, codes: string[], stage: string, rank?: number): Judged => ({ kind: "refused", task: `zeta/ZZ-${n}`, codes, stage, ...(rank !== undefined && { rank }) });
 const unreadLane: Judged = { kind: "refused", task: null, stage: "admission", codes: ["signal-unreadable"] };
+const sheetUnreadLane: Judged = { kind: "refused", task: null, stage: "eligibility", codes: ["sheet-unreadable"] };
 
 function spawn(ts: number, fields: Partial<SpawnRead> = {}): SpawnRead {
   return { ts, name: null, task: null, role: "worker", briefing: null, ...fields };
@@ -149,7 +150,16 @@ describe("unreadable days", () => {
 
     expect(report).toMatchObject({ wakes: 2, unreadableWakes: 2, agreement: { rate: null } });
     expect(report.operatorOnly[0]).toMatchObject({ shadowVerdict: "absent", codes: ["signal-unreadable"] });
-    expect(renderSection(report)).toContain("Shadow could not read the plan store on 2 of 2 wakes: no agreement is reported");
+    expect(renderSection(report)).toContain("Shadow could not read the plan store or a bet sheet on 2 of 2 wakes: no agreement is reported");
+  });
+
+  it("shadow-compare counts a sheet-unreadable wake as unreadable", () => {
+    const rows = [...wake("w1", at("09:00"), [sheetUnreadLane]), ...wake("w2", at("09:30"), [would(1, 1)])];
+
+    const report = score(rows, [spawn(at("09:10"), { task: "ZZ-1" })]);
+
+    expect(report).toMatchObject({ wakes: 2, unreadableWakes: 1, agreement: { rate: null, unjudged: 1 } });
+    expect(report.operatorOnly[0]).toMatchObject({ shadowVerdict: "absent", codes: ["signal-unreadable"] });
   });
 });
 

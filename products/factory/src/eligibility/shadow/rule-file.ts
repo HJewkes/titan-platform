@@ -11,16 +11,26 @@ import { RELAXATIONS, SEVERITIES } from "../intake.js";
  * `mode` admits only "shadow", so no value of this file can express live dispatch.
  */
 
+const repoTag = (repo: string): string => `repo:${repo}`;
+
 /**
  * `floor` is the lane's ready-stock floor (TP-5964): below it, each tick asks `coordinator` (or the compare operator) for a
  * refill, once a day. Absent means the lane is never counted.
+ *
+ * `repo` narrows the lane to tasks tagged `repo:<repo>`. With no `tag`, that repo tag becomes the lane's tag, so every
+ * reader that narrows by tag reads the repo lane exactly. `catchAll` takes the initiative's tasks no other lane claims.
  */
-const LaneSchema = z.object({
-  initiative: z.string().min(1),
-  tag: z.string().min(1).nullable().default(null),
-  floor: z.number().int().positive().optional(),
-  coordinator: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, { message: "must be an agent-chat peer name" }).optional(),
-});
+const LaneSchema = z
+  .object({
+    initiative: z.string().min(1),
+    tag: z.string().min(1).nullable().default(null),
+    repo: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/, { message: "must be a bare repository name" }).optional(),
+    catchAll: z.literal(true).optional(),
+    floor: z.number().int().positive().optional(),
+    coordinator: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, { message: "must be an agent-chat peer name" }).optional(),
+  })
+  .refine((lane) => lane.catchAll === undefined || (lane.tag === null && lane.repo === undefined), { message: "a catch-all lane takes no tag or repo", path: ["catchAll"] })
+  .transform((lane) => (lane.repo !== undefined && lane.tag === null ? { ...lane, tag: repoTag(lane.repo) } : lane));
 
 const ShadowSchema = z.object({ enabled: z.boolean().default(false), dir: z.string().min(1).optional() }).refine((shadow) => !shadow.enabled || shadow.dir !== undefined, {
   message: "an enabled shadow needs a dir",
@@ -36,17 +46,17 @@ const IntakeSchema = z
 
 /**
  * Which bets a lane is judged against: the owner's selected ones, or, while none is selected for the week, the lane's
- * proposed bet sheet. `sheetWeek` pins the sheets' week when they were written for a later week than the run starts in.
+ * proposed bet sheet. `backlog` judges every open task with a done_when, with or without a bet; bets then only rank. `sheetWeek` pins the sheets' week when they were written for a later week than the run starts in.
  */
 const BetsSchema = z
   .object({
-    source: z.enum(["selected", "selected-then-sheet"]).default("selected"),
+    source: z.enum(["selected", "selected-then-sheet", "backlog"]).default("selected"),
     sheetDir: z.string().min(1).optional(),
     digestDir: z.string().min(1).optional(),
     sheetWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/, { message: "must be an ISO week such as 2026-W47" }).optional(),
   })
   .strict()
-  .refine((bets) => bets.source === "selected" || bets.sheetDir !== undefined, { message: "a sheet bet source needs a sheetDir", path: ["sheetDir"] });
+  .refine((bets) => bets.source !== "selected-then-sheet" || bets.sheetDir !== undefined, { message: "a sheet bet source needs a sheetDir", path: ["sheetDir"] });
 
 const count = z.number().int().positive();
 const factor = z.number().positive();
@@ -91,12 +101,18 @@ export function compareSettings(rules: { compare?: z.infer<typeof CompareSchema>
   return { operator: rules.compare?.operator ?? "tp-operator", prefixes: rules.compare?.prefixes ?? { TP: "titan-platform" } };
 }
 
+/** One catch-all per initiative, or two lanes would each claim the same unclaimed task. */
+const oneCatchAllEach = (lanes: readonly { initiative: string; catchAll?: true }[]): boolean => {
+  const initiatives = lanes.filter((lane) => lane.catchAll === true).map((lane) => lane.initiative);
+  return new Set(initiatives).size === initiatives.length;
+};
+
 const RuleFileSchema = z
   .object({
     schema: z.literal("titan-dispatcher/v1"),
     mode: z.literal("shadow"),
     shadow: ShadowSchema.default({ enabled: false }),
-    lanes: z.array(LaneSchema).default([]),
+    lanes: z.array(LaneSchema).default([]).refine(oneCatchAllEach, { message: "an initiative has at most one catch-all lane" }),
     /** Strict checks the shadow waives while filers do not yet set the fields; each waived pass is labelled on its row. */
     relax: z.array(z.enum(RELAXATIONS)).default([]),
     intake: IntakeSchema,
@@ -111,6 +127,12 @@ const RuleFileSchema = z
 export type RuleFile = z.infer<typeof RuleFileSchema>;
 
 export type ShadowLane = RuleFile["lanes"][number];
+
+/** Every tag a task must carry to sit in the lane; empty for a whole-initiative or catch-all lane. */
+export function laneTags(lane: Pick<ShadowLane, "tag" | "repo">): string[] {
+  const tags = [...(lane.tag === null ? [] : [lane.tag]), ...(lane.repo === undefined ? [] : [repoTag(lane.repo)])];
+  return [...new Set(tags)];
+}
 
 export interface LoadedRules {
   rules: RuleFile;
