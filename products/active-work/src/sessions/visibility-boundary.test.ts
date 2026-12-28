@@ -17,7 +17,7 @@ const VERDICT_BUILDERS = /\b(isAgentVisible|agentAccess|loadAgentVisibility|call
 const RAW_ENUMERATOR = /\blistInitiativeSlugs(OrEmpty)?\b/;
 const BRIEF_ONLY = /\b(briefAllowsAgents|initiativeIsAgentVisible)\b/;
 const CHARTER_READ = /\bloadHumanOnlyInitiatives\b/;
-const WIRE_FIELD = /\b(withheld_from_agents|agent_visible)\b/;
+const WIRE_FIELD = /\b(withheld_from_agents)\b/;
 const CALLER_READ = /\.caller\b/;
 const CALLER_WRITE = /\bcaller:\s*(?!CommandContext\b)\S/;
 const ROOT_READDIR = /readdir\((root|activeRoot|getActiveRoot\(\)|ctx\.activeRoot)[,)]/;
@@ -48,8 +48,8 @@ const CHARTER_READERS: Record<string, string> = {
 };
 
 const WIRE_EMITTERS: Record<string, string> = {
-  'commands/inventory.ts': 'emits withheld_from_agents and agent_visible for the factory and console',
-  'commands/task-keys.ts': 'emits agent_visible for the factory task-key resolver',
+  'commands/inventory.ts': 'emits withheld_from_agents for the factory and console',
+  'commands/task-keys.ts': 'emits withheld_from_agents for the factory task-key resolver',
 };
 
 const CALLER_READERS: Record<string, string> = {
@@ -58,6 +58,8 @@ const CALLER_READERS: Record<string, string> = {
   'commands/_task-related.ts': 'attaches related refs to tasks an agent files: provenance',
   'commands/_task-apply-run.ts': 'applies the draft-promotion write gate to a batch',
   'commands/precedent-search.ts': 'only the owner may widen to precedents no initiative claims; rows go through Shown',
+  'commands/precedent-show.ts': 'only the owner may open a precedent no initiative claims; rows go through Shown',
+  'commands/search.ts': 'records who searched in the query log: provenance',
   'commands/set.ts': 'owner-only fields refuse agent writes: a write gate',
   'commands/task-add.ts': 'agent-filed tasks must be drafts: a write gate',
   'commands/task-apply.ts': 'passes the caller to the draft-promotion write gate',

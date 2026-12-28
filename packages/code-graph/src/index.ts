@@ -57,7 +57,8 @@ export { aliasChain, loadLineage, priorSnapshotForRef, resolveAlias } from "./id
 export { computeMetrics } from "./metrics.js";
 export { computeLcomMetrics } from "./lcom.js";
 export { cognitiveComplexityOf, cognitiveSplitOf } from "./cognitive-complexity.js";
-export { computeSourceMetrics, SOURCE_METRIC_NAMES } from "./source-metrics.js";
+export { computeSourceMetrics, SOURCE_METRIC_NAMES, type SourceMetricOptions } from "./source-metrics.js";
+export { COMMENT_RATIO_MIN_BODY_LINES } from "./analysis/comment-lines.js";
 export { SYMBOL_METRIC_NAMES } from "./symbol-metrics.js";
 export { EXCEPTION_METRIC_NAMES } from "./analysis/exception-handling.js";
 export { assembleIndexerMetrics, buildIndexerMetrics } from "./index-metrics.js";
@@ -322,8 +323,8 @@ export type {
   SimilarResult,
 } from "./embeddings/types.js";
 export { buildEmbedText, hashEmbedText, listEmbeddableSymbols } from "./embeddings/corpus.js";
-export type { CachedEmbedResult } from "./embeddings/cache.js";
-export { embedTextsCached, SYMBOL_EMBEDDING_NAMESPACE } from "./embeddings/cache.js";
+export type { CachedEmbedResult, PruneStaleResult } from "./embeddings/cache.js";
+export { embedTextsCached, pruneStaleSymbolVectors, SYMBOL_EMBEDDING_NAMESPACE } from "./embeddings/cache.js";
 export { embedSnapshot, findSimilarCapability, tryEmbedSnapshot } from "./embeddings/embeddings.js";
 
 export type {

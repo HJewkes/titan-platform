@@ -381,6 +381,9 @@ const { candidates, coverage } = await findSimilarCapability(store, snapshotId, 
   keyed by `embedder.model` and the SHA-256 of the text. They are not snapshot-scoped, so
   re-embedding unchanged text costs zero embed calls. `embedSnapshot` throws on a backend
   failure; `tryEmbedSnapshot` reports it.
+- **Stale vectors.** Rows under another model identity (a renamed model or a changed prefix
+  table) are never read. `embedSnapshot` reports them as `staleVectors`;
+  `pruneStaleSymbolVectors(store, embedder.model)` deletes them and returns `{ deleted, models }`.
 - **Query.** `vectorRetriever` over a `BruteForceVectorIndex` from `retrieval`. The query is
   embedded with role `query` and the symbol texts with role `document`; the embedder applies
   the matching prefix (`search_query: ` / `search_document: ` for nomic models).
@@ -418,7 +421,8 @@ Python, and are written on every function or file, zeros included:
 - Per symbol: `symbol_comment_lines` (rows holding a comment inside the function, docstring
   excluded), `symbol_docstring_lines` (the Python docstring, or a JSDoc block ending on the row
   above the declaration), `symbol_body_lines` (rows holding code), `symbol_comment_ratio`
-  (comment lines over `max(body lines, 1)`), `symbol_narrating_comments` (comments whose words
+  (comment lines over `max(body lines, 1)`, and 0 for a body under `COMMENT_RATIO_MIN_BODY_LINES`
+  (6) code rows, which `computeSourceMetrics` takes as `commentRatioMinBodyLines`), `symbol_narrating_comments` (comments whose words
   share at least 2 tokens, or half their tokens, with the identifiers of the statement they sit
   above or trail), and `symbol_pass_through` (1 when the body is one call that forwards every
   parameter, in order, as a bare argument, skipping a `self` or `cls` receiver; a function

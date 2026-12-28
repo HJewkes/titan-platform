@@ -3,7 +3,7 @@ import type { GateResolver } from "@titan-design/hitl";
 import { parkOnDefinitionDrift, registration } from "./definition-version.js";
 import { cancelOwnPending } from "./gate-ids.js";
 import { RunContext, gateIdFor, gateIsPending, pendingGateId, type ContextDeps, type RecoveredStep } from "./context.js";
-import { settleUnfinished, type AbandonsOrphan, type WorkflowRegistration } from "./orphans.js";
+import { announceDropped, settleUnfinished, type AbandonsOrphan, type WorkflowRegistration } from "./orphans.js";
 import { mustacheRenderer } from "./prompt.js";
 import { announceRecovery, HeldRuns, markStepRecovery, parkForRecovery, reconcileActiveSteps, removeAnswered } from "./recovery.js";
 import type { WorkflowRuntimeOptions, WorkflowStartOptions } from "./runtime-options.js";
@@ -32,7 +32,7 @@ export class WorkflowRuntime {
   private readonly reconcileTimeoutMs: number;
   private readonly now: () => number;
   private readonly baseDeps: Omit<ContextDeps, "save" | "recovered">;
-  private isQuiesced = false;
+  private mode: "running" | "stopped" | "quiesced" = "running";
 
   constructor(private readonly options: WorkflowRuntimeOptions) {
     this.store = new WorkflowRunStore(options.db, options.runTable);
@@ -70,7 +70,7 @@ export class WorkflowRuntime {
     const run = newRun(randomUUID(), name, params, workflow.version);
     const insert = this.options.db.transaction((): WorkflowRun | null => {
       this.store.create(run);
-      const claimed = this.isQuiesced ? null : this.claim(run.id);
+      const claimed = this.mode !== "running" ? null : this.claim(run.id);
       if (claimed === undefined) throw new Error(`could not claim new workflow ${run.id}`);
       options.onStart?.(run.id);
       return claimed;
@@ -82,7 +82,7 @@ export class WorkflowRuntime {
 
   /** `exclude` leaves those runs unclaimed this call, for a caller that is not yet sure they are its to drive. */
   async hydrate(options: { exclude?: ReadonlySet<string> } = {}): Promise<string[]> {
-    if (this.isQuiesced) return [];
+    if (this.mode !== "running") return [];
     const candidates = this.store.listByStatus(ACTIVE_STATUSES).filter((run) => !options.exclude?.has(run.id) && !this.held.has(run));
     const settled = await Promise.allSettled(candidates.map((run) => this.hydrateOne(run)));
     return settled.flatMap((result) => result.status === "fulfilled" && result.value ? [result.value] : []);
@@ -101,7 +101,7 @@ export class WorkflowRuntime {
     if (run.status === "cancelling") controller.abort(new WorkflowCancelledError(run.id, run.error ?? "cancelled"));
     try {
       const recovered = await this.reconcile(run, controller.signal);
-      if (!recovered) {
+      if (!recovered || this.mode !== "running") {
         clearInterval(renewTimer);
         this.release(run);
         return null;
@@ -191,6 +191,7 @@ export class WorkflowRuntime {
   }
 
   shutdown(): void {
+    if (this.mode === "running") this.mode = "stopped";
     for (const live of this.live.values()) {
       clearInterval(live.renewTimer);
       live.controller.abort(new RuntimeShutdown());
@@ -201,13 +202,11 @@ export class WorkflowRuntime {
 
   /** Stops admission for a planned handoff: live runs are released and new ones are left for the successor to drive. */
   quiesce(): void {
-    this.isQuiesced = true;
+    this.mode = "quiesced";
     this.shutdown();
   }
 
-  quiesced(): boolean {
-    return this.isQuiesced;
-  }
+  quiesced(): boolean { return this.mode === "quiesced"; }
 
   private finish(run: WorkflowRun, status: "completed" | "failed" | "cancelled", error: string | null): void {
     this.dropLive(run.id);
@@ -249,7 +248,7 @@ export class WorkflowRuntime {
     const isPending = (gateId: string): boolean => gateIsPending(this.options.gates, gateId);
     this.options.gates.resolve(run ? pendingGateId(run, stepId, isPending) : gateIdFor(runId, stepId), payload, resolvedBy);
   }
-  /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled: for a replay that cannot reach them. */
+  /** `abandon` finishes a run no runtime drives at once, dropping its in-flight steps unsettled, each with a `step_abandoned` event: for a replay that cannot reach them. */
   cancel(runId: string, reason: string, options: { abandon?: boolean } = {}): void {
     const live = this.live.get(runId);
     const run = live?.ctx.run ?? this.claim(runId);
@@ -261,10 +260,12 @@ export class WorkflowRuntime {
     run.status = "cancelling";
     run.error = reason;
     this.save(run);
-    this.cancelGates(runId, reason);
+    cancelOwnPending(this.options.gates, runId, reason, () => true);
     if (live) live.controller.abort(new WorkflowCancelledError(runId, reason));
-    else if (options.abandon || (!this.isQuiesced && Object.keys(run.activeSteps).length === 0)) this.finish(run, "cancelled", reason);
-    else this.release(run);
+    else if (options.abandon || (this.mode !== "quiesced" && Object.keys(run.activeSteps).length === 0)) {
+      announceDropped(run, reason, this.baseDeps.emit);
+      this.finish(run, "cancelled", reason);
+    } else this.release(run);
   }
 
   /** Records `data` as step `stepId` of a finished run, a fact learnt after it ended; false when the run is unfinished or already has it. */
@@ -291,10 +292,6 @@ export class WorkflowRuntime {
     } finally {
       this.release(run);
     }
-  }
-
-  private cancelGates(runId: string, reason: string): void {
-    cancelOwnPending(this.options.gates, runId, reason, () => true);
   }
 
   private startRenewal(run: WorkflowRun, controller: AbortController): ReturnType<typeof setInterval> {

@@ -12,13 +12,14 @@ import { SeatDigestPacingSchema } from "./shepherd/seat-digest-pace.js";
 import { VisualThresholdSchema } from "./shepherd/visual-threshold-config.js";
 import { VisualGateSchema } from "./shepherd/visual-gate-config.js";
 import { RedSeatConfigSchema } from "./shepherd/red-seat-config.js";
+import { BranchPrefixSchema } from "./owner-ops/branch-policy.js";
 
 /** execFile throws on a NUL byte, which would fail the post-merge step after the merge instead of at config load. */
 const noNul = z.string().refine((value) => !value.includes("\0"), "must not contain a NUL byte");
 const absolutePath = noNul.refine(isAbsolute, "must be an absolute path");
 
 /** The chore land-pr runs after a merge; strict, so a `shell` or `command` key fails the load instead of being ignored. */
-export const PostMergeConfigSchema = z.strictObject({
+const PostMergeConfigSchema = z.strictObject({
   argv: z.tuple([noNul.min(1, "argv[0] must name a program")], noNul),
   cwd: absolutePath.optional(),
   timeoutMs: z.number().int().positive().optional(),
@@ -27,7 +28,7 @@ export const PostMergeConfigSchema = z.strictObject({
 export type PostMergeConfig = z.infer<typeof PostMergeConfigSchema>;
 
 /** The tick a Shepherd merge wakes after its settle window; capped at 30 s, the wake's own deadline (TP-1433). */
-export const MergeWakeConfigSchema = z.strictObject({
+const MergeWakeConfigSchema = z.strictObject({
   ...PostMergeConfigSchema.shape,
   settleMs: z.number().int().positive().max(30_000).optional(),
 });
@@ -40,7 +41,7 @@ const argvWord = noNul.regex(/^[^-\s]\S*$/, "must be one argument: not empty, no
 /** The reviewer Shepherd dispatches; strict, so a misspelt timeout fails the load instead of leaving the default in force. */
 const profileName = argvWord.refine((v) => !v.includes("/") && !v.includes(".."), "must not contain a slash or ..");
 
-export const ReviewConfigSchema = z.strictObject({
+const ReviewConfigSchema = z.strictObject({
   profile: profileName,
   /** The profile per PR class; a class left out, or no table at all, uses `profile`. */
   roles: z.strictObject({ g10: profileName.optional(), standard: profileName.optional() }).optional(),
@@ -77,7 +78,7 @@ export const ReviewConfigSchema = z.strictObject({
 export type ReviewConfig = z.infer<typeof ReviewConfigSchema>;
 
 /** A repo Shepherd works on with no seat behind it; strict, so a misspelt `path` fails the load instead of leaving no checkout. */
-export const ShepherdRepoConfigSchema = z.strictObject({
+const ShepherdRepoConfigSchema = z.strictObject({
   /** The repo's main checkout, used when no seat binds the repo; a seat's path wins. */
   path: z.string().min(1).optional(),
   /** Shepherd reviews, watches CI and notifies, but never merges, updates the branch or pushes. */
@@ -91,7 +92,7 @@ export const ShepherdRepoConfigSchema = z.strictObject({
 export type ShepherdRepoConfig = z.infer<typeof ShepherdRepoConfigSchema>;
 
 /** The fixer a red main spawns; `configDir` picks the Claude account it runs under. */
-export const FixerConfigSchema = z.strictObject({ configDir: argvWord.refine(isAbsolute, "must be an absolute path").optional() });
+const FixerConfigSchema = z.strictObject({ configDir: argvWord.refine(isAbsolute, "must be an absolute path").optional() });
 
 function isTimeZone(zone: string): boolean {
   try {
@@ -105,12 +106,12 @@ function isTimeZone(zone: string): boolean {
 /** An ntfy topic URL that each written slot is pushed to; the optional token file holds a bearer token, never the token itself. */
 const httpUrl = z.string().refine((value) => URL.canParse(value) && /^https?:$/.test(new URL(value).protocol), "must be an http or https URL");
 
-export const DigestPushConfigSchema = z.strictObject({ url: httpUrl, tokenFile: absolutePath.optional() });
+const DigestPushConfigSchema = z.strictObject({ url: httpUrl, tokenFile: absolutePath.optional() });
 
 export type DigestPushConfig = z.infer<typeof DigestPushConfigSchema>;
 
 /** The owner digest; queue and log directories default to siblings of `shepherd.seatsDir`. */
-export const DigestConfigSchema = z.strictObject({
+const DigestConfigSchema = z.strictObject({
   outDir: absolutePath.optional(),
   copyDirs: z.array(absolutePath).optional(),
   /** Legacy alias: the Mac's live config still names its one copy destination this way. */
@@ -124,14 +125,14 @@ export const DigestConfigSchema = z.strictObject({
 });
 
 /** Per repo, the required checks a rerun may clear before any wake, and how long to wait before that rerun. */
-export const FlakyChecksSchema = z.strictObject({
+const FlakyChecksSchema = z.strictObject({
   checks: z.array(z.string().min(1)).min(1),
   /** Below the ci-wait route's own 45 minute timeout, which the wait, the rerun and the settle all run inside. */
   waitSeconds: z.number().int().min(0).max(900),
 });
 
 /** Overrides of the machine limits a factory spawn must pass; the defaults are the seat values. */
-export const SpawnGateConfigSchema = z.strictObject({
+const SpawnGateConfigSchema = z.strictObject({
   load5: z.number().positive().optional(),
   buildLoad5: z.number().positive().optional(),
   pressureLevel: z.number().int().positive().optional(),
@@ -145,7 +146,7 @@ export const SpawnGateConfigSchema = z.strictObject({
 });
 
 /** The launchd label is `<labelPrefix>titan-factory`; absent means `dev.hjewkes.`. Uninstall the service before changing it, or the old job stays loaded under the old label. */
-export const ServiceConfigSchema = z.strictObject({
+const ServiceConfigSchema = z.strictObject({
   labelPrefix: noNul.min(1).optional(),
   /** The checkout the service runs from and deploys fast-forward; absent means `<data dir>/deploy/titan-platform`. */
   deployCheckout: absolutePath.optional(),
@@ -155,16 +156,14 @@ export const ServiceConfigSchema = z.strictObject({
   deployWatchMs: z.number().int().min(0).optional(),
 });
 
-export type DigestConfig = z.infer<typeof DigestConfigSchema>;
-
 /** How a standing deploy alarm repeats; absent keys keep the defaults, every 6 deploy-watch ticks and 30 minutes. */
-export const DeployAlarmConfigSchema = z.strictObject({
+const DeployAlarmConfigSchema = z.strictObject({
   renotifyTicks: z.number().int().positive().optional(),
   escalateAfterMinutes: z.number().int().positive().optional(),
 });
 
 /** The GitHub App `shepherd/review` is posted as; absent means the publish step records `published: false`. */
-export const ReviewCheckConfigSchema = z.strictObject({
+const ReviewCheckConfigSchema = z.strictObject({
   appId: z.number().int().positive(),
   installationId: z.number().int().positive(),
   privateKeyPath: absolutePath,
@@ -179,12 +178,10 @@ export type ReviewCheckConfig = z.infer<typeof ReviewCheckConfigSchema>;
  * resolves as `owner-remote` (Q1): any unregistered caller on the broker's 0600 socket can answer, so only gates whose
  * rule admits a remote owner are asked; absent means serve asks nothing.
  */
-export const GateNotifyConfigSchema = z.strictObject({
+const GateNotifyConfigSchema = z.strictObject({
   label: z.string().regex(ASK_LABEL_PATTERN, "must be an agent-chat ask label").default("titan-factory"),
   resolverClass: z.enum(["owner-remote", "owner-terminal"]).default("owner-remote"),
 });
-
-export type GateNotifyConfig = z.infer<typeof GateNotifyConfigSchema>;
 
 function isRemoteFactoryUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
@@ -249,7 +246,7 @@ export const FactoryConfigSchema = z.object({
       /** Paces each seat's Shepherd digest (TP-4207); absent sends every change on the sweep that sees it. */
       seatDigest: z.strictObject({ pacing: SeatDigestPacingSchema.optional() }).optional(),
       /** Decisions 422 and 423's stopgaps, each off when absent. `twoMergeRelease` other than `off` gives a g10-adversary hold Shepherd's
-       * own adversary member; `shadow` records where that member's MERGE and the correctness MERGE would release the hold, `on` releases it.
+       * own adversary member; `shadow` records where that member's clean MERGE would release the hold, `on` releases it (TP-6767).
        * `heldRepair: on` lets a g10 hold gate only the merge, so its run repairs as usual. `noReproProceed: on` lets a test-only PR whose
        * diff is tests alone go to review on a vacuous or test-less fix-proof, recorded as unverified; any source change keeps NO_REPRO.
        * `nonSourceNoRepro: record-fact` does the same for any non-security PR whose every path is tests, workflows, changesets or
@@ -259,8 +256,7 @@ export const FactoryConfigSchema = z.object({
         .strictObject({
           twoMergeRelease: z.enum(["off", "shadow", "on"]).optional(),
           lowTierPolicy: z.enum(["off", "shadow", "on"]).optional(), ownerTier: z.enum(["off", "shadow", "on"]).optional(), ownerValidate: z.enum(["off", "shadow", "on"]).optional(),
-          heldRepair: z.enum(["off", "on"]).optional(),
-          noReproProceed: z.enum(["off", "on"]).optional(),
+          heldRepair: z.enum(["off", "on"]).optional(), noReproProceed: z.enum(["off", "on"]).optional(),
           nonSourceNoRepro: z.enum(["keep-owner", "record-fact"]).optional(),
         })
         .optional(),
@@ -271,14 +267,15 @@ export const FactoryConfigSchema = z.object({
        * or when no other open PR is registered with that task and the body has no `Last slice: no`; else it notes the merge.
        */
       taskClose: z.enum(["keep", "last-slice-only"]).optional(),
+      checkCandidates: z.enum(["off", "record", "propose"]).optional(), // Reviewers' check candidates (TP-6482): absent means record; propose only records until B5.
       visualGate: VisualGateSchema.optional(),
+      releaseAppLogin: z.string().regex(/^[^\s[\]]+\[bot\]$/, "must be an App's <app-slug>[bot] login").optional(), // Only a head this App pushed keeps the owner's release answer (TP-5606).
       /**
-       * Mounts `POST /gates/answer-ship`, which resolves an approve-merge gate as owner-remote from a console Ship answer
-       * read out of `roundsDir`. No token: any same-user caller can post, as for gateNotify. Absent means the route 404s.
-       * `actionsDir` also mounts `POST /owner/console-action`, which resolves an approve-merge gate as owner-remote from the
-       * console inbox's action record read out of that dir; absent means that route 404s.
+       * Mounts `POST /gates/answer-ship`, which resolves an approve-merge gate as owner-remote from a console Ship answer in `roundsDir`; no token,
+       * as for gateNotify. `actionsDir` also mounts `POST /owner/console-action`, which acts on the console's action record in that dir. Absent, each
+       * route 404s. `branchPrefixes` are the branches a delete-branch op may name, in `shepherd.repos` only; absent means `scratch/` alone.
        */
-      consoleAnswers: z.strictObject({ roundsDir: absolutePath, actionsDir: absolutePath.optional() }).optional(),
+      consoleAnswers: z.strictObject({ roundsDir: absolutePath, actionsDir: absolutePath.optional(), branchPrefixes: z.array(BranchPrefixSchema).min(1).optional() }).optional(),
       /** Off when absent. `shadow` records where a visual approve-merge gate would spawn its review packager; `on` spawns it. */
       visualPacket: z.enum(["off", "shadow", "on"]).optional(),
       /** Per repo, the visual-diff threshold the merge evidence measures against; read at each evidence step. */
@@ -332,6 +329,8 @@ export const FactoryConfigSchema = z.object({
 });
 
 export type FactoryConfig = z.infer<typeof FactoryConfigSchema>;
+
+export const checkCandidatesMode = (config: FactoryConfig): "off" | "record" | "propose" => config.shepherd?.checkCandidates ?? "record";
 
 export interface ConfigSources {
   env: NodeJS.ProcessEnv;

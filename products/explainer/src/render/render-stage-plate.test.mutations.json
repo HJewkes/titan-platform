@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the render stage drops RenderConfig's plate",
+      "file": "products/explainer/src/render/render-stage.ts",
+      "find": "const plate = config.plate ? { plate: config.plate } : {};",
+      "replace": "const plate = {};",
+      "kills": [
+        "the render stage's plate passes RenderConfig's plate to the render and marks every beat it covers plated"
+      ]
+    },
+    {
+      "name": "the render stage leaves the plated beats unmarked",
+      "file": "products/explainer/src/render/render-stage.ts",
+      "find": "const timeline = config.plate ? withPlate(compiled, config.plate) : compiled;",
+      "replace": "const timeline = compiled;",
+      "kills": [
+        "the render stage's plate passes RenderConfig's plate to the render and marks every beat it covers plated"
+      ]
+    }
+  ]
+}

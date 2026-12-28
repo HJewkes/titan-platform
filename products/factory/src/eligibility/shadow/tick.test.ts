@@ -1,10 +1,12 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { openDatabase } from "@titan-design/store-sqlite";
 import { partialFake } from "@titan-design/test-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT } from "../../cli.js";
 import type { Verbs } from "../../cli-types.js";
+import { resolveDbPath } from "../../config.js";
 import type { HoldProvider } from "./providers.js";
 import type { LoadedRules } from "./rule-file.js";
 import { shadowTick } from "./tick.js";
@@ -56,6 +58,26 @@ describe("dispatch shadow-tick", () => {
       ["would-dispatch", "alpha/AL-2", 2],
     ]);
     expect(day?.rows[2]).toMatchObject({ lane: { initiative: "alpha", tag: "lane-a" }, week: "2026-W47", basis: "selected", bet: "alpha/B1", rank: 1, free: 2 });
+  });
+
+  it("a write lock on the factory db this process resolves leaves a test home's wake untouched (TP-6750)", async () => {
+    const processDb = resolveDbPath({ env: process.env });
+    mkdirSync(dirname(processDb), { recursive: true });
+    const db = openDatabase(processDb);
+    db.exec("CREATE TABLE IF NOT EXISTS lock_probe (n)");
+    db.exec("BEGIN EXCLUSIVE");
+    db.exec("INSERT INTO lock_probe VALUES (1)");
+    const home = shadowHome();
+    writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home)));
+
+    try {
+      const { stdout } = await shadowTickCli(home, twoReady().fetch, { openPrs: 1 });
+
+      expect(stdout).toContain(": 2 would-dispatch, 1 refused -> ");
+    } finally {
+      db.exec("ROLLBACK");
+      db.close();
+    }
   });
 
   it("counts merged-not-deployed PRs against the free slots, refusing the task past them", async () => {
@@ -163,7 +185,8 @@ describe("dispatch shadow-tick", () => {
 
 describe("shadowTick hold providers", () => {
   const stop = { taskFixRounds: 3, spendMultiple: 2, usdPerPoint: 8, betStoppedPrs: 3, betFollowupMultiple: 2, checkpointEvery: 5 };
-  const loaded = (dir: string): LoadedRules => ({ rules: { schema: "titan-dispatcher/v1", mode: "shadow", shadow: { enabled: true, dir }, lanes: [{ initiative: "alpha", tag: "lane-a" }], relax: [], intake: { minSeverity: "medium", expireDays: 28 }, stop }, hash: "sha256:0" });
+  const upkeep = { capShare: 0.25, windowDays: 7, factoryOutcomes: [] };
+  const loaded = (dir: string): LoadedRules => ({ rules: { schema: "titan-dispatcher/v1", mode: "shadow", shadow: { enabled: true, dir }, lanes: [{ initiative: "alpha", tag: "lane-a" }], relax: [], intake: { minSeverity: "medium", expireDays: 28 }, stop, upkeep }, hash: "sha256:0" });
   const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
 
   it("a provider hold keeps its task back at the provider's stage, and a throwing provider holds every task", async () => {

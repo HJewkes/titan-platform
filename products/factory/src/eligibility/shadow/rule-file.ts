@@ -11,15 +11,21 @@ import { RELAXATIONS, SEVERITIES } from "../intake.js";
  * `mode` admits only "shadow", so no value of this file can express live dispatch.
  */
 
-const LaneSchema = z.object({ initiative: z.string().min(1), tag: z.string().min(1).nullable().default(null) });
+/**
+ * `floor` is the lane's ready-stock floor (TP-5964): below it, each tick asks `coordinator` (or the compare operator) for a
+ * refill, once a day. Absent means the lane is never counted.
+ */
+const LaneSchema = z.object({
+  initiative: z.string().min(1),
+  tag: z.string().min(1).nullable().default(null),
+  floor: z.number().int().positive().optional(),
+  coordinator: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, { message: "must be an agent-chat peer name" }).optional(),
+});
 
 const ShadowSchema = z.object({ enabled: z.boolean().default(false), dir: z.string().min(1).optional() }).refine((shadow) => !shadow.enabled || shadow.dir !== undefined, {
   message: "an enabled shadow needs a dir",
   path: ["dir"],
 });
-
-/** Keys later slices read (PLAN 5.4) are accepted now so the owner's full example file parses; nothing reads them yet. */
-const PLANNED_KEYS = { bets: z.unknown().optional(), upkeep: z.unknown().optional() };
 
 const INTAKE_DEFAULTS = { minSeverity: "medium", expireDays: 28 } as const;
 
@@ -27,6 +33,20 @@ const IntakeSchema = z
   .object({ minSeverity: z.enum(SEVERITIES).default(INTAKE_DEFAULTS.minSeverity), expireDays: z.number().int().positive().default(INTAKE_DEFAULTS.expireDays) })
   .strict()
   .default(INTAKE_DEFAULTS);
+
+/**
+ * Which bets a lane is judged against: the owner's selected ones, or, while none is selected for the week, the lane's
+ * proposed bet sheet. `sheetWeek` pins the sheets' week when they were written for a later week than the run starts in.
+ */
+const BetsSchema = z
+  .object({
+    source: z.enum(["selected", "selected-then-sheet"]).default("selected"),
+    sheetDir: z.string().min(1).optional(),
+    digestDir: z.string().min(1).optional(),
+    sheetWeek: z.string().regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/, { message: "must be an ISO week such as 2026-W47" }).optional(),
+  })
+  .strict()
+  .refine((bets) => bets.source === "selected" || bets.sheetDir !== undefined, { message: "a sheet bet source needs a sheetDir", path: ["sheetDir"] });
 
 const count = z.number().int().positive();
 const factor = z.number().positive();
@@ -44,6 +64,17 @@ const StopSchema = z
   .strict();
 
 export type StopRules = z.infer<typeof StopSchema>;
+
+/** The upkeep cap (TP-5755 PLAN 2.2); `factoryOutcomes` names the outcomes whose untagged tasks count as upkeep. */
+const UpkeepSchema = z
+  .object({
+    capShare: z.number().gt(0).max(1).default(0.25),
+    windowDays: count.default(7),
+    factoryOutcomes: z.array(z.string().min(1)).default([]),
+  })
+  .strict();
+
+export type UpkeepRules = z.infer<typeof UpkeepSchema>;
 
 /** Whose spawns the shadow is scored against, and how a bare task id such as `TP-1` finds its initiative. */
 const CompareSchema = z
@@ -70,8 +101,10 @@ const RuleFileSchema = z
     relax: z.array(z.enum(RELAXATIONS)).default([]),
     intake: IntakeSchema,
     stop: StopSchema.prefault({}),
+    upkeep: UpkeepSchema.prefault({}),
     compare: CompareSchema,
-    ...PLANNED_KEYS,
+    /** Absent means the selected basis alone. */
+    bets: BetsSchema.optional(),
   })
   .strict();
 

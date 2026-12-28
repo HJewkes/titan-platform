@@ -1,6 +1,6 @@
 import type { AgentRow } from "@titan-design/agent-dispatch";
 import type { Logger } from "@titan-design/daemon";
-import type { GitHubPort } from "@titan-design/github";
+import type { GitHubPort, RepoSlug } from "@titan-design/github";
 import type { GateRecord } from "@titan-design/hitl";
 import type { ReadTimer } from "./bounded.js";
 import type { FreezeStoreRef } from "./freeze.js";
@@ -20,6 +20,8 @@ export const SHEPHERD_WORKFLOW = "shepherd-pr";
 export interface ShepherdServices extends SnapshotServices {
   store: ShepherdStoreRef;
   port: GitHubPort;
+  /** The land loop's merge guard, which a merge outside land consults first; absent means such a merge never goes through (TP-5802). */
+  heldMerge?: (repo: RepoSlug, pr: number, sha?: string) => Promise<string | undefined>;
   /** Read on every register, so a seat or deny change applies without a restart; an unreadable seat book refuses. */
   seats: () => SeatBook;
   /** Absent means no row reports a run waiting for its repo's merge train. */
@@ -54,6 +56,8 @@ export interface ShepherdServices extends SnapshotServices {
   visualThreshold?: (repo: string) => VisualThreshold | undefined;
   /** Reads a task's title and done_when for `shepherd brief`; absent means the active-work daemon at its loopback origin. */
   tasks?: (slug: string, id: string) => Promise<{ title: string; done_when: string }>;
+  /** `shepherd.releaseAppLogin`: only a head it pushed keeps an owner release gate; absent keeps none. */
+  releaseAppLogin?: string;
 }
 
 export interface MergeOrderServices {

@@ -54,14 +54,20 @@ graph TD
     health["health"]
     hitl["hitl"]
     matrixBus["matrix-bus"]
+    mediaReplay["media-replay"]
     messaging["messaging"]
     registry["registry"]
     retrieval["retrieval"]
     rpcClient["rpc-client"]
+    serviceSupervisor["service-supervisor"]
     speechG2p["speech-g2p"]
+    speechKeyword["speech-keyword"]
     speechStt["speech-stt"]
     speechTts["speech-tts"]
+    speechVad["speech-vad"]
     testTiming["test-timing"]
+    textIngest["text-ingest"]
+    turnDetect["turn-detect"]
     worktree["worktree"]
   end
   subgraph T2["Tier 2 · domain"]
@@ -99,12 +105,14 @@ graph TD
     explainer["explainer"]
     factory["factory"]
     fleetPanel["fleet-panel"]
+    perception["perception"]
     retrievalEval["retrieval-eval"]
     sessionMiner["session-miner"]
     titan["titan"]
     ytScout["yt-scout"]
     codewatch["codewatch"]
     console["console"]
+    docs["docs"]
   end
 
   agent --> agentLifecycle
@@ -125,6 +133,7 @@ graph TD
   codeGraph --> evidence
   codeGraph --> fixProof
   codeGraph --> retrieval
+  codeGraph --> reviewBurden
   codeGraph --> rpcProtocol
   codeGraph --> storeSqlite
   codeRead --> codeGraph
@@ -149,6 +158,7 @@ graph TD
   hitl --> evidence
   hitl --> storeSqlite
   matrixBus --> rpcProtocol
+  mediaReplay --> speechStt
   memory --> embed
   memory --> retrieval
   memory --> storeSqlite
@@ -179,6 +189,7 @@ graph TD
   reviewWorkflow --> reviewPanel
   reviewWorkflow --> workflow
   rpcClient --> rpcProtocol
+  serviceSupervisor --> daemon
   sessionAnalytics --> agentProtocol
   sessionAnalytics --> reviewPanel
   sessionAnalytics --> rpcProtocol
@@ -186,6 +197,7 @@ graph TD
   sessionAnalytics --> sessionRead
   sessionAnalytics --> storeSqlite
   sessionGraph --> agentProtocol
+  sessionGraph --> clusterPkg
   sessionGraph --> locator
   sessionGraph --> sessionRead
   sessionGraph --> storeSqlite
@@ -216,8 +228,10 @@ graph TD
   workflow --> storeSqlite
   activeWork --> agentDispatch
   activeWork --> agentProtocol
+  activeWork --> anthropicAccount
   activeWork --> appPaths
   activeWork --> clusterPkg
+  activeWork --> codeRead
   activeWork --> daemon
   activeWork --> decider
   activeWork --> locator
@@ -226,6 +240,7 @@ graph TD
   activeWork --> registry
   activeWork --> retrieval
   activeWork --> rpcProtocol
+  activeWork --> serviceSupervisor
   activeWork --> sessionAnalytics
   activeWork --> sessionGraph
   activeWork --> sessionRead
@@ -238,6 +253,7 @@ graph TD
   corpusQuery --> storeSqlite
   corpusQuery --> workflow
   evals --> agent
+  evals --> agentProtocol
   evals --> appPaths
   evals --> authority
   evals --> evidence
@@ -255,6 +271,7 @@ graph TD
   explainer --> agentDispatch
   explainer --> agentProtocol
   explainer --> appPaths
+  explainer --> autoresearch
   explainer --> codeGraph
   explainer --> codeRead
   explainer --> evidence
@@ -275,6 +292,7 @@ graph TD
   explainer --> workflow
   factory --> agent
   factory --> agentDispatch
+  factory --> anthropicAccount
   factory --> appPaths
   factory --> authority
   factory --> autoresearch
@@ -303,14 +321,24 @@ graph TD
   factory --> worktree
   fleetPanel --> anthropicAccount
   fleetPanel --> rpcProtocol
+  perception --> appPaths
+  perception --> mediaReplay
+  perception --> speechG2p
+  perception --> speechKeyword
+  perception --> speechStt
+  perception --> speechTts
+  perception --> speechVad
+  perception --> speechVet
+  perception --> turnDetect
   retrievalEval --> appPaths
   retrievalEval --> embed
+  retrievalEval --> evidence
   retrievalEval --> retrieval
   retrievalEval --> rpcProtocol
   retrievalEval --> sessionRead
   retrievalEval --> storeSqlite
+  sessionMiner --> anthropicAccount
   sessionMiner --> appPaths
-  sessionMiner --> clusterPkg
   sessionMiner --> daemon
   sessionMiner --> embed
   sessionMiner --> github
@@ -328,8 +356,10 @@ graph TD
   sessionMiner --> storeSqlite
   sessionMiner --> throughput
   sessionMiner --> workflow
+  titan --> anthropicAccount
   titan --> daemon
   titan --> health
+  titan --> sessionRead
   ytScout --> agent
   ytScout --> appPaths
   ytScout --> ownerQueue
@@ -365,7 +395,7 @@ Same-tier edges such as `daemon --> registry`, `agent --> agent-lifecycle` and
 `session-graph --> session-read` are legal when they remain acyclic.
 
 <!-- generated:arch-leaves start -->
-`agent-protocol`, `app-paths`, `authority`, `chat-protocol`, `cluster`, `code-parser`, `embed`, `evidence`, `fix-proof`, `locator`, `owner-proof`, `png-delta`, `rpc-protocol`, `seat-spec`, `store-sqlite`, `test-kit`, `frame-capture`, `github`, `worktree`, and `style-profile` have no titan dependencies at all, which is why any of them can be adopted on its own.
+`agent-protocol`, `app-paths`, `authority`, `chat-protocol`, `cluster`, `code-parser`, `embed`, `evidence`, `fix-proof`, `locator`, `owner-proof`, `png-delta`, `rpc-protocol`, `seat-spec`, `store-sqlite`, `test-kit`, `frame-capture`, `github`, `speech-keyword`, `speech-vad`, `text-ingest`, `turn-detect`, `worktree`, and `style-profile` have no titan dependencies at all, which is why any of them can be adopted on its own.
 <!-- generated:arch-leaves end -->
 
 The [package families](/guides/package-families) guide groups the same packages by job.
@@ -414,7 +444,7 @@ those live in the separate `@titan-design/react-ui` design system.
 command definitions — and gets everything else from the tiers.
 
 <!-- generated:arch-products start -->
-The `product` tier holds twelve units: `active-work`, `corpus-query`, `evals`, `explainer`, `factory`, `fleet-panel`, `retrieval-eval`, `session-miner`, `titan`, `yt-scout`, and the `codewatch` and `console` apps.
+The `product` tier holds fourteen units: `active-work`, `corpus-query`, `evals`, `explainer`, `factory`, `fleet-panel`, `perception`, `retrieval-eval`, `session-miner`, `titan`, `yt-scout`, and the `codewatch`, `console`, and `docs` apps.
 <!-- generated:arch-products end -->
 
 The usage guides are under [Guides](/guides/#running-the-products).

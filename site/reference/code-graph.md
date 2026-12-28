@@ -213,6 +213,12 @@ with role `document` and the query with role `query`, so a default nomic embedde
 hash of the prefix table, so vectors made under two prefix configurations never share a
 `blob_cache` key. Python symbols carry no signature yet, so they are not searchable.
 
+**Vectors from a retired model identity are reported, then pruned on request.** A changed
+model or prefix table leaves the old rows unread. `embedSnapshot` reports their count as
+`staleVectors`, and `pruneStaleSymbolVectors(store, embedder.model)` deletes every symbol
+vector stored under another model, returning `{ deleted, models }`. `embedSnapshot` never
+prunes on its own, because a caller may alternate between two embedders on purpose.
+
 ## Graph analyses
 
 Dead-code and growth-risk metrics land at index time, beside the source metrics, and carry
@@ -262,8 +268,8 @@ two nested loops over different collections are linear.
 
 Comment, shape, and exception-handling metrics are written on every function or file, zeros
 included, for TypeScript and Python. Per symbol: `symbol_comment_lines`,
-`symbol_docstring_lines`, `symbol_body_lines`, `symbol_comment_ratio`,
-`symbol_narrating_comments` (comments that restate the identifiers of the statement they
+`symbol_docstring_lines`, `symbol_body_lines`, `symbol_comment_ratio` (0 for a body under 6
+code rows, so a short provenance note is not read as narration), `symbol_narrating_comments` (comments that restate the identifiers of the statement they
 sit beside), and `symbol_pass_through` (1 when the body is one call that forwards every
 parameter in order). Per file: `except_count`, `except_density` (per 100 non-blank lines),
 and `swallowed_except` (handlers whose body is empty, `pass`, a bare return, or one logger

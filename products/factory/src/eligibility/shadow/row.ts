@@ -10,8 +10,8 @@ interface RowLane {
 
 export type Stage = "eligibility" | "admission" | "upkeep" | "intake" | "stop";
 
-/** Which bets the lane was judged against; later slices add the phase-2 sheet basis. */
-type Basis = "selected";
+/** Which bets the lane was judged against: the owner's selected ones, or its phase-2 sheet's proposed ones while none is selected. */
+type Basis = "selected" | "proposed-sheet";
 
 interface WakeRow {
   v: 1;
@@ -23,6 +23,8 @@ interface WakeRow {
   lanes: number;
   /** "file" when any lane's plan came from the plan store because the daemon has no `plan.*` rpc; absent when no plan was read. */
   plan_read?: "rpc" | "file";
+  /** "file" when lane visibility was rebuilt from the initiative files because the daemon's inventory has no verdict field. */
+  visibility_read?: "rpc" | "file";
 }
 
 /** Set on a candidate whose pass needed the rule file's relax list, beside the codes the strict rules gave it. */
@@ -38,6 +40,8 @@ interface LaneRowBase {
   lane: RowLane;
   week: string;
   basis: Basis;
+  /** On a proposed-sheet row when the rule file pins the sheets' week, which may differ from the calendar `week`. */
+  sheet_week?: string;
 }
 
 export interface WouldDispatchRow extends LaneRowBase, RelaxedFields {

@@ -11,10 +11,11 @@ import { MAX_SET_FILES, afterDigest, keptImages, setPacketOf, type AfterDigest }
 import { configPath, loadConfig } from "./config.js";
 import { stepOf } from "./coordinator-evidence.js";
 import { stepIdMatches } from "./definition.js";
-import { ownerInboxDir } from "./deploy-watch-ports.js";
+import { consoleInboxDir } from "@titan-design/app-paths";
 import { checkAnswer, type AcceptFiles, type AnswerPayload, type AnswerRequest } from "./gate-answer-check.js";
 import { repeatedResolution } from "./gate-resolve.js";
 import type { FactoryHost } from "./host.js";
+import { DEFAULT_BRANCH_PREFIXES, type BranchDeletePolicy } from "./owner-ops/branch-policy.js";
 import type { TellOwner } from "./owner-ops/standing-answers.js";
 import { readCapped, TOO_LARGE } from "./resolve-proof.js";
 import { VISUAL_ACCEPT_GATE } from "./shepherd/visual-accept.js";
@@ -75,6 +76,8 @@ export interface ConsoleAnswersOptions {
   agentChatBin?: string;
   /** Files an owner inbox item, such as the notice that a merge approval was voided. */
   tellOwner?: TellOwner;
+  /** The branches a console delete-branch op may name, and `shepherd.repos` as the repos it may name them in. */
+  branches?: BranchDeletePolicy;
 }
 
 /** `shepherd.consoleAnswers` from the factory config, telling the owner through the console's deposit spool; absent means the route is not mounted. */
@@ -82,9 +85,11 @@ export function configuredConsoleAnswers(env: NodeJS.ProcessEnv): ConsoleAnswers
   const shepherd = loadConfig(configPath(env)).shepherd;
   const configured = shepherd?.consoleAnswers;
   if (configured === undefined) return undefined;
-  const inbox = ownerInboxDir(env);
+  const inbox = consoleInboxDir({ env });
   const tellOwner: TellOwner = async (deposit) => void (await writeDeposit(inbox, deposit));
-  return { ...configured, tellOwner, ...(shepherd?.agentChatBin !== undefined && { agentChatBin: shepherd.agentChatBin }) };
+  const { branchPrefixes = DEFAULT_BRANCH_PREFIXES, ...dirs } = configured;
+  const branches = { prefixes: branchPrefixes, repos: Object.keys(shepherd?.repos ?? {}) };
+  return { ...dirs, tellOwner, branches, ...(shepherd?.agentChatBin !== undefined && { agentChatBin: shepherd.agentChatBin }) };
 }
 
 /**

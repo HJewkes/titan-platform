@@ -170,7 +170,8 @@ commands are in [docs/lan.md](docs/lan.md).
 | `POST /rpc/work.task` | `{ id }` in; that task with its stage, notes, done_when, mentions, `artifacts.yml` rows with PR state, live refs and open PRs, the sessions whose `session_origin.task_ids` name it, its `children`, and each deliverable id joined to its `deliverable.list` record (`null` when unknown; `deliverablesDegraded` when the registry is unread). An unknown id is not found (66) |
 | `POST /rpc/work.initiative` | `{ slug }` in; that initiative's brief, the 200 most urgent open tasks with the full count, 20 most recent sessions, open loops, notes, top-level sources and a count of nested ones out |
 | `POST /rpc/work.loops` | `{ fetchedAt, board, unavailable, tierWritesOff }`: active-work's `loop.board` (the contract is `server/loop-board.ts`), every open loop with its advisory tier and rank, status, seat, motion, emphasis, tasks, PRs and blockers, plus the tech tree. A daemon with no `loop.board` (older than active-work 0.25) answers `board: null` with `unavailable: "active-work ≥ 0.25 needed"`, never an empty board; any other failure is an error envelope. `tierWritesOff` is the owner guard's refusal for this caller, or null when it may re-tier |
-| `POST /rpc/work.loop-tier` | `{ id, tier, before? }` in, `tier` one of `S`, `A`, `B`, `C`, `parked` or `unsorted`; `{ id, tier, tierRank }` out. An `owner-write` that calls active-work's `loop.tier`, the console's one active-work write, kept in `WRITES` apart from `READS` |
+| `POST /rpc/work.loop-tier` | `{ id, tier, before? }` in, `tier` one of `S`, `A`, `B`, `C`, `parked` or `unsorted`; `{ id, tier, tierRank }` out. An `owner-write` that calls active-work's `loop.tier`, kept in `WRITES` apart from `READS` |
+| `POST /rpc/work.task-done` | `{ slug, id, undo? }` in; `{ id, status }` out. An `owner-write` that calls active-work's `task.done`, or with `undo` its `task.edit` on `status` to `open`; also kept in `WRITES`. The task page's Mark done and Undo buttons send it |
 | `POST /rpc/work.notes` | Notes and top-level sources across every initiative, newest change first, each with its `note:<slug>/<file>` or `source:<slug>/<path>` ref |
 | `POST /rpc/work.record` | `{ ref }` in; that note or source with its markdown body and `truncated` when active-work's read cap cut it. A ref with a `..` segment is refused (65) and a missing file is not found (66) |
 | `POST /rpc/work.search` | `{ q }` in; active-work's `search` hits by ref, and the retrievers that failed under `degraded` |
@@ -474,6 +475,31 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
   Open deposits from one asker with the same alarm key show as one item, the newest, with
   `repeats` set to how many there are. The rest stay in the spool, untouched.
 
+### Sittings: several owner steps as one deposit
+
+A sitting is a `do` deposit with `steps`: 1 to 20 ordered owner steps, each with a `title`, the
+`command` to paste, an optional typed `op` and an optional one-line `verify` hint. It counts once
+against the 5-per-asker cap, however many steps it holds, so a multi-step terminal session goes
+in the inbox, not in a script or ledger.
+
+```sh
+titan-console inbox file '{"depositId":"sitting-1","asker":"my-agent","kind":"do","door":"two-way","summary":"Reinstall two tools","context":"Run in order.","steps":[{"title":"Reinstall the CLI","command":"example-cli install --global","verify":"example-cli --version prints 1.2.3"},{"title":"Restart the daemon","command":"example-daemon restart"}]}'
+titan-console inbox step deposit:<32 hex> 1 --done --as my-agent --actor my-agent
+titan-console inbox step deposit:<32 hex> 2 --skipped --as my-agent --actor my-agent
+```
+
+- **The page.** The inbox lists the steps in order, each with its status and a copy button for its
+  command. A sitting refuses `options` and an item-level `op`.
+- **Taps.** The item's tap is the current step's: the first step with no outcome. When that step
+  carries an `op` the console taps (a merge-at-head, say), the tap is the same one a deposit with
+  that `op` gets. Otherwise the owner can answer the sitting in a word, which closes it.
+- **Outcomes.** Only the asker records a step, once: `<id>.step-<n>` beside the deposit, and a line
+  in `sittings.jsonl`. A second record of the same step keeps the first outcome. When every step is
+  done or skipped, the sitting is answered `sitting complete: <n> done, <n> skipped`, by class
+  `asker` on channel `inbox-step`, and it stops counting against the cap.
+- **No auto-resolve.** A sitting is a `do` item with nothing to pick, so it never resolves by
+  recommendation.
+
 ### Withdrawing a deposit
 
 A seat takes back a deposit, without an answer, from a shell on the console's machine:
@@ -730,7 +756,7 @@ round is never withdrawn. Every path below goes through `server/round-withdraw.t
 titan-console rounds withdraw <id> --reason <new-head[:<sha>]|closed|answered-elsewhere|superseded-by:<id>> [--json]
 titan-console rounds sweep                       # dry run: what would be withdrawn, and why; writes nothing
 titan-console rounds sweep --apply               # withdraws everything the dry run lists
-titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE)
+titan-console rounds sweep --decisions <path>    # also scan that decisions file (default TITAN_CONSOLE_DECISIONS_FILE, else <active-work root>/claude-channels/sources/autonomy/decisions.md if present)
 titan-console rounds sweep --json                # one line: {applied, superseded, decisions, gaps}
 ```
 
@@ -982,10 +1008,10 @@ blocks. hitl gates carry no `pr:` key yet (TP-2053), so a gate sits in a topic g
 with the one action a tap takes, or the terminal command and why the console offers none. Beside them, `nudges`
 lists the rounds waiting over six hours (see "The round age nudge"). A write action's target
 comes only from a system of record: a hitl gate joined to a live Shepherd row, or a deposit's typed `op` (see "Owner
-inbox deposits"). A deposit with no `op` never gets one. While TP-3918 is open (a gate on a replay-diverged run is
-consumed with no merge), a gate whose row's stall reason reads "replay diverged" is read-only with "resolve from
-Morning (TP-3918)". So is every gate with no Shepherd row: a land run's gate and one a replaced diverged run left
-behind look the same in the item.
+inbox deposits"). A deposit with no `op` never gets one. A gate whose row's stall reason reads "replay diverged" gets
+the same tap as a healthy row's, pinned to that row's PR and head: the diverged sweep merges the parked run on the
+owner's merge answer at the gated head, and restarts it to ask again if the head moved (TP-3918). A gate with no
+Shepherd row is read-only with its command and "no live Shepherd row pins this gate's PR and head".
 
 The **Blocking** section holds only items whose answer unblocks running work, as one rule per source
 (`server/inbox-blocking.ts`, TP-4352). A hitl gate blocks when its live Shepherd row is pending on that gate at a PR head
@@ -1130,8 +1156,8 @@ replay of a released confirm is answered `already` from its outcome file, withou
 view never makes active-work call GitHub), `note.list`, `note.read`, `source.list`, `source.read`,
 `search`, `artifact.list`, `artifact.status`, `context.graph`, `deliverable.list`
 (active-work 0.23 on, read only for a task that names a deliverable) and `loop.board`
-(active-work 0.25 on). Its one write, `loop.tier`, sits in a separate `WRITES` table and is
-called only by the owner-write `work.loop-tier`. Each
+(active-work 0.25 on). Its writes, `loop.tier`, `task.done` and `task.edit` (status only), sit in a separate `WRITES` table and are
+called only by the owner-writes `work.loop-tier` and `work.task-done`. Each
 answer is parsed against the part of the shape the console uses. The browser never calls
 active-work, and no absolute file path is sent to it.
 

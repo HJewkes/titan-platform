@@ -19,6 +19,8 @@ labels mined from transcripts, so a retrieval change can be measured.
 [`app-paths`](/reference/app-paths) decides where those files live: an app's per-user data,
 config, cache and log directories, and active-work's data root.
 [`test-timing`](/reference/test-timing) keeps vitest per-file timing records in a SQLite corpus.
+[`text-ingest`](/reference/text-ingest) cleans a transcript deterministically before it is
+indexed, and keeps the byte ranges of what it kept and removed.
 
 ## Command surfaces
 
@@ -26,6 +28,8 @@ config, cache and log directories, and active-work's data root.
   tool list, and an HTTP route.
 - [`daemon`](/reference/daemon): hosts a registry on a loopback port with `/rpc`, `/mcp`,
   SSE events, a health route, and a pid file.
+- [`service-supervisor`](/reference/service-supervisor): renders a systemd user unit or a
+  launchd plist for a long-running job, with the escaping each format needs.
 - [`health`](/reference/health): the health/v1 report a health route answers with, a
   reader that also takes legacy `ok` payloads, and the sample row a probe stores.
 
@@ -193,3 +197,14 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 - [`speech-g2p`](/reference/speech-g2p): English text to misaki phoneme tokens in pure
   TypeScript. This first release carries the `G2pToken`, `Tokenizer` and `PosTagger` types and
   the vendored misaki 0.9.4 US lexicon; the engine, tokenizer and tagger follow.
+- `media-replay` (private): the corpus side of a replay bench. Clip and manifest schemas with a
+  required licence, a sha256 content-addressed blob store with verification, and test-audio DSP
+  that mixes noise at a measured SNR and joins phrases with sample-exact turn labels.
+- `speech-vad` (private): a Silero v4 voice activity session over `onnxruntime-node` that
+  carries the recurrent state between 32 ms frames, and a segmenter that cuts the probability
+  stream into utterances with hysteresis, hangover and pre-roll. The caller fetches the model.
+- `speech-keyword` (private): a streaming keyword spotter and a speaker embedder over the
+  optional `sherpa-onnx-node` addon. It turns plain phrases into the model's own tokens, and adds
+  `cosine` and an `enrol` that averages L2-normalised embeddings.
+- `turn-detect` (private): end-of-turn detection from audio. Runs the Smart Turn v3 classifier on
+  `onnxruntime-node` over the last 8 s, with its Whisper log-mel front end on transformers.js.

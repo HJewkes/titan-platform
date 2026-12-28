@@ -32,6 +32,11 @@ describe("dispatcher rule file", () => {
     expect(() => loadRuleFile(ruleFile({ ...minimal, shadow: { enabled: true } }))).toThrow(/an enabled shadow needs a dir/);
   });
 
+  it("refuses a sheet bet source with no sheet dir, and a sheet week that is not an ISO week", () => {
+    expect(() => loadRuleFile(ruleFile({ ...minimal, bets: { source: "selected-then-sheet" } }))).toThrow(/a sheet bet source needs a sheetDir/);
+    expect(() => loadRuleFile(ruleFile({ ...minimal, bets: { source: "selected-then-sheet", sheetDir: "/s", sheetWeek: "2026-47" } }))).toThrow(/bets\.sheetWeek/);
+  });
+
   it("refuses an unplanned key, and names the file when it is not JSON", () => {
     expect(() => loadRuleFile(ruleFile({ ...minimal, dispatchLive: true }))).toThrow(/dispatchLive/);
     const broken = ruleFile("{ not json");
@@ -71,6 +76,14 @@ describe("dispatcher rule file", () => {
     expect(loadRuleFile(ruleFile(minimal))?.rules.stop).toEqual({ taskFixRounds: 3, spendMultiple: 2, usdPerPoint: 8, betStoppedPrs: 3, betFollowupMultiple: 2, checkpointEvery: 5 });
     expect(loadRuleFile(ruleFile({ ...minimal, stop: { taskFixRounds: 4 } }))?.rules.stop).toMatchObject({ taskFixRounds: 4, checkpointEvery: 5 });
     expect(() => loadRuleFile(ruleFile({ ...minimal, stop: { checkpointEvery: 0 } }))).toThrow(/stop\.checkpointEvery/);
+  });
+
+  it("reads a lane's ready-stock floor and coordinator, and refuses a zero floor or a coordinator that is no peer name", () => {
+    const lanes = [{ initiative: "alpha", tag: "lane-a", floor: 20, coordinator: "alpha-coord" }];
+
+    expect(loadRuleFile(ruleFile({ ...minimal, lanes }))?.rules.lanes).toEqual(lanes);
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", floor: 0 }] }))).toThrow(/lanes\.0\.floor/);
+    expect(() => loadRuleFile(ruleFile({ ...minimal, lanes: [{ initiative: "alpha", coordinator: "Alpha Coord" }] }))).toThrow(/must be an agent-chat peer name/);
   });
 
   it("sits beside the factory config.json by default", () => {

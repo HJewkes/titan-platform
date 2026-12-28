@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { activeWorkRoot, type PathOptions } from "@titan-design/app-paths";
 import type { MetricsEntryRead } from "@titan-design/health/metrics";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { WorkflowRunStore, type WorkflowRun, type WorkflowStatus } from "@titan-design/workflow";
@@ -27,6 +27,7 @@ import { shepherdStats, type StatsRange, type StatsRow } from "./shepherd/stats.
 import { formatReviewShadow, reviewShadowStats } from "./shepherd/review-shadow-stats.js";
 import { claudeTranscripts, formatReviewCost, reviewCost } from "./shepherd/stats-cost.js";
 import { formatRedAfterMerge, redAfterMerge } from "./shepherd/stats-quality.js";
+import { formatNits, nitStats, NIT_POLICY_MERGED } from "./shepherd/nit-stats.js";
 import { shadowsIn } from "./shepherd/train-shadow.js";
 import { formatTrainShadow, trainShadowStats } from "./shepherd/train-shadow-stats.js";
 import { evaluateSlo, formatSlo, readRegistry } from "./shepherd/slo.js";
@@ -40,6 +41,7 @@ interface StatsOpts {
   json?: boolean;
   cost?: boolean;
   rereviews?: boolean;
+  nits?: boolean;
   reviewShadow?: boolean;
   failures?: boolean;
   slo?: boolean;
@@ -98,10 +100,9 @@ function perRunReport(db: ReturnType<typeof openDatabase>, opts: StatsOpts): str
   return `${JSON.stringify({ perRun: perRunExport(shepherdRuns(db), kinds, { from: opts.from, to: opts.to }) }, null, 2)}\n`;
 }
 
-/** The broker's seat logs, Shepherd's `logs/shepherd/` among them: AUTONOMY_ROOT, else under ACTIVE_ROOT, else active-work's default root. */
-function seatLogsDir(env: NodeJS.ProcessEnv): string {
-  const active = env.ACTIVE_ROOT || path.join(env.XDG_DATA_HOME || path.join(env.HOME || homedir(), ".local", "share"), "active-work");
-  return path.join(env.AUTONOMY_ROOT || path.join(active, "claude-channels", "sources", "autonomy"), "logs");
+/** The broker's seat logs, Shepherd's `logs/shepherd/` among them: AUTONOMY_ROOT, else under active-work's root. */
+export function seatLogsDir(env: NodeJS.ProcessEnv, where: Pick<PathOptions, "home" | "platform"> = {}): string {
+  return path.join(env.AUTONOMY_ROOT || path.join(activeWorkRoot({ env, ...where }), "claude-channels", "sources", "autonomy"), "logs");
 }
 
 /**
@@ -170,6 +171,11 @@ function sloReport(entry: MetricsEntryRead, db: ReturnType<typeof openDatabase>,
   return evaluateSlo(entry, base, { from: opts.from, to: opts.to }).then((results) => (opts.json ? `${JSON.stringify({ slo: results }, null, 2)}\n` : formatSlo(results)));
 }
 
+function nitsReport(runs: readonly WorkflowRun[], range: StatsRange, json: boolean | undefined): string {
+  const stats = nitStats(runs, Date.parse(NIT_POLICY_MERGED), range);
+  return json ? `${JSON.stringify({ nits: stats }, null, 2)}\n` : `${formatNits(stats).join("\n")}\n`;
+}
+
 function shadowReport(runs: readonly WorkflowRun[], range: StatsRange, json: boolean | undefined): string {
   const rows = reviewShadowStats(runs, range);
   return json ? `${JSON.stringify({ reviewShadow: rows }, null, 2)}\n` : formatReviewShadow(rows);
@@ -181,6 +187,7 @@ function statsReport(db: ReturnType<typeof openDatabase>, opts: StatsOpts, now: 
   const runs = shepherdRuns(db);
   const causes = reviewCauseStats(runs, range);
   if (opts.rereviews) return causesReport(causes, opts.json);
+  if (opts.nits) return nitsReport(runs, range, opts.json);
   if (opts.reviewShadow) return shadowReport(runs, range, opts.json);
   const rows = shepherdStats(runs, range);
   const friction = ownerFriction(readAllGates(db), now, range);
@@ -239,6 +246,7 @@ export function registerShepherdStats(shepherd: Command, io: CliIo, dbPath: () =
     .option("--rows", "with --reviews --json: also print every review row")
     .option("--since-scoped <date>", "with --reviews: split fix rounds before and after this day, YYYY-MM-DD (UTC); default the first scoped round")
     .option("--rereviews", "print only the review dispatches per repo and ISO week, counted by why each was dispatched")
+    .option("--nits", "print only, per ISO week, the share of kept verdict text under Nit, Pre-existing or cosmetic headings and the low-severity cosmetic follow-ups filed, with before and after rows for the nit policy (TP-6471)")
     .option("--review-shadow", "print only review-workflow's shadow per repo and ISO week (review.workflow: shadow): heads, shadow rounds, would-actions, heads sent to the fixer by round 2, and heads it would have stopped that then merged")
     .option("--slo", "instead: each metric in metrics/shepherd.yml with its value over its SLO window (or --from/--to), its SLO, and pass or fail")
     .option("--registry <file>", "the titan.metrics/v1 entry --slo reads (default: this checkout's metrics/shepherd.yml)")
