@@ -1,4 +1,3 @@
-import { BrokerUnavailableError, DispatchTimeoutError } from "@titan-design/agent-dispatch";
 import { deadline, type DeadlineTiming } from "../workflows/deadline.js";
 import { errorClass, failureOf } from "./error-class.js";
 import { ReviewSuperseded } from "./review-dispatcher.js";
@@ -70,7 +69,7 @@ export async function whileBrokerBooting<T>(timing: BrokerDownTiming, signal: Ab
  * The roster read stayed timed out for the whole session-start window, so no reviewer could be chosen and none was started.
  * The message is built from the class and the budget alone, since it becomes a stored step reason.
  */
-class ReviewerRosterUnread extends Error {
+export class ReviewerRosterUnread extends Error {
   override readonly name = "ReviewerRosterUnread";
 
   constructor(cause: ReviewerAskTimedOut, budgetMs: number) {
@@ -107,12 +106,6 @@ export function rosterUnread(error: unknown): NotStarted {
 export class ReviewerBrokerBusy extends Error {
   override readonly name: string = "ReviewerBrokerBusy";
 }
-
-/** The broker's own failures that clear with time; a permission, missing-file or parse failure reads the same every time. */
-const TRANSIENT = [ReviewerAskTimedOut, ReviewerRosterUnread, ReviewerBrokerDown, ReviewerBrokerBusy, DispatchTimeoutError, BrokerUnavailableError];
-
-export const transient = (error: unknown): boolean =>
-  TRANSIENT.some((kind) => error instanceof kind) || /^HTTP 5\d\d$/.test(failureOf(error));
 
 /** The broker refused because the machine stop holds; a storm can outlast the busy wait, so the hold has its own, longer ceiling. */
 export class ReviewerMachineHold extends ReviewerBrokerBusy {
