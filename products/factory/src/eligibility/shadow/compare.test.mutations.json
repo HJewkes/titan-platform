@@ -18,6 +18,15 @@
       "kills": [
         "operator picks counts each task once per day at its first spawn, and leaves review, fix-round and planner spawns out"
       ]
+    },
+    {
+      "name": "a sheet-unreadable wake reads as judged",
+      "file": "products/factory/src/eligibility/shadow/compare.ts",
+      "find": "new Set([\"signal-unreadable\", \"sheet-unreadable\"])",
+      "replace": "new Set([\"signal-unreadable\"])",
+      "kills": [
+        "unreadable days shadow-compare counts a sheet-unreadable wake as unreadable"
+      ]
     }
   ]
 }
