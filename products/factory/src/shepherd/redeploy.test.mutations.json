@@ -18,6 +18,15 @@
       "kills": [
         "sh-redeploy after main CI spawns nothing when main CI on the factory's repo is never read"
       ]
+    },
+    {
+      "name": "a red main redeploys as if it were green",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  if (result.verdict === \"green\") {",
+      "replace": "  if (result.verdict !== \"none\") {",
+      "kills": [
+        "sh-redeploy after main CI spawns nothing when main CI on the factory's repo is red"
+      ]
     }
   ]
 }
