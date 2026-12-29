@@ -438,10 +438,10 @@ already spawned by then is reported in the step's detail and keeps running.
 
 While the repo is frozen, every merge route waits in `merging`, the same way a hold does.
 Two pull requests can be exempt: the one whose registration names the episode's fix task and
-the episode's fixer as its implementer, and the one registered pull request a seat marked as
-the episode's fix with [`shepherd fix-pr`](#fix-pr). A seat marks its own fix when it is not
-the auto-fixer's registration; without the mark, that fix waits on `repo-not-frozen` like every
-other pull request until main thaws. The guard also re-reads the default branch at most
+the episode's fixer as its implementer, and the one registered pull request marked as the
+episode's fix. `register` [marks it](#fix-pr) when an exact fact names it the fix, and a seat
+marks any other with `shepherd fix-pr`; without the mark, a fix waits on `repo-not-frozen` like
+every other pull request until main thaws. The guard also re-reads the default branch at most
 every five minutes, and a green head there thaws the repo.
 
 **Green.** `sh-unfreeze` thaws a frozen repo when the merge commit descends from the red sha
@@ -1937,7 +1937,19 @@ episode, so its merge passes the freeze while every other pull request stays hel
 the fix is a seat's own pull request rather than the auto-fixer's. The repo stays frozen; a
 green main after the fix merges thaws it as usual.
 
-It refuses, and changes nothing, when:
+`register` makes the same mark itself, as `shepherd`, when the repo is red-frozen and the open
+pull request meets one of these exactly:
+
+- its head branch, in the repo itself and not a fork, is `agent-chat/<the episode's fixer>`;
+- its `--task` is the episode's fix task;
+- its task carries the tag `main-red`. A task that also carries a `main-red:<repo>-<sha>` key
+  counts only when that key names a red of this episode.
+
+It prints what it did. A second candidate in the same episode, or a pull request whose facts
+could not be read, is reported and not marked. A registration by `--branch` with no pull request
+yet marks nothing; register again once it is open.
+
+The command refuses, and changes nothing, when:
 
 - the repo has no open main-red episode;
 - `--episode` is given and is not the open episode;
