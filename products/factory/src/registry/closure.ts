@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
 import { recordedBumps, type BumpRow } from "./bumps.js";
@@ -41,7 +42,9 @@ const repoPath = (root: string, file: string): string => relative(root, file).sp
 function sourceOf(root: string, resolved: string): string | undefined {
   const real = realpathSync(resolved);
   const path = repoPath(root, real);
-  if (path.startsWith("..") || path.includes("node_modules/")) return undefined;
+  if (path.includes("node_modules/")) return undefined;
+  // A worktree nested in another checkout falls back to that checkout's links when its own are missing.
+  if (path.startsWith("..")) throw new Error(`closure: ${path} is outside the repo; run \`pnpm install\` here`);
   const dist = WORKSPACE_DIST.exec(path);
   if (!dist) return real;
   const stems = [dist[2]!, `${dist[2]}/index`];
@@ -50,11 +53,14 @@ function sourceOf(root: string, resolved: string): string | undefined {
   return source;
 }
 
+/** Throws on an import that does not resolve: dropping it would shorten the closure, and a moved step would read as unmoved. */
 function importsOf(root: string, file: string): string[] {
   const { importedFiles } = ts.preProcessFile(readFileSync(file, "utf8"), true, true);
   return importedFiles.flatMap(({ fileName }) => {
     const resolved = ts.resolveModuleName(fileName, file, COMPILER_OPTIONS, ts.sys).resolvedModule;
-    const source = resolved ? sourceOf(root, resolved.resolvedFileName) : undefined;
+    if (!resolved && isBuiltin(fileName)) return [];
+    if (!resolved) throw new Error(`closure: ${repoPath(root, file)} imports ${fileName}, which does not resolve; run \`pnpm install\` and \`pnpm build\``);
+    const source = sourceOf(root, resolved.resolvedFileName);
     return source ? [source] : [];
   });
 }
