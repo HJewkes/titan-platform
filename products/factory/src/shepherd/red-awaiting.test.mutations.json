@@ -40,7 +40,7 @@
     },
     {
       "name": "a held red is re-read only when a wait expires",
-      "file": "products/factory/src/shepherd/post-merge.ts",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
       "find": "if (watch.red !== undefined && (clock.expired() || watch.awaiting !== undefined)) {",
       "replace": "if (watch.red !== undefined && clock.expired()) {",
       "kills": [

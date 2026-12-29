@@ -23,7 +23,8 @@ import { g10ReleaseRoutes, releaseBeforeLeaving, releaseG10Hold } from "./g10-re
 import { g10ReholdRoutes, reholdMovedHead } from "./g10-rehold.js";
 import { g10ReclassRoutes, reclassAtCiRead } from "./g10-reclass.js";
 import { narrowToRegistration, registrationPolicy } from "./registration-policy.js";
-import { type AfterStage, postMergeRoutes, shepherdMainCi } from "./post-merge.js";
+import type { AfterStage } from "./main-ci-judge.js";
+import { postMergeRoutes, shepherdMainCi } from "./post-merge.js";
 import { npmRegistry, releaseFollowStep, releaseLandOptions, releasePreflightAt, releaseRoutes, releaseVerdict, type PackageRegistry } from "./release.js";
 import { npmVersionRegistry, type VersionRegistry } from "./release-follow.js";
 import { publishOutcome } from "./publish-review.js";
