@@ -61,7 +61,7 @@ interface LaneOptions {
 
 async function eligible(args: string[], fetch: typeof globalThis.fetch, lane: LaneOptions = {}) {
   const out = { stdout: "", stderr: "" };
-  const io = { stdout: (t: string) => void (out.stdout += t), stderr: (t: string) => void (out.stderr += t), env: lane.env ?? {} };
+  const io = { stdout: (t: string) => void (out.stdout += t), stderr: (t: string) => void (out.stderr += t), env: { TITAN_FACTORY_DB: process.env.TITAN_FACTORY_DB, ...lane.env } };
   const laneSignals = async (scope: LaneScope) => (lane.scopes?.push(scope), { ...calm, ...lane.signals });
   const deps: CliDeps = { workflows: [], routes: [], fetch, laneSignals };
   const code = await runCli(["dispatch", "eligible", "--initiative", "alpha", ...args], io, deps);
@@ -210,6 +210,15 @@ describe("dispatch eligible", () => {
       }
       expect(stdout).toContain("next AL-2");
       expect(stdout).toContain("refused AL-3 no-done-when\n");
+    });
+
+    it("a dependent outside the --tag lane counts, as it does in the shadow tick", async () => {
+      const tasks = [row(1, { tags: ["lane-a"] }), row(2, { tags: ["lane-b"], dep: ["AL-1"] })];
+      const { fetch } = fakeRpc({ tasks, bets: [selectedBet(1, 1, ["alpha/AL-1"])] });
+
+      const { stdout } = await eligible(["--week", "2026-W47", "--tag", "lane-a", "--json", "--explain"], fetch);
+
+      expect(JSON.parse(stdout).eligible).toEqual([expect.objectContaining({ id: "AL-1", why: expect.objectContaining({ value: expect.objectContaining({ unblock: 2 }) }) })]);
     });
 
     it("naming a task explains it alone, a refused one by its codes", async () => {

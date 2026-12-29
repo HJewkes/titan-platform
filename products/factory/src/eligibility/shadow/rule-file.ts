@@ -27,6 +27,8 @@ const LaneSchema = z
     tag: z.string().min(1).nullable().default(null),
     repo: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/, { message: "must be a bare repository name" }).optional(),
     catchAll: z.literal(true).optional(),
+    /** The lane's share of the machine's free slots against the other lanes'; absent means 1. */
+    weight: z.number().positive().optional(),
     floor: z.number().int().positive().optional(),
     coordinator: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, { message: "must be an agent-chat peer name" }).optional(),
   })

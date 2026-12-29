@@ -35,6 +35,8 @@ interface WakeRow {
   plan_read?: "rpc" | "file";
   /** "file" when lane visibility was rebuilt from the initiative files because the daemon's inventory has no verdict field. */
   visibility_read?: "rpc" | "file";
+  /** The rank inputs that could not be read, so no task was lifted by them; absent when every one was read. */
+  rank_unread?: string[];
 }
 
 /** Set on a candidate whose pass needed the rule file's relax list, beside the codes the strict rules gave it. */
