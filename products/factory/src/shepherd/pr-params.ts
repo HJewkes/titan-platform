@@ -2,7 +2,8 @@ import type { RepoSlug } from "@titan-design/github";
 import type { WorkflowContext } from "@titan-design/workflow";
 import { runPolicyCeiling } from "./policy.js";
 import type { EffectivePolicy } from "./policy-schema.js";
-import { afterStages, type AfterStage } from "./post-merge.js";
+import type { AfterStage } from "./main-ci-judge.js";
+import { afterStages } from "./post-merge.js";
 import { VERSION_PACKAGES_BRANCH } from "./release.js";
 
 export interface ShepherdPrParams {
