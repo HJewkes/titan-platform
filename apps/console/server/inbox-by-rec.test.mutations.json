@@ -7,7 +7,7 @@
       "find": "writeDeposit(dir, deposit, { events })",
       "replace": "writeDeposit(dir, { ...deposit, byRec: undefined }, { events })",
       "kills": [
-        "a by-recommendation declaration through titan-console inbox file is carried on the filed item"
+        "a by-recommendation declaration through inbox.deposit is carried on the filed item"
       ]
     }
   ]
