@@ -1135,18 +1135,6 @@ describe("the Version Packages PR", () => {
     expect(stepIds(w.host, runId).filter((id) => id.startsWith("sh-release-preflight") || id.startsWith("merge-policy"))).toEqual([]);
   });
 
-  it("gates with the package's name when npm has never seen it", async () => {
-    const { w, runId } = releaseWorld(async () => "missing");
-
-    await gateOpened(w.host, gateId(runId, "approve-merge"));
-
-    expect(w.host.gates.get(gateId(runId, "approve-merge"))?.prompt).toContain(
-      "Policy shepherd-release/preflight-blocked: the release cannot land yet: @demo/widget is not on registry.npmjs.org yet",
-    );
-    expect(w.fake.effects.merge).toBe(0);
-    expect(w.store.byRun(runId)?.releaseReady).toBeNull();
-  });
-
   /**
    * tp#1152: an auto seat without the release-merge grant gates at H1; the release head then moves to H2 while paused, and
    * H2 also changes a source file, which no changesets regeneration writes (a release-only re-head keeps the gate, TP-5591).

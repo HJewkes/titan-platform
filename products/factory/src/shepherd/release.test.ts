@@ -132,8 +132,12 @@ describe("releasePreflight", () => {
     expect(decideRelease(AUTO, HEAD, result)).toMatchObject({ outcome: "gate", rule: { rowId: "preflight-blocked" } });
   });
 
-  it("throws when the registry cannot be read, so no blocked result exists for a head npm never answered for", async () => {
-    await expect(preflight(versionPackagesPr(), async () => Promise.reject(new Error("HTTP 503")))).rejects.toThrow("HTTP 503");
+  it("blocks on a registry that cannot be read, and counts the package as neither missing nor untrusted", async () => {
+    const result = await preflight(versionPackagesPr(), async () => Promise.reject(new Error("HTTP 503")));
+
+    expect(result).toMatchObject({ blockers: ["registry.npmjs.org could not be read for @demo/widget"], unpublished: [], unreadable: ["@demo/widget"] });
+    expect(result.untrusted).toBeUndefined();
+    expect(decideRelease(AUTO, HEAD, result)).toMatchObject({ outcome: "gate", rule: { rowId: "preflight-blocked" } });
   });
 
   it("throws when the PR's file list cannot be read, so an unread diff never passes as a release", async () => {
