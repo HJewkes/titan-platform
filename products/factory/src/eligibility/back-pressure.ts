@@ -1,3 +1,4 @@
+import type { FactoryConfig } from "../config.js";
 import { isoWeek } from "../shepherd/stats.js";
 import type { Component } from "./lane-components.js";
 
@@ -17,6 +18,12 @@ export interface BackPressureLimits {
 
 /** The owner's starting values (2026-11-12); an absent config key means its value here. */
 export const DEFAULT_LIMITS: BackPressureLimits = { laneOpenPrs: 3, ownerQueue: 10, inflowWeeks: 2 };
+
+/** Each absent `shepherd.backPressure` key takes the owner's starting value. */
+export function limitsOf(config: FactoryConfig): BackPressureLimits {
+  const set = config.shepherd?.backPressure ?? {};
+  return { laneOpenPrs: set.laneOpenPrs ?? DEFAULT_LIMITS.laneOpenPrs, ownerQueue: set.ownerQueue ?? DEFAULT_LIMITS.ownerQueue, inflowWeeks: set.inflowWeeks ?? DEFAULT_LIMITS.inflowWeeks };
+}
 
 /**
  * The resources model's starting values (owner unblock plan 2.3): real limits, each hold stated at the reading it starts at.

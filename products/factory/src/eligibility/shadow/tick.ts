@@ -6,10 +6,8 @@ import { isoWeek } from "../../shepherd/stats.js";
 import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
 import { z } from "zod";
 import { readLaneTasks, type EligibilityCommands } from "../active-work.js";
-import { admitLane, holdsFor, type Admission, type BackPressureLimits, type LaneSignals } from "../back-pressure.js";
-import { limitsOf } from "../command.js";
+import { admitLane, holdsFor, limitsOf, type Admission, type BackPressureLimits, type LaneSignals } from "../back-pressure.js";
 import { laneComponents } from "../lane-components.js";
-import { liveLaneSignals } from "../lane-signals.js";
 import { adjustRank, type Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
@@ -84,7 +82,7 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: WakePorts, sh
   const result = members === undefined ? read.result : narrowTo(read.result, members);
   const config = ports.config();
   const limits = limitsOf(config);
-  const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
+  const signals = await ports.laneSignals({ inLane: (key) => laneTasks.keys.has(key) });
   const admission = admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos));
   return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, planRead, basis };
 }
