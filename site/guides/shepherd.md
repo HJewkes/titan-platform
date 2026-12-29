@@ -355,7 +355,7 @@ result and freezes nothing. A required context with no run yet, or one still run
 green. A repo with no required checks, or a rules read that fails, keeps the rule that every
 Actions run on the commit must pass, so an API failure never thaws a red main.
 
-**Closing the task.** Whatever the verdict, the last step, `sh-cleanup`, closes the registration's
+**Closing the task.** Whatever the verdict, `sh-cleanup` closes the registration's
 `--task` over active-work's loopback rpc when the registration names no `--slice`. It first appends
 `closed by Shepherd: <owner/repo>#<n> at <merge sha> merged` to the task's notes, then marks it done.
 A task that is already done is left alone, so a replay after a restart closes nothing twice and adds no
@@ -365,12 +365,30 @@ notes the landing and leaves its task open for the seat to close after live evid
 slices block with slices unlanded, or that is tagged `epic`, `slices` or `multi-slice`, is left open too, with a note
 saying why; a task id the registered initiative does not hold is never closed.
 
-**Unread.** No run appeared at the merge sha. The run opens `main-red` and freezes nothing.
+**Unread.** No completed main run contains the merge sha within the wait. The run opens no gate
+(`products/factory/src/shepherd/main-ci-late.ts`):
+
+1. `sh-main-notice` tells the repo's seat, or the hub seat when no single seat owns the repo, that
+   main is unread and when the watch below ends. A notice nobody can take is recorded as unsent.
+2. `sh-cleanup` runs now, so the task and the branch do not wait for main.
+3. `sh-main-ci-late` judges main again with the same rules, for 24 hours from its first start. Its
+   waits double from 5 minutes to an hour. It reads the last 10 main commits, so a green on a later
+   commit containing the merge counts even when that commit is no longer the tip. A red is held for
+   60 minutes, as above, and main is read every 5 minutes meanwhile.
+4. A late green does what the first read's green does, and a release follows it. A late red tells the
+   seat again (`sh-main-notice:late-red`), then takes the Red steps below. A main still unread is
+   recorded, and the run ends with no further message.
+
+A run recorded or paused on the older `main-ci-timeout` gate replays that gate and takes none of
+these steps. A merge that reported no merge sha has nothing to watch and is recorded as unread.
 
 **Red.** The run freezes the repo, then works through four steps:
 
 1. `sh-freeze` freezes the repo at the merge sha. A freeze is one row per repo; a red in a
-   live freeze counts up, and a red after a thaw starts a new episode.
+   live freeze counts up, and a red after a thaw starts a new episode. A red at a commit the
+   live red already contains, such as a late red on an older merge, leaves the live red sha as
+   it is, so a green rerun of the older commit cannot thaw the repo. A compare that stays
+   unreadable for 60 minutes leaves it as it is too.
 2. `sh-file-fix-task` files one high-severity active-work task per episode, over
    active-work's loopback rpc (`127.0.0.1:$AW_PORT`, default 7400). The task goes into the
    initiative of the merged pull request's `--task` when that reads `<initiative>/<id>`, and
@@ -1090,7 +1108,7 @@ Reads the store read-only, so it is safe beside a running `serve`. Two reports, 
   name a live hold.
 
 - Per repo and ISO week, red after merge: the merged runs that read main CI at their merge,
-  those whose stored `sh-main-ci` read was red, and the rate, plus those since marked
+  those whose stored main CI read (`sh-main-ci`, or `sh-main-ci-late` when that one was unread) was red, and the rate, plus those since marked
   `sh-reverted` (see resync above). A run that read main CI more than once counts its last read.
 
 - With `--failures`, per repo and ISO week: failed runs counted by failure class (`ci-timeout`,
@@ -2275,7 +2293,7 @@ closed is skipped.
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
 | `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
-| `main-ci-timeout` | no completed main CI run contains the merge within the wait | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
+| `main-ci-timeout` | only on a run recorded before the late main watch: no completed main CI run contained the merge within the wait. Newer runs open no gate and tell the seat | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
 | `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 | `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 

@@ -66,6 +66,7 @@ export const PARKING_STEPS: Readonly<Record<string, string>> = {
   "sh-release-author": `${RECORD}: whether the release App authored the head a release answer follows to`,
   "sh-stack-children": `${RECORD}: the stacked children listed after the parent landed`,
   "sh-restack": `${WRITE}: pushes a child's restack and retargets its base`,
+  "sh-main-notice": `${WRITE}: tells the repo's seat that main CI is unread, or red after all`,
   "sh-redeploy": `${WRITE}: starts a service deploy`,
   "sh-unfreeze": `${WRITE}: releases the repo freeze`,
   "sh-freeze": `${WRITE}: freezes the repo on a red main`,
@@ -122,7 +123,7 @@ export const PARKING_STEPS: Readonly<Record<string, string>> = {
 /** The steps whose orphan is dropped: read-only, so a replay never needs their result. */
 export const DROPPED_STEPS: readonly string[] = [
   "audit-inventory-data", "audit-load", "await-new-head", "base-check", "base-wait", "bs-await-land", "bs-plan", "ci-wait", "land-rules",
-  "merge-settle", "sh-base-wait", "sh-conflict-check", "sh-fix-proof", "sh-flake-check", "sh-held-wait", "sh-main-ci", "sh-merge-main",
+  "merge-settle", "sh-base-wait", "sh-conflict-check", "sh-fix-proof", "sh-flake-check", "sh-held-wait", "sh-main-ci", "sh-main-ci-late", "sh-merge-main",
   "sh-observe", "sh-review-stop", "sh-send-back-offer", "sh-stale-base", "sh-stale-green", "sh-visual-accept-offer", "snapshot",
   "update-backoff",
 ];

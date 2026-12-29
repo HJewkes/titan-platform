@@ -72,7 +72,7 @@ describe("restart contract", () => {
     expect(Object.fromEntries(parking.map((e) => [e.name, "reason" in e.effect ? e.effect.reason : ""]))).toEqual(PARKING_STEPS);
   });
 
-  it("only the twenty-four read-only steps are dropped, and the irreversible five stay irreversible", () => {
+  it("only the twenty-five read-only steps are dropped, and the irreversible five stay irreversible", () => {
     const reads = factoryRegistry.entries.filter((e) => e.effect.class === "read").map((e) => e.name);
     expect(reads.sort()).toEqual(DROPPED_STEPS);
     const irreversible = factoryRegistry.entries.filter((e) => e.effect.class === "irreversible").map((e) => e.name);

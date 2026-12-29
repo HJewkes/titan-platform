@@ -141,7 +141,7 @@ describe("sh-redeploy after main CI", () => {
     const w = world(null, deployer);
     const runId = await mergeIn(w, OWN_REPO);
 
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
+    await w.host.runtime.wait(runId);
 
     expect(redeploySteps(w, runId)).toEqual([]);
     expect(deployer.spawned).toEqual([]);
