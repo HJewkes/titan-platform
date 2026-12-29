@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the new build's own timers stand in for a silent old serve",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": "carriedSince(atRestart, end).length",
+      "replace": "carriedSince(before, end).length",
+      "kills": [
+        "watchServe run errors after a restart when a timer that began before the restart ended a run (TP-7011) rolls back when the old serve published no timers or did not answer"
+      ]
+    },
+    {
+      "name": "any carried run excuses every failure",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": "  return Math.max(0, failed) +",
+      "replace": "  return (carriedSince(atRestart, end).length > 0 ? 0 : Math.max(0, failed)) +",
+      "kills": [
+        "watchServe run errors after a restart when a timer that began before the restart ended a run (TP-7011) rolls back on a step that throws beside a run its own timer ended"
+      ]
+    }
+  ]
+}

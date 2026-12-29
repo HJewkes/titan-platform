@@ -110,6 +110,22 @@ function divergedReport(health: Health): string | undefined {
   return `replay diverged under the new build, not counted against it: ${parts.join("; ")}`;
 }
 
+/** The run an entry of `carriedTimeouts` names, when its timer was no shorter than the one the old serve published in `bounds`. */
+function carriedRun(entry: unknown, bounds: unknown): string[] {
+  const [runId, timer, afterMs] = [field(entry, "runId"), field(entry, "timer"), field(entry, "afterMs")];
+  const bound = typeof timer === "string" ? field(bounds, timer) : undefined;
+  return typeof runId === "string" && typeof afterMs === "number" && typeof bound === "number" && afterMs >= bound ? [runId] : [];
+}
+
+/**
+ * The failed runs `end` lists as ended by a timer that began before the restart. The new build writes that list, so each timer is held to the old serve's
+ * own bound: with no answer from the old serve, or one that published none, no run is excused.
+ */
+function carriedSince(atRestart: Health | null, end: Health): string[] {
+  const entries: unknown[] = Array.isArray(end.carriedTimeouts) ? end.carriedTimeouts : [];
+  return [...new Set(entries.flatMap((entry) => carriedRun(entry, atRestart?.ciWaitBounds)))];
+}
+
 /** The ids the drain still saw busy when it let the restart go. */
 function interruptedBy(atRestart: Health | null): ReadonlySet<string> {
   const busy: unknown[] = Array.isArray(atRestart?.busy) ? atRestart.busy : [];
@@ -133,11 +149,13 @@ function newlyParked(before: Health, end: Health, interrupted: ReadonlySet<strin
 
 /**
  * Run errors the window added, judged once at its end, so a held run that reads recovery_required for a tick while it is re-adopted is none.
- * Every new failed run counts: a restart repeats or parks a step and never fails one, so a failure has a new cause.
+ * A new failed run counts, since a restart repeats or parks a step and never fails one, so a failure has a new cause.
+ * The exception is a run ended by a wait that began before the restart and ran out its own timer: the old build's would have too (TP-7011).
  */
 function addedErrors({ confirmed, atRestart }: WatchBaseline, end: Health): number {
   const before = atRestart ?? confirmed;
-  return Math.max(0, count(end, "failed") - count(before, "failed")) + Math.max(0, newlyParked(before, end, interruptedBy(atRestart)));
+  const failed = count(end, "failed") - count(before, "failed") - carriedSince(atRestart, end).length;
+  return Math.max(0, failed) + Math.max(0, newlyParked(before, end, interruptedBy(atRestart)));
 }
 
 /** A wrong sha or a new pid is no blip, so either ends the watch on the tick that reads it. */
@@ -177,6 +195,8 @@ function atWindowEnd(readings: readonly Reading[], baseline: WatchBaseline, duri
   if (answers.length === 0) return undefined;
   const diverged = divergedReport(answers.at(-1)!);
   if (diverged !== undefined) report?.(`${diverged}\n`);
+  const carried = carriedSince(baseline.atRestart, answers.at(-1)!);
+  if (carried.length > 0) report?.(`${carried.length} run(s) failed on a timer that began before the restart, not counted against the build: ${carried.join(", ")}\n`);
   const added = Math.min(...answers.map((health) => addedErrors(baseline, health)));
   if (added > 0) return `${added} more run(s) failed or need recovery ${during}`;
   return readings.every((reading) => reading.slow) ? `serve answered slowly on every probe (${readings.map(describeLatency).join(", ")}) ${during}` : undefined;
