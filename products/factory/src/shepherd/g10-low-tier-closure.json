@@ -470,6 +470,7 @@
   "products/factory/src/shepherd/agents.ts",
   "products/factory/src/shepherd/attest-schema.ts",
   "products/factory/src/shepherd/author-types.ts",
+  "products/factory/src/shepherd/authority-finding.ts",
   "products/factory/src/shepherd/auto-pass.ts",
   "products/factory/src/shepherd/await-verdict.ts",
   "products/factory/src/shepherd/carry-cache-adapter.ts",

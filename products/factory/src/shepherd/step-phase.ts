@@ -76,6 +76,7 @@ const STEP_PHASE: Readonly<Record<string, Phase>> = {
   "sh-no-verdict-diagnosis": "review",
   "sh-policy": "review",
   "sh-g10-release": "review",
+  "sh-g10-owner-release": "review",
   "sh-g10-rehold": "review",
   "sh-g10-reclass": "review",
   "sh-follow-ups": "review",

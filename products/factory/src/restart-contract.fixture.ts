@@ -84,6 +84,7 @@ export const PARKING_STEPS: Readonly<Record<string, string>> = {
   "sh-freeze-wait": `${WRITE}: thaws the repo freeze when main's recheck reads green`,
   "sh-fix-pr-stall": `${RECORD}: whether a thaw wait holds an unmarked fix-task PR`,
   "sh-g10-release": `${WRITE}: releases the G10 adversary hold`,
+  "sh-g10-owner-release": `${WRITE}: releases the G10 adversary hold the owner approved past`,
   "sh-g10-rehold": `${WRITE}: re-places the G10 adversary hold`,
   "sh-follow-ups": `${WRITE}: files reviewer follow-ups as active-work tasks`,
   "sh-check-candidates": `${RECORD}: a verdict's check candidates with the PR's area`,

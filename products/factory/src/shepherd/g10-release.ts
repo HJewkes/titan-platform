@@ -4,6 +4,7 @@ import type { WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import { stepIdMatches, type StepDeclaration } from "../definition.js";
 import { codeRoute, step, type CiSnapshot } from "../workflows/land.js";
+import { widenedAsk, type ReadReview } from "./authority-finding.js";
 import { SHEPHERD_ACTOR } from "./events.js";
 import type { TakeRecheck } from "./hold-timing.js";
 import type { PanelMerge, ShepherdDeps, Verdict } from "./phases.js";
@@ -100,24 +101,36 @@ interface AdversaryAsk {
   mergeUp?: MergeUp;
 }
 
-/** `files` undefined means the list was not read whole, which could hide the rule file, so it never releases. */
-const clearOfOwnerPacket = (files: readonly string[] | undefined): files is readonly string[] => files !== undefined && !files.some((path) => OWNER_PACKET_FILES.includes(path));
+const clearOfOwnerPacket = (files: readonly string[]): boolean => !files.some((path) => OWNER_PACKET_FILES.includes(path));
 
 /** The Authority lines that flag nothing: `widened` flags the PR, and a missing line says nothing, so both stay with the owner. */
 const CLEAN_AUTHORITY: ReadonlySet<string> = new Set(["unchanged", "tightened"]);
 
+/** The refusal the owner can answer: a MERGE that stands in every other way, whose Authority line reads widened (TP-7057). */
+export const AUTHORITY_WIDENED = "authority-widened";
+
 /**
- * True when the run is held as `g10-adversary`, on record with no named reviewer (418(2)), and the adversary member's verdict is
- * clean: a MERGE whose Authority line reads unchanged or tightened, standing at the PR's head as read now, with the required checks
- * green there and no change to the owner's rule file in the diff (TP-6767). A flagged verdict keeps the hold for the owner. A MERGE
- * stands at the head it was written at, or the head a recorded clean merge-up of it made (341(1)).
+ * Why a `g10-adversary` hold stays on; undefined when it may lift. It lifts only while on record with no named reviewer (418(2)) and
+ * on a clean verdict: a MERGE whose Authority line reads unchanged or tightened, standing at the PR's head as read now, with the
+ * required checks green there and no change to the owner's rule file in the diff (TP-6767). A MERGE stands at the head it was
+ * written at, or the head a recorded clean merge-up of it made (341(1)). The Authority line is judged last, so `authority-widened`
+ * always means it is the only thing in the way.
  */
-export function satisfiesAdversaryClean(run: G10Run, ask: AdversaryAsk, prHead: string, checks: G10Checks, files: readonly string[] | undefined): boolean {
-  if (!run.held || holdClassOf(run.holdReason) !== G10_ADVERSARY_CLASS || maybeAssigned(run) || !clearOfOwnerPacket(files)) return false;
+function adversaryRefusal(run: G10Run, ask: AdversaryAsk, prHead: string, checks: G10Checks, files: readonly string[] | undefined): string | undefined {
+  if (!run.held || holdClassOf(run.holdReason) !== G10_ADVERSARY_CLASS) return "not-adversary-held";
+  if (maybeAssigned(run)) return "review-assigned";
+  if (files === undefined) return "files-unread";
+  if (!clearOfOwnerPacket(files)) return "owner-rule-file";
   const { verdict, authority } = ask.adversary;
-  const clean = verdict.value === "MERGE" && authority !== undefined && CLEAN_AUTHORITY.has(authority);
-  return clean && standsAt(verdict, ask.mergeUp) === prHead && checks.green && checks.head === prHead;
+  if (verdict.value !== "MERGE") return "no-adversary-merge";
+  if (standsAt(verdict, ask.mergeUp) !== prHead) return "merge-at-another-head";
+  if (!checks.green || checks.head !== prHead) return "checks-not-green";
+  if (authority === undefined) return "authority-missing";
+  return CLEAN_AUTHORITY.has(authority) ? undefined : AUTHORITY_WIDENED;
 }
+
+/** True when nothing keeps the `g10-adversary` hold on; a flagged verdict keeps it for the owner. */
+export const satisfiesAdversaryClean = (...asked: Parameters<typeof adversaryRefusal>): boolean => adversaryRefusal(...asked) === undefined;
 
 /** The release names Shepherd and the adversary verdict it acted on (TP-2360), so the record shows no seat or owner lifted it. */
 const verdictActor = ({ verdict }: ReviewerMerge): string => `${SHEPHERD_ACTOR}:verdict:${verdict.reviewer.agentId}/${verdict.reviewer.sessionId}`;
@@ -133,7 +146,14 @@ const G10ReleaseResult = z.looseObject({
   ...{ released: z.boolean(), head: z.string(), verdict: G10VerdictSchema.optional(), wouldRelease: z.boolean().optional() },
   /** The hold an adversary release left gating; absent on a step recorded before TP-3317, which the run then never re-judges. */
   gating: z.string().nullable().optional(),
+  /** Why nothing was released; absent on a release, and on a refusal recorded before TP-7057. */
+  refused: z.string().optional(),
+  /** On `authority-widened`: the hold the owner's approve lifts, the head the verdict was written at, and what the adversary said widens. */
+  holdReason: z.string().optional(),
+  reviewedHead: z.string().optional(),
+  finding: z.string().optional(),
 });
+export type G10ReleaseResult = z.infer<typeof G10ReleaseResult>;
 
 /** True when the run recorded a hold event under exactly `reason`; false when it did not or the history cannot be read. */
 function holdRecorded(store: ShepherdStore, runId: string, reason: string | null): boolean {
@@ -143,6 +163,16 @@ function holdRecorded(store: ShepherdStore, runId: string, reason: string | null
     return false;
   }
 }
+
+/** Why a `g10-review` hold stays on, in the order `satisfiesG10` asks. */
+function reviewRefusal(run: G10Run, reviewProfile: string): string {
+  if (!run.held || holdClassOf(run.holdReason) !== G10_REVIEW_CLASS) return "not-review-held";
+  if (maybeAssigned(run)) return "review-assigned";
+  return isOpusProfile(reviewProfile) ? "no-green-merge-at-head" : "not-an-opus-review";
+}
+
+/** Judged releasable, but the hold it was judged on was lifted or replaced meanwhile. */
+const HOLD_CHANGED = "hold-changed";
 
 /** The run's gating hold as the release judges it, read after the PR head. */
 function heldRun(store: ShepherdStore, runId: string): G10Run & { holdReason: string | null } {
@@ -159,7 +189,8 @@ async function releaseOnReview(deps: ShepherdDeps, raw: unknown) {
   const run = heldRun(store, input.runId);
   const judged = satisfiesG10(run, input.verdict, prHead, input.checks, input.reviewerProfile, input.mergeUp);
   const released = judged && run.holdReason !== null && store.releaseIfHeld(input.runId, run.holdReason, { actor: SHEPHERD_ACTOR, headSha: prHead });
-  return { released, head: prHead, ...(released && { rule: LOW_TIER_RULE, verdict: input.verdict, reviewerProfile: input.reviewerProfile }) };
+  const refused = judged ? HOLD_CHANGED : reviewRefusal(run, input.reviewerProfile);
+  return { released, head: prHead, ...(!released && { refused }), ...(released && { rule: LOW_TIER_RULE, verdict: input.verdict, reviewerProfile: input.reviewerProfile }) };
 }
 
 /**
@@ -167,18 +198,21 @@ async function releaseOnReview(deps: ShepherdDeps, raw: unknown) {
  * head, which `adversary-anchor.ts` takes as the released head a later merge-up must stay on; the step records the verdict ref, the
  * rule, and the hold left gating, which the run judges next (TP-3317).
  */
-async function releaseOnAdversary(deps: ShepherdDeps, mode: TwoMergeMode | undefined, raw: unknown) {
+async function releaseOnAdversary(deps: ShepherdDeps, mode: TwoMergeMode | undefined, raw: unknown, readReview?: ReadReview) {
   const input = AdversaryInput.parse(raw);
   const target = { repo: input.repo, pr: input.pr };
   const prHead = (await deps.port.getPr(target.repo, target.pr)).headSha;
   const files = await pinnedPaths(deps.port, { ...target, head: prHead }, prHead);
   const store = deps.store.get();
   const run = heldRun(store, input.runId);
-  const judged = satisfiesAdversaryClean(run, input, prHead, input.checks, files.unread === undefined ? files.paths : undefined);
+  const refusal = adversaryRefusal(run, input, prHead, input.checks, files.unread === undefined ? files.paths : undefined);
+  const judged = refusal === undefined;
   const released = judged && mode === "on" && run.holdReason !== null && store.releaseIfHeld(input.runId, run.holdReason, { actor: verdictActor(input.adversary), headSha: prHead });
   const refs = { rule: TWO_MERGE_RULE, adversary: input.adversary };
   const gating = released ? { gating: store.byRun(input.runId)?.holdReason ?? null } : {};
-  return { released, head: prHead, mode: mode ?? "off", ...(released && refs), ...gating, ...(judged && mode === "shadow" && { wouldRelease: true, ...refs }) };
+  const refused = refusal ?? (mode === "on" ? HOLD_CHANGED : `two-merge-${mode ?? "off"}`);
+  const asksOwner = refusal === AUTHORITY_WIDENED && mode === "on" && (await widenedAsk(run.holdReason, input.adversary.verdict, readReview));
+  return { released, head: prHead, mode: mode ?? "off", ...(released ? refs : { refused }), ...gating, ...asksOwner, ...(judged && mode === "shadow" && { wouldRelease: true, ...refs }) };
 }
 
 const isTwoMergeAsk = (raw: unknown): boolean => typeof raw === "object" && raw !== null && "rule" in raw && raw.rule === TWO_MERGE_RULE;
@@ -187,9 +221,9 @@ const isTwoMergeAsk = (raw: unknown): boolean => typeof raw === "object" && raw 
  * The hold is read after the PR head, and released only if it is still held under the reason that was judged, so a re-hold in between
  * stands. `twoMerge` is `shepherd.gateReset.twoMergeRelease`, read per step when a function; absent (off) never releases a g10-adversary hold.
  */
-export function g10ReleaseRoutes(deps: ShepherdDeps, twoMerge?: TwoMergeMode | (() => TwoMergeMode | undefined)) {
+export function g10ReleaseRoutes(deps: ShepherdDeps, twoMerge?: TwoMergeMode | (() => TwoMergeMode | undefined), readReview?: ReadReview) {
   const modeNow = () => (typeof twoMerge === "function" ? twoMerge() : twoMerge);
-  return [codeRoute(G10_RELEASE_STEP, deps.now, (raw: unknown) => (isTwoMergeAsk(raw) ? releaseOnAdversary(deps, modeNow(), raw) : releaseOnReview(deps, raw)))];
+  return [codeRoute(G10_RELEASE_STEP, deps.now, (raw: unknown) => (isTwoMergeAsk(raw) ? releaseOnAdversary(deps, modeNow(), raw, readReview) : releaseOnReview(deps, raw)))];
 }
 
 /** Marks a MERGE as the verdict of the reviewer Shepherd spawned with `profile`; an external, resumed or carried verdict has none. */
@@ -197,7 +231,7 @@ export function withReviewerProfile(verdict: Verdict, profile: string | undefine
   return verdict.kind === "MERGE" && profile !== undefined ? { ...verdict, reviewerProfile: profile } : verdict;
 }
 
-interface G10WorkflowRun {
+export interface G10WorkflowRun {
   ctx: WorkflowContext;
   target: { repo: string; pr: number };
   reviews: ReadonlyMap<string, Verdict>;
@@ -329,14 +363,21 @@ export const g10Recheck = (store: () => { byPr: (repo: RepoSlug, pr: number) => 
  * Records the release as a step, so `shepherd status` and the ledger show it; the route re-reads the PR head and the hold before it
  * writes. A `g10-review` hold is judged on one opus MERGE, a `g10-adversary` hold on the adversary member's verdict. A shadow
  * would-release is asked once per verdict, as a release is. A `g10-review` hold an adversary release left gating is judged at once,
- * on the MERGE already in hand, so no seat has to release it (TP-3317).
+ * on the MERGE already in hand, so no seat has to release it (TP-3317). Returns the ask's answer, which on a widened verdict is the
+ * owner's to settle (`g10-owner-gate.ts`).
  */
-export async function releaseG10Hold(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<void> {
+export async function releaseG10Hold(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<G10ReleaseResult | undefined> {
   const done = await askRelease(run, holdReason);
-  if (done?.released && holdClassOf(holdReason) === G10_ADVERSARY_CLASS && holdClassOf(done.gating) === G10_REVIEW_CLASS) await askRelease(run, done.gating);
+  if (done?.released && holdClassOf(holdReason) === G10_ADVERSARY_CLASS) await judgeUncovered(run, done.gating);
+  return done;
 }
 
-async function askRelease(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<z.infer<typeof G10ReleaseResult> | undefined> {
+/** Every release of a `g10-adversary` hold ends here, Shepherd's or the owner's: a `g10-review` hold it left gating is judged before the run waits on it. */
+export async function judgeUncovered(run: G10WorkflowRun, gating: string | null | undefined): Promise<void> {
+  if (holdClassOf(gating) === G10_REVIEW_CLASS) await askRelease(run, gating);
+}
+
+async function askRelease(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<G10ReleaseResult | undefined> {
   const ci = run.lastCi;
   const holdClass = holdClassOf(holdReason);
   const ask = ci && askFor(holdClass, run.reviews, ci.headSha);

@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a refused adversary release records no reason",
+      "file": "products/factory/src/shepherd/g10-release.ts",
+      "find": "...(released ? refs : { refused })",
+      "replace": "...(released && refs)",
+      "kills": [
+        "a refused g10-adversary release (TP-7057) records why a widened MERGE is refused, the hold the owner would lift, and what the adversary says widens"
+      ]
+    },
+    {
+      "name": "a MERGE with no Authority line reads as widened",
+      "file": "products/factory/src/shepherd/g10-release.ts",
+      "find": "  if (authority === undefined) return \"authority-missing\";\n",
+      "replace": "  if (authority === undefined) return AUTHORITY_WIDENED;\n",
+      "kills": [
+        "a refused g10-adversary release (TP-7057) names the refusal when the MERGE has no Authority line, and never as one the owner is asked about"
+      ]
+    }
+  ]
+}

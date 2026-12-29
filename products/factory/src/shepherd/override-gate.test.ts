@@ -4,7 +4,7 @@ import { recordingOverrides } from "./override-gate.js";
 import { partialFake } from "@titan-design/test-kit";
 
 const HEAD = "a".repeat(40);
-const PROMPT = `Merge PR #1 in octo/demo at head ${HEAD}? CI is green. Policy shepherd-merge/owner-gate: owner decides`;
+const PROMPT = `Merge PR #1 in octo/demo at head ${HEAD}? CI is green. Policy shepherd-seat/owner-gate: owner decides`;
 type Assisted = Parameters<typeof recordingOverrides>[0];
 const answered = (data: Record<string, unknown>): Assisted => async () => partialFake<StepResult>({ stepId: "approve-merge", iteration: 0, agentId: null, signal: null, completedAt: "", data });
 const ask = (assisted: Assisted, record: () => Promise<void>, reviewed = true, warn = vi.fn()) => recordingOverrides(assisted, () => reviewed, record, warn)("approve-merge", PROMPT, {});

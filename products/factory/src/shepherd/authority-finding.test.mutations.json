@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the verdict's own lines count as a finding",
+      "file": "products/factory/src/shepherd/authority-finding.ts",
+      "find": ".filter((line) => !VERDICT_LINE.test(line.trim()))",
+      "replace": "",
+      "kills": [
+        "what an adversary's review says widens gives nothing when only the Authority line says widened"
+      ]
+    },
+    {
+      "name": "a paragraph that never names the widening is quoted",
+      "file": "products/factory/src/shepherd/authority-finding.ts",
+      "find": "paragraphs.filter((text) => /\\bwiden/i.test(text))",
+      "replace": "paragraphs",
+      "kills": [
+        "what an adversary's review says widens keeps every paragraph that names the widening, on one line, without the verdict's own lines"
+      ]
+    }
+  ]
+}

@@ -55,6 +55,7 @@ const OTHER_ROWS: Readonly<Record<string, Row>> = {
   "shepherd-release/owner-gate": { gateClass: "deliberate", words: "npm publish: the seat's policy has a release PR wait for you" },
   "shepherd-release/no-preflight": { gateClass: "accidental", words: "no release preflight ran at this head" },
   "shepherd-release/preflight-blocked": { gateClass: "accidental", words: "the release preflight found blockers, so the release cannot land yet" },
+  "shepherd-hold-release/authority-widened": { gateClass: "deliberate", words: "the adversary reviewer says it widens authority, so only you lift the g10-adversary hold; every other merge gate is still asked" },
   "factory-default/gate-all": { gateClass: "accidental", words: "no gate policy was configured for this run, so the factory's default gates every action" },
 };
 

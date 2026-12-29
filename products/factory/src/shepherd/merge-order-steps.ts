@@ -272,6 +272,12 @@ export async function reserveMovedBase(run: OrderRun, ctx: WorkflowContext, head
   run.reserved = run.reserved === true || reserved;
 }
 
+/** TP-7057: a run now retakes only once its G10 hold is judged; one recorded retaking before that replays it there. */
+export async function retakeRecorded(run: OrderRun, headSha: string): Promise<void> {
+  const next = run.ctx.historyNext();
+  if (next !== undefined && stepIdMatches(RESERVE_STEP, next)) await retakeOrder(run, headSha);
+}
+
 /** A run whose reservation a fix round released takes it again, once, when a head reaches the merge decision. */
 export async function retakeOrder(run: OrderRun, headSha: string): Promise<void> {
   if (!run.retake || run.reserved || replayingWithout(run.ctx, RESERVE_STEP)) return;

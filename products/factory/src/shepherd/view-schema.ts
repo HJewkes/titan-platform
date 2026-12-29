@@ -59,7 +59,9 @@ export const TimelineEntrySchema = z.discriminatedUnion("kind", [
     startedAt: z.string().nullable(),
     completedAt: z.string().nullable(),
     signal: z.string().nullable(),
-    status: z.enum(["running", "done", "failed"]),
+    /** `refused`: the step ran and declined to act; `note` says why, when its record does. */
+    status: z.enum(["running", "done", "failed", "refused"]),
+    note: z.string().optional(),
   }),
   z.object({ kind: z.literal("ci"), stepId: z.string(), headSha: z.string(), conclusion: z.string(), runUrl: z.string().nullable() }),
   z.object({
