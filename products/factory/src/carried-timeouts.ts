@@ -1,6 +1,6 @@
 import type { WorkflowEvent, WorkflowRun } from "@titan-design/workflow";
 import { stepIdMatches } from "./definition.js";
-import { CI_BACKLOG_CEILING_FACTOR, CI_WAIT_TIMEOUT_MS } from "./workflows/land-budget.js";
+import { CI_BACKLOG_CEILING_FACTOR } from "./workflows/land-budget.js";
 
 /**
  * The words of a `ci-wait` that spent its own timer while GitHub still answered its reads; a wait whose last read
@@ -11,6 +11,9 @@ const WAITED_OUT = /^ci-wait (?:timed out after (?<timeout>\d+) ms: |gave up aft
 
 /** Serve's downtime over a restart plus one poll: a deadline due longer ago than this was one the old build had let pass. */
 const DUE_ALLOWANCE_MS = 2 * 60_000;
+
+/** The window `landRoutes` gives a `ci-wait` by default, and serve sets no other; the restart tests run the real route, so a change there fails them. */
+const CI_WAIT_TIMEOUT_MS = 45 * 60_000;
 
 /** The timers this build's waits run on. The next build's watch holds that build to them, so it cannot excuse a timer it shortened. */
 export const CI_WAIT_BOUNDS = { timeout: CI_WAIT_TIMEOUT_MS, backlog: CI_WAIT_TIMEOUT_MS * CI_BACKLOG_CEILING_FACTOR };

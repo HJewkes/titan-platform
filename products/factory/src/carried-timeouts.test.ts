@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fakeGitHub, fakeSha, githubPort, successRun, type CheckRun, type FakeGitHub } from "@titan-design/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineWorkflow } from "./definition.js";
+import { CI_WAIT_BOUNDS } from "./carried-timeouts.js";
 import { DEFAULT_WATCH_WINDOW, watchServe } from "./deploy-watch-window.js";
 import { openFactoryHost, type FactoryHost } from "./host.js";
 import { factoryHealth } from "./serve-health.js";
@@ -111,6 +112,14 @@ describe("the deploy health watch over a ci-wait (TP-7011)", () => {
 
     expect(run.error).toContain(`ci-wait timed out after ${TIMEOUT} ms`);
     expect(why).toBeUndefined();
+  });
+
+  it("publishes the timers the real ci-wait route runs on", async () => {
+    const gaveUp = await deployAround({ ageMs: CEILING });
+    const timedOut = await deployAround({ ageMs: TIMEOUT, onRestart: (fake) => fake.setRuns(HEAD, []) });
+
+    expect(gaveUp.run.error).toContain(`gave up after ${CI_WAIT_BOUNDS.backlog} ms`);
+    expect(timedOut.run.error).toContain(`timed out after ${CI_WAIT_BOUNDS.timeout} ms`);
   });
 
   it("a 60 min backlogged ci-wait the new build no longer reads as a backlog rolls back", async () => {
