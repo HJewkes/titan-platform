@@ -4,8 +4,8 @@
     {
       "name": "the direction tier no longer dominates the score",
       "file": "products/factory/src/eligibility/rank.ts",
-      "find": "return b.why.direction.d - a.why.direction.d || b.why.score",
-      "replace": "return b.why.score",
+      "find": "b.direction.d - a.direction.d || b.score - a.score",
+      "replace": "b.score - a.score",
       "kills": ["rank v2 direction tier 3 outranks any score in tier 0"]
     },
     {
