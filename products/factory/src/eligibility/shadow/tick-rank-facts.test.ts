@@ -14,7 +14,7 @@ import { loadRuleFile } from "./rule-file.js";
 import { liveStalledRuns } from "./rank-facts.js";
 import { shadowTick } from "./tick.js";
 import type { TickPorts } from "./tick-ports.js";
-import { calm, enabledRules, fakeRpc, shadowHome, task } from "./tick.test-helpers.js";
+import { enabledRules, fakeRpc, shadowHome, task, wiredPorts } from "./tick.test-helpers.js";
 
 /* What feeds rank v2 and the open-dep refusal from outside the lane (TP-6967). */
 
@@ -40,9 +40,9 @@ async function wake({ tasks, late, digests, rules = { rank: {} }, ports }: Scene
   const file = join(home.dir, "dispatcher.json");
   writeFileSync(file, JSON.stringify(enabledRules(home, { bets: { source: "backlog", ...(digests && { digestDir }) }, ...rules })));
   const { fetch, commands } = fakeRpc({ tasks, bets: [], ...(late && { late }) });
-  const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
+  const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch } });
   const agentLanes: TickPorts["agentLanes"] = async () => ({ lanes: new Set(["alpha"]), read: "rpc" });
-  const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { agentLanes, stalledRuns: async () => [], ...ports } });
+  const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { ...wiredPorts, agentLanes, stalledRuns: async () => [], ...ports } });
   const picks = rows.filter((row) => row.kind === "would-dispatch");
   const refused = rows.flatMap((row) => (row.kind === "refused" ? [{ task: row.task, codes: row.codes, details: row.details }] : []));
   return { wakeRow: rows[0]!, picks, refused, commands };

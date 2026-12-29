@@ -1,22 +1,19 @@
 import { buildSha } from "../../build-info.js";
 import type { Verbs } from "../../cli-types.js";
-import { configPath, loadConfig } from "../../config.js";
 import { errorMessage } from "../../narrow.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
 import { isoWeek } from "../../shepherd/stats.js";
 import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
 import { z } from "zod";
 import { readLaneTasks, type EligibilityCommands } from "../active-work.js";
-import { admitLane, holdsFor, type Admission, type BackPressureLimits, type LaneSignals } from "../back-pressure.js";
-import { limitsOf } from "../command.js";
+import { admitLane, holdsFor, limitsOf, type Admission, type BackPressureLimits, type LaneSignals } from "../back-pressure.js";
 import { laneComponents } from "../lane-components.js";
-import { liveLaneSignals } from "../lane-signals.js";
 import { adjustRank, type Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { readBacklogEligibility } from "./backlog-read.js";
 import { laneShare, shareSlots, type SharedLane } from "./lane-share.js";
-import { policyFor, tickPorts, type TickPorts, type WakePorts } from "./tick-ports.js";
+import { policyFor, tickPorts, type TickPorts, type WakePorts, type WiredPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
 import { laneClaim, rowLane, type LoadedRules, type ShadowLane } from "./rule-file.js";
 import type { RefusedRow, ShadowRow, WouldDispatchRow } from "./row.js";
@@ -32,7 +29,7 @@ interface TickInput {
   now: Date;
   wake: string;
   providers?: readonly HoldProvider[];
-  ports?: Partial<TickPorts>;
+  ports: WiredPorts & Partial<TickPorts>;
 }
 
 interface TickResult {
@@ -83,9 +80,9 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: WakePorts, sh
   const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
   const { planRead, basis } = read;
   const result = members === undefined ? read.result : narrowTo(read.result, members);
-  const config = loadConfig(configPath(verbs.io.env));
+  const config = ports.config();
   const limits = limitsOf(config);
-  const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
+  const signals = await ports.laneSignals({ inLane: (key) => laneTasks.keys.has(key) });
   const admission = admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos));
   return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, planRead, basis };
 }
@@ -228,7 +225,7 @@ const wakePlanRead = (reads: readonly LaneJudged["planRead"][]): { plan_read?: "
 export async function shadowTick(input: TickInput): Promise<TickResult> {
   const at = input.now.toISOString();
   const { rules, hash } = input.loaded;
-  const ports = tickPorts(input.verbs, input.ports ?? {}, rules);
+  const ports = tickPorts(input.verbs, input.ports, rules);
   const agentLanes = rules.lanes.length === 0 ? { read: new Set<string>() } : await readAgentLanes(ports, rules.lanes);
   const sheets = rules.bets?.source === "selected-then-sheet" ? sheetSource({ ...rules.bets, source: rules.bets.source }) : undefined;
   const judged: LaneJudged[] = [];

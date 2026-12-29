@@ -5,6 +5,7 @@ import { z } from "zod";
 import { runCli } from "../../cli.js";
 import type { CliDeps } from "../../cli-types.js";
 import type { LaneSignals } from "../back-pressure.js";
+import type { WiredPorts } from "./tick-ports.js";
 
 type Body = Record<string, unknown>;
 
@@ -61,6 +62,9 @@ export function fakeRpc(ws: FakeWorkspace): { fetch: typeof globalThis.fetch; co
 }
 
 export const calm: LaneSignals = { openPrs: 0, mergedNotDeployed: 0, ownerQueue: 0, reviewers: { accounts: 1, exhausted: 0 }, deployStall: [], redMain: [], unread: {} };
+
+/** What the CLI wires, for a test that calls `shadowTick` itself: a config file that sets nothing, and a calm lane. */
+export const wiredPorts: WiredPorts = { config: () => ({}), laneSignals: async () => calm };
 
 interface Home {
   dir: string;

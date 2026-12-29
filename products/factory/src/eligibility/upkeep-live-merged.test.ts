@@ -12,7 +12,7 @@ import { factoryRoutes, factoryWorkflows } from "../workflows.js";
 import { loadRuleFile } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task } from "./shadow/tick.test-helpers.js";
+import { enabledRules, fakeRpc, selectedBet, shadowHome, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import { upkeepCapHolds } from "./upkeep-signals.js";
 
 const NOW = "2026-11-18T12:00:00Z";
@@ -77,10 +77,10 @@ async function tickOver(host: FactoryHost, files: Record<number, string[]>, deps
   const rpc = fakeRpc({ tasks: [task(1, { class: "upkeep" }), task(2, { class: "product", created: "2026-11-02" })], bets: [selectedBet(1, 1, ["alpha/AL-1", "alpha/AL-2"])] });
   const verbs = partialFake<Verbs>({
     io: { stdout: () => {}, stderr: () => {}, env: home.env },
-    deps: { workflows: [], routes: [], fetch: rpc.fetch, laneSignals: async () => calm, ...deps },
+    deps: { workflows: [], routes: [], fetch: rpc.fetch, ...deps },
     withHost: async (fn) => void (await fn(host, factoryRoutes())),
   });
-  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [upkeepCapHolds] });
+  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [upkeepCapHolds], ports: wiredPorts });
   return rows.filter((row): row is RefusedRow => row.kind === "refused");
 }
 

@@ -10,7 +10,7 @@ import { resolveDbPath } from "../../config.js";
 import type { HoldProvider } from "./providers.js";
 import type { LoadedRules } from "./rule-file.js";
 import { shadowTick } from "./tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
+import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
 
 const NOW = "2026-11-18T12:00:00Z";
 
@@ -183,11 +183,37 @@ describe("dispatch shadow-tick", () => {
   });
 });
 
+describe("shadow tick factory config", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) }));
+  afterEach(() => void vi.useRealTimers());
+
+  async function tickUnder(config: string) {
+    const home = shadowHome();
+    writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home)));
+    writeFileSync(join(home.dir, "config.json"), config);
+    const { code } = await shadowTickCli(home, twoReady().fetch);
+    return { code, rows: readRows(home.shadowDir)[0]!.rows };
+  }
+
+  it("judges a lane by the PR limit the config file sets", async () => {
+    const { rows } = await tickUnder(JSON.stringify({ shepherd: { backPressure: { laneOpenPrs: 1 } } }));
+
+    expect(rows.filter((row) => row.kind === "would-dispatch").map((row) => [row.task, row.free])).toEqual([["alpha/AL-1", 1]]);
+  });
+
+  it("refuses the lane as unread when the config file does not parse", async () => {
+    const { code, rows } = await tickUnder("{");
+
+    expect(code).toBe(EXIT.UNAVAILABLE);
+    expect(rows.slice(1).map((row) => [row.kind, row.codes])).toEqual([["refused", ["signal-unreadable"]]]);
+  });
+});
+
 describe("shadowTick hold providers", () => {
   const stop = { taskFixRounds: 3, spendMultiple: 2, usdPerPoint: 8, betStoppedPrs: 3, betFollowupMultiple: 2, checkpointEvery: 5 };
   const upkeep = { capShare: 0.25, windowDays: 7, factoryOutcomes: [] };
   const loaded = (dir: string): LoadedRules => ({ rules: { schema: "titan-dispatcher/v1", mode: "shadow", shadow: { enabled: true, dir }, lanes: [{ initiative: "alpha", tag: "lane-a" }], relax: [], intake: { minSeverity: "medium", expireDays: 28 }, stop, upkeep }, hash: "sha256:0" });
-  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
+  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch } });
 
   it("a provider hold keeps its task back at the provider's stage, and a throwing provider holds every task", async () => {
     const home = shadowHome();
@@ -195,7 +221,7 @@ describe("shadowTick hold providers", () => {
     const broken: HoldProvider = async () => {
       throw new Error("store unreadable");
     };
-    const input = { loaded: loaded(home.shadowDir), verbs: verbs(twoReady().fetch, home.env), now: new Date(NOW), wake: "w" };
+    const input = { loaded: loaded(home.shadowDir), verbs: verbs(twoReady().fetch, home.env), now: new Date(NOW), wake: "w", ports: wiredPorts };
 
     const held = await shadowTick({ ...input, providers: [stop] });
     const failed = await shadowTick({ ...input, providers: [broken] });

@@ -28,6 +28,24 @@
       "kills": [
         "shadow tick owner-only lanes an unread inventory fails every lane closed and exits unavailable"
       ]
+    },
+    {
+      "name": "an unread stopped-PR port reads as no PR stopped",
+      "file": "products/factory/src/eligibility/shadow/tick-ports.ts",
+      "find": "      stopped = \"unread\";",
+      "replace": "      stopped = new Set();",
+      "kills": [
+        "shadow tick selection policy a follow-up from a stopped PR is refused through the stopped-PR port, and an unread port fails closed"
+      ]
+    },
+    {
+      "name": "the rule file's rank block never reaches the policy",
+      "file": "products/factory/src/eligibility/shadow/tick-ports.ts",
+      "find": ", ...(rules.rank && { rank: rules.rank })",
+      "replace": "",
+      "kills": [
+        "shadow tick rank block changing a rank weight in the rule file changes the wake's rule_hash and the order"
+      ]
     }
   ]
 }

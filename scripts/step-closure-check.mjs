@@ -9,6 +9,8 @@
 // written "~", which no git ref may hold (TP-6970). The branch must be the PR's own, exactly as a number must.
 // Version bumps are rows too, bumps/<pr>.json of { step, pr }, summed into the step's bump by the registry, so two PRs
 // bumping one step both count when either lands (TP-5705). Bump rows are append-only and an added one must name this PR.
+// Each run also prints `delta <step>@<12 hex>` for every step the change moves: an id of the change itself, which main
+// moving the same closure leaves alone. It is a notice only; nothing is decided with it yet (TP-5732).
 // Usage: node scripts/step-closure-check.mjs [--write] [base]   (base: argv, CLOSURE_BASE, origin/$GITHUB_BASE_REF on a PR, then origin/main)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -189,7 +191,7 @@ export function runCheck({ git, readFile, listDir, check, base, prNumber, headBr
   const tree = readTreeAttestations(listDir, readFile);
   const committed = JSON.parse(readFile(LOCK_PATH));
   const baseLock = readBaseLock(git, base);
-  const result = check({ base: baseLock, committed, attestations: tree.rows });
+  const result = check({ base: baseLock, baseRef: base, committed, attestations: tree.rows });
   const baseAttestations = readBaseAttestations(git, base);
   const parents = [];
   const isParent = (owner) => isStackedParent(git, base, owner) && parents.push(owner) > 0;
