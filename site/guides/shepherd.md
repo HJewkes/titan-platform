@@ -341,6 +341,15 @@ renews nor skips its waits:
 - An unread main is reported only after a completed read of the commit being followed. If the
   last read at the limit failed, or only found a newer push, Shepherd polls up to ten more
   times first.
+- A base branch that nothing ever reports on ends the wait at its first 60-minute limit, with no
+  seat notice and no late watch (`unreported-main.ts`). The step records verdict `none` with `unreported: true` and
+  the reason, so main counts as unchecked: nothing is redeployed, released or unfrozen on it. This
+  needs proof from GitHub: every workflow file at the merge and at each base tip since starts only
+  from `workflow_dispatch`, `workflow_call` or `pull_request`, and no check run or commit status is
+  on the merge, the commit being followed, any tip since, or the ten tips before the merge (all of
+  them in a younger branch). The tips come from the branch's activity list. Any other event, a failed
+  read, an activity list with a gap or without the merge, no workflow file, or a `mainContexts` entry
+  in the checks policy leaves main unread, as below.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that
@@ -365,7 +374,8 @@ notes the landing and leaves its task open for the seat to close after live evid
 slices block with slices unlanded, or that is tagged `epic`, `slices` or `multi-slice`, is left open too, with a note
 saying why; a task id the registered initiative does not hold is never closed.
 
-**Unread.** No completed main run contains the merge sha within the wait. The run opens no gate
+**Unread.** No completed main run contains the merge sha within the wait, and it is not proven that
+nothing reports on the base branch. The run opens no gate
 (`products/factory/src/shepherd/main-ci-late.ts`):
 
 1. `sh-main-notice` tells the repo's seat, or the hub seat when no single seat owns the repo, that

@@ -507,6 +507,7 @@
   "shepherd/train.ts",
   "shepherd/tree-carry.ts",
   "shepherd/turn-check.ts",
+  "shepherd/unreported-main.ts",
   "shepherd/version-packages.ts",
   "shepherd/view-schema.ts",
   "shepherd/view-waits.ts",
