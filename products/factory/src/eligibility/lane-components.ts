@@ -48,19 +48,45 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
 ];
 
 /**
- * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes: the `repos` rows of the seat
- * files. An initiative is listed only when all of its repos can be named in this public file, because a partial list reads a
- * missing repo's red main as healthy. One that is not listed, such as home-assistant or voltras-workspace, depends on everything.
+ * The repos an initiative lands through that may be named in this public file, for its whole-initiative, catch-all and
+ * unlisted lanes: the `repos` rows of the seat files. `shepherd.repos` entries tagged with the initiative add the rest. An
+ * initiative with neither depends on everything, so any stall holds it.
  */
 const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
   ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
   ["claude-channels", ["main:hjewkes/agent-chat", "main:hjewkes/active-work", "main:hjewkes/ci", "main:hjewkes/dotfiles"]],
   ["titan-design", ["main:hjewkes/titan-design"]],
   ["codewatch", ["main:hjewkes/codewatch"]],
+  ["voltras-workspace", ["main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"]],
 ]);
 
-/** The components a lane depends on; undefined when neither it nor its initiative is listed, which means every component. */
-export function laneComponents(lane: { initiative: string; tag?: string }, table: readonly LaneDependency[] = LANE_COMPONENTS): readonly Component[] | undefined {
+/**
+ * How many repos an initiative's list above leaves unnamed. Until `shepherd.repos` tags that many more, the list is partial
+ * and does not count, because it would read a missing repo's red main as healthy.
+ */
+const UNNAMED_REPOS: ReadonlyMap<string, number> = new Map([["voltras-workspace", 2]]);
+
+/** The factory config's `shepherd.repos`, as far as this reads it. */
+type ConfiguredRepos = Readonly<Record<string, { initiative?: string | undefined }>>;
+
+const isSlug = (repo: string): repo is `${string}/${string}` => repo.includes("/");
+
+function initiativeComponents(initiative: string, repos: ConfiguredRepos): Component[] {
+  const named = INITIATIVE_COMPONENTS.get(initiative) ?? [];
+  const names = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [repo.toLowerCase()] : []));
+  // Config keys match in any case, so one repo can be tagged twice; only distinct repos may count towards the minimum.
+  const added = new Set(names.filter(isSlug).map((repo): Component => `main:${repo}`).filter((component) => !named.includes(component)));
+  return added.size < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...named, ...added];
+}
+
+/** The components a lane depends on; undefined when nothing lists it or its initiative, which means every component. */
+export function laneComponents(
+  lane: { initiative: string; tag?: string },
+  table: readonly LaneDependency[] = LANE_COMPONENTS,
+  repos: ConfiguredRepos = {},
+): readonly Component[] | undefined {
   const entry = table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null));
-  return entry?.components ?? INITIATIVE_COMPONENTS.get(lane.initiative);
+  if (entry) return entry.components;
+  const components = initiativeComponents(lane.initiative, repos);
+  return components.length > 0 ? components : undefined;
 }
