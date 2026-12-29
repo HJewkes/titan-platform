@@ -91,6 +91,31 @@ function requireActor(actor: string): void {
   if (actor.trim() === "") throw refused("an actor is required: name the seat running this");
 }
 
+/** Only `withdraw` and `restore` are known ops: an unknown one could be a restore under another name. */
+const logLineSchema = z.object({ op: z.enum(["withdraw", "restore"]), id: z.string().min(1), at: z.iso.datetime({ offset: true }) });
+
+/**
+ * When each restored deposit last came back, by item id, from `withdrawals.jsonl`; empty when no log is there. Throws on
+ * a line it cannot read, since that line may be the restore a caller's clock must start from.
+ */
+export async function readRestores(dir: string): Promise<Map<string, string>> {
+  let text: string;
+  try {
+    text = await readFile(join(dir, WITHDRAW_LOG), "utf8");
+  } catch (error) {
+    if (errno(error) === "ENOENT") return new Map();
+    throw error;
+  }
+  const latest = new Map<string, string>();
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    const { op, id, at } = logLineSchema.parse(JSON.parse(line));
+    const known = latest.get(id);
+    if (op === "restore" && (known === undefined || Date.parse(at) > Date.parse(known))) latest.set(id, at);
+  }
+  return latest;
+}
+
 /** The deposit `ref` names, by exact id or a hex prefix of at least 8; throws when none or several match. */
 async function findDeposit(dir: string, ref: string): Promise<OwnerItem> {
   const found = resolveDepositRef((await readSpool(dir)).items, ref);
