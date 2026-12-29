@@ -886,15 +886,13 @@ describe("shepherd-pr on a red main", () => {
     frozenWithFixer(w);
     freezes.markFixPr(REPO, 1, 1, "shepherd");
     await w.host.runtime.wait(await registeredToMerge(w, "demo/FX-1", FIXER));
+    expect(freezes.markFixPr(REPO, 1, second, "demo-seat")).toBe("marked");
     const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: String(second), policy: JSON.stringify(FIXER_POLICY) });
     w.store.get().register({ repo: REPO, pr: second, runId, task: "demo/TP-9", implementer: "impl-b", policy: FIXER_POLICY });
-
-    const marked = freezes.markFixPr(REPO, 1, second, "demo-seat");
     await gateOpened(w.host, gateId(runId, "approve-merge"));
     w.host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: fakeSha("second-fix") }, OWNER);
     await w.host.runtime.wait(runId);
 
-    expect(marked).toBe("marked");
     expect(w.fake.pr(second).merged).toBe(true);
     expect(w.freezes().get(REPO)).toMatchObject({ episode: 1 });
   });
