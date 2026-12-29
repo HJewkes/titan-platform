@@ -12,7 +12,7 @@ import { factoryRoutes, factoryWorkflows } from "../workflows.js";
 import { loadRuleFile } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task } from "./shadow/tick.test-helpers.js";
+import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import { upkeepCapHolds } from "./upkeep-signals.js";
 
 const NOW = "2026-11-18T12:00:00Z";
@@ -80,7 +80,7 @@ async function tickOver(host: FactoryHost, files: Record<number, string[]>, deps
     deps: { workflows: [], routes: [], fetch: rpc.fetch, laneSignals: async () => calm, ...deps },
     withHost: async (fn) => void (await fn(host, factoryRoutes())),
   });
-  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [upkeepCapHolds] });
+  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [upkeepCapHolds], ports: wiredPorts });
   return rows.filter((row): row is RefusedRow => row.kind === "refused");
 }
 

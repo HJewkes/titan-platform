@@ -70,7 +70,7 @@ const PUBLISH_FILES = [
 ];
 
 /** TP-5403 Q1: agent settings and the factory config, which sets defaults such as the gate-reset switches. */
-const SETTINGS_FILES = [".claude/**", ".agent-chat/**", "products/factory/src/config.ts", "products/factory/src/config-ref.ts"];
+const SETTINGS_FILES = [".claude/**", ".agent-chat/**", "products/factory/src/config.ts", "products/factory/src/config-path.ts", "products/factory/src/config-ref.ts"];
 
 /** Owner Q1 (decision 504): the files that define the owner's own gates, so an agent sign-off never stands in for theirs. */
 const OWNER_LEVER_FILES = [...MERGE_POLICY_FILES, ...HOLD_COMMAND_FILES, ...OWNER_ACTION_FILES].map((glob) => glob.toLowerCase());

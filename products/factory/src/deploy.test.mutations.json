@@ -41,7 +41,7 @@
     {
       "name": "an unreadable factory db skips the check",
       "file": "products/factory/src/deploy-intents.ts",
-      "find": "return `${moved.map(({ change }) => change).join(\"; \")} and its open intents cannot be read (${why}); fix the factory db and redeploy`;",
+      "find": "return `${moved.map(({ change }) => change).join(\"; \")} and its open intents cannot be read (${messageOf(error)}); fix the factory db and redeploy`;",
       "replace": "return undefined;",
       "kills": [
         "service deploy irreversible step versions (TP-3110) an unreadable factory db refuses a deploy that moves an irreversible step's version"
