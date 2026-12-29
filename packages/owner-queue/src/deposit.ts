@@ -23,6 +23,7 @@ export const ownerItemDepositSchema = z.strictObject({
   shown: item.shown,
   default: item.default,
   onSilence: item.onSilence,
+  byRec: item.byRec,
   summary: item.summary,
   context: item.context,
   options: z.array(z.strictObject(option.shape)).min(2).max(8).optional(),

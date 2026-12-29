@@ -158,6 +158,20 @@ describe("merged-not-switched-on", () => {
     ]);
   });
 
+  it("holds nothing on the resources model, which has no lane PR limit", () => {
+    const waiting = [1, 2, 3].map((n) => laneTask(n, { ownerSteps: restart }));
+    const merged = [1, 2, 3];
+
+    expect(holds({ laneTasks: waiting, merged })).toHaveLength(1);
+    expect(
+      holds({
+        laneTasks: waiting,
+        merged,
+        signals: { ...SIGNALS, resources: {} },
+      })
+    ).toEqual([]);
+  });
+
   it("adds nothing when the open count is unread", () => {
     expect(
       holds({
@@ -184,6 +198,14 @@ describe("filing-paused", () => {
     expect(holds({ laneTasks: filedInPausedWeeks, eligible: [1] })).toEqual([
       expect.objectContaining({ task: "alpha/AL-1", codes: ["filing-paused"] }),
     ]);
+  });
+
+  it("still refuses it on the resources model", () => {
+    const signals = { ...SIGNALS, resources: {} };
+
+    expect(
+      holds({ laneTasks: filedInPausedWeeks, eligible: [1], signals })
+    ).toHaveLength(1);
   });
 
   it("never refuses an owner-source task", () => {

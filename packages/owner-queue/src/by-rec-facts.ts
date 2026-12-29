@@ -1,10 +1,8 @@
 import { z } from "zod";
 import type { RecheckFlagKind } from "./recheck.js";
-import { AUDIENCES, DOORS, ITEM_KINDS, ownerItemSchema } from "./schema.js";
+import { AUDIENCES, byRecDeclarationSchema, DOORS, ITEM_KINDS, ownerItemSchema } from "./schema.js";
 
 export const BY_REC_SOURCES = ["gate", "round", "deposit"] as const;
-/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
-export const BY_REC_TOPICS = ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"] as const;
 const OWNER_FLAGS = ["conflict", "reasked", "related-answer"] as const satisfies readonly RecheckFlagKind[];
 
 const trimmed = z.string().trim().min(1);
@@ -66,7 +64,7 @@ export const byRecFactsSchema = z.strictObject({
   irreversible: z.boolean(),
   onSilence: ownerItemSchema.shape.onSilence.unwrap().nullable(),
   /** The asker's own statement of what the question touches; null when the asker made none. */
-  declaration: z.strictObject({ topic: z.enum(BY_REC_TOPICS), spend: z.boolean(), guarded: z.boolean() }).nullable(),
+  declaration: byRecDeclarationSchema.nullable(),
   recommendation: byRecRecommendationSchema,
   options: z.array(trimmed).min(1).refine((ids) => new Set(ids).size === ids.length, "unique option ids"),
   default: trimmed.nullable(),
