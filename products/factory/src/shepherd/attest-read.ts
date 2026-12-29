@@ -2,23 +2,29 @@ import type { GitHubPort, RepoEntry, RepoSlug } from "@titan-design/github";
 import { z } from "zod";
 import { statusOf } from "../required-checks.js";
 import { registryClosureMembers, type ClosureMembers } from "./closure-members.js";
-import { claimedRows, type Attestation } from "../registry/attest.js";
+import { claimedHash, claimedRows, type Attestation } from "../registry/attest.js";
 
 /** One file per PR, `<pr>.json`, so two PRs that each add rows never touch the same file (TP-4745). */
 export const ATTESTATIONS_DIR = "products/factory/src/registry/attestations";
 /** The single file every PR appended to before TP-4745; a ref with no attestations directory still holds its rows here. */
 export const LEGACY_ATTESTATIONS_PATH = "products/factory/src/registry/attestations.json";
-/** `<pr>.json`, or the head branch with each "/" written "~" for rows committed before the PR had a number (TP-6970). */
-const ROW_FILE = /^(?:[1-9][0-9]*|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+)\.json$/;
+/**
+ * `<pr>.json`, or a name a row can take before its PR has a number: the head branch with each "/" written "~" (TP-6970),
+ * or `<step>-<delta12>.json` (TP-5732).
+ */
+const ROW_FILE = /^(?:[1-9][0-9]*|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+|[a-z0-9-]+-[0-9a-f]{12})\.json$/;
 
 /** The path a PR writes rows naming its number to. */
 export const attestationsFileOf = (pr: number): string => `${ATTESTATIONS_DIR}/${pr}.json`;
 
-/** The PR's author writes these files, so a row in any other shape makes the whole read unread rather than partly claimed. */
+/** The PR's author writes these files, so a row in any other shape, or in more than one, makes the whole read unread rather than partly claimed. */
 const claim = { step: z.string().min(1), closure: z.string().min(1) };
-const AttestationsFile = z.array(z.union([z.strictObject({ ...claim, pr: z.number().int().positive() }), z.strictObject({ ...claim, branch: z.string().min(1) })]));
+const PrRow = z.strictObject({ ...claim, pr: z.number().int().positive() });
+const BranchRow = z.strictObject({ ...claim, branch: z.string().min(1) });
+const DeltaRow = z.strictObject({ step: z.string().min(1), delta: z.string().regex(/^[0-9a-f]{64}$/) });
+const AttestationsFile = z.array(z.union([PrRow, BranchRow, DeltaRow]));
 
-/** A directory entry no PR file could be, or a listed file that reads as absent: the layout itself is malformed. */
+/** A directory entry no row file could be, or a listed file that reads as absent: the layout itself is malformed. */
 class MalformedLayout extends Error {}
 
 interface ClaimRefs {
@@ -29,11 +35,11 @@ interface ClaimRefs {
 
 type ClaimsRead = { claimed: Attestation[] } | { unread: string };
 
-/** The ref's PR files, or undefined when the ref has no attestations directory; anything else in it is malformed. */
+/** The ref's row files, or undefined when the ref has no attestations directory; anything else in it is malformed. */
 async function listingAt(port: GitHubPort, repo: RepoSlug, ref: string): Promise<RepoEntry[] | undefined> {
   const entries = await port.listFiles(repo, ATTESTATIONS_DIR, ref);
   const stray = entries?.find((entry) => !ROW_FILE.test(entry.path.slice(ATTESTATIONS_DIR.length + 1)));
-  if (stray) throw new MalformedLayout(`${stray.path} is not a <pr>.json or <branch>.json file`);
+  if (stray) throw new MalformedLayout(`${stray.path} is not a <pr>.json, <branch>.json or <step>-<delta12>.json file`);
   return entries ?? undefined;
 }
 
@@ -46,7 +52,7 @@ async function rowsOf(port: GitHubPort, repo: RepoSlug, ref: string, paths: read
   });
 }
 
-/** The paths to read at a ref: its PR files, or the legacy file where the ref predates the directory. */
+/** The paths to read at a ref: its row files, or the legacy file where the ref predates the directory. */
 const pathsOf = (entries: readonly RepoEntry[] | undefined): string[] => (entries === undefined ? [LEGACY_ATTESTATIONS_PATH] : entries.map((entry) => entry.path));
 
 /**
@@ -93,9 +99,9 @@ export async function briefClaimsAt(
     if ("unread" in read || read.claimed.length === 0) return {};
     const changed = new Set((await port.listPrFiles(target.repo, target.pr).catch(() => [])).map(({ path }) => path));
     return {
-      attestClaims: read.claimed.map(({ step, closure }) => {
-        const changedFiles = changedMembers(members, step, changed);
-        return { step, closure, ...(changedFiles.length > 0 && { changedFiles }) };
+      attestClaims: read.claimed.map((row) => {
+        const changedFiles = changedMembers(members, row.step, changed);
+        return { step: row.step, closure: claimedHash(row), ...(changedFiles.length > 0 && { changedFiles }) };
       }),
     };
   } catch {

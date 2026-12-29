@@ -4,8 +4,8 @@
     {
       "name": "a head branch's file is refused as stray",
       "file": "products/factory/src/shepherd/attest-read.ts",
-      "find": "const ROW_FILE = /^(?:[1-9][0-9]*|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+)\\.json$/;",
-      "replace": "const ROW_FILE = /^[1-9][0-9]*\\.json$/;",
+      "find": "|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+|",
+      "replace": "|",
       "kills": [
         "a row in the head branch's own file, committed before the PR had a number, is claimed"
       ]
