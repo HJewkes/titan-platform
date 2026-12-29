@@ -2,6 +2,15 @@
   "v": 1,
   "mutations": [
     {
+      "name": "the resources model keeps the lane's 3 slot cap",
+      "file": "products/factory/src/eligibility/landed.ts",
+      "find": "  if (signals.resources !== undefined) return [];\n",
+      "replace": "",
+      "kills": [
+        "merged-not-switched-on holds nothing on the resources model, which has no lane PR limit"
+      ]
+    },
+    {
       "name": "a done task still holds its slot",
       "file": "products/factory/src/eligibility/landed.ts",
       "find": "task.status === \"open\" &&\n",

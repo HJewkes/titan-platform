@@ -86,6 +86,8 @@ interface LandedInput {
 /** Candidates past the slots the unswitched merges leave are held, in dispatch order, so the shadow never over-admits. */
 function switchOnHolds(input: LandedInput): LandedHold[] {
   const { signals, limits } = input;
+  // The resources model has no lane PR limit to count these merges against (owner decision D8).
+  if (signals.resources !== undefined) return [];
   const count = mergedNotSwitchedOn(
     input.laneTasks,
     input.mergedTasks,
