@@ -165,7 +165,7 @@ knows no metric, gate or case by name; it reads only what the adapter declares.
 | Field | Meaning |
 | --- | --- |
 | `ratchetPrefix` | Branch prefix the ratchet may write, such as `autoresearch/fixture`. |
-| `metric` | `primary` (name, `min` or `max`), `guards`, `zeroTolerance`, `allGate`, `noOp`, `noise`. |
+| `metric` | `primary` (name, `min` or `max`), `guards`, `zeroTolerance`, `allGate`, `noOp`, `confirmInBand`, `noise`. For a deterministic target, set `noise.minEffect` (the smallest gain worth keeping) and `confirmInBand: false`, which rejects a smaller gain instead of confirming it. |
 | `caseSets` | Case alias to the case set it belongs to, such as `train-1` to `suite-a`. |
 | `runnerRoot` | The path, relative to a tree, that eval and micro commands run against. |
 | `rungs` | Per rung: `cmd` (an argv template), optional `maxUsd` and `timeoutMin`. `seed` is the L2 and L3 eval rung. |

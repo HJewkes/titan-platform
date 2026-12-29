@@ -10,6 +10,7 @@ export interface EvidenceRow {
   verdict: "positive" | "neutral" | "negative";
   reason: string;
   delta?: number;
+  /** In band widths instead when σ is 0. */
   deltaOverSigma?: number;
   usd: number;
   diff?: DiffSize;
@@ -35,9 +36,15 @@ export interface Digest {
 
 const MIN_TRIALS = 3;
 
+/** What a Δ is measured in: σ, or the band when a deterministic target's σ is 0. */
+function effectScale({ sigma, against }: Outcome): number | undefined {
+  return sigma === 0 ? against?.bandWidth : sigma;
+}
+
 export function evidenceRow(round: number, outcome: Outcome): EvidenceRow {
   const verdict = outcome.verdict === "kept" ? "positive" : (outcome.delta ?? 0) < 0 ? "negative" : "neutral";
-  const deltaOverSigma = outcome.delta !== undefined && outcome.sigma ? outcome.delta / outcome.sigma : undefined;
+  const scale = effectScale(outcome);
+  const deltaOverSigma = outcome.delta !== undefined && scale ? outcome.delta / scale : undefined;
   const usd = outcome.runs.reduce((sum, run) => sum + run.usd, 0);
   const { ideaId, cell, rungReached: rung, reason, delta, diff, lesson } = outcome;
   return { round, ideaId, cell, rung, verdict, reason, delta, deltaOverSigma, usd, diff, lesson, source: "training" };

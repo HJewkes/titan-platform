@@ -137,6 +137,8 @@ const NoiseSettingsSchema = z.object({
   minPairs: z.number().int().positive().default(3),
   /** The band, in primary-metric units, until σ is trusted. */
   defaultBand: z.number().nonnegative().default(1.5),
+  /** The narrowest the band may get, in primary-metric units, even once σ locks at 0. */
+  minEffect: z.number().nonnegative().optional(),
 });
 
 const PhaseSchema = z.object({
@@ -159,6 +161,8 @@ export const MetricSpecSchema = z.object({
   allGate: z.boolean().default(false),
   /** The metric whose 0 marks a run that changed nothing. */
   noOp: z.string().optional(),
+  /** Unset means true. False rejects an in-band gain: a deterministic target would pass every confirm run. */
+  confirmInBand: z.boolean().optional(),
   noise: NoiseSettingsSchema,
 });
 export type MetricSpec = z.infer<typeof MetricSpecSchema>;
