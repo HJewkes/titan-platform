@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the owner-intent quotes no longer reach the rank",
+      "file": "products/factory/src/eligibility/shadow/rank-facts.ts",
+      "find": "return { openTasks, intentDates,",
+      "replace": "return { openTasks,",
+      "kills": [
+        "shadow tick owner-intent quotes a task an owner-intent digest quotes goes first as direction tier 3"
+      ]
+    },
+    {
+      "name": "every unfinished run counts as stalled",
+      "file": "products/factory/src/eligibility/shadow/rank-facts.ts",
+      "find": "rows.filter((row) => row.stalled !== null)",
+      "replace": "rows",
+      "kills": [
+        "shadow tick stalled runs the live reader names the run past its phase limit and not the fresh one"
+      ]
+    },
+    {
+      "name": "only the lane's own tasks count as dependents",
+      "file": "products/factory/src/eligibility/rules.ts",
+      "find": "{ openTasks: tasks, ...policy.rankFacts,",
+      "replace": "{ ...policy.rankFacts, openTasks: tasks,",
+      "kills": [
+        "shadow tick deps an open task outside the tag lane that waits on a lane task counts as its dependent"
+      ]
+    },
+    {
+      "name": "an open dep no longer refuses",
+      "file": "products/factory/src/eligibility/intake.ts",
+      "find": "...blocked, ...depRefusals(task, policy),",
+      "replace": "...blocked,",
+      "kills": [
+        "shadow tick deps a task with an open dep is refused as open-dep and names it"
+      ]
+    },
+    {
+      "name": "a dep not shown closed no longer refuses",
+      "file": "products/factory/src/eligibility/intake.ts",
+      "find": "!depStates.has(id)",
+      "replace": "false",
+      "kills": [
+        "shadow tick deps a closed dep passes, and an id found nowhere refuses"
+      ]
+    }
+  ]
+}
