@@ -131,5 +131,7 @@ function filingHolds(input: LandedInput): LandedHold[] {
 }
 
 export function landedRuleHolds(input: LandedInput): LandedHold[] {
-  return [...switchOnHolds(input), ...filingHolds(input)];
+  // The resources model has no lane PR limit to count unswitched merges against (owner decision D8).
+  const switchOn = input.signals.resources === undefined ? switchOnHolds(input) : [];
+  return [...switchOn, ...filingHolds(input)];
 }
