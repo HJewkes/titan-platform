@@ -23,7 +23,6 @@ import { g10ReleaseRoutes, releaseBeforeLeaving, releaseG10Hold } from "./g10-re
 import { g10ReholdRoutes, reholdMovedHead } from "./g10-rehold.js";
 import { g10ReclassRoutes, reclassAtCiRead } from "./g10-reclass.js";
 import { narrowToRegistration, registrationPolicy } from "./registration-policy.js";
-import type { AfterStage } from "./main-ci-judge.js";
 import { postMergeRoutes, shepherdMainCi } from "./post-merge.js";
 import { npmRegistry, releaseFollowStep, releaseLandOptions, releasePreflightAt, releaseRoutes, releaseVerdict, type PackageRegistry } from "./release.js";
 import { npmVersionRegistry, type VersionRegistry } from "./release-follow.js";
@@ -313,7 +312,7 @@ const onConflict = (run: ShepherdRun, headSha: string): Promise<LandOutcome | un
   conflictRound(run, headSha, (payload) => woken(run, "conflict", headSha, payload));
 
 /** The one place a merged outcome leaves the run; follow-ups that act on a merge extend this. */
-async function landed(ctx: WorkflowContext, run: ShepherdRun, merged: Extract<LandOutcome, { kind: "merged" }>, after: readonly AfterStage[]): Promise<LandOutcome> {
+async function landed(ctx: WorkflowContext, run: ShepherdRun, merged: Extract<LandOutcome, { kind: "merged" }>, after: ShepherdPrParams["after"]): Promise<LandOutcome> {
   await recordLanded(ctx, run.target, merged);
   // The main-CI read answers `none` for an empty merge sha and hands that run to the owner.
   const own = { ...(merged.own && { own: true as const }) };
