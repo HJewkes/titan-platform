@@ -78,6 +78,7 @@ export const shepherdSteps = [
   step("sh-base-wait", "dispatch", "software", READ_EFFECT),
   step("sh-fix-pr-stall", "dispatch", "software", effect("item", `${RECORD}: whether a thaw wait holds an unmarked fix-task PR`)),
   step("sh-g10-release", "dispatch", "software", effect("item", `${WRITE}: releases the G10 adversary hold`)),
+  step("sh-g10-owner-release", "dispatch", "software", effect("item", `${WRITE}: releases the G10 adversary hold the owner approved past`)),
   step("sh-g10-rehold", "dispatch", "software", effect("item", `${WRITE}: re-places the G10 adversary hold`)),
   step("sh-follow-ups", "dispatch", "software", effect("external", `${WRITE}: files reviewer follow-ups as active-work tasks`)),
   step("sh-check-candidates", "dispatch", "software", effect("item", `${RECORD}: a verdict's check candidates with the PR's area`)),

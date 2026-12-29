@@ -20,6 +20,7 @@ import { ciPolicyAt, ownerBriefAt, verdictIsMergeAt } from "../gate-brief.js";
 import { checkedBaseTap, shepherdLandOptions } from "./policy.js";
 import { shepherdPrParams, type ShepherdPrParams } from "./pr-params.js";
 import { g10ReleaseRoutes, releaseBeforeLeaving, releaseG10Hold } from "./g10-release.js";
+import { askOwnerOnWidened, g10OwnerReleaseRoute } from "./g10-owner-gate.js";
 import { g10ReholdRoutes, reholdMovedHead } from "./g10-rehold.js";
 import { g10ReclassRoutes, reclassAtCiRead } from "./g10-reclass.js";
 import { narrowToRegistration, registrationPolicy } from "./registration-policy.js";
@@ -51,7 +52,7 @@ import { conflictRound, isConflict, noteRetarget } from "./retarget-conflict.js"
 import { staleBaseOf, staleBaseRoute, type StaleBaseRun } from "./stale-base.js";
 import { mergeMainFirst, mergeMainRoute } from "./merge-main.js";
 import { staleGreenCheck, staleGreenRoute } from "./stale-green.js";
-import { endOrderRound, releasedUnlessWoken, releaseOrder, releaseUnlandable, retakeOrder, unreserved } from "./merge-order-steps.js";
+import { endOrderRound, releasedUnlessWoken, releaseOrder, releaseUnlandable, retakeOrder, retakeRecorded, unreserved } from "./merge-order-steps.js";
 import { ciFailedRoute, routingStuckBehind, seatNoticeRoute, unhandledSendBack, unsettledMergeNotice } from "./gate-route.js";
 import { afterWake, repairGate, spendRepair } from "./repair.js";
 import { heldRepair, heldRepairRoutes } from "./held-repair.js";
@@ -239,7 +240,8 @@ async function onCiRead(run: ShepherdRun, result: unknown): Promise<void> {
   if (!reviewable(ci.data)) return;
   if (ci.data.verdict === "green") run.conflictWakes = 0;
   await routeGreenHead(run, ci.data.headSha);
-  await releaseG10Hold(run, await narrowToRegistration(run));
+  await askOwnerOnWidened(run, await releaseG10Hold(run, await narrowToRegistration(run)));
+  await retakeOrder(run, ci.data.headSha);
 }
 
 async function routeGreenHead(run: ShepherdRun, headSha: string): Promise<void> {
@@ -252,7 +254,7 @@ async function routeGreenHead(run: ShepherdRun, headSha: string): Promise<void> 
     const outcome = await publishOutcome(run.ctx, run.target, verdict, observed, headSha);
     run.trail.last = { headSha, outcome, verdict };
     const routed: Routed = { headSha, verdict, observed, outcome, route: recordedRoute(run.ctx, headSha, routeFor(observed.runState, observed.mergeableState, outcome)) };
-    if (await takeRoute(run, routed)) return retakeOrder(run, headSha);
+    if (await takeRoute(run, routed)) return retakeRecorded(run, headSha);
   }
 }
 
@@ -353,7 +355,7 @@ export function shepherdRoutes(deps: ShepherdDeps, wiring: ShepherdWiring = {}):
     seatNoticeRoute(deps.now, deps.exitNotice, deps.sleep),
     ...freezeHoldRoutes(deps, wiring.mainRed?.freezes),
     ...g10ReleaseRoutes(deps, () => wiring.review?.twoMergeRelease),
-    ...g10ReholdRoutes(deps, { ports: deps.gitCache, ...wiring.review?.carry }), ...g10ReclassRoutes(deps),
+    g10OwnerReleaseRoute(deps), ...g10ReholdRoutes(deps, { ports: deps.gitCache, ...wiring.review?.carry }), ...g10ReclassRoutes(deps),
     ...heldRepairRoutes(deps),
     ...visualPacketRoutes(deps),
     sendBackOfferRoute(deps), visualAcceptOfferRoute(deps),

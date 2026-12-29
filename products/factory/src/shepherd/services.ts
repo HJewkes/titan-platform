@@ -10,6 +10,7 @@ import type { PrFilesRead } from "./git-pr-files.js";
 import type { SeatBook } from "./seats.js";
 import type { ShepherdStoreRef } from "./store.js";
 import type { MergeTrainRef } from "./train.js";
+import type { CarryInput, CarryResult } from "./tree-carry.js";
 import type { SnapshotServices } from "./snapshot-reads.js";
 import type { VisualThreshold } from "./visual-threshold.js";
 import type { ReviewSlots } from "./ports.js";
@@ -26,6 +27,8 @@ export interface ShepherdServices extends SnapshotServices {
   seats: () => SeatBook;
   /** Absent means no row reports a run waiting for its repo's merge train. */
   train?: MergeTrainRef;
+  /** Proves a moved head is a clean merge-up of the one an authority-widened gate asks about; absent takes every moved head as another. */
+  carry?: (input: CarryInput) => Promise<CarryResult>;
   /** Read before a gate a freeze caused is superseded, and watched for thaws; absent means no repo is ever frozen. */
   freeze?: FreezeStoreRef;
   /** Reads a registered head's changed files from Shepherd's git cache; absent means the serve process's cached reader. */

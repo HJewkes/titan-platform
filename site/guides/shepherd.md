@@ -1651,9 +1651,15 @@ change to the owner's rule file in the diff (TP-6767). The correctness reviewer'
 read for this; it still decides the merge. A panel that withholds its verdict because another
 member gave none still records the adversary's `MERGE`, so it can release the hold. A
 `FIX_FIRST`, a `widened` line or no `Authority:` line is flagged, and the hold stays for the
-owner or the seat. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, the
+owner or the seat. The step records why it refused, and `shepherd timeline` prints it as `refused`. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, the
 adversary verdict it acted on (TP-2360). When the release uncovers a `g10-review` hold parked
 under it, the run judges that hold at once on the opus `MERGE` it already has (TP-3317).
+
+When `widened` is the only thing keeping that hold, the run opens one owner `approve-merge` gate
+for the verdict's head, quoting what the adversary says widens (TP-7057). Approving it releases
+the hold at that head, recorded as `owner:approve-merge`. A clean merge-up that keeps the verdict
+keeps the same gate; any other new head, or a `shepherd release` by the seat, closes it. While the
+gate waits, the run holds no merge-order reservation and does not update a stale-green branch.
 
 A restart replays each recorded `sh-g10-release` answer rather than asking again. When the newest
 answer at the head being merged was no, the merge waiting on the hold ends once at its first

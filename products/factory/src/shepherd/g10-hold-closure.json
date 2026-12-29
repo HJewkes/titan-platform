@@ -221,6 +221,7 @@
   "shepherd/attest-send-back.ts",
   "shepherd/attest-skew.ts",
   "shepherd/author-types.ts",
+  "shepherd/authority-finding.ts",
   "shepherd/await-verdict-step.ts",
   "shepherd/await-verdict.ts",
   "shepherd/base-moved.ts",

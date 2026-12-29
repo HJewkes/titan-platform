@@ -97,7 +97,7 @@ describe("under ownerTier shadow", () => {
   it("widened keeps the g10-adversary hold for the owner, and its evidence records the would-gate", async () => {
     const scene = heldRun(adversaryLines("widened"), "shadow");
 
-    await vi.waitFor(() => expect(scene.host.runtime.status(scene.runId)?.currentStep).toBe("merge:0"), { timeout: 20_000 });
+    await vi.waitFor(() => expect(scene.approveMerge()).toBeDefined(), { timeout: 20_000 });
 
     expect(releaseRule(scene)).toMatchObject({ released: false });
     expect(scene.store.get().byRun(scene.runId)).toMatchObject({ held: true, holdReason: HELD });

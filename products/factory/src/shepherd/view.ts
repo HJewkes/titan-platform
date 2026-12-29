@@ -175,7 +175,7 @@ function stepEntry(result: StepResult): TimelineEntry {
   if (ci?.success) return { kind: "ci", stepId: result.stepId, headSha: ci.data.headSha, conclusion: ci.data.verdict, runUrl: null };
   const recorded = recordedEntry(result.stepId, payload);
   if (recorded !== undefined) return recorded;
-  return { kind: "step", stepId: result.stepId, iteration: result.iteration, startedAt: null, completedAt: result.completedAt, signal: result.signal, status: "done" };
+  return { kind: "step", stepId: result.stepId, iteration: result.iteration, startedAt: null, completedAt: result.completedAt, signal: result.signal, status: "done", ...refusedRelease(result.stepId, payload) };
 }
 
 const LocatorRecord = z.looseObject({
@@ -239,6 +239,15 @@ function wakeEntry(stepId: string, payload: unknown): TimelineEntry | undefined 
   const unhandled = { kind: "wake", stepId, request: null, outcome: "unhandled", agent: null, mode: null, sessionId: null } as const;
   if (parsed.data.kind === "unhandled") return parsed.data.held === undefined || parsed.data.reason === undefined ? unhandled : { ...unhandled, held: parsed.data.reason };
   return { ...unhandled, outcome: "woken", agent: parsed.data.agent, mode: parsed.data.mode ?? null, sessionId: parsed.data.sessionId ?? null };
+}
+
+const RefusalRecord = z.looseObject({ released: z.literal(false), wouldRelease: z.boolean().optional(), refused: z.string().optional() });
+
+/** A release step that lifted nothing, which `done` hid (TP-7057); a record from before refusals had reasons names none. */
+function refusedRelease(stepId: string, payload: unknown): { status: "refused"; note?: string } | undefined {
+  const refusal = stepIdMatches("sh-g10-release", stepId) || stepIdMatches("sh-g10-owner-release", stepId) ? RefusalRecord.safeParse(payload).data : undefined;
+  if (refusal === undefined) return undefined;
+  return { status: "refused", ...(refusal.refused !== undefined && { note: refusal.refused }) };
 }
 
 /** A release that recorded its rule; a refusal, or a two-MERGE release with its own refs, stays a plain step. */
