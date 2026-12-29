@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an automation answer is ledgered as the owner's",
+      "file": "apps/console/server/decision-log.ts",
+      "find": "answered_by: answeredBy(answer)",
+      "replace": "answered_by: \"owner-remote\"",
+      "kills": [
+        "decision log ledgers an automation answer as the decider's and names the automation"
+      ]
+    }
+  ]
+}

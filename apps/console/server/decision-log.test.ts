@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LedgerRowSchema } from "@titan-design/decider";
-import { BY_REC_RESOLVER } from "@titan-design/owner-queue";
 import { ANSWERS_FILE, createDecisionLog, decisionLine, decisionsClass, type DecisionAnswer, type DecisionItem, type HumanOnly } from "./decision-log.js";
 
 const SEED = "# Decisions\n\n## 41. An earlier numbered item\n\nBody.\n\n## Queue answers 2026-01-01\n\n- 09:00Z a-b: older → A (item q-0, by owner via console)\n";
@@ -70,16 +69,6 @@ describe("decision log", () => {
     const rows = lines.map((line) => LedgerRowSchema.parse(JSON.parse(line)));
     expect(rows[0]).toMatchObject({ v: 2, source: "queue", key: `queue:q-ship:${AT}`, answer: "Ship", recommended: "Ship", answered_by: "owner-remote", initiative: "orbit-relay" });
     expect(JSON.parse(lines[1]!)).toMatchObject({ answer: "Hold", item: { id: "q-ship-2", kind: "approve", door: "two-way" }, by: { channel: "console" }, decisions: null });
-  });
-
-  it("ledgers an automation answer as the decider's and names the automation", async () => {
-    const by = { ...BY_REC_RESOLVER, channel: "console-sweep" };
-
-    await makeLog().record(ship(), answer({ by }));
-
-    const [line] = await ledgerLines();
-    expect(LedgerRowSchema.parse(JSON.parse(line!))).toMatchObject({ answered_by: "decider", answer: "Ship" });
-    expect(JSON.parse(line!)).toMatchObject({ by });
   });
 
   it("creates the ledger at mode 0600 and never writes through a symlink at its name", async () => {
