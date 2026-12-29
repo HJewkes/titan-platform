@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a push event counts as one that never runs on main",
+      "file": "products/factory/src/shepherd/unreported-main.ts",
+      "find": "const OFF_MAIN_EVENTS: readonly string[] = [\"pull_request\",",
+      "replace": "const OFF_MAIN_EVENTS: readonly string[] = [\"push\", \"pull_request\",",
+      "kills": [
+        "shepherd-pr after a merge that nothing on main reports on still asks the owner for a push workflow whose main run is missing"
+      ]
+    },
+    {
+      "name": "a report on an earlier main commit is ignored",
+      "file": "products/factory/src/shepherd/unreported-main.ts",
+      "find": "    if (await reported(port, repo, parent)) return 0;",
+      "replace": "    await reported(port, repo, parent);",
+      "kills": [
+        "readMainCi keeps waiting for the owner when silence is not proven with the configured status on an earlier main commit, so this one is only late"
+      ]
+    }
+  ]
+}
