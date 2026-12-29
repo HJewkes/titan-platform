@@ -14,7 +14,6 @@ import { errorMessage } from "../narrow.js";
 import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { ShepherdStore, type Registration } from "../shepherd/store.js";
 import { watchRow } from "../shepherd/view.js";
-import { AWAIT_NEW_HEAD_STEP } from "../shepherd/wake.js";
 import type { Eligibility } from "./rules.js";
 import type { RuleFile } from "./shadow/rule-file.js";
 import { stopRuleHolds, type SpendRead, type StopHold, type StopMarks, type StopSignals, type TaskRun } from "./stop-rules.js";
@@ -45,17 +44,23 @@ interface StopContext {
 const NewHead = z.looseObject({ result: z.looseObject({ state: z.literal("open"), exited: z.literal(true).optional(), green: z.literal(true).optional() }) });
 
 /** Stack-cascade's own count, kept private there; a cross-check test pins the two to the same answer on one fixture. */
-export function fixRoundsOf(run: Pick<WorkflowRun, "stepResults">): number {
+export function fixRoundsOf(run: Pick<WorkflowRun, "stepResults">, fixRoundStep: string): number {
   return Object.values(run.stepResults).filter((result) => {
-    if (!stepIdMatches(AWAIT_NEW_HEAD_STEP, result.stepId)) return false;
+    if (!stepIdMatches(fixRoundStep, result.stepId)) return false;
     const parsed = NewHead.safeParse(result.data);
     return parsed.success && parsed.data.result.exited !== true && parsed.data.result.green !== true;
   }).length;
 }
 
-function taskRun(registration: Registration, run: WorkflowRun): TaskRun {
+/** The CLI injects the step id, since the module that declares it can launch agents. */
+function wiredFixRoundStep({ deps }: Verbs): string {
+  if (deps.fixRoundStep === undefined) throw new Error("no fix-round step is wired to count fix rounds");
+  return deps.fixRoundStep;
+}
+
+function taskRun(registration: Registration, run: WorkflowRun, fixRoundStep: string): TaskRun {
   const pr = registration.pr === null ? registration.runId : `${registration.repo}#${registration.pr}`;
-  return { task: registration.task, pr, createdAt: registration.createdAt, outcome: watchRow({ registration, run }).outcome?.kind ?? null, fixRounds: fixRoundsOf(run) };
+  return { task: registration.task, pr, createdAt: registration.createdAt, outcome: watchRow({ registration, run }).outcome?.kind ?? null, fixRounds: fixRoundsOf(run, fixRoundStep) };
 }
 
 /** A factory database Shepherd's routes never opened has no registration table, and so no runs. */
@@ -69,7 +74,7 @@ async function readTaskRuns({ verbs, wanted }: StopQuery): Promise<TaskRun[]> {
     runs = new ShepherdStore(host.db).all().flatMap((registration) => {
       if (!wanted.has(registration.task)) return [];
       const run = host.runtime.status(registration.runId);
-      return run ? [taskRun(registration, run)] : [];
+      return run ? [taskRun(registration, run, wiredFixRoundStep(verbs))] : [];
     });
     return EXIT.OK;
   });
