@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a head branch's file is refused as stray",
+      "file": "products/factory/src/shepherd/attest-read.ts",
+      "find": "|[A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+|",
+      "replace": "|",
+      "kills": [
+        "a row in the head branch's own file, committed before the PR had a number, is claimed"
+      ]
+    },
+    {
+      "name": "a row may name both a PR and a branch",
+      "file": "products/factory/src/shepherd/attest-read.ts",
+      "find": "z.strictObject({ ...claim, branch:",
+      "replace": "z.looseObject({ ...claim, branch:",
+      "kills": [
+        "a row naming both a PR and a branch reads unread"
+      ]
+    }
+  ]
+}
