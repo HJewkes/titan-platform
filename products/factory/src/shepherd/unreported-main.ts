@@ -8,7 +8,7 @@ const WORKFLOWS_DIR = ".github/workflows";
 
 /**
  * Events that never start a run at a base-branch commit on their own. Any other event, a push narrowed to other branches
- * included, counts as one that may, so an event missing here only keeps the gate.
+ * included, counts as one that may, so an event missing here only keeps the watch on main.
  */
 const OFF_MAIN_EVENTS: readonly string[] = ["pull_request", "workflow_call", "workflow_dispatch"];
 

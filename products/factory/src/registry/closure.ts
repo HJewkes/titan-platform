@@ -14,7 +14,8 @@ export type ClosureLock = Readonly<Record<string, LockRow>>;
 interface Attestation {
   step: string;
   closure: string;
-  pr: number;
+  pr?: number;
+  branch?: string;
 }
 
 const COMPILER_OPTIONS: ts.CompilerOptions = {

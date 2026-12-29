@@ -104,7 +104,7 @@ describe("readMainCi on a base branch nothing reports on", () => {
   });
 });
 
-describe("readMainCi keeps waiting for the owner when silence is not proven", () => {
+describe("readMainCi keeps main unread when silence is not proven", () => {
   it.each([PUSH, "on: [push]\n", "on: push\n", "on:\n  schedule:\n    - cron: '0 0 * * *'\n", "on: merge_group\n", "jobs: {}\n", "on: [workflow_dispatch\n"])("with a workflow reading %j", async (workflow) => {
     expectStillUnread((await readMain(manualRepo(workflow))).result);
   });
@@ -245,7 +245,7 @@ describe("shepherd-pr after a merge that nothing on main reports on", () => {
     return { host, runId };
   }
 
-  it("settles a manual-only repo with no gate, recording that main was not checked, and touches no freeze or deploy", async () => {
+  it("settles a manual-only repo with no notice or late watch, recording that main was not checked, and touches no freeze or deploy", async () => {
     const { host, runId } = await merged(MANUAL);
 
     await host.runtime.wait(runId);
@@ -254,15 +254,16 @@ describe("shepherd-pr after a merge that nothing on main reports on", () => {
     expect(steps.find((step) => step.stepId === "sh-main-ci")?.data).toMatchObject({ result: { verdict: "none", unreported: true, detail: expect.stringContaining("nothing reports on main") } });
     const ids = steps.map((step) => step.stepId);
     expect(ids).toContain("sh-cleanup");
-    expect(ids.filter((id) => ["main-ci-timeout", "main-red", "sh-unfreeze", "sh-freeze", "sh-redeploy"].includes(id))).toEqual([]);
+    expect(ids.filter((id) => ["sh-main-notice", "sh-main-ci-late", "main-ci-timeout", "main-red", "sh-unfreeze", "sh-freeze", "sh-redeploy"].includes(id))).toEqual([]);
     expect(host.gates.listPending()).toEqual([]);
   });
 
-  it.each([["a push workflow whose main run is missing", PUSH], ["an unreadable workflow list", undefined]])("still asks the owner for %s", async (_name, workflow) => {
+  it.each([["a push workflow whose main run is missing", PUSH], ["an unreadable workflow list", undefined]])("still tells the seat and watches main late for %s", async (_name, workflow) => {
     const { host, runId } = await merged(workflow);
 
-    await gateOpened(host, gateId(runId, "main-ci-timeout"));
+    await host.runtime.wait(runId);
 
-    expect(host.gates.get(gateId(runId, "main-ci-timeout"))?.status).toBe("pending");
+    const ids = Object.values(host.runtime.status(runId)!.stepResults).map((step) => step.stepId);
+    expect(ids).toEqual(expect.arrayContaining(["sh-main-notice", "sh-main-ci-late", "sh-cleanup"]));
   });
 });

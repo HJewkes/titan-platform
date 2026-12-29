@@ -4,7 +4,7 @@ import { deadline, type Deadline } from "../workflows/deadline.js";
 import { failureOf } from "./error-class.js";
 import { judgeMain, mainRulesReader, onlyCancels, warningOf, type BaseReader, type MainRules, type RulesReader } from "./main-verdict.js";
 import { MAIN_CI_ROUTES, type MainCiRead, type MainCiRoute } from "./route-table.js";
-import { greenContainingReader, heldRed } from "./stale-red.js";
+import { greenContaining, greenContainingReader, heldRed } from "./stale-red.js";
 import { unreportedMain } from "./unreported-main.js";
 
 export const SH_MAIN_CI_TIMEOUT_MS = 60 * 60_000;
@@ -50,7 +50,7 @@ export interface MainCiInput {
   after: AfterStage[];
 }
 
-interface Timing {
+export interface MainCiTiming {
   now: () => number;
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   pollMs: number;
@@ -61,6 +61,10 @@ interface Timing {
   redHoldMs?: number;
   /** Absent is SH_MAIN_CI_RECHECKS. */
   maxRechecks?: number;
+  /** Waits double from `pollMs` up to this while main is unread, and start over at each newly followed commit; absent keeps every wait at `pollMs`. */
+  maxPollMs?: number;
+  /** Each poll also looks for a green among main's recent commits, not only its tip, whatever the followed commit reads. */
+  scanMain?: boolean;
 }
 
 type Read =
@@ -87,13 +91,15 @@ interface Watch {
 
 /** The limit the read now waits on, and what it has spent of its re-checks and exit reads. */
 interface Wait {
-  timing: Timing;
+  timing: MainCiTiming;
   startedAt: number;
   clock: Deadline;
   rechecks: number;
   exitReads: number;
   /** When the held red began; absent while there is none. */
   redSince?: number;
+  /** The backed-off wait last taken, and the commit it was for. */
+  paced?: { sha: string; ms: number };
 }
 
 /**
@@ -103,35 +109,46 @@ interface Wait {
  * the step's first start or from the red's own runs, so a restart neither renews nor skips one. A read error or the
  * final limit is `none`, never green.
  */
-export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: Timing, signal: AbortSignal): Promise<MainCi> {
+export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: MainCiTiming, signal: AbortSignal): Promise<MainCi> {
   const base = { mergeSha: input.mergeSha, after: input.after };
   if (input.mergeSha === "") return { ...base, verdict: "none", detail: "land returned no merge sha" };
   const main: MainRead = { port, repo: input.repo, mergeSha: input.mergeSha, base: baseReader(port, input) };
-  const acknowledge = greenContainingReader(main);
   const rules = mainRulesReader(port, input.repo, main.base);
+  const acknowledge: Acknowledge = timing.scanMain === true ? async (sha) => greenContaining(main, sha, await rules(), timing.now()) : greenContainingReader(main);
   const watch: Watch = { sha: input.mergeSha, last: "no read yet", queued: false };
   const startedAt = notAfterNow(timing, timing.startedAt);
   const wait: Wait = { timing, startedAt, ...unreadWindow(timing, startedAt), exitReads: 0 };
   for (;;) {
-    const polled = await pollOnce(main, watch, acknowledge, rules).catch((error: unknown) => failedPoll(watch, error));
+    const polled = await pollOnce(main, watch, { read: acknowledge, always: timing.scanMain === true }, rules).catch((error: unknown) => failedPoll(watch, error));
     const settled = polled ?? (await (watch.red === undefined ? unreadAtLimit(main, watch, wait, rules) : redAtLimit(main, watch, watch.red, wait, rules)));
     if (settled !== undefined) return { ...base, ...awaited(watch), ...settled };
-    await wait.clock.sleep(timing.pollMs, signal);
+    await wait.clock.sleep(nextPollMs(watch, wait), signal);
   }
 }
 
-const notAfterNow = (timing: Timing, at: number | undefined): number => Math.min(at ?? Number.POSITIVE_INFINITY, timing.now());
+const notAfterNow = (timing: MainCiTiming, at: number | undefined): number => Math.min(at ?? Number.POSITIVE_INFINITY, timing.now());
 
-const maxRechecksOf = (timing: Timing): number => timing.maxRechecks ?? SH_MAIN_CI_RECHECKS;
+/** `pollMs`, unless the timing backs off: then never past the limit, at `pollMs` while a red is held, and at the exit rate once past the limit. */
+function nextPollMs(watch: Watch, wait: Wait): number {
+  const { timing, paced } = wait;
+  if (timing.maxPollMs === undefined || watch.red !== undefined) return timing.pollMs;
+  const left = wait.startedAt + (wait.rechecks + 1) * timing.timeoutMs - timing.now();
+  if (left <= 0) return Math.min(timing.pollMs, SH_MAIN_CI_POLL_MS);
+  const ms = paced?.sha === watch.sha ? Math.min(paced.ms * 2, timing.maxPollMs) : timing.pollMs;
+  wait.paced = { sha: watch.sha, ms };
+  return Math.min(ms, left);
+}
+
+const maxRechecksOf = (timing: MainCiTiming): number => timing.maxRechecks ?? SH_MAIN_CI_RECHECKS;
 
 /** The full wait `now` falls in, counted from the first start; past the last re-check it is that one, already spent. */
-function unreadWindow(timing: Timing, startedAt: number): Pick<Wait, "clock" | "rechecks"> {
+function unreadWindow(timing: MainCiTiming, startedAt: number): Pick<Wait, "clock" | "rechecks"> {
   const rechecks = Math.min(Math.floor((timing.now() - startedAt) / timing.timeoutMs), maxRechecksOf(timing));
   return { clock: deadline({ ...timing, startedAt: startedAt + rechecks * timing.timeoutMs }), rechecks };
 }
 
 /** A deadline `holds` red holds after the red began. */
-const redClock = (timing: Timing, since: number, holds: number): Deadline => deadline({ ...timing, startedAt: since, timeoutMs: holds * (timing.redHoldMs ?? SH_MAIN_CI_TIMEOUT_MS) });
+const redClock = (timing: MainCiTiming, since: number, holds: number): Deadline => deadline({ ...timing, startedAt: since, timeoutMs: holds * (timing.redHoldMs ?? SH_MAIN_CI_TIMEOUT_MS) });
 
 /**
  * The red once its hold has passed, or the green main commit that makes it stale. While the base tip containing it still
@@ -213,8 +230,15 @@ function baseReader(port: GitHubPort, input: MainCiInput): BaseReader | undefine
   return () => (read ??= port.getPr(input.repo, pr).then((found) => found.baseRef, forget));
 }
 
-/** One poll: green settles; red, cancelled or missing asks for a green main commit containing the merge. */
-async function pollOnce(main: MainRead, watch: Watch, acknowledge: () => Promise<string | undefined>, rules: RulesReader): Promise<Settled | undefined> {
+/** A green main commit that is or contains `sha`, else undefined. */
+type Acknowledge = (sha: string) => Promise<string | undefined>;
+
+/**
+ * One poll: green settles; red, cancelled or missing asks for a green main commit containing the merge, and with `always`
+ * a run still going or superseded asks too. A held red asks for one containing the commit it was read at, so a green
+ * older than the red never clears it.
+ */
+async function pollOnce(main: MainRead, watch: Watch, acknowledge: { read: Acknowledge; always: boolean }, rules: RulesReader): Promise<Settled | undefined> {
   const at = watch.sha !== main.mergeSha ? { readSha: watch.sha } : {};
   const read = await readAt(main, watch.sha, await rules());
   watch.queued = read.verdict === "pending" && read.queued === true;
@@ -222,15 +246,15 @@ async function pollOnce(main: MainRead, watch: Watch, acknowledge: () => Promise
   watch.judged = watch.sha;
   if (read.verdict === "newer") {
     watch.sha = read.sha;
-    return undefined;
+    if (!acknowledge.always) return undefined;
   }
   if (read.verdict === "green") return { ...at, verdict: "green", detail: read.detail, ...(read.warning && { warning: read.warning }) };
   if (read.verdict === "red" && watch.red === undefined) {
     watch.red = { ...at, verdict: "red", detail: read.detail };
     watch.redFinishedAt = read.finishedAt;
   }
-  if (watch.queued) return undefined;
-  const green = await acknowledge();
+  if (watch.queued && !acknowledge.always) return undefined;
+  const green = await acknowledge.read(watch.red?.readSha ?? main.mergeSha);
   if (green === undefined) return undefined;
   return { readSha: green, acknowledgedSha: green, verdict: "green", detail: `${read.detail}; acknowledged: main commit ${green} contains the merge and is green on every required context` };
 }

@@ -1,11 +1,11 @@
 import { BrokerUnavailableError, DispatchTimeoutError, dataFence } from "@titan-design/agent-dispatch";
-import type { CheckRun, GitHubPort, RepoSlug } from "@titan-design/github";
+import type { CheckRun, RepoSlug } from "@titan-design/github";
 import type { StepRoute, WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import type { StepDeclaration } from "../definition.js";
 import { deadline } from "../workflows/deadline.js";
 import { codeRoute } from "../workflows/land.js";
-import { greenAfterRed, redOnlyFromCancels, type Freeze, type FreezeStore } from "./freeze.js";
+import { greenAfterRed, type Freeze, type FreezeStore } from "./freeze.js";
 import type { AgentChatAgents, SpawnAccounts } from "./agents.js";
 import type { ShepherdDeps } from "./phases.js";
 import { recordAutoPass } from "./auto-pass.js";
@@ -107,6 +107,8 @@ export const FreezeResult = z.looseObject({
   fixPr: z.number().nullable().optional(),
 });
 
+export type Froze = z.infer<typeof FreezeResult>;
+
 /** `thawed` means the episode ended while the step ran, so there is nothing left to gate on. */
 export const FixTaskResult = z.looseObject({ task: z.string().nullable(), thawed: z.boolean(), detail: z.string() });
 /** `fixPr` is the seat's PR marked as the episode's fix, which stands in for Shepherd's own fixer. */
@@ -151,13 +153,13 @@ interface FixerInput {
   episode: number | null;
 }
 
-/** `again` when the live freeze already has a fixer or a marked fix PR, so this red came from that fix's merge or through it, and the owner decides. */
-export function freezeStep(wiring: MainRedWiring | undefined, input: Pick<RedInput, "repo" | "mergeSha">, cancelOnly = false): z.infer<typeof FreezeResult> {
+/** `again` when the live freeze already has a fixer or a marked fix PR, so this red came from that fix's merge or through it, and the owner decides. `keepRed` leaves the live freeze's red sha as it is. */
+export function freezeStep(wiring: MainRedWiring | undefined, input: Pick<RedInput, "repo" | "mergeSha">, cancelOnly = false, keepRed = false): Froze {
   if (!wiring) return { state: "unwired", fixTask: null, fixer: null, episode: null, fixPr: null };
   const freezes = wiring.freezes();
   const before = freezes.get(input.repo);
   const again = (before?.fixer ?? null) !== null || (before?.fixPr ?? null) !== null;
-  const frozen = freezes.freeze(input.repo, input.mergeSha, cancelOnly);
+  const frozen = keepRed && before !== undefined ? before : freezes.freeze(input.repo, input.mergeSha, cancelOnly);
   return { state: again ? "again" : "new", fixTask: frozen.fixTask, fixer: frozen.fixer, episode: frozen.episode, fixPr: frozen.fixPr, redCount: frozen.redCount };
 }
 
@@ -382,12 +384,8 @@ export async function unfreezeStep(deps: ShepherdDeps, wiring: MainRedWiring | u
   return { unfrozen, frozen: freezes.isFrozen(input.repo), episode: live.episode, detail: "green after the red sha" };
 }
 
-/** A read that fails records an ordinary red, which only a later green sha clears. */
-const cancelOnlyAt = (port: GitHubPort, input: RedInput): Promise<boolean> => redOnlyFromCancels(port, input.repo, input.mergeSha).catch(() => false);
-
 export function mainRedRoutes(deps: ShepherdDeps, wiring: MainRedWiring | undefined): StepRoute[] {
   return [
-    codeRoute("sh-freeze", deps.now, async (input: RedInput) => freezeStep(wiring, input, wiring !== undefined && (await cancelOnlyAt(deps.port, input)))),
     codeRoute("sh-file-fix-task", deps.now, (input: EpisodeInput, signal) => fileFixTask(deps, wiring, input, signal)),
     codeRoute("sh-spawn-fixer", deps.now, (input: FixerInput, signal) => spawnFixer(deps, wiring, input, signal)),
     codeRoute("sh-unfreeze", deps.now, (input: RedInput) => unfreezeStep(deps, wiring, input)),

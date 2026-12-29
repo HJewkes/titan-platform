@@ -1,7 +1,7 @@
 import type { GateRecord } from "@titan-design/hitl";
 import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { REVERTED_STEP } from "../shepherd/reverts.js";
-import { payloadOf, stepName } from "../shepherd/stats.js";
+import { MAIN_CI_READS, payloadOf, stepName } from "../shepherd/stats.js";
 
 /** How long after the owner's resolve a revert, a red main or an incident still counts against that decision. */
 export const OUTCOME_WINDOW_MS = 72 * 3_600_000;
@@ -67,7 +67,7 @@ export function outcomeFacts(gate: GateRecord, runs: readonly WorkflowRun[], lin
   const within = (at: string): boolean => Date.parse(at) >= resolvedAt && Date.parse(at) <= resolvedAt + OUTCOME_WINDOW_MS;
   const run = runs.find((candidate) => candidate.id === runIdOf(gate.id));
   const mergeSha = gateMergeSha(gate, runs);
-  const mainCi = resultsOf(run, "sh-main-ci").filter((result) => within(result.completedAt)).at(-1);
+  const mainCi = [...MAIN_CI_READS].flatMap((name) => resultsOf(run, name)).filter((result) => within(result.completedAt)).at(-1);
   return {
     decision: decisionOf(gate.payload),
     merged: mergeSha !== undefined,

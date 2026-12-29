@@ -27,7 +27,10 @@
       "file": "products/factory/src/registry/attest.ts",
       "find": "sameRow(old, row)",
       "replace": "old.step === row.step",
-      "kills": ["claimedRows a changed closure in an existing row is claimed again, and a new row is claimed"]
+      "kills": [
+        "claimedRows a changed closure in an existing row is claimed again, and a new row is claimed",
+        "claimedRows the same closure attested under another branch is claimed again"
+      ]
     },
     {
       "name": "a carried verdict meets the row",
