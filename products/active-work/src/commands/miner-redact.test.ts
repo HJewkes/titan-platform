@@ -111,7 +111,7 @@ describe('miner cost and outcomes for a non-owner (census row 18)', () => {
       if (template === undefined) throw new Error('outcomeReport has no second initiative bucket');
       report.byInitiative.push({ ...template, key: 'archived-plans', merged: 6, usdPerMerged: 4 / 6 });
 
-      const redacted = redactOutcomeReport(report, await minerKeys(context(root)), await minerNames(context(root)));
+      const redacted = redactOutcomeReport(report, await minerKeys(context(root)), await minerNames(context(root), report.byInitiative));
 
       expect(redacted.byInitiative.map((bucket) => [bucket.key, bucket.usdPerMerged])).toEqual([
         [VISIBLE, 4],
@@ -175,7 +175,7 @@ describe('miner outcomes seat and agent names for a non-owner', () => {
     report.seatCostUsd = [`${HIDDEN}-coord`, `${VISIBLE}-coord`, `${HIDDEN}-impl`].map((key) => ({ key, costUsd: 1 }));
     report.unmatchedAgents = [`${HIDDEN}-coord`, `${HIDDEN}-impl`, VISIBLE];
     const ctx = context(root, caller);
-    return redactOutcomeReport(report, await minerKeys(ctx), await minerNames(ctx));
+    return redactOutcomeReport(report, await minerKeys(ctx), await minerNames(ctx, report.byInitiative));
   };
 
   it('folds a seat and an agent named after an owner-only slug and keeps the rest', async () => {
