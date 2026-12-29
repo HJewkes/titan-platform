@@ -341,6 +341,13 @@ renews nor skips its waits:
 - An unread main is reported only after a completed read of the commit being followed. If the
   last read at the limit failed, or only found a newer push, Shepherd polls up to ten more
   times first.
+- A base branch that nothing ever reports on ends the wait at its first 60-minute limit with no
+  owner gate (`unreported-main.ts`). The step records verdict `none` with `unreported: true` and
+  the reason, so main counts as unchecked: nothing is redeployed, released or unfrozen on it. This
+  needs proof from GitHub: every workflow file at the merge and at the base tip starts only from
+  `workflow_dispatch`, `workflow_call` or `pull_request`, and no check run or commit status is on
+  the tip, the merge or up to ten first-parent commits before it. Any other event, a failed read, no
+  workflow file, or a `mainContexts` entry in the checks policy keeps the wait and the gate.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that
@@ -2275,7 +2282,7 @@ closed is skipped.
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
 | `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
-| `main-ci-timeout` | no completed main CI run contains the merge within the wait | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
+| `main-ci-timeout` | no completed main CI run contains the merge within the wait, and it is not proven that nothing reports on the base branch | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
 | `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 | `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 

@@ -5,6 +5,7 @@ import { failureOf } from "./error-class.js";
 import { judgeMain, mainRulesReader, onlyCancels, warningOf, type BaseReader, type MainRules, type RulesReader } from "./main-verdict.js";
 import { MAIN_CI_ROUTES, type MainCiRead, type MainCiRoute } from "./route-table.js";
 import { greenContainingReader, heldRed } from "./stale-red.js";
+import { unreportedMain } from "./unreported-main.js";
 
 export const SH_MAIN_CI_TIMEOUT_MS = 60 * 60_000;
 export const SH_MAIN_CI_POLL_MS = 30_000;
@@ -33,6 +34,8 @@ export const MainCiResult = z.looseObject({
   detail: z.string(),
   /** Set when a job outside the base branch's required contexts was red: recorded here, and never a freeze. */
   warning: z.string().optional(),
+  /** Set beside `none` when it was shown that nothing ever reports on the base branch: main was not checked, and nobody is asked. */
+  unreported: z.literal(true).optional(),
 });
 
 export type MainCi = z.infer<typeof MainCiResult>;
@@ -66,7 +69,7 @@ type Read =
   | { verdict: "pending"; detail: string; queued?: true }
   | { verdict: "newer"; sha: string; detail: string };
 
-type Settled = Pick<MainCi, "verdict" | "detail" | "readSha" | "acknowledgedSha" | "awaitedSha" | "warning">;
+type Settled = Pick<MainCi, "verdict" | "detail" | "readSha" | "acknowledgedSha" | "awaitedSha" | "warning" | "unreported">;
 
 interface Watch {
   sha: string;
@@ -156,7 +159,7 @@ const awaited = (watch: Watch): Pick<Settled, "awaitedSha"> => (watch.awaiting =
 /**
  * At a limit with no red: the newest settled push containing the merge, else undefined to wait again while a run is
  * queued and a re-check is left. `none` needs a completed read of the followed commit, so a failed or superseded one is
- * polled again, at most MAX_EXIT_READS times.
+ * polled again, at most MAX_EXIT_READS times. A base branch nothing ever reports on ends the wait at its first limit.
  */
 async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: RulesReader): Promise<Settled | undefined> {
   if (!wait.clock.expired()) return undefined;
@@ -164,6 +167,8 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
   const requeued = watch.queued && rechecks < maxRechecksOf(timing);
   const newest = await newestSettled(main, watch.sha, await rules()).catch((error: unknown) => failedPoll(watch, error));
   if (newest !== undefined) return { readSha: newest.sha, verdict: newest.verdict, detail: newest.detail };
+  const unreported = watch.judged === watch.sha ? await neverReported(main) : undefined;
+  if (unreported !== undefined) return { verdict: "none", unreported: true, detail: unreported };
   if (requeued) {
     Object.assign(wait, unreadWindow(timing, wait.startedAt), { exitReads: 0 });
     return undefined;
@@ -172,6 +177,16 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
   if (wait.exitReads >= MAX_EXIT_READS) return { verdict: "none", detail: `main was unreadable at ${watch.sha} for ${MAX_EXIT_READS} polls past the limit: ${watch.last}` };
   wait.exitReads += 1;
   return undefined;
+}
+
+/** Read only at a limit, so a late run has had a full wait to appear; a failed read proves nothing and keeps the wait. */
+async function neverReported({ port, repo, mergeSha, base }: MainRead): Promise<string | undefined> {
+  if (base === undefined) return undefined;
+  try {
+    return await unreportedMain({ port, repo, mergeSha, base: await base() });
+  } catch {
+    return undefined;
+  }
 }
 
 /** One run's view of main: the repo, the merge it follows, and the merged PR's base branch, if a PR names one. */
