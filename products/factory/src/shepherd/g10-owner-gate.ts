@@ -4,13 +4,13 @@ import { SEND_BACK } from "../gate-brief.js";
 import { approveMergeAsk, tableGateRule } from "../workflows/land-approval.js";
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
 import type { FactoryHost, PendingGate } from "../host.js";
-import { AUTHORITY_WIDENED, type G10ReleaseResult } from "./g10-release.js";
+import { AUTHORITY_WIDENED, releaseG10Hold, type G10ReleaseResult, type G10WorkflowRun } from "./g10-release.js";
 import { approveMergeRun, movedHead } from "./head-moved.js";
 import { isAdversaryHold } from "./hold-slots.js";
 import { LeaveLand } from "./leave-land.js";
 import { guardRule } from "./merge-facts.js";
 import { isCleanMergeUpOf } from "./merge-up-carry.js";
-import { releaseUnlandable } from "./merge-order-steps.js";
+import { releaseUnlandable, retakeOrder } from "./merge-order-steps.js";
 import { sendBackOffer } from "./owner-send-back.js";
 import type { ShepherdDeps } from "./phases.js";
 import type { GateRun, OrderRun } from "./run-state.js";
@@ -48,6 +48,12 @@ function widenedReason(refused: G10ReleaseResult): string {
 }
 
 type OwnerGateRun = GateRun & OrderRun;
+
+/** The hold is settled before the run retakes its place in the merge order, so a run waiting on the owner orders nobody (TP-7057). */
+export async function settleG10Hold(run: OwnerGateRun & G10WorkflowRun, headSha: string, holdReason: string | null | undefined): Promise<void> {
+  await askOwnerOnWidened(run, await releaseG10Hold(run, holdReason));
+  await retakeOrder(run, headSha);
+}
 
 /**
  * Asks the owner about a MERGE whose adversary says it widens authority (D10), since nothing else ever lifts that hold. It

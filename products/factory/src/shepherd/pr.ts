@@ -19,8 +19,8 @@ import type { SeatHeld, ShepherdDeps, ShepherdPhases, Verdict, WakeRequest } fro
 import { ciPolicyAt, ownerBriefAt, verdictIsMergeAt } from "../gate-brief.js";
 import { checkedBaseTap, shepherdLandOptions } from "./policy.js";
 import { shepherdPrParams, type ShepherdPrParams } from "./pr-params.js";
-import { g10ReleaseRoutes, releaseBeforeLeaving, releaseG10Hold } from "./g10-release.js";
-import { askOwnerOnWidened, g10OwnerReleaseRoute } from "./g10-owner-gate.js";
+import { g10ReleaseRoutes, releaseBeforeLeaving } from "./g10-release.js";
+import { g10OwnerReleaseRoute, settleG10Hold } from "./g10-owner-gate.js";
 import { g10ReholdRoutes, reholdMovedHead } from "./g10-rehold.js";
 import { g10ReclassRoutes, reclassAtCiRead } from "./g10-reclass.js";
 import { narrowToRegistration, registrationPolicy } from "./registration-policy.js";
@@ -52,7 +52,7 @@ import { conflictRound, isConflict, noteRetarget } from "./retarget-conflict.js"
 import { staleBaseOf, staleBaseRoute, type StaleBaseRun } from "./stale-base.js";
 import { mergeMainFirst, mergeMainRoute } from "./merge-main.js";
 import { staleGreenCheck, staleGreenRoute } from "./stale-green.js";
-import { endOrderRound, releasedUnlessWoken, releaseOrder, releaseUnlandable, retakeOrder, retakeRecorded, unreserved } from "./merge-order-steps.js";
+import { endOrderRound, releasedUnlessWoken, releaseOrder, releaseUnlandable, retakeRecorded, unreserved } from "./merge-order-steps.js";
 import { ciFailedRoute, routingStuckBehind, seatNoticeRoute, unhandledSendBack, unsettledMergeNotice } from "./gate-route.js";
 import { afterWake, repairGate, spendRepair } from "./repair.js";
 import { heldRepair, heldRepairRoutes } from "./held-repair.js";
@@ -240,8 +240,7 @@ async function onCiRead(run: ShepherdRun, result: unknown): Promise<void> {
   if (!reviewable(ci.data)) return;
   if (ci.data.verdict === "green") run.conflictWakes = 0;
   await routeGreenHead(run, ci.data.headSha);
-  await askOwnerOnWidened(run, await releaseG10Hold(run, await narrowToRegistration(run)));
-  await retakeOrder(run, ci.data.headSha);
+  await settleG10Hold(run, ci.data.headSha, await narrowToRegistration(run));
 }
 
 async function routeGreenHead(run: ShepherdRun, headSha: string): Promise<void> {
@@ -356,8 +355,7 @@ export function shepherdRoutes(deps: ShepherdDeps, wiring: ShepherdWiring = {}):
     ...freezeHoldRoutes(deps, wiring.mainRed?.freezes),
     ...g10ReleaseRoutes(deps, () => wiring.review?.twoMergeRelease),
     g10OwnerReleaseRoute(deps), ...g10ReholdRoutes(deps, { ports: deps.gitCache, ...wiring.review?.carry }), ...g10ReclassRoutes(deps),
-    ...heldRepairRoutes(deps),
-    ...visualPacketRoutes(deps),
+    ...heldRepairRoutes(deps), ...visualPacketRoutes(deps),
     sendBackOfferRoute(deps), visualAcceptOfferRoute(deps),
     headOriginRoute(deps), reviewRefusedRoute(deps.now),
     autoPassRoute(deps.port, deps.now), ...deadEndRoutes(deps),

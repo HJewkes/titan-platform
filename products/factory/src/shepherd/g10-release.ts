@@ -237,7 +237,7 @@ export function withReviewerProfile(verdict: Verdict, profile: string | undefine
   return verdict.kind === "MERGE" && profile !== undefined ? { ...verdict, reviewerProfile: profile } : verdict;
 }
 
-interface G10WorkflowRun {
+export interface G10WorkflowRun {
   ctx: WorkflowContext;
   target: { repo: string; pr: number };
   reviews: ReadonlyMap<string, Verdict>;
