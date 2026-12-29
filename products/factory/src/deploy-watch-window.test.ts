@@ -224,6 +224,40 @@ describe("watchServe run errors after a restart", () => {
     });
   });
 
+  describe("when a timer that began before the restart ended a run (TP-7011)", () => {
+    const MIN = 60_000;
+    const old = { ...drained([]), ciWaitBounds: { timeout: 45 * MIN, backlog: 135 * MIN } };
+    const gaveUp = { runId: "gave-up", timer: "backlog", afterMs: 135 * MIN };
+    const carrying = (failed: number, carriedTimeouts: readonly unknown[]) => ({ ...answer([], failed), ciWaitBounds: { timeout: 1, backlog: 3 }, carriedTimeouts });
+    const verdict = (failed: number, carried: readonly unknown[], atRestart: Record<string, unknown> | null = old) => watch([answer([]), carrying(failed, carried)], atRestart).why;
+    const ONE = "1 more run(s) failed or need recovery";
+
+    it("keeps the build when the timer ran as long as the old serve's", async () => {
+      expect(await verdict(226, [gaveUp])).toBeUndefined();
+    });
+
+    it("a step that throws after the restart rolls back", async () => {
+      expect(await verdict(226, [])).toContain(ONE);
+    });
+
+    it("rolls back on a step that throws beside a run its own timer ended", async () => {
+      expect(await verdict(227, [gaveUp])).toContain(ONE);
+    });
+
+    it.each([
+      ["a timeout", { runId: "short", timer: "timeout", afterMs: 1 }],
+      ["a backlog ceiling", { runId: "short", timer: "backlog", afterMs: 45 * MIN }],
+      ["a timer the old serve never named", { runId: "odd", timer: "other", afterMs: 999 * MIN }],
+    ])("rolls back when the new build shortened the timer: %s", async (_name, entry) => {
+      expect(await verdict(226, [entry])).toContain(ONE);
+    });
+
+    it("rolls back when the old serve published no timers or did not answer", async () => {
+      expect(await verdict(226, [gaveUp], drained([]))).toContain(ONE);
+      expect(await watch([carrying(225, []), carrying(226, [gaveUp])], null).why).toContain(ONE);
+    });
+  });
+
   it("judges against the confirmed answer when the drain read no answer before the restart", async () => {
     expect(await watch([answer(["p1"]), answer(["p1", "p2"])], null).why).toContain("1 more run(s)");
   });
