@@ -3,7 +3,7 @@ import type { SourceTextLocator } from "@titan-design/session-read";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import { partialFake } from "@titan-design/test-kit";
 import type { WorkflowContext } from "@titan-design/workflow";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHECK_CANDIDATES_STEP, checkCandidatesBody, recordCheckCandidatesAt } from "./check-candidates-step.js";
 import { checkCandidatesMigration, checkCandidatesTable, type CheckCandidates } from "./check-candidates-store.js";
 import type { ShepherdStore, ShepherdStoreRef } from "./store.js";
@@ -35,11 +35,13 @@ function harness(files: () => Promise<PrFile[]>, options: { mode?: Mode; recorde
     return { data: { result: await checkCandidatesBody(deps, () => options.mode ?? "record", input) } };
   };
   const ctx = Object.assign(partialFake<WorkflowContext>(), { runId: "run-7", dispatch, historyNext: () => options.recordedNext });
-  return { ctx, table, dispatched };
+  return { ctx, db, deps, table, dispatched };
 }
 
 const listing = (...files: [string, number, number][]) => async () => files.map(([path, additions, deletions]) => ({ path, status: "modified", additions, deletions }));
 const ONE_FILE = listing(["packages/demo/src/a.ts", 3, 1]);
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("sh-check-candidates", () => {
   it("a verdict without the block records nothing", async () => {
@@ -48,7 +50,7 @@ describe("sh-check-candidates", () => {
     await recordCheckCandidatesAt(ctx, TARGET, verdict());
 
     expect(dispatched).toEqual([]);
-    expect(table.since("2000-01-01")).toEqual([]);
+    expect(table.since("2000-01-01").rows).toEqual([]);
   });
 
   it("area is the dir with most changed lines", async () => {
@@ -57,7 +59,7 @@ describe("sh-check-candidates", () => {
 
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidates: [CANDIDATE] }));
 
-    expect(table.since("2000-01-01").map((row) => row.area)).toEqual(["products/big"]);
+    expect(table.since("2000-01-01").rows.map((row) => row.area)).toEqual(["products/big"]);
   });
 
   it("two members, one class, one head is one row", async () => {
@@ -66,7 +68,7 @@ describe("sh-check-candidates", () => {
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidates: [CANDIDATE] }));
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ verdict: "MERGE", checkCandidates: [CANDIDATE] }, "reviewer-2"), ":adversary", "adversary");
 
-    const rows = table.since("2000-01-01");
+    const rows = table.since("2000-01-01").rows;
     expect(dispatched).toEqual([`${CHECK_CANDIDATES_STEP}:${HEAD}`, `${CHECK_CANDIDATES_STEP}:${HEAD}:adversary`]);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.members).toEqual([
@@ -82,7 +84,7 @@ describe("sh-check-candidates", () => {
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidates: [CANDIDATE] }));
 
     expect(dispatched).toEqual([`${CHECK_CANDIDATES_STEP}:${HEAD}`]);
-    expect(table.since("2000-01-01")).toEqual([]);
+    expect(table.since("2000-01-01").rows).toEqual([]);
   });
 
   it("a replayed run recorded before the step skips it", async () => {
@@ -91,7 +93,7 @@ describe("sh-check-candidates", () => {
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidates: [CANDIDATE] }));
 
     expect(dispatched).toEqual([]);
-    expect(table.since("2000-01-01")).toEqual([]);
+    expect(table.since("2000-01-01").rows).toEqual([]);
   });
 
   it("a replayed run whose ledger holds the step replays it", async () => {
@@ -107,7 +109,7 @@ describe("sh-check-candidates", () => {
 
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidates: [CANDIDATE] }));
 
-    expect(table.since("2000-01-01").map((row) => [row.classKey, row.area])).toEqual([["parser-edge-case", null]]);
+    expect(table.since("2000-01-01").rows.map((row) => [row.classKey, row.area])).toEqual([["parser-edge-case", null]]);
   });
 
   it("a file list that never answers records rows with no area once the bound passes", async () => {
@@ -118,7 +120,7 @@ describe("sh-check-candidates", () => {
     const result = await checkCandidatesBody(deps, () => "record", { runId: "run-7", ...TARGET, member, checkCandidates: [CANDIDATE] }, 5);
 
     expect(result).toEqual({ recorded: 1 });
-    expect(table.since("2000-01-01").map((row) => row.area)).toEqual([null]);
+    expect(table.since("2000-01-01").rows.map((row) => row.area)).toEqual([null]);
   });
 
   it("a store that throws records the error and does not throw", async () => {
@@ -130,12 +132,24 @@ describe("sh-check-candidates", () => {
     expect(result).toEqual({ recorded: 0, error: "Error: store unbound" });
   });
 
+  it("a candidate whose stored row cannot be read is not counted as recorded", async () => {
+    const { db, deps } = harness(ONE_FILE);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const input = { runId: "run-7", ...TARGET, member: { shape: "correctness", agentId: "reviewer-1", verdict: "MERGE" as const } };
+    await checkCandidatesBody(deps, () => "record", { ...input, checkCandidates: [CANDIDATE] });
+    db.prepare("UPDATE check_candidates SET members = '{broken'").run();
+
+    const result = await checkCandidatesBody(deps, () => "record", { ...input, checkCandidates: [CANDIDATE, { ...CANDIDATE, classKey: "missing-await" }] });
+
+    expect(result).toEqual({ recorded: 1, area: "packages/demo" });
+  });
+
   it("a dropped block records its warning and no rows", async () => {
     const { ctx, table, dispatched } = harness(ONE_FILE);
 
     await recordCheckCandidatesAt(ctx, TARGET, verdict({ checkCandidatesWarning: "too_many" }));
 
     expect(dispatched).toEqual([`${CHECK_CANDIDATES_STEP}:${HEAD}`]);
-    expect(table.since("2000-01-01")).toEqual([]);
+    expect(table.since("2000-01-01").rows).toEqual([]);
   });
 });
