@@ -1,5 +1,6 @@
 import type { PrFile } from "@titan-design/github";
 import { describe, expect, it, vi } from "vitest";
+import { OWNER } from "../test-support/resolver.js";
 import { evidenceMarker } from "./evidence-comment.js";
 import type { OwnerTierMode } from "./owner-tier.js";
 import { AUTO, HEAD, PR, plannedRun } from "./plan-approval.scene.test-helpers.js";
@@ -8,7 +9,7 @@ import { AUTO, HEAD, PR, plannedRun } from "./plan-approval.scene.test-helpers.j
  * TP-5407 (gate model S3b): the adversary's `Authority:` line reaches the owner-tier row. Each scene runs the real
  * shepherd-pr workflow on a fake GitHub with a g10-adversary hold, so the panel plans an adversary member beside correctness
  * and the hold releases on the adversary's clean MERGE (TP-6767). Under `ownerTier: on`, widened or missing stops for the owner at merge;
- * a widened line also keeps the hold.
+ * a widened line also keeps the hold, and the owner's approve of that lifts the hold without answering the owner-tier gate (TP-7057).
  */
 const SECURITY = "packages/tool-guard/src/deny-rules.ts";
 const PLAIN = "packages/demo/src/plain.ts";
@@ -70,8 +71,14 @@ describe("under ownerTier on", () => {
   it("Authority: widened raises approve-merge on owner-tier", async () => {
     const scene = heldRun(adversaryLines("widened"), "on");
 
-    await gatedOnOwnerTier(scene, "Authority widened");
+    await vi.waitFor(() => expect(scene.approveMerge()?.prompt).toContain("Policy shepherd-hold-release/authority-widened: "), { timeout: 20_000 });
+    scene.host.runtime.signal(scene.runId, "approve-merge", { decision: "merge", headSha: HEAD }, OWNER);
 
+    const asking = () => scene.host.pendingGates().find(({ runId }) => runId === scene.runId)?.gate.prompt;
+    await vi.waitFor(() => expect(asking()).toContain("Policy shepherd-merge-guard/owner-tier: "), { timeout: 20_000 });
+    expect(asking()).toContain("Authority widened");
+    expect(scene.store.get().byRun(scene.runId)?.held).toBe(false);
+    expect(scene.fake.effects.merge).toBe(0);
     expect(postedEvidence(scene)).toMatchObject({ authorityLine: "widened", riskTier: { tier: "high", reasons: expect.arrayContaining(["high: Authority widened"]) } });
   });
 
@@ -97,7 +104,7 @@ describe("under ownerTier shadow", () => {
   it("widened keeps the g10-adversary hold for the owner, and its evidence records the would-gate", async () => {
     const scene = heldRun(adversaryLines("widened"), "shadow");
 
-    await vi.waitFor(() => expect(scene.host.runtime.status(scene.runId)?.currentStep).toBe("merge:0"), { timeout: 20_000 });
+    await vi.waitFor(() => expect(scene.approveMerge()).toBeDefined(), { timeout: 20_000 });
 
     expect(releaseRule(scene)).toMatchObject({ released: false });
     expect(scene.store.get().byRun(scene.runId)).toMatchObject({ held: true, holdReason: HELD });

@@ -27,6 +27,15 @@
       "kills": [
         "the low-tier decision on the timeline the timeline shows the kept reason when a policy touch stays adversary"
       ]
+    },
+    {
+      "name": "a refused release reads as done",
+      "file": "products/factory/src/shepherd/view.ts",
+      "find": ", ...refusedRelease(stepId, payload) };",
+      "replace": " };",
+      "kills": [
+        "the low-tier decision on the timeline a release that was refused reads refused, never done, with its reason"
+      ]
     }
   ]
 }

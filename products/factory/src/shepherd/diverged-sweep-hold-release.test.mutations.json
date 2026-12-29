@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "any table but the route table reads as land's merge question",
+      "file": "products/factory/src/shepherd/approval-carry.ts",
+      "find": "LAND_TABLES.has(match[3]!)",
+      "replace": "match[3] !== \"shepherd-route\"",
+      "kills": [
+        "an approve-merge answer land never asked for (TP-7057) never merges a parked run, after the seat releases the hold: the widened gate, whose approve only lifts a hold",
+        "an approve-merge answer land never asked for (TP-7057) never merges a parked run, after the seat releases the hold: a gate under a table land does not know"
+      ]
+    },
+    {
+      "name": "a seat owner-gate no longer reads as land's question",
+      "file": "products/factory/src/shepherd/approval-carry.ts",
+      "find": ", \"shepherd-seat\"]",
+      "replace": "]",
+      "kills": [
+        "an approve-merge answer land never asked for (TP-7057) still reads land's own question under shepherd-seat"
+      ]
+    }
+  ]
+}

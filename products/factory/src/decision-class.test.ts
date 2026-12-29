@@ -53,6 +53,7 @@ describe("decisionClassOf", () => {
     ["shepherd-route", "no-progress", "D8"],
     ["shepherd-route", "conflict", "D9"],
     ["shepherd-route", "repair-budget", "D10"],
+    ["shepherd-hold-release", "authority-widened", "D4"],
     ["shepherd-release", "no-preflight", "D11"],
     ["shepherd-release", "no-release-grant", "D11"],
   ])("maps %s/%s to %s", (table, rowId, expected) => {

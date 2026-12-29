@@ -16,8 +16,11 @@ import { visualMatches } from "./visual-gate.js";
 
 /** Land's own merge question; a conflict, release or other gate that shares the step id asks something else. */
 const LAND_GATE = /^Merge PR #\d+ in \S+ at head ([0-9a-f]{40})(?: into (\S+))?\? CI is green\. Policy ([\w-]+)\/([\w-]*)/;
-/** An escalation (failed rounds, a runaway fixer) is a decision about the run, so it never follows a head. */
-const ESCALATION_TABLE = "shepherd-route";
+/**
+ * The tables land asks its merge question under. An answer counts as a merge approval only here, so an escalation about the
+ * run, an approve that lifts a hold, or a question added later never merges a PR or follows to a head (TP-7057).
+ */
+const LAND_TABLES: ReadonlySet<string> = new Set(["authority", "factory-default", "shepherd-merge-guard", "shepherd-release", "shepherd-seat"]);
 
 const MergeAnswer = z.looseObject({ decision: z.literal("merge"), headSha: z.string() });
 /** The owner's later word on the PR: an earlier approval no longer follows to the fixer's next head. */
@@ -31,9 +34,10 @@ interface ApprovalCarry extends SetCarry {
   release?: boolean;
 }
 
+/** The head a gate asks to merge; undefined for any approve-merge gate that is not land's own merge question. */
 export function landGateHead(stepId: string, prompt: string): string | undefined {
   const match = LAND_GATE.exec(prompt);
-  return stepIdMatches("approve-merge", stepId) && match && match[3] !== ESCALATION_TABLE ? match[1] : undefined;
+  return stepIdMatches("approve-merge", stepId) && match && LAND_TABLES.has(match[3]!) ? match[1] : undefined;
 }
 
 /** The base a land gate names; a gate from before the base was named reads as none. */

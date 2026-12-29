@@ -136,7 +136,7 @@ export function plannedRun(row: Row, seed: (fake: FakeGitHub) => void) {
     store.get().release(runId, { actor: "seat", headSha: HEAD });
   }
   if (held !== undefined) store.get().hold(runId, held, undefined, { actor: "shepherd" });
-  return { fake, approveMerge: () => host.gates.get(gateId(runId, "approve-merge")), store, runId, host };
+  return { fake, approveMerge: () => host.gates.get(gateId(runId, "approve-merge")), store, runId, host, services: routes.shepherd! };
 }
 
 let confirmations = 0;

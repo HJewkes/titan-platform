@@ -26,6 +26,15 @@ describe("whyAsked for a seat owner-gate", () => {
   });
 });
 
+describe("whyAsked for a widened adversary verdict", () => {
+  it("is deliberate and says the approve lifts only the hold", () => {
+    const why = whyAsked({ table: "shepherd-hold-release", rowId: "authority-widened" }, "");
+
+    expect(why.gateClass).toBe("deliberate");
+    expect(why.sentence).toContain("every other merge gate is still asked");
+  });
+});
+
 describe("whyAsked for an authority gate", () => {
   const MERGE_TREE_ONLY = `${GATES}; MRG-AU-RV unmet: merge-tree-clean; MRG-AU-RC unmet: verdict-merge-carried-tree-equal, merge-tree-clean`;
 
