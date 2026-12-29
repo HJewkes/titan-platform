@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a carried run counted before the watch is subtracted again",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": ".filter((id) => !known.has(id));",
+      "replace": ".filter((id) => !known.has(id) || known.has(id));",
+      "kills": [
+        "watchServe run errors after a restart when a timer that began before the restart ended a run (TP-7011) does not let a timed-out run already counted before the watch hide a later failure"
+      ]
+    },
+    {
+      "name": "any carried run excuses every failure",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": "  return Math.max(0, failed) +",
+      "replace": "  return (carriedSince(before, end).length > 0 ? 0 : Math.max(0, failed)) +",
+      "kills": [
+        "watchServe run errors after a restart when a timer that began before the restart ended a run (TP-7011) rolls back on a step that throws beside a run its own timer ended"
+      ]
+    }
+  ]
+}

@@ -23,7 +23,7 @@
     {
       "name": "the host drops the routes' event hook",
       "file": "products/factory/src/host.ts",
-      "find": "onEvent: composeRoutes({ onEvent: options.onEvent }, options.routes).onEvent,",
+      "find": "onEvent: composeRoutes(carried, composeRoutes({ onEvent: options.onEvent }, options.routes)).onEvent,",
       "replace": "onEvent: options.onEvent,",
       "kills": [
         "chorePruning removes a landed PR's chore files once the post-merge step records, and the run holds its result by then"

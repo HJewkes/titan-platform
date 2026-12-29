@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the watch counts a run its own timer ended",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": " - carriedSince(before, end).length;",
+      "replace": ";",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait give-up that began before the deploy does not roll it back",
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait timeout on a check that never reported, begun before the deploy, does not roll it back"
+      ]
+    },
+    {
+      "name": "a wait begun after the restart is carried too",
+      "file": "products/factory/src/carried-timeouts.ts",
+      "find": "if (startedEarly(event)) early.add",
+      "replace": "if (!startedEarly(event) || startedEarly(event)) early.add",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait that began after the restart and gave up rolls back"
+      ]
+    },
+    {
+      "name": "any failure of an early wait is carried",
+      "file": "products/factory/src/carried-timeouts.ts",
+      "find": "&& WAITED_OUT.test(event.error)) {",
+      "replace": ") {",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait begun before the deploy whose reads the new build breaks rolls back when it times out"
+      ]
+    }
+  ]
+}
