@@ -12,7 +12,7 @@ interface LockRow {
   schemaHash: string;
   declaredBump: number;
 }
-export type ClosureLock = Readonly<Record<string, LockRow>>;
+type ClosureLock = Readonly<Record<string, LockRow>>;
 /** A row from before lock v2: it names no body, and its bump already counts the bump rows. */
 interface SummedRow {
   schemaHash: string;
