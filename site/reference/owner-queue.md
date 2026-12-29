@@ -532,6 +532,34 @@ old head is withdrawn, so neither blocks. An empty list means Ship may go.
 **Order.** The Flow is the same for any order of `open` and `answered`. Flags keep the id of
 the item `recheck` saw, which may be a non-primary item that step 3 merged away.
 
+## Resolving by recommendation
+
+These are the input and output shapes for a policy that lets a question with a recommendation
+resolve to it after the owner has stayed silent. The policy itself is not here yet: parsing
+only admits the facts and says nothing about whether a question may resolve.
+
+```ts
+import { byRecFactsSchema, byRecPolicySchema } from "@titan-design/owner-queue";
+
+const facts = byRecFactsSchema.safeParse(untrusted); // refuses unless every fact is stated
+const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", mode: "shadow" });
+```
+
+- **Facts.** Every fact is required. State "none" as `null`, `[]` or `false`; a missing,
+  unknown or malformed fact fails the parse, so a fact its builder forgot never reads as
+  harmless.
+- **One spelling.** Parsing trims and folds the facts: `D01` becomes `D1`, `./` path segments
+  go, `refs/heads/` comes off, hold classes are lower case and times become milliseconds. A
+  path with `..`, a backslash or a leading `/` is malformed.
+- **Declaration.** `declaration` is the asker's own `{ topic, spend, guarded }`, or `null` when
+  they made none. `BY_REC_TOPICS` lists the topics; being listed does not mean a topic can
+  resolve.
+- **Policy file.** `mode` is `off` or `shadow` (the default), `afterHours` is 24 to 720 (24 by
+  default), and `minConfidence` and `exclude` can only refuse more. A file that says `live`, or
+  tries to allow something, does not parse.
+- **Log row.** `byRecRowSchema` records the facts read and what shadow mode would have done,
+  attributed to `BY_REC_RESOLVER` (`{ class: "automation", id: "auto-by-rec" }`).
+
 ## What it deliberately does not do
 
 - No I/O outside the spool subpath. Adapters, the projection store and the schedule belong to
