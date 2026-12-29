@@ -1,19 +1,19 @@
 import type { Command } from "commander";
-import { TaskSchema, type Task } from "@titan-design/pm";
-import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
+import type { LiveSourceOptions } from "@titan-design/rpc-client";
 import type { Verbs } from "../cli-types.js";
 import { configPath, loadConfig, type FactoryConfig } from "../config.js";
 import { EXIT } from "../exit-codes.js";
 import { errorMessage } from "../narrow.js";
 import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { isoWeek } from "../shepherd/stats.js";
-import { readEligibility, readLaneTasks, type EligibilityCommands } from "./active-work.js";
+import { readEligibility, readLaneTasks } from "./active-work.js";
 import { admitLane, DEFAULT_LIMITS, filingFlow, holdsFor, type Admission, type BackPressureLimits, type Filing, type LaneSignals } from "./back-pressure.js";
 import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
-import { explainRank, RankSchema } from "./rank.js";
+import { explainRank, RankSchema, type RankFacts } from "./rank.js";
 import { adjustRank, rankEligible, type Eligibility } from "./rules.js";
 import { registerShadowVerbs } from "./shadow/command.js";
+import { liveStalledRuns, readInitiativeOpenTasks, stalledRunsNamed, type StalledRunRead } from "./shadow/rank-facts.js";
 
 interface EligibleOptions {
   initiative: string;
@@ -109,13 +109,6 @@ function text(result: Eligibility, week: string, lane: LaneReport, admission: Ad
   return `${lines.join("\n")}\n`;
 }
 
-/** The open tasks the shadow tick would rank this lane against, so `--explain` prints the numbers a row carries. */
-async function readOpenTasks(source: LiveSourceOptions, lane: { initiative: string; tag?: string }): Promise<Task[]> {
-  const client = createRpcClient<EligibilityCommands>(liveSource(source));
-  const { tasks } = await client.call("task.list", { slug: lane.initiative, status: "open", ...(lane.tag !== undefined && { tag: lane.tag }) });
-  return tasks.flatMap((row) => TaskSchema.safeParse(row).data ?? []);
-}
-
 class UnknownTask extends Error {}
 
 /** The result narrowed to the one task `--explain` names. */
@@ -125,17 +118,24 @@ function only(result: Eligibility, id: string): Eligibility {
   return named;
 }
 
-/** The lane's eligibility; under `--explain`, re-ordered by rank v2 at its starting weights. */
-async function readResult(source: LiveSourceOptions, lane: { initiative: string; tag?: string }, query: { week: string; today: string }, explain: boolean): Promise<Eligibility> {
-  const [result, openTasks] = await Promise.all([readEligibility(source, { ...lane, ...query }), explain ? readOpenTasks(source, lane) : []]);
-  if (!explain) return result;
-  return { ...result, eligible: rankEligible(result.eligible, { initiative: lane.initiative, today: query.today, openTasks }, RankSchema.parse({})) };
+type Query = { week: string; today: string };
+
+/** What the shadow tick ranks the lane on, less the owner-intent quotes, whose digest dir only a rule file names; unread runs lift nothing. */
+async function explainFacts(source: LiveSourceOptions, initiative: string, today: string, readStalled: StalledRunRead): Promise<RankFacts> {
+  const [openTasks, stalled] = await Promise.all([readInitiativeOpenTasks(source, initiative), readStalled().catch(() => [])]);
+  return { initiative, today, openTasks, stalledRuns: stalledRunsNamed(initiative, openTasks, stalled) };
 }
 
-async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string; today: string }, now: number): Promise<string> {
+/** The lane's eligibility; under `--explain`, re-ordered by rank v2 at its starting weights. */
+async function readResult(source: LiveSourceOptions, lane: { initiative: string; tag?: string }, query: Query, readStalled: StalledRunRead | undefined): Promise<Eligibility> {
+  const [result, facts] = await Promise.all([readEligibility(source, { ...lane, ...query }), readStalled && explainFacts(source, lane.initiative, query.today, readStalled)]);
+  return facts === undefined ? result : { ...result, eligible: rankEligible(result.eligible, facts, RankSchema.parse({})) };
+}
+
+async function judge(opts: EligibleOptions, verbs: Verbs, query: Query, now: number): Promise<string> {
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
-  const [read, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain !== undefined), readLaneTasks(source, lane)]);
+  const [read, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain === undefined ? undefined : liveStalledRuns(verbs)), readLaneTasks(source, lane)]);
   const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
   const components = laneComponents(lane);
@@ -182,7 +182,7 @@ export function registerDispatch(program: Command, verbs: Verbs): void {
     .requiredOption("--initiative <slug>", "the initiative whose tasks and plan are read")
     .option("--week <YYYY-Www>", "the ISO week whose selected bets apply (default: this week, UTC)")
     .option("--tag <tag>", "only tasks carrying this tag (a lane, such as console)")
-    .option("--explain [id]", "order by rank v2 (shadow) at its starting weights and print each task's score components, or only the named task")
+    .option("--explain [id]", "order by rank v2 (shadow) at its starting weights, without owner-intent quotes, and print each task's score components, or only the named task")
     .option("--json", "print { admission, week, eligible, refused, counts } as JSON")
     .action(async (opts: EligibleOptions) => verbs.setExit(await run(opts, verbs)));
   registerShadowVerbs(dispatch, verbs, { config: () => loadConfig(configPath(verbs.io.env)) });

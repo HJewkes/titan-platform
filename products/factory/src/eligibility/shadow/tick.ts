@@ -14,7 +14,8 @@ import { adjustRank, type Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { readBacklogEligibility } from "./backlog-read.js";
-import { policyFor, tickPorts, type TickPorts, type WiredPorts } from "./tick-ports.js";
+import { laneShare, shareSlots, type SharedLane } from "./lane-share.js";
+import { policyFor, tickPorts, type TickPorts, type WakePorts, type WiredPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
 import { laneClaim, rowLane, type LoadedRules, type ShadowLane } from "./rule-file.js";
 import type { RefusedRow, ShadowRow, WouldDispatchRow } from "./row.js";
@@ -70,12 +71,12 @@ const narrowTo = (result: Eligibility, members: ReadonlySet<string>): Eligibilit
 
 const isBacklog = (rules: LoadedRules["rules"]): boolean => rules.bets?.source === "backlog";
 
-async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sheets: SheetSource | undefined): Promise<LaneRead> {
+async function readLane(lane: ShadowLane, input: TickInput, ports: WakePorts, sheets: SheetSource | undefined): Promise<LaneRead> {
   const { verbs, now } = input;
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const scope = { initiative: lane.initiative, ...(lane.tag !== null && { tag: lane.tag }) };
   const query = { ...scope, week: isoWeek(now.getTime()), today: now.toISOString().slice(0, 10) };
-  const context = { activeRoot: ports.activeRoot, policyFor: policyFor(input.loaded.rules, query.today, ports.stoppedPrs), lane, ...(sheets && { sheets }) };
+  const context = { activeRoot: ports.activeRoot, policyFor: policyFor(input.loaded.rules, query.today, ports, lane.initiative), lane, ...(sheets && { sheets }) };
   const claims = laneClaim(lane, input.loaded.rules.lanes);
   const basisRead = isBacklog(input.loaded.rules) ? readBacklogEligibility(source, query, context).then((read) => ({ ...read, basis: "backlog" as const })) : readLaneBasis(source, query, context);
   const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
@@ -162,8 +163,7 @@ function laneHoldRow(base: LaneBase, admission: Admission): RefusedRow {
   return { ...base, kind: "refused", task: null, stage: "admission", codes: [...new Set(holds.map((hold) => hold.code))], details: holds.map((hold) => hold.detail), numbers };
 }
 
-interface LaneJudged {
-  rows: ShadowRow[];
+interface LaneJudged extends SharedLane {
   unread: boolean;
   planRead?: LaneRead["planRead"];
 }
@@ -181,7 +181,7 @@ const ownerOnlyRow = (base: LaneBase): RefusedRow => ({
 /** active-work's agent allow list, or why it could not be read; an unread list shows no lane. */
 type AgentLanes = { read: ReadonlySet<string>; via?: "rpc" | "file" } | { unread: string };
 
-async function readAgentLanes(ports: TickPorts, lanes: readonly ShadowLane[]): Promise<AgentLanes> {
+async function readAgentLanes(ports: WakePorts, lanes: readonly ShadowLane[]): Promise<AgentLanes> {
   try {
     const { lanes: visible, read } = await ports.agentLanes(lanes.map((lane) => lane.initiative));
     return { read: visible, via: read };
@@ -200,7 +200,7 @@ const sheetUnreadRow = (base: LaneBase, detail: string): RefusedRow => ({ ...bas
 
 const sheetBase = (base: LaneBase, sheets: SheetSource | undefined): LaneBase => ({ ...base, basis: "proposed-sheet", ...(sheets?.pinnedWeek !== undefined && { sheet_week: sheets.pinnedWeek }) });
 
-async function laneRows(lane: ShadowLane, input: TickInput, at: string, ports: TickPorts, agentLanes: AgentLanes, sheets?: SheetSource): Promise<LaneJudged> {
+async function laneRows(lane: ShadowLane, input: TickInput, at: string, ports: WakePorts, agentLanes: AgentLanes, sheets?: SheetSource): Promise<LaneJudged> {
   const base: LaneBase = { v: 1, wake: input.wake, at, lane: rowLane(lane), week: isoWeek(input.now.getTime()), basis: isBacklog(input.loaded.rules) ? "backlog" : "selected" };
   if ("unread" in agentLanes) return unreadRow(base, `active-work inventory: ${agentLanes.unread}`);
   if (!agentLanes.read.has(lane.initiative)) return { rows: [ownerOnlyRow(base)], unread: false };
@@ -215,7 +215,8 @@ async function laneRows(lane: ShadowLane, input: TickInput, at: string, ports: T
   const extra = await providerHolds(input.providers ?? HOLD_PROVIDERS, lane, input, read);
   const rows: ShadowRow[] = [...eligibilityRows(rowBase, read.result), ...candidateRows(rowBase, read, extra)];
   if (read.admission.decision === "hold" && read.result.eligible.length === 0) rows.push(laneHoldRow(rowBase, read.admission));
-  return { rows, unread: false, planRead: read.planRead };
+  const share = laneShare(lane, read.signals, input.loaded.rules.rank);
+  return { rows, unread: false, planRead: read.planRead, ...(share && { share }) };
 }
 
 const wakePlanRead = (reads: readonly LaneJudged["planRead"][]): { plan_read?: "rpc" | "file" } =>
@@ -225,12 +226,14 @@ const wakePlanRead = (reads: readonly LaneJudged["planRead"][]): { plan_read?: "
 export async function shadowTick(input: TickInput): Promise<TickResult> {
   const at = input.now.toISOString();
   const { rules, hash } = input.loaded;
-  const ports = tickPorts(input.verbs, input.ports);
+  const ports = tickPorts(input.verbs, input.ports, rules);
   const agentLanes = rules.lanes.length === 0 ? { read: new Set<string>() } : await readAgentLanes(ports, rules.lanes);
   const sheets = rules.bets?.source === "selected-then-sheet" ? sheetSource({ ...rules.bets, source: rules.bets.source }) : undefined;
   const judged: LaneJudged[] = [];
   for (const lane of rules.lanes) judged.push(await laneRows(lane, input, at, ports, agentLanes, sheets));
   const reads = { ...wakePlanRead(judged.map((lane) => lane.planRead)), ...("via" in agentLanes && { visibility_read: agentLanes.via }) };
-  const wake: ShadowRow = { v: 1, kind: "wake", wake: input.wake, at, build: buildSha(), rule_hash: hash, lanes: rules.lanes.length, ...reads };
-  return { rows: [wake, ...judged.flatMap((lane) => lane.rows)], unreadLanes: judged.filter((lane) => lane.unread).length };
+  const rankUnread = ports.facts.unread();
+  const unreadField = rankUnread.length > 0 && { rank_unread: rankUnread };
+  const wake: ShadowRow = { v: 1, kind: "wake", wake: input.wake, at, build: buildSha(), rule_hash: hash, lanes: rules.lanes.length, ...reads, ...unreadField };
+  return { rows: [wake, ...shareSlots(judged)], unreadLanes: judged.filter((lane) => lane.unread).length };
 }
