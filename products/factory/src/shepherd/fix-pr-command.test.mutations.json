@@ -3,9 +3,9 @@
   "mutations": [
     {
       "name": "fix-pr never writes the mark",
-      "file": "products/factory/src/shepherd/fix-pr-command.ts",
-      "find": "const outcome = freezes.markFixPr(args.repo, live.episode, args.pr, args.actor, runId);",
-      "replace": "const outcome = \"marked\" as string;",
+      "file": "products/factory/src/shepherd/fix-pr-mark.ts",
+      "find": "const outcome = freezes.markFixPr(mark.repo, live.episode, mark.pr, mark.actor, mark.runId);",
+      "replace": "const outcome = \"marked\" as FixMarked[\"outcome\"];",
       "kills": [
         "shepherd fix-pr lets the marked fix PR through the freeze guard while another registered PR stays held",
         "a run waiting on repo-not-frozen when its PR is marked as the fix merges on a later step with no re-register, while the repo stays frozen"
