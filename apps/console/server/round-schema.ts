@@ -10,8 +10,11 @@
  * review-schema does not know it. `planApprovals` (TP-4357) is lifted the same
  * way: the plan-approval entries a plan round's answer records (`round-plan-binding.ts`). `kind` (TP-5409) is lifted too:
  * `feedback` marks a post-merge visual sheet, which shows what changed and asks for notes, so it may bind no merge.
+ * `byRec` (TP-7000) is lifted as well: the asker's one declaration for every question in the round, in the shape a deposit
+ * carries. A round without one waits for the owner.
  */
 import { z } from "zod";
+import { byRecDeclarationSchema } from "@titan-design/owner-queue";
 import * as reviewSchema from "@titan-design/review-schema";
 import { PlanBindings, planBindingProblems } from "./round-plan-binding.js";
 
@@ -49,9 +52,9 @@ function feedbackProblems(kind: RoundKind | undefined, questions: readonly { id:
   return planApprovals.length > 0 ? [...asks, { path: "planApprovals", message: FEEDBACK_PLAN_REFUSED }] : asks;
 }
 
-const ConsoleFields = z.looseObject({ supersedes: Supersedes.optional(), planApprovals: PlanBindings.optional(), kind: RoundKind.optional() });
+const ConsoleFields = z.looseObject({ supersedes: Supersedes.optional(), planApprovals: PlanBindings.optional(), kind: RoundKind.optional(), byRec: byRecDeclarationSchema.optional() });
 
-export const RoundSchema = ConsoleFields.transform(({ supersedes, planApprovals, kind, ...rest }, ctx) => {
+export const RoundSchema = ConsoleFields.transform(({ supersedes, planApprovals, kind, byRec, ...rest }, ctx) => {
   const parsed = ContractRound.safeParse(rest);
   if (!parsed.success) {
     ctx.issues.push(...parsed.error.issues.map((issue) => ({ ...issue, input: undefined })));
@@ -63,7 +66,7 @@ export const RoundSchema = ConsoleFields.transform(({ supersedes, planApprovals,
     ctx.issues.push(...problems.map(({ path, message }) => ({ code: "custom" as const, path: [path], message, input: undefined })));
     return z.NEVER;
   }
-  return { ...parsed.data, ...(supersedes !== undefined && { supersedes }), ...(planApprovals !== undefined && { planApprovals }), ...(kind !== undefined && { kind }) };
+  return { ...parsed.data, ...(byRec !== undefined && { byRec }), ...(supersedes !== undefined && { supersedes }), ...(planApprovals !== undefined && { planApprovals }), ...(kind !== undefined && { kind }) };
 });
 
 const notBlindAb = (answer: { pairs?: unknown }): boolean => answer.pairs === undefined;
@@ -76,10 +79,10 @@ export const FeedbackSchema = reviewSchema.FeedbackSchema.refine((feedback) => f
 export type Feedback = z.output<typeof FeedbackSchema>;
 export type Manifest = z.output<typeof RoundSchema>;
 
-export type ReviewManifest = Omit<Manifest, "supersedes" | "planApprovals" | "kind">;
+export type ReviewManifest = Omit<Manifest, "supersedes" | "planApprovals" | "kind" | "byRec">;
 
 /** The manifest as review-schema reads it: its strict parse refuses the console's own fields, so they come off. */
-export function reviewManifest({ supersedes: _supersedes, planApprovals: _planApprovals, kind: _kind, ...manifest }: Manifest): ReviewManifest {
+export function reviewManifest({ supersedes: _supersedes, planApprovals: _planApprovals, kind: _kind, byRec: _byRec, ...manifest }: Manifest): ReviewManifest {
   return manifest;
 }
 export type Question = Manifest["questions"][number];

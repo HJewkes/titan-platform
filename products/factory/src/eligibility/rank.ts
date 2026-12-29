@@ -43,6 +43,8 @@ export interface RankWhy {
   direction: { d: 0 | 1 | 2 | 3; source: DirectionSource };
   value: { lane: number; severity: number; unblock: number; age: number };
   cost: { estimate: number; risk: number };
+  /** What the lane's open PRs added to the score, below zero; absent when they added nothing. */
+  openPrs?: number;
   score: number;
 }
 
@@ -102,6 +104,11 @@ export function rankTask(candidate: Candidate, facts: RankFacts, rules: RankRule
   return { direction: directionOf(candidate, facts, rules), value, cost, score };
 }
 
+/** The rank with the lane's back-pressure adjustment in its score; the direction tier still dominates. */
+export function adjustScore(why: RankWhy, adjustment: number): RankWhy {
+  return adjustment === 0 ? why : { ...why, openPrs: adjustment, score: round(why.score + adjustment, 2) };
+}
+
 const idNumber = (id: string): number => Number(id.slice(id.lastIndexOf("-") + 1));
 
 /** Oldest first; the id breaks any tie. */
@@ -115,8 +122,9 @@ export function rankOrder(a: { task: Task; why: RankWhy }, b: { task: Task; why:
 const factorText = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 /** One line such as `AL-1 1.14 = (1.0×3 + 2 + 0.7) / (5×1.0) · D0`. */
-export function explainRank(id: string, { direction, value, cost, score }: RankWhy): string {
-  return `${id} ${score} = (${factorText(value.lane)}×${value.severity} + ${value.unblock} + ${value.age}) / (${cost.estimate}×${factorText(cost.risk)}) · D${direction.d}`;
+export function explainRank(id: string, { direction, value, cost, openPrs, score }: RankWhy): string {
+  const lost = openPrs === undefined ? "" : ` - ${-openPrs}`;
+  return `${id} ${score} = (${factorText(value.lane)}×${value.severity} + ${value.unblock} + ${value.age}) / (${cost.estimate}×${factorText(cost.risk)})${lost} · D${direction.d}`;
 }
 
 interface LaneDemand {

@@ -1,6 +1,6 @@
 import type { Bet, Freeze, OutOfScope, Outcome, Task } from "@titan-design/pm";
 import { policyRefusals, type PolicyCode, type Relaxation, type SelectionPolicy } from "./intake.js";
-import { byAge, rankOrder, rankTask, type RankFacts, type RankRules, type RankWhy } from "./rank.js";
+import { adjustScore, byAge, rankOrder, rankTask, type RankFacts, type RankRules, type RankWhy } from "./rank.js";
 
 /*
  * The selection policy (operating model PROPOSAL 2.2, TP-5453 P4): which open tasks the dispatcher may take, and in
@@ -162,6 +162,11 @@ const relaxedFields = (verdict: Verdict): Pick<EligibleTask, "relaxed" | "strict
 /** The eligible tasks in rank v2 order, each with the components of its score. */
 export function rankEligible(eligible: readonly EligibleTask[], facts: RankFacts, rules: RankRules): EligibleTask[] {
   return eligible.map((entry) => ({ ...entry, why: rankTask(entry, facts, rules) })).sort(dispatchOrder);
+}
+
+/** The result with a lane's score adjustment in every rank v2 score. One lane shares one adjustment, so its order stands. */
+export function adjustRank(result: Eligibility, adjustment = 0): Eligibility {
+  return { ...result, eligible: result.eligible.map((entry) => (entry.why === undefined ? entry : { ...entry, why: adjustScore(entry.why, adjustment) })) };
 }
 
 /** Splits candidate tasks into the eligible ones, in dispatch order, and the refused ones with every reason; without a policy only the strict rules apply. */

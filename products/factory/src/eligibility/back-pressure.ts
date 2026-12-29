@@ -101,11 +101,16 @@ interface Hold {
   detail: string;
 }
 
+/** The unmerged PRs of the lane's fullest repo against the repo cap; `free` is what the cap still lets the lane open. */
+type RepoSlots = Record<"repoOpenPrs" | "repoOpenPrsLimit" | "free", number>;
+
 export interface Admission {
   decision: "admit" | "hold";
   holds: Hold[];
   /** Resources model only: what the lane's open PRs add to each task's rank score, zero or less. */
   scoreAdjustment?: number;
+  /** Resources model only: the lane's slots under the repo cap; absent when the per-repo count was not read. */
+  repoSlots?: RepoSlots;
   /** Resources model only: the accounts no implementer may spawn on, at their weekly limit or unread. */
   skippedAccounts?: string[];
 }
@@ -237,11 +242,18 @@ function queueHolds(queues: ResourceSignals["actionsQueue"], repos: ReadonlySet<
   return holds;
 }
 
-function repoPrHolds(open: ResourceSignals["repoOpenPrs"], repos: ReadonlySet<string> | undefined): Hold[] {
+function repoSlotsOf(open: ResourceSignals["repoOpenPrs"], repos: ReadonlySet<string> | undefined): RepoSlots | undefined {
+  if (open === undefined) return undefined;
   const limit = RESOURCE_LIMITS.repoOpenPrs;
-  const counts = Object.entries(open ?? {}).filter(([repo]) => repos === undefined || repos.has(repo.toLowerCase())).map(([, count]) => count);
+  const counts = Object.entries(open).filter(([repo]) => repos === undefined || repos.has(repo.toLowerCase())).map(([, count]) => count);
   const most = Math.max(0, ...counts);
-  return most >= limit ? [laneHold("repo-open-prs", { repoOpenPrs: most, repoOpenPrsLimit: limit }, `${most} unmerged PR(s) in one repo of the lane at a limit of ${limit}`)] : [];
+  return { repoOpenPrs: most, repoOpenPrsLimit: limit, free: Math.max(0, limit - most) };
+}
+
+function repoPrHolds(slots: RepoSlots | undefined): Hold[] {
+  if (slots === undefined || slots.free > 0) return [];
+  const { repoOpenPrs, repoOpenPrsLimit } = slots;
+  return [laneHold("repo-open-prs", { repoOpenPrs, repoOpenPrsLimit }, `${repoOpenPrs} unmerged PR(s) in one repo of the lane at a limit of ${repoOpenPrsLimit}`)];
 }
 
 const decide = (holds: Hold[]): Admission => ({ decision: holds.some((hold) => hold.scope === "lane") ? "hold" : "admit", holds });
@@ -249,19 +261,20 @@ const decide = (holds: Hold[]): Admission => ({ decision: holds.some((hold) => h
 /** The resources model: the lane's open PRs lower its rank instead of holding it, and the owner's queue is information only. */
 function admitOnResources(signals: LaneSignals, resources: ResourceSignals, components: readonly Component[] | undefined): Admission {
   const repos = laneRepos(components);
+  const repoSlots = repoSlotsOf(resources.repoOpenPrs, repos);
   const unread = { ...signals.unread };
   delete unread.ownerQueue;
   const holds = [
     ...machineHolds(resources),
     ...accountHolds(resources.accounts),
     ...queueHolds(resources.actionsQueue, repos),
-    ...repoPrHolds(resources.repoOpenPrs, repos),
+    ...repoPrHolds(repoSlots),
     ...reviewerHolds(signals.reviewers),
     ...dependencyHolds(signals, components),
     ...unreadHolds(unread),
   ];
   const skippedAccounts = (resources.accounts ?? []).filter((account) => !hasHeadroom(account)).map(({ account }) => account);
-  return { ...decide(holds), scoreAdjustment: 0 - (signals.openPrs ?? 0) * RESOURCE_LIMITS.scoreLostPerOpenPr, skippedAccounts };
+  return { ...decide(holds), scoreAdjustment: 0 - (signals.openPrs ?? 0) * RESOURCE_LIMITS.scoreLostPerOpenPr, ...(repoSlots && { repoSlots }), skippedAccounts };
 }
 
 /** Admit or hold the lane, with every hold that applies and the numbers behind it; `components` undefined means every component. */
