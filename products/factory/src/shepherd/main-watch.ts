@@ -4,6 +4,8 @@ import type { Logger } from "@titan-design/daemon";
 import type { CheckRun, GitHubPort } from "@titan-design/github";
 import type { ShepherdServices } from "./services.js";
 import { failureOf } from "./error-class.js";
+import { sweepFreezes } from "./freeze-sweep.js";
+import type { FreezeStoreRef } from "./freeze.js";
 import { singleSeat } from "./held-repair.js";
 import { MAIN_WATCH_DB, MainWatchLedger, type WatchedSha } from "./main-watch-ledger.js";
 import { judgeMain, onlyCancels, readMainRules, type MainRules } from "./main-verdict.js";
@@ -53,7 +55,7 @@ interface MainWatchNote {
 }
 
 /** Serve's watch: its ledger beside the factory database, and a tick that logs each event sent and each problem. */
-export function openMainWatch(services: ShepherdServices, ports: MainWatchPorts, stateDir: string, log: Logger): { tick: () => Promise<void>; close: () => void } {
+export function openMainWatch(services: ShepherdServices, ports: MainWatchPorts, stateDir: string, log: Logger, freezes?: FreezeStoreRef): { tick: () => Promise<void>; close: () => void } {
   const ledger = MainWatchLedger.open(join(stateDir, MAIN_WATCH_DB));
   const deps: MainWatchDeps = { port: services.port, ledger, store: { byPr: (repo, pr) => services.store.get().byPr(repo, pr) }, seats: services.seats, ports, now: Date.now };
   let alarmed = "";
@@ -77,6 +79,9 @@ export function openMainWatch(services: ShepherdServices, ports: MainWatchPorts,
       if (note.outcome === "sent") log.info({ ...note }, "main CI watch sent a red event");
       else if (note.outcome === "queued") log.info({ ...note }, "main CI watch queued a redeploy");
       else log.warn({ ...note }, "main CI watch");
+    }
+    for (const note of freezes ? await sweepFreezes(services.port, freezes.get(), Date.now()) : []) {
+      log[note.outcome === "thawed" ? "info" : "warn"]({ ...note }, "main CI watch freeze sweep");
     }
   };
   return { tick, close: () => ledger.close() };
