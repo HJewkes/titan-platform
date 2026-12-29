@@ -62,7 +62,8 @@ interface InitiativeTasks {
 /**
  * Every task file of one initiative, sorted by filename, live rows first and then `tasks/archive/` rows when
  * `archive` is set. A file that fails YAML or the schema lands in `unparsed`; a missing `tasks/` gives
- * `missing: true`; any other directory error throws. Repeated ids are all returned.
+ * `missing: true`; any other directory error throws. Repeated ids are all returned. A slug that is empty, is
+ * `.`, or holds `..` or a path separator throws before anything is read.
  */
 declare function readInitiativeTasks(activeRoot: string, slug: string, options?: {
     archive?: boolean;
