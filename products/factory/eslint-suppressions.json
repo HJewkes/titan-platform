@@ -206,7 +206,7 @@
   },
   "products/factory/src/shepherd/post-merge.ts": {
     "titan/max-line-length": {
-      "count": 6
+      "count": 3
     }
   },
   "products/factory/src/shepherd/pr-params.ts": {
