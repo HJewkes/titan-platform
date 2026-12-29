@@ -77,6 +77,8 @@ export interface CliDeps {
   refillSend?: (env: NodeJS.ProcessEnv) => ((to: string, text: string) => Promise<void>) | undefined;
   /** What the shadow tick reads merged PRs' changed paths through, `gh api` GETs only; absent leaves the upkeep share unread, which holds upkeep work. */
   ghRead?: Runner;
+  /** The step id Shepherd records a pushed fix round under; absent, a shadow tick that has to count a run's rounds holds. */
+  fixRoundStep?: string;
   /** The serve verb's gate notifier; absent, or undefined for an env, means serve posts no gate to agent-chat. */
   gateNotify?: (env: NodeJS.ProcessEnv) => GateNotifyOptions | undefined;
   /** The serve verb's console Ship route; absent, or undefined for an env, means serve does not mount it. */
