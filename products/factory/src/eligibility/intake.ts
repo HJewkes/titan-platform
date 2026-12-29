@@ -21,6 +21,8 @@ export interface SelectionPolicy {
   today: string;
   /** `owner/repo#n` refs whose Shepherd run stopped; "unread" when that read failed. */
   stoppedPrs: ReadonlySet<string> | "unread";
+  /** Why each task with an open dep is refused, by task id; absent means deps are not judged. */
+  openDeps?: ReadonlyMap<string, string>;
 }
 
 export type PolicyCode =
@@ -30,6 +32,7 @@ export type PolicyCode =
   | "serves-other-outcome"
   | "outcome-retired"
   | "blocked"
+  | "open-dep"
   | "parked"
   | "superseded"
   | "owner-decision"
@@ -96,5 +99,7 @@ function tagRefusals(task: Task): PolicyRefusal[] {
 /** Every policy reason the task may not be dispatched under the bet it resolved to (none when it resolved to no bet). */
 export function policyRefusals(task: Task, bet: Bet | undefined, outcomes: readonly Outcome[], policy: SelectionPolicy): PolicyRefusal[] {
   const blocked: PolicyRefusal[] = task.blocked_on === undefined ? [] : [{ code: "blocked", detail: `blocked on ${task.blocked_on}` }];
-  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked, ...tagRefusals(task)];
+  const waitsOn = policy.openDeps?.get(task.id);
+  const openDep: PolicyRefusal[] = waitsOn === undefined ? [] : [{ code: "open-dep", detail: waitsOn }];
+  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked, ...openDep, ...tagRefusals(task)];
 }

@@ -23,6 +23,8 @@ export function task(n: number, fields: Body = {}): Body {
 interface FakeWorkspace {
   tasks: Body[];
   bets: Body[];
+  /** The ids `task.list` leaves out under `unblocked`; absent, it leaves out none, as a daemon without the filter does. */
+  blocked?: string[];
   outcomes?: Body[];
   /** "unknown" answers every `plan.*` the way a daemon built before them does. */
   plan?: "served" | "unknown";
@@ -32,7 +34,10 @@ interface FakeWorkspace {
 
 function answer(ws: FakeWorkspace, command: string, body: Body): unknown {
   if (command === "inventory") return { initiatives: ws.inventory ?? [{ slug: "alpha", withheld_from_agents: false }] };
-  if (command === "task.list") return { tasks: ws.tasks.filter((row) => body.tag === undefined || (Array.isArray(row.tags) && row.tags.includes(body.tag))) };
+  if (command === "task.list") {
+    const listed = ws.tasks.filter((row) => body.tag === undefined || (Array.isArray(row.tags) && row.tags.includes(body.tag)));
+    return { tasks: body.unblocked === true ? listed.filter((row) => !(ws.blocked ?? []).includes(String(row.id))) : listed };
+  }
   if (command === "plan.bet.list") return ws.bets.filter((bet) => bet.week === body.week);
   if (command === "plan.outcome.list") return ws.outcomes ?? [];
   if (command === "plan.freeze.list" || command === "plan.out-of-scope.list") return [];

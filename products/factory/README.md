@@ -562,6 +562,24 @@ systemctl --user link ~/projects/titan-platform/ops/systemd/titan-dispatch-shado
 The tick needs the active-work daemon. Without it a lane cannot be read, so the tick writes a `refused` row with code
 `signal-unreadable` and exits 69.
 
+A task with an open dep is refused as `open-dep`. active-work's `task.list --unblocked` decides it, so a dep in another
+initiative counts, and an id that names no task counts as open.
+
+### Rank inputs and lane shares
+
+With a `rank` block, the tick also reads:
+
+- **Owner-intent quotes**: every digest in `bets.digestDir` (default: `digests` beside `bets.sheetDir`). A task id quoted
+  under Standing direction, Reasons or Taste in the last `rank.intentDays` days lifts its task to direction tier 3.
+- **Stalled runs**: each unfinished Shepherd run that reads as stalled adds `rank.unblock.perStalledRun` to a task naming it
+  as `owner/repo#n` or by run id.
+- **Dependents**: every open task of the initiative, inside the lane or not.
+
+An unread digest or run list lifts nothing and is named in the wake row's `rank_unread`. Under
+`shepherd.backPressure.model: "resources"` the lanes then share the machine's free headless slots. The lane with the largest
+`weight` × slots less its open PRs goes first, and an even deficit goes to the better-ranked first pick. A pick past its
+lane's share is refused as `machine-slots`. A lane's `weight` defaults to 1.
+
 ### Ready-stock floors
 
 A lane may set `floor`, its ready-stock floor, and `coordinator`, the agent-chat peer that refills it:
