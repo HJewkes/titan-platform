@@ -63,3 +63,35 @@ describe("lane component lookup", () => {
     expect(laneComponents({ initiative: "beta", tag: "console" }, table)).toBeUndefined();
   });
 });
+
+describe("shadow v2 lanes", () => {
+  const redIn = (repo: string, lane: { initiative: string; tag?: string }) => admitLane({ ...calm, redMain: [repo] }, DEFAULT_LIMITS, laneComponents(lane)).decision;
+
+  it("a red main in relay does not hold the titan-design lane", () => {
+    expect(redIn("octo/relay", { initiative: "titan-design" })).toBe("admit");
+  });
+
+  it.each([
+    [{ initiative: "claude-channels", tag: "repo:agent-chat" }, "HJewkes/agent-chat"],
+    [{ initiative: "claude-channels" }, "HJewkes/agent-chat"],
+    [{ initiative: "titan-design" }, "HJewkes/titan-design"],
+    [{ initiative: "codewatch" }, "HJewkes/codewatch"],
+    [{ initiative: "voltras-workspace" }, "HJewkes/voltras-mcp"],
+    [{ initiative: "voltras-workspace" }, "HJewkes/workout-analytics"],
+    [{ initiative: "titan-platform" }, "HJewkes/titan-platform"],
+  ])("holds lane %o on a red main in %s, and not on one in relay", (lane, repo) => {
+    expect(redIn(repo, lane)).toBe("hold");
+    expect(redIn("octo/relay", lane)).toBe("admit");
+  });
+
+  it("holds an unmapped lane of a known initiative on its own repos only", () => {
+    const lane = { initiative: "titan-design", tag: "new-lane" };
+
+    expect(redIn("HJewkes/titan-design", lane)).toBe("hold");
+    expect(redIn("HJewkes/titan-platform", lane)).toBe("admit");
+  });
+
+  it("holds a lane of an unknown initiative on any red main", () => {
+    expect(redIn("octo/relay", { initiative: "never-listed" })).toBe("hold");
+  });
+});

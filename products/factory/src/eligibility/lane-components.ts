@@ -19,7 +19,7 @@ interface LaneDependency {
   why: string;
 }
 
-/** A lane without an entry depends on everything, so any stall holds it. */
+/** Lanes that land through these; a lane not listed takes its initiative's entry below. */
 const LANE_COMPONENTS: readonly LaneDependency[] = [
   {
     initiative: "titan-platform",
@@ -41,7 +41,23 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
   },
 ];
 
-/** The components a lane depends on; undefined when the lane has no entry, which means every component. */
+/**
+ * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes. An initiative missing here
+ * depends on everything, so any stall holds it.
+ */
+const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
+  ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
+  ["claude-channels", ["main:hjewkes/agent-chat"]],
+  ["titan-design", ["main:hjewkes/titan-design"]],
+  ["codewatch", ["main:hjewkes/codewatch"]],
+  [
+    "voltras-workspace",
+    ["main:hjewkes/voltras", "main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"],
+  ],
+]);
+
+/** The components a lane depends on; undefined when neither it nor its initiative is listed, which means every component. */
 export function laneComponents(lane: { initiative: string; tag?: string }, table: readonly LaneDependency[] = LANE_COMPONENTS): readonly Component[] | undefined {
-  return table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null))?.components;
+  const entry = table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null));
+  return entry?.components ?? INITIATIVE_COMPONENTS.get(lane.initiative);
 }
