@@ -133,12 +133,12 @@ export function judgeAddedRows(baseRows, rows, prNumber, isParent = () => false,
   const added = rows.filter((row) => !baseRows.some((old) => sameRow(old, row)));
   const label = (row) => `${row.step}@${String(row.closure).slice(0, 12)}`;
   const notices = added.map((row) => `attest required: ${label(row)}`);
-  if (prNumber === undefined) return { failures: [], notices, parents: [] };
+  if (prNumber === undefined) return { failures: [], notices };
   const foreign = added.filter((row) => !isOwnRow(row, prNumber, headBranch));
   const parents = new Set([...new Set(foreign.map(ownerOf))].filter((owner) => isParent(owner)));
   const failures = foreign.filter((row) => !parents.has(ownerOf(row))).map((row) => `${label(row)}: an added attestation row names ${ownerName(ownerOf(row))}, not this PR #${prNumber}`);
   const parentName = (owner) => (typeof owner === "string" ? owner : `#${owner}`);
-  return { failures, notices: [...notices, ...[...parents].map((owner) => `rows of ${parentName(owner)} accepted: this branch is stacked on it`)], parents: [...parents] };
+  return { failures, notices: [...notices, ...[...parents].map((owner) => `rows of ${parentName(owner)} accepted: this branch is stacked on it`)] };
 }
 
 /**
@@ -191,10 +191,12 @@ export function runCheck({ git, readFile, listDir, check, base, prNumber, headBr
   const baseLock = readBaseLock(git, base);
   const result = check({ base: baseLock, committed, attestations: tree.rows });
   const baseAttestations = readBaseAttestations(git, base);
-  const added = judgeAddedRows(baseAttestations, tree.rows, prNumber, (owner) => isStackedParent(git, base, owner), headBranch);
+  const parents = [];
+  const isParent = (owner) => isStackedParent(git, base, owner) && parents.push(owner) > 0;
+  const added = judgeAddedRows(baseAttestations, tree.rows, prNumber, isParent, headBranch);
   const addedRows = tree.rows.filter((row) => !baseAttestations.some((old) => sameRow(old, row)));
   const ownRows = addedRows.filter((row) => prNumber === undefined || isOwnRow(row, prNumber, headBranch));
-  const branchParents = added.parents.filter((owner) => typeof owner === "string");
+  const branchParents = parents.filter((owner) => typeof owner === "string");
   const attested = [...judgeAttestedClosures(baseLock, committed, ownRows), ...branchParents.flatMap((branch) => judgeBranchParentRows(git, base, branch, addedRows))];
   const bumps = rowsOfFiles(listDir(BUMPS_DIR), readFile, BUMPS_DIR);
   const isBumpParent = (pr) => isStackedParent(git, base, pr, BUMPS_DIR);

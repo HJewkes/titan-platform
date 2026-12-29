@@ -4,7 +4,7 @@
     {
       "name": "a branch parent's rows are left to a pull request nobody proved",
       "file": "scripts/step-closure-check.mjs",
-      "find": "added.parents.filter((owner) => typeof owner === \"string\")",
+      "find": "parents.filter((owner) => typeof owner === \"string\")",
       "replace": "[]",
       "kills": [
         "rows naming a pushed branch with no PR fail at a closure the step does not have or for an unknown step",
