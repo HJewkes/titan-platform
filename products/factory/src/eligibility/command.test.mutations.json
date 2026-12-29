@@ -2,6 +2,13 @@
   "v": 1,
   "mutations": [
     {
+      "name": "--explain leaves out what the lane's open PRs took off",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "adjustRank(read, admission.scoreAdjustment)",
+      "replace": "adjustRank(read)",
+      "kills": ["dispatch eligible --explain on the resources model shows what the lane's open PRs took off the score"]
+    },
+    {
       "name": "a freeze stays in force after its date",
       "file": "products/factory/src/eligibility/active-work.ts",
       "find": "if (end.kind === \"date\") return today < end.date;",

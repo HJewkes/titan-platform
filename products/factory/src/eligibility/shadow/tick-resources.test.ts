@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { EXIT } from "../../cli.js";
 import type { LaneSignals, ResourceSignals } from "../back-pressure.js";
 import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
@@ -31,7 +32,7 @@ async function tick(signals: Partial<LaneSignals>): Promise<Row[]> {
 
 const taken = (rows: readonly Row[]): unknown[] => rows.filter((row) => row.kind === "would-dispatch").map((row) => row.task);
 
-const scores = (rows: readonly Row[]): number[] => rows.map((row) => (row.why as { score: number }).score);
+const scores = (rows: readonly Row[]): number[] => rows.map((row) => z.object({ score: z.number() }).parse(row.why).score);
 
 describe("shadow tick on the resources model", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) }));
@@ -59,9 +60,7 @@ describe("shadow tick on the resources model", () => {
   });
 
   it("a missing per-repo count leaves no slot, even with no signal named unread", async () => {
-    const { repoOpenPrs: _unread, ...rest } = idle;
-
-    expect(taken(await tick({ resources: rest }))).toEqual([]);
+    expect(taken(await tick({ resources: { ...idle, repoOpenPrs: undefined } }))).toEqual([]);
   });
 
   it("each open PR in the lane takes 0.5 off every score and keeps the lane's order", async () => {

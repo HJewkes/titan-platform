@@ -81,6 +81,7 @@ describe("lane admission on the resources model", () => {
     expect(held({ repoOpenPrs: { "octo/app": 7 } }, APP)).toEqual([]);
     expect(held({ repoOpenPrs: { "octo/app": 8 } }, APP)).toEqual(["repo-open-prs"]);
     expect(held({ repoOpenPrs: { "octo/app": 8 } }, LIB)).toEqual([]);
+    expect(admit({ repoOpenPrs: { "octo/app": 8, "octo/lib": 2 } }, LIB).repoSlots?.free).toBe(6);
   });
 
   it("under the resources model 5 open PRs in a lane do not hold but lower rank", () => {

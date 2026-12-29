@@ -2,6 +2,13 @@
   "v": 1,
   "mutations": [
     {
+      "name": "a lane's slots ignore its repo's open PRs",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "free: Math.max(0, limit - most)",
+      "replace": "free: limit",
+      "kills": ["lane admission on the resources model 8 unmerged PRs in one repo hold only that repo's lanes"]
+    },
+    {
       "name": "the CPU limit holds only above it",
       "file": "products/factory/src/eligibility/back-pressure.ts",
       "find": "cpu >= cpuSomeAvg60",
