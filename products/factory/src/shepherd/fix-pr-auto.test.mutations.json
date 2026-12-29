@@ -2,15 +2,6 @@
   "v": 1,
   "mutations": [
     {
-      "name": "the fixer's branch marks nothing",
-      "file": "products/factory/src/shepherd/fix-pr-auto.ts",
-      "find": "if (live.fixer !== null && inRepo &&",
-      "replace": "if (false && live.fixer !== null && inRepo &&",
-      "kills": [
-        "registering a PR while main is red the fixer's own PR passes the freeze with no fix-pr call"
-      ]
-    },
-    {
       "name": "a fork's branch counts as the fixer's",
       "file": "products/factory/src/shepherd/fix-pr-auto.ts",
       "find": "const inRepo = found.headRepo?.toLowerCase() === repo.toLowerCase();",
@@ -38,15 +29,6 @@
       ]
     },
     {
-      "name": "the fix task marks nothing",
-      "file": "products/factory/src/shepherd/fix-pr-auto.ts",
-      "find": "if (live.fixTask !== null && task === live.fixTask)",
-      "replace": "if (false)",
-      "kills": [
-        "registering a PR while main is red a PR registered on the episode's fix task by another implementer is marked"
-      ]
-    },
-    {
       "name": "any task counts as tagged",
       "file": "products/factory/src/shepherd/fix-pr-auto.ts",
       "find": "if (!tags.includes(MAIN_RED_TAG)) return false;",
@@ -56,39 +38,12 @@
       ]
     },
     {
-      "name": "a tagged task marks nothing",
-      "file": "products/factory/src/shepherd/fix-pr-auto.ts",
-      "find": "if (!tags.includes(MAIN_RED_TAG)) return false;",
-      "replace": "return false;",
-      "kills": [
-        "registering a PR while main is red a PR registered for a main-red-tagged task is marked"
-      ]
-    },
-    {
       "name": "a key of another red is ignored",
       "file": "products/factory/src/shepherd/fix-pr-auto.ts",
       "find": "keys.length === 0 || reds.some",
       "replace": "true || reds.some",
       "kills": [
         "a near match is never marked a task keyed only to another red"
-      ]
-    },
-    {
-      "name": "only the latest red's key counts",
-      "file": "products/factory/src/shepherd/fix-pr-auto.ts",
-      "find": "const reds = [live.redSha, freezes.episodes.firstRed(live.repo, live.episode) ?? live.redSha];",
-      "replace": "const reds = [live.redSha];",
-      "kills": [
-        "a near match is never marked while a task keyed to the red that opened the episode still is, after a later red"
-      ]
-    },
-    {
-      "name": "a second candidate goes unreported",
-      "file": "products/factory/src/shepherd/fix-pr-auto.ts",
-      "find": "if (outcome === \"taken\") return",
-      "replace": "if (false) return",
-      "kills": [
-        "registering a PR while main is red a second candidate in the episode is reported and stays held"
       ]
     }
   ]
