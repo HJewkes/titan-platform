@@ -112,6 +112,51 @@ it("a child stacked on an open parent keeps the parent's branch rows, and fails 
   expect(edited.failures).toContain(`merge@bbbbbbbbbbbb: an added attestation row names branch ${PARENT}, not this PR #${PR}`);
 });
 
+const GHOST = "x/ghost";
+const ghostFile = `${ATTESTATIONS_DIR}/x~ghost.json`;
+
+/** The PR's commit also pushed as a branch with no pull request of its own, whose rows no other check run judges. */
+function checkWithGhost(files) {
+  const repo = repoWith(files);
+  repo.git(["branch", GHOST]);
+  return checkInCi(repo);
+}
+
+it("rows naming a pushed branch with no PR fail at a closure the step does not have or for an unknown step", () => {
+  const stale = rowBy({ branch: GHOST }, "cccccccccccc2222222222222222");
+  const unknown = { ...rowBy({ branch: GHOST }), step: "no-such-step" };
+
+  const result = checkWithGhost({ [ghostFile]: [rowBy({ branch: GHOST }), stale, unknown] });
+
+  expect(result.failures).toEqual([
+    expect.stringContaining(`branch ${GHOST}: ci-wait@cccccccccccc: attests ci-wait unchanged at a closure it does not have`),
+    expect.stringContaining(`branch ${GHOST}: no-such-step@bbbbbbbbbbbb: attests no-such-step, which is not a fact step`),
+  ]);
+});
+
+it("a row naming a pushed branch with no PR fails for a step whose version the branch changes", () => {
+  const bumped = { "ci-wait": { ...lockAt(GROWN)["ci-wait"], bump: 1 } };
+
+  const result = checkWithGhost({ [LOCK_PATH]: bumped, [ghostFile]: [rowBy({ branch: GHOST })] });
+
+  expect(result.failures).toEqual([expect.stringContaining(`branch ${GHOST}: ci-wait@bbbbbbbbbbbb: attests ci-wait unchanged, but this branch changes its version`)]);
+});
+
+it("a child that moves the step again keeps its branch parent's row, after the parent and main have moved on", () => {
+  const regrown = "dddddddddddd3333333333333333";
+  const repo = repoWith({ [`${ATTESTATIONS_DIR}/agent-chat~impl-parent.json`]: [rowBy({ branch: PARENT })] });
+  repo.git(["checkout", "-q", "-b", PARENT]);
+  repo.commit({ [LOCK_PATH]: lockAt("eeeeeeeeeeee4444444444444444") });
+  repo.git(["checkout", "-q", "main"]);
+  repo.commit({ [LOCK_PATH]: { "ci-wait": { ...lockAt("aaaaaaaaaaaa0000000000000000")["ci-wait"], bump: 1 } } });
+  repo.git(["checkout", "-q", BRANCH]);
+  repo.commit({ [LOCK_PATH]: lockAt(regrown), [BRANCH_FILE]: [rowBy({ branch: BRANCH }, regrown)] });
+
+  const parentFailures = checkInCi(repo).failures.filter((failure) => failure.includes(PARENT));
+
+  expect(parentFailures).toEqual([]);
+});
+
 it("a file in the attestations directory named for neither a PR nor a branch with a slash fails", () => {
   const result = checkInCi(repoWith({ [BRANCH_FILE]: [rowBy({ branch: BRANCH })], [`${ATTESTATIONS_DIR}/notes.json`]: [] }));
 

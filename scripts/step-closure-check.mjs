@@ -133,19 +133,19 @@ export function judgeAddedRows(baseRows, rows, prNumber, isParent = () => false,
   const added = rows.filter((row) => !baseRows.some((old) => sameRow(old, row)));
   const label = (row) => `${row.step}@${String(row.closure).slice(0, 12)}`;
   const notices = added.map((row) => `attest required: ${label(row)}`);
-  if (prNumber === undefined) return { failures: [], notices };
+  if (prNumber === undefined) return { failures: [], notices, parents: [] };
   const foreign = added.filter((row) => !isOwnRow(row, prNumber, headBranch));
   const parents = new Set([...new Set(foreign.map(ownerOf))].filter((owner) => isParent(owner)));
   const failures = foreign.filter((row) => !parents.has(ownerOf(row))).map((row) => `${label(row)}: an added attestation row names ${ownerName(ownerOf(row))}, not this PR #${prNumber}`);
   const parentName = (owner) => (typeof owner === "string" ? owner : `#${owner}`);
-  return { failures, notices: [...notices, ...[...parents].map((owner) => `rows of ${parentName(owner)} accepted: this branch is stacked on it`)] };
+  return { failures, notices: [...notices, ...[...parents].map((owner) => `rows of ${parentName(owner)} accepted: this branch is stacked on it`)], parents: [...parents] };
 }
 
 /**
  * A row claims its step's behaviour is unchanged at the row's closure. An added row whose closure is not the step's
  * closure in the committed lock attests a closure the step does not have, so it would land vouching for nothing; one for
- * a step whose version or schema hash this branch changes contradicts the change it ships beside (TP-6480). Only this
- * PR's own added rows are judged: a stacked parent's rows are judged on the parent's own pull request.
+ * a step whose version or schema hash this branch changes contradicts the change it ships beside (TP-6480). A numbered
+ * parent's rows are judged on that pull request; a branch parent's are judged by `judgeBranchParentRows`.
  */
 function judgeAttestedClosures(baseLock = {}, committed, addedRows) {
   return addedRows.flatMap((row) => {
@@ -157,6 +157,17 @@ function judgeAttestedClosures(baseLock = {}, committed, addedRows) {
     if (before && (before.schemaHash !== head.schemaHash || before.bump !== head.bump)) return [`${label}: attests ${row.step} unchanged, but this branch changes its version; drop the row`];
     return [];
   });
+}
+
+/**
+ * A pushed branch proves no pull request that would judge its rows, so they are judged here (TP-6970): against the lock at
+ * the parent commit this branch holds, not this branch's own, since a child may move a step its parent attested.
+ */
+function judgeBranchParentRows(git, base, branch, addedRows) {
+  const fork = git(["merge-base", "HEAD", `refs/closure-parent/heads/${branch}`]).trim();
+  const forkBase = git(["merge-base", base, fork]).trim();
+  const rows = addedRows.filter((row) => row.branch === branch);
+  return judgeAttestedClosures(readBaseLock(git, forkBase), readBaseLock(git, fork) ?? {}, rows).map((failure) => `branch ${branch}: ${failure}`);
 }
 
 const sameBump = (a, b) => a.step === b.step && a.pr === b.pr;
@@ -181,8 +192,10 @@ export function runCheck({ git, readFile, listDir, check, base, prNumber, headBr
   const result = check({ base: baseLock, committed, attestations: tree.rows });
   const baseAttestations = readBaseAttestations(git, base);
   const added = judgeAddedRows(baseAttestations, tree.rows, prNumber, (owner) => isStackedParent(git, base, owner), headBranch);
-  const ownRows = tree.rows.filter((row) => (prNumber === undefined || isOwnRow(row, prNumber, headBranch)) && !baseAttestations.some((old) => sameRow(old, row)));
-  const attested = judgeAttestedClosures(baseLock, committed, ownRows);
+  const addedRows = tree.rows.filter((row) => !baseAttestations.some((old) => sameRow(old, row)));
+  const ownRows = addedRows.filter((row) => prNumber === undefined || isOwnRow(row, prNumber, headBranch));
+  const branchParents = added.parents.filter((owner) => typeof owner === "string");
+  const attested = [...judgeAttestedClosures(baseLock, committed, ownRows), ...branchParents.flatMap((branch) => judgeBranchParentRows(git, base, branch, addedRows))];
   const bumps = rowsOfFiles(listDir(BUMPS_DIR), readFile, BUMPS_DIR);
   const isBumpParent = (pr) => isStackedParent(git, base, pr, BUMPS_DIR);
   const bumpFailures = judgeBumps({ baseRows: readBaseBumps(git, base), rows: bumps.rows, steps: Object.keys(committed), prNumber, isParent: isBumpParent });
