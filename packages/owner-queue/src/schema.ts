@@ -9,6 +9,8 @@ export const ROUTE_TARGETS = ["owner-now", "owner-queue", "decider"] as const;
 export const AUDIENCES = ["owner", "operator"] as const;
 export const ITEM_STATUSES = ["open", "answered", "decided", "expired", "gone-elsewhere", "withdrawn"] as const;
 export const ON_SILENCE_ACTIONS = ["wait", "apply-default", "expire"] as const;
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+export const BY_REC_TOPICS = ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"] as const;
 
 const timestamp = z.iso.datetime({ offset: true });
 const oneLine = z.string().min(1).max(280).regex(/^[^\n]*$/, "one line");
@@ -24,6 +26,18 @@ const onSilenceSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("wait") }),
   z.strictObject({ action: z.enum(["apply-default", "expire"]), afterHours: z.number().int().min(1).max(720) }),
 ]);
+
+/**
+ * What the asker says answering the question touches. All three are stated, so a forgotten one is refused instead of
+ * reading as harmless. It lives here, not beside the by-rec facts, because those are built from this module.
+ */
+export const byRecDeclarationSchema = z.strictObject({
+  topic: z.enum(BY_REC_TOPICS),
+  /** Some answer spends money. */
+  spend: z.boolean(),
+  /** Some answer changes a guard: a permission, a gate, a hook or a CI policy. */
+  guarded: z.boolean(),
+});
 
 export const sourceRefSchema = z.object({
   system: z.enum(SOURCE_SYSTEMS),
@@ -110,6 +124,8 @@ export const ownerItemSchema = z.object({
   /** The option id taken when nobody answers and onSilence says apply-default. */
   default: z.string().min(1).optional(),
   onSilence: onSilenceSchema.optional(),
+  /** The asker's by-recommendation declaration; absent means the question waits for the owner. */
+  byRec: byRecDeclarationSchema.optional(),
   category: z.string().min(1).optional(),
   summary: z.string().min(1).max(280).regex(/^[^\n]*$/, "summary is one line"),
   context: z.string(),

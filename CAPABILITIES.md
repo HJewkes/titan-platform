@@ -1225,11 +1225,11 @@ You gather the things only the owner can answer from several stores of record (c
 
 Key exports:
 
-- `schema`: `locatorCiteSchema`, `ownerItemSchema`, `sourceRefSchema`
+- `schema`: `byRecDeclarationSchema`, `locatorCiteSchema`, `ownerItemSchema`, `sourceRefSchema`
 - `card`: `cardLint`, `ownerCardSchema`
 - `audience`: `audienceOf`, `forAudience`
 - `deposit`: `depositItemId`, `fromDeposit`, `ownerItemDepositSchema`
-- `op`: `opKeys`, `ownerOpSchema`
+- `op`: `opKeys`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/owner-queue)
 
 <a id="cap-pm"></a>
