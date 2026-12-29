@@ -48,7 +48,8 @@ async function redactFor(caller: CommandContext['caller']) {
   return withEmptyActiveRoot(async (activeRoot) => {
     seed(activeRoot);
     const ctx = { activeRoot, caller, warnings: [] };
-    return redactOutcomeReport(outcomeReport(), await minerKeys(ctx), await minerNames(ctx));
+    const report = outcomeReport();
+    return redactOutcomeReport(report, await minerKeys(ctx), await minerNames(ctx, report.byInitiative));
   });
 }
 

@@ -117,7 +117,7 @@ function seedLogs(root: string, initiative?: string, seat = 'seat-a'): string {
 }
 
 function ctx(format: 'human' | 'json' = 'json'): CommandContext {
-  return { activeRoot: '', warnings: [], format };
+  return { activeRoot: '', warnings: [], format, caller: 'owner' };
 }
 
 function stderrText(): string {
