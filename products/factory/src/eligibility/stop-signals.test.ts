@@ -63,7 +63,7 @@ describe("liveStopSignals fix-round step", () => {
   /** One registered run over a real store, its stored steps standing in for the run's own. */
   async function readRuns(deps: Pick<CliDeps, "fixRoundStep">) {
     const home = shadowHome();
-    const host = openFactoryHost({ dbPath: join(home.dir, "factory.db"), workflows: factoryWorkflows, routes: factoryRoutes(), autoResume: false });
+    const host = openFactoryHost({ dbPath: join(home.dir, "factory.db"), workflows: factoryWorkflows, routes: factoryRoutes() });
     try {
       new ShepherdStore(host.db).register({ runId: "run-1", repo: "acme/app", pr: 1, task: "alpha/AL-1", implementer: "synthetic-impl", policy: { merge: "auto", mergeMethod: "squash", fixer: false, seat: "synthetic-seat" } });
       vi.spyOn(host.runtime, "status").mockReturnValue(partialFake<WorkflowRun>({ id: "run-1", workflowName: "shepherd-pr", params: { repo: "acme/app" }, status: "running", currentStep: null, activeSteps: {}, stepResults: runWith(2).stepResults, error: null }));
