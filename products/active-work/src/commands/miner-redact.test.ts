@@ -74,7 +74,14 @@ function outcomeReport() {
     requests: 8,
     requestsPerFinished: 8 / merged,
   });
-  return { byInitiative: [bucket(VISIBLE, 1), bucket(HIDDEN, 2)], bySeat: [bucket('seat-a', 1)], seatCostUsd: [] as { key: string; costUsd: number }[], unmatchedAgents: [] as string[] };
+  return {
+    byInitiative: [bucket(VISIBLE, 1), bucket(HIDDEN, 2)],
+    bySeat: [bucket('seat-a', 1)],
+    byKind: [bucket('feature', 1)],
+    byValue: [bucket('(none)', 1)],
+    seatCostUsd: [] as { key: string; costUsd: number }[],
+    unmatchedAgents: [] as string[],
+  };
 }
 
 const keysAndCost = (rows: readonly { key: string; costUsd: number }[]) => rows.map((row) => [row.key, row.costUsd]);
