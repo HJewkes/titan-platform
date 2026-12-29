@@ -21,6 +21,7 @@
   "build-surface/start.ts",
   "cached-probe.ts",
   "caller.ts",
+  "carried-timeouts.ts",
   "checkout-closure.ts",
   "ci-timing-fallback.ts",
   "cli-agent-env.ts",
