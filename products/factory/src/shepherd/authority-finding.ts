@@ -20,7 +20,13 @@ export function authorityFinding(review: string): string | undefined {
 export type ReadReview = (locator: SourceTextLocator) => Promise<string | null>;
 
 /** The finding behind a recorded verdict; a transcript that is gone or unreadable gives none, and never fails the step. */
-export async function readAuthorityFinding(locator: SourceTextLocator, read: ReadReview = readSessionSourceText): Promise<string | undefined> {
+async function readAuthorityFinding(locator: SourceTextLocator, read: ReadReview = readSessionSourceText): Promise<string | undefined> {
   const review = await read(locator).catch(() => null);
   return review === null ? undefined : authorityFinding(review);
+}
+
+/** What the owner's gate needs of a widened verdict; recorded with the refusal, so a replay asks the same question. */
+export async function widenedAsk(holdReason: string | null, verdict: { head: string; locator: SourceTextLocator }, readReview?: ReadReview) {
+  const finding = await readAuthorityFinding(verdict.locator, readReview);
+  return { holdReason: holdReason ?? undefined, reviewedHead: verdict.head, ...(finding !== undefined && { finding }) };
 }

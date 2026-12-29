@@ -4,7 +4,7 @@ import type { WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import { stepIdMatches, type StepDeclaration } from "../definition.js";
 import { codeRoute, step, type CiSnapshot } from "../workflows/land.js";
-import { readAuthorityFinding, type ReadReview } from "./authority-finding.js";
+import { widenedAsk, type ReadReview } from "./authority-finding.js";
 import { SHEPHERD_ACTOR } from "./events.js";
 import type { TakeRecheck } from "./hold-timing.js";
 import type { PanelMerge, ShepherdDeps, Verdict } from "./phases.js";
@@ -211,14 +211,8 @@ async function releaseOnAdversary(deps: ShepherdDeps, mode: TwoMergeMode | undef
   const refs = { rule: TWO_MERGE_RULE, adversary: input.adversary };
   const gating = released ? { gating: store.byRun(input.runId)?.holdReason ?? null } : {};
   const refused = refusal ?? (mode === "on" ? HOLD_CHANGED : `two-merge-${mode ?? "off"}`);
-  const asksOwner = refusal === AUTHORITY_WIDENED && mode === "on" && (await widenedAsk(run, input.adversary, readReview));
+  const asksOwner = refusal === AUTHORITY_WIDENED && mode === "on" && (await widenedAsk(run.holdReason, input.adversary.verdict, readReview));
   return { released, head: prHead, mode: mode ?? "off", ...(released ? refs : { refused }), ...gating, ...asksOwner, ...(judged && mode === "shadow" && { wouldRelease: true, ...refs }) };
-}
-
-/** What the owner's gate needs of a widened verdict; recorded with the refusal, so a replay asks the same question. */
-async function widenedAsk(run: G10Run, { verdict }: ReviewerMerge, readReview?: ReadReview) {
-  const finding = await readAuthorityFinding(verdict.locator, readReview);
-  return { holdReason: run.holdReason ?? undefined, reviewedHead: verdict.head, ...(finding !== undefined && { finding }) };
 }
 
 const isTwoMergeAsk = (raw: unknown): boolean => typeof raw === "object" && raw !== null && "rule" in raw && raw.rule === TWO_MERGE_RULE;
