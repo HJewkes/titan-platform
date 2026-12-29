@@ -1,8 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseIntentDigest, readEdges, TaskSchema, type IntentLine, type Task } from "@titan-design/pm";
+import { parseIntentDigest, TaskSchema, type IntentLine, type Task } from "@titan-design/pm";
 import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
-import { z } from "zod";
 import type { Verbs } from "../../cli-types.js";
 import { EXIT } from "../../exit-codes.js";
 import { errorMessage } from "../../narrow.js";
@@ -12,9 +11,9 @@ import { defaultDigestDir } from "../sheets/sheet-dir.js";
 import type { RuleFile } from "./rule-file.js";
 
 /*
- * What rank v2 and the open-dep refusal read beyond a lane's own tasks (TP-6967): the initiative's whole open backlog, the
- * owner-intent digests and Shepherd's stalled runs. An unread rank input lifts nothing and is named on the wake row; an
- * unread backlog throws, so the lane fails closed rather than pass a task whose dep may be open.
+ * What rank v2 reads beyond a lane's own tasks (TP-6967): the initiative's whole open backlog, the owner-intent digests
+ * and Shepherd's stalled runs. An unread digest or run list lifts nothing and is named on the wake row; an unread backlog
+ * throws, so the lane fails closed.
  */
 
 /** A Shepherd run still going that reads as stalled. */
@@ -103,7 +102,7 @@ function readIntent(digestDir: string | undefined): IntentRead {
   return { dates, unread };
 }
 
-type BacklogCommands = { "task.list": { args: { slug: string; status: "open"; unblocked?: true }; result: { tasks: unknown[] } } };
+type BacklogCommands = { "task.list": { args: { slug: string; status: "open" }; result: { tasks: unknown[] } } };
 
 const backlogClient = (source: LiveSourceOptions) => createRpcClient<BacklogCommands>(liveSource(source));
 
@@ -113,46 +112,12 @@ export async function readInitiativeOpenTasks(source: LiveSourceOptions, initiat
   return tasks.flatMap((row) => TaskSchema.safeParse(row).data ?? []);
 }
 
-const IdRow = z.object({ id: z.string() });
-
-/** The ids active-work lists as having every dep closed; it resolves deps across initiatives and the archive, which this reader cannot. */
-async function unblockedIds(source: LiveSourceOptions, initiative: string): Promise<ReadonlySet<string>> {
-  const { tasks } = await backlogClient(source).call("task.list", { slug: initiative, status: "open", unblocked: true });
-  return new Set(tasks.flatMap((row) => IdRow.safeParse(row).data?.id ?? []));
-}
-
-/** Ids are initiative-prefixed, so another prefix names another initiative's task. */
-const isForeign = (id: string, task: Task): boolean => id.slice(0, id.lastIndexOf("-")) !== task.id.slice(0, task.id.lastIndexOf("-"));
-
-/**
- * Why each task with an open dep is refused, by bare task id. A daemon older than the unblocked filter ignores it and lists
- * every task. That shows when it lists one whose dep is in the open backlog; then only the initiative's own deps can be
- * judged here, and a dep on another initiative refuses its task as unchecked.
- */
-function openDepsOf(tasks: readonly Task[], unblocked: ReadonlySet<string>): Map<string, string> {
-  const open = new Set(tasks.map((task) => task.id));
-  const waiting = tasks.map((task) => ({ task, dep: readEdges(task).dep })).filter(({ dep }) => dep.length > 0);
-  const filterIgnored = waiting.some(({ task, dep }) => unblocked.has(task.id) && dep.some((id) => open.has(id)));
-  const refused = new Map<string, string>();
-  for (const { task, dep } of waiting) {
-    const known = dep.filter((id) => open.has(id));
-    const unchecked = filterIgnored ? dep.filter((id) => isForeign(id, task)) : [];
-    if (known.length > 0) refused.set(task.id, `waits on open ${known.join(", ")}`);
-    else if (!unblocked.has(task.id)) refused.set(task.id, `waits on ${dep.join(", ")}, at least one of them open or naming no task`);
-    else if (unchecked.length > 0) refused.set(task.id, `waits on ${unchecked.join(", ")}, which the running active-work daemon cannot check`);
-  }
-  return refused;
-}
-
-interface LaneFacts {
-  openDeps: ReadonlyMap<string, string>;
-  /** Present when the rule file ranks. */
-  rank?: Omit<RankFacts, "initiative" | "today">;
-}
+type LaneRankFacts = Omit<RankFacts, "initiative" | "today">;
 
 /** One wake's facts: each source is read at most once, and only when a lane first asks. */
 export interface WakeFacts {
-  forInitiative: (initiative: string) => Promise<LaneFacts>;
+  /** Undefined when the rule file does not rank. */
+  forInitiative: (initiative: string) => Promise<LaneRankFacts | undefined>;
   /** The rank inputs that could not be read, by name; empty when every one was, or none was asked for. */
   unread: () => string[];
 }
@@ -168,15 +133,14 @@ export function wakeFacts(rules: RuleFile, source: LiveSourceOptions, readStalle
     return { dates: intent.dates, stalled };
   };
   let rankSources: ReturnType<typeof readRankSources> | undefined;
-  const read = async (initiative: string): Promise<LaneFacts> => {
-    const [openTasks, unblocked] = await Promise.all([readInitiativeOpenTasks(source, initiative), unblockedIds(source, initiative)]);
-    const openDeps = openDepsOf(openTasks, unblocked);
-    if (rules.rank === undefined) return { openDeps };
+  const read = async (initiative: string): Promise<LaneRankFacts | undefined> => {
+    if (rules.rank === undefined) return undefined;
+    const openTasks = await readInitiativeOpenTasks(source, initiative);
     const { dates, stalled } = await (rankSources ??= readRankSources());
     const intentDates = new Map([...dates].map(([id, date]) => [`${initiative}/${id}`, date]));
-    return { openDeps, rank: { openTasks, intentDates, stalledRuns: stalledRunsNamed(initiative, openTasks, stalled) } };
+    return { openTasks, intentDates, stalledRuns: stalledRunsNamed(initiative, openTasks, stalled) };
   };
-  const byInitiative = new Map<string, Promise<LaneFacts>>();
+  const byInitiative = new Map<string, Promise<LaneRankFacts | undefined>>();
   const forInitiative: WakeFacts["forInitiative"] = (initiative) => {
     const known = byInitiative.get(initiative) ?? read(initiative);
     byInitiative.set(initiative, known);

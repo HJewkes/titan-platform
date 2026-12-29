@@ -2,11 +2,12 @@ import type { Task } from "@titan-design/pm";
 import { activeWorkRoot } from "@titan-design/app-paths";
 import type { Verbs } from "../../cli-types.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
-import type { SelectionPolicy } from "../intake.js";
+import type { DepState, SelectionPolicy } from "../intake.js";
 import { citedPrs, liveStoppedPrs, type StoppedPrRead } from "../intake-signals.js";
 import type { RankedPolicy } from "../rules.js";
 import { liveStalledRuns, wakeFacts, type StalledRunRead, type WakeFacts } from "./rank-facts.js";
 import { shadowAgentLanes, type AgentLanesRead } from "./agent-lanes.js";
+import { readDepStates } from "./dep-states.js";
 import type { RuleFile } from "./rule-file.js";
 
 /** The tick's outside reads beyond active-work's rpc, each replaceable in a test. */
@@ -19,19 +20,23 @@ export interface TickPorts {
   stalledRuns: StalledRunRead;
 }
 
-/** One wake's ports, with the facts every lane of the wake shares. */
-export type WakePorts = TickPorts & { facts: WakeFacts };
+/** One wake's ports, with the rank facts every lane of the wake shares. */
+export interface WakePorts extends TickPorts {
+  facts: WakeFacts;
+  /** Read afresh for each lane's own candidates, so none is judged on an older listing. */
+  depStates: (tasks: readonly Task[]) => Promise<ReadonlyMap<string, DepState>>;
+}
 
 export function tickPorts(verbs: Verbs, given: Partial<TickPorts>, rules: RuleFile): WakePorts {
   const activeRoot = given.activeRoot ?? activeWorkRoot({ env: verbs.io.env });
   const agentLanes = given.agentLanes ?? shadowAgentLanes(activeWorkOrigin(verbs.io.env), activeRoot, verbs.deps.fetch);
   const stalledRuns = given.stalledRuns ?? liveStalledRuns(verbs);
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
-  return { activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns, facts: wakeFacts(rules, source, stalledRuns) };
+  return { activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns, facts: wakeFacts(rules, source, stalledRuns), depStates: (tasks) => readDepStates(source, activeRoot, tasks) };
 }
 
-/** The rule file's policy for one lane read; an unread Shepherd leaves `stoppedPrs` unread, which refuses each task citing a PR, and an unread backlog throws. */
-export function policyFor(rules: RuleFile, today: string, { stoppedPrs, facts }: Pick<WakePorts, "stoppedPrs" | "facts">, initiative: string): (tasks: readonly Task[]) => Promise<RankedPolicy> {
+/** The rule file's policy for one lane read; an unread Shepherd leaves `stoppedPrs` unread, which refuses each task citing a PR, and an unread backlog or dep lookup throws. */
+export function policyFor(rules: RuleFile, today: string, { stoppedPrs, facts, depStates: readDeps }: Pick<WakePorts, "stoppedPrs" | "facts" | "depStates">, initiative: string): (tasks: readonly Task[]) => Promise<RankedPolicy> {
   return async (tasks) => {
     let stopped: SelectionPolicy["stoppedPrs"];
     try {
@@ -39,7 +44,7 @@ export function policyFor(rules: RuleFile, today: string, { stoppedPrs, facts }:
     } catch {
       stopped = "unread";
     }
-    const { openDeps, rank: rankFacts } = await facts.forInitiative(initiative);
-    return { relax: rules.relax, intake: rules.intake, today, stoppedPrs: stopped, openDeps, ...(rules.rank && { rank: rules.rank }), ...(rankFacts && { rankFacts }) };
+    const [depStates, rankFacts] = await Promise.all([readDeps(tasks), facts.forInitiative(initiative)]);
+    return { relax: rules.relax, intake: rules.intake, today, stoppedPrs: stopped, depStates, ...(rules.rank && { rank: rules.rank }), ...(rankFacts && { rankFacts }) };
   };
 }

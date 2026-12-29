@@ -23,8 +23,8 @@ export function task(n: number, fields: Body = {}): Body {
 interface FakeWorkspace {
   tasks: Body[];
   bets: Body[];
-  /** The ids `task.list` leaves out under `unblocked`; absent, it leaves out none, as a daemon without the filter does. */
-  blocked?: string[];
+  /** Tasks filed after the initiative-wide listing was read, so only a lane's tag listing shows them. */
+  late?: Body[];
   outcomes?: Body[];
   /** "unknown" answers every `plan.*` the way a daemon built before them does. */
   plan?: "served" | "unknown";
@@ -35,8 +35,12 @@ interface FakeWorkspace {
 function answer(ws: FakeWorkspace, command: string, body: Body): unknown {
   if (command === "inventory") return { initiatives: ws.inventory ?? [{ slug: "alpha", withheld_from_agents: false }] };
   if (command === "task.list") {
-    const listed = ws.tasks.filter((row) => body.tag === undefined || (Array.isArray(row.tags) && row.tags.includes(body.tag)));
-    return { tasks: body.unblocked === true ? listed.filter((row) => !(ws.blocked ?? []).includes(String(row.id))) : listed };
+    // `unblocked` is ignored, as a daemon without that filter does.
+    const ids = typeof body.id === "string" ? body.id.split(",") : undefined;
+    const rows = body.tag === undefined ? ws.tasks : [...ws.tasks, ...(ws.late ?? [])].filter((row) => Array.isArray(row.tags) && row.tags.includes(body.tag));
+    const inScope = rows.filter((row) => (body.all_initiatives === true || row.slug === body.slug) && (ids === undefined || ids.includes(String(row.id))));
+    const status = body.status === "closed" ? "done" : body.status;
+    return { tasks: inScope.filter((row) => status === "all" || row.status === status) };
   }
   if (command === "plan.bet.list") return ws.bets.filter((bet) => bet.week === body.week);
   if (command === "plan.outcome.list") return ws.outcomes ?? [];

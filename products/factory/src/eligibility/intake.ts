@@ -1,4 +1,4 @@
-import type { Bet, Outcome, Task } from "@titan-design/pm";
+import { readEdges, type Bet, type Outcome, type Task } from "@titan-design/pm";
 
 /*
  * The selection rules a dispatcher rule file switches on (TP-5755 PLAN 3, slice S3): intake for agent-filed work, the
@@ -14,6 +14,8 @@ export const SEVERITIES = ["low", "medium", "high", "critical"] as const;
 
 type Severity = (typeof SEVERITIES)[number];
 
+export type DepState = "open" | "closed";
+
 export interface SelectionPolicy {
   relax: readonly Relaxation[];
   intake: { minSeverity: Severity; expireDays: number };
@@ -21,8 +23,8 @@ export interface SelectionPolicy {
   today: string;
   /** `owner/repo#n` refs whose Shepherd run stopped; "unread" when that read failed. */
   stoppedPrs: ReadonlySet<string> | "unread";
-  /** Why each task with an open dep is refused, by task id; absent means deps are not judged. */
-  openDeps?: ReadonlyMap<string, string>;
+  /** Each dep's state by bare id; a dep with no entry was not shown closed and refuses its task. Absent means deps are not judged. */
+  depStates?: ReadonlyMap<string, DepState>;
 }
 
 export type PolicyCode =
@@ -96,10 +98,17 @@ function tagRefusals(task: Task): PolicyRefusal[] {
   return refusals;
 }
 
+function depRefusals(task: Task, { depStates }: SelectionPolicy): PolicyRefusal[] {
+  if (depStates === undefined) return [];
+  const { dep } = readEdges(task);
+  const open = dep.filter((id) => depStates.get(id) === "open");
+  const unknown = dep.filter((id) => !depStates.has(id));
+  const details = [...(open.length > 0 ? [`waits on open ${open.join(", ")}`] : []), ...(unknown.length > 0 ? [`waits on ${unknown.join(", ")}, not shown to be closed`] : [])];
+  return details.length > 0 ? [{ code: "open-dep", detail: details.join("; ") }] : [];
+}
+
 /** Every policy reason the task may not be dispatched under the bet it resolved to (none when it resolved to no bet). */
 export function policyRefusals(task: Task, bet: Bet | undefined, outcomes: readonly Outcome[], policy: SelectionPolicy): PolicyRefusal[] {
   const blocked: PolicyRefusal[] = task.blocked_on === undefined ? [] : [{ code: "blocked", detail: `blocked on ${task.blocked_on}` }];
-  const waitsOn = policy.openDeps?.get(task.id);
-  const openDep: PolicyRefusal[] = waitsOn === undefined ? [] : [{ code: "open-dep", detail: waitsOn }];
-  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked, ...openDep, ...tagRefusals(task)];
+  return [...intakeRefusals(task, bet, policy), ...outcomeRefusals(task, bet, outcomes), ...blocked, ...depRefusals(task, policy), ...tagRefusals(task)];
 }

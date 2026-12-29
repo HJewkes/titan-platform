@@ -24,22 +24,30 @@ type Row = Record<string, unknown>;
 
 interface Scene {
   tasks: Row[];
-  /** The ids active-work leaves out of its unblocked list. */
-  blocked?: string[];
+  /** Tasks only a lane's tag listing shows. */
+  late?: Row[];
+  /** `initiative/ID` of each archived task file. */
+  archived?: string[];
   /** Digest files by name; absent, the rule file names no digest dir. */
   digests?: Record<string, string>;
   rules?: Row;
   ports?: Partial<TickPorts>;
 }
 
-async function wake({ tasks, blocked, digests, rules = { rank: {} }, ports }: Scene) {
+async function wake({ tasks, late, archived = [], digests, rules = { rank: {} }, ports }: Scene) {
   const home = shadowHome();
   const digestDir = join(home.dir, "digests");
   if (digests) mkdirSync(digestDir);
   for (const [name, text] of Object.entries(digests ?? {})) writeFileSync(join(digestDir, name), text);
+  for (const key of archived) {
+    const [slug, id] = key.split("/");
+    const dir = join(home.activeRoot, slug!, "tasks", "archive");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${id}.yml`), "");
+  }
   const file = join(home.dir, "dispatcher.json");
   writeFileSync(file, JSON.stringify(enabledRules(home, { bets: { source: "backlog", ...(digests && { digestDir }) }, ...rules })));
-  const { fetch, commands } = fakeRpc({ tasks, bets: [], ...(blocked && { blocked }) });
+  const { fetch, commands } = fakeRpc({ tasks, bets: [], ...(late && { late }) });
   const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
   const agentLanes: TickPorts["agentLanes"] = async () => ({ lanes: new Set(["alpha"]), read: "rpc" });
   const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { agentLanes, stalledRuns: async () => [], ...ports } });
@@ -158,28 +166,51 @@ describe("shadow tick deps", () => {
     expect(picks.map((row) => [row.task, row.why!.value.unblock])).toEqual([["alpha/AL-2", 4], ["alpha/AL-1", 0]]);
   });
 
-  it("a task with an open dep is refused as open-dep, named even when active-work ignores the unblocked filter", async () => {
+  it("a task with an open dep is refused as open-dep and names it", async () => {
     const { picks, refused } = await wake({ tasks: [task(1, { tags: ["lane-b"] }), task(2, { dep: ["AL-1"] }), task(3)] });
 
     expect(picks.map((row) => row.task)).toEqual(["alpha/AL-3"]);
     expect(refused).toEqual([{ task: "alpha/AL-2", codes: ["open-dep"], details: ["waits on open AL-1"] }]);
   });
 
-  it("a dep only active-work can resolve refuses its task, and a closed one does not", async () => {
-    const { picks, refused } = await wake({ tasks: [task(1, { dep: ["ZZ-9"] }), task(2, { dep: ["AL-90"] })], blocked: ["AL-1"] });
+  it("an open dep on another initiative refuses its task when no other task has a dep, though the daemon has no unblocked filter", async () => {
+    const { picks, refused } = await wake({ tasks: [task(1, { dep: ["ZZ-9"] }), task(9, { id: "ZZ-9", slug: "zeta" })] });
 
-    expect(picks.map((row) => row.task)).toEqual(["alpha/AL-2"]);
-    expect(refused).toMatchObject([{ task: "alpha/AL-1", codes: ["open-dep"] }]);
+    expect(picks).toEqual([]);
+    expect(refused).toEqual([{ task: "alpha/AL-1", codes: ["open-dep"], details: ["waits on open ZZ-9"] }]);
   });
 
-  it("once the daemon is seen to ignore the filter, a dep on another initiative refuses its task as unchecked", async () => {
-    const { picks, refused } = await wake({ tasks: [task(1), task(2, { dep: ["AL-1"] }), task(3, { dep: ["ZZ-9"] }), task(4, { dep: ["AL-90"] })] });
+  it.each([
+    ["does not parse as a task", { title: undefined }],
+    ["has a status that is neither open nor closed", { status: "waiting" }],
+  ])("a dep that %s refuses its task", async (_, fields) => {
+    const { refused } = await wake({ tasks: [task(1, { dep: ["AL-5"] }), task(5, { tags: [], ...fields })] });
 
-    expect(picks.map((row) => row.task)).toEqual(["alpha/AL-1", "alpha/AL-4"]);
-    expect(refused.map(({ task: key, details }) => [key, details])).toEqual([
-      ["alpha/AL-2", ["waits on open AL-1"]],
-      ["alpha/AL-3", ["waits on ZZ-9, which the running active-work daemon cannot check"]],
-    ]);
+    expect(refused).toMatchObject([{ task: "alpha/AL-1", codes: ["open-dep"], details: ["waits on open AL-5"] }]);
+  });
+
+  it("a candidate filed after the initiative's backlog was read is still judged on its deps", async () => {
+    const { picks, refused } = await wake({ tasks: [task(1)], late: [task(2, { dep: ["AL-1"] })] });
+
+    expect(picks.map((row) => row.task)).toEqual(["alpha/AL-1"]);
+    expect(refused).toMatchObject([{ task: "alpha/AL-2", codes: ["open-dep"] }]);
+  });
+
+  it("closed and archived deps pass, and an id found nowhere refuses", async () => {
+    const tasks = [task(1, { dep: ["AL-7", "ZZ-3"] }), task(2, { dep: ["AL-7", "AL-90"] }), task(7, { status: "done" })];
+
+    const { picks, refused } = await wake({ tasks, archived: ["zeta/ZZ-3"] });
+
+    expect(picks.map((row) => row.task)).toEqual(["alpha/AL-1"]);
+    expect(refused).toEqual([{ task: "alpha/AL-2", codes: ["open-dep"], details: ["waits on AL-90, not shown to be closed"] }]);
+  });
+
+  it("an id filed closed in one initiative and open in another counts as open", async () => {
+    const twins = [task(7, { slug: "zeta" }), task(7, { status: "done" })];
+
+    for (const pair of [twins, [...twins].reverse()]) {
+      expect((await wake({ tasks: [task(1, { dep: ["AL-7"] }), ...pair] })).refused).toMatchObject([{ task: "alpha/AL-1", codes: ["open-dep"] }]);
+    }
   });
 
   it("an open dep refuses under the selected basis and without a rank block too", async () => {
@@ -194,7 +225,7 @@ describe("shadow tick deps", () => {
     const two = await wake({ tasks: [task(1)], rules: { rank: {}, lanes } });
     const lists = [one, two].map(({ commands }) => commands.filter((command) => command === "task.list").length);
 
-    // Each lane lists its own tasks twice; the initiative's open and unblocked lists are read once a wake.
-    expect(lists).toEqual([4, 6]);
+    // Each lane lists its own tasks twice; the initiative's open list is read once a wake.
+    expect(lists).toEqual([3, 5]);
   });
 });

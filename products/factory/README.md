@@ -562,9 +562,10 @@ systemctl --user link ~/projects/titan-platform/ops/systemd/titan-dispatch-shado
 The tick needs the active-work daemon. Without it a lane cannot be read, so the tick writes a `refused` row with code
 `signal-unreadable` and exits 69.
 
-A task with an open dep is refused as `open-dep`. active-work's `task.list --unblocked` decides it, so a dep in another
-initiative counts, and an id that names no task counts as open. A daemon too old for that filter lists every task; when the
-tick sees that, a dep on another initiative is refused as unchecked.
+A task with an open dep is refused as `open-dep`. The tick looks up each candidate's deps by id across every
+initiative with `task.list`, so it does not need a daemon with the `--unblocked` filter. A dep passes only when it is listed as
+closed or its file is in an initiative's `tasks/archive/`. Any other dep refuses its task, including an id that names no task. A
+failed lookup refuses the whole lane as `signal-unreadable`.
 
 ### Rank inputs and lane shares
 
