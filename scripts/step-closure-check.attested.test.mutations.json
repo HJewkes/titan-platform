@@ -22,8 +22,8 @@
     {
       "name": "base rows are judged against the lock too",
       "file": "scripts/step-closure-check.mjs",
-      "find": "row.pr === prNumber) && !baseAttestations.some((old) => sameRow(old, row)));",
-      "replace": "row.pr === prNumber));",
+      "find": "tree.rows.filter((row) => !baseAttestations.some((old) => sameRow(old, row)));",
+      "replace": "tree.rows;",
       "kills": [
         "a base row whose closure the step has since left is not re-judged"
       ]

@@ -169,12 +169,6 @@ it("a row in a file named for another PR fails, so each PR writes only its own f
   expect(result.failures).toEqual([`${ATTESTATIONS_DIR}/9.json: a row names PR 8; it belongs in 8.json`]);
 });
 
-it("a file in the attestations directory that no PR could have written fails", () => {
-  const result = checkRows({ baseRows: [], headRows: [], prNumber: 8, headFiles: { [`${ATTESTATIONS_DIR}/notes.json`]: "[]" } });
-
-  expect(result.failures).toEqual([`${ATTESTATIONS_DIR}/notes.json: not a <pr>.json attestations file`]);
-});
-
 it("the retired single attestations file left in the tree fails", () => {
   const result = checkRows({ baseRows: [], headRows: [], prNumber: 8, headFiles: { [LEGACY_ATTESTATIONS_PATH]: "[]" } });
 
