@@ -39,21 +39,24 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
     components: ["main:hjewkes/titan-platform", "factory-deploy"],
     why: "Shepherd runs inside the factory build, so its work lands through titan-platform main and the factory deploy",
   },
+  {
+    initiative: "claude-channels",
+    tag: "repo:agent-chat",
+    components: ["main:hjewkes/agent-chat"],
+    why: "the lane takes only tasks tagged for agent-chat, which merge to agent-chat main",
+  },
 ];
 
 /**
- * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes. An initiative missing here
- * depends on everything, so any stall holds it.
+ * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes: the `repos` rows of the seat
+ * files. An initiative is listed only when all of its repos can be named in this public file, because a partial list reads a
+ * missing repo's red main as healthy. One that is not listed, such as home-assistant or voltras-workspace, depends on everything.
  */
 const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
   ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
-  ["claude-channels", ["main:hjewkes/agent-chat"]],
+  ["claude-channels", ["main:hjewkes/agent-chat", "main:hjewkes/active-work", "main:hjewkes/ci", "main:hjewkes/dotfiles"]],
   ["titan-design", ["main:hjewkes/titan-design"]],
   ["codewatch", ["main:hjewkes/codewatch"]],
-  [
-    "voltras-workspace",
-    ["main:hjewkes/voltras", "main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"],
-  ],
 ]);
 
 /** The components a lane depends on; undefined when neither it nor its initiative is listed, which means every component. */
