@@ -9,7 +9,7 @@ import { ghApiRead } from "./gh-api-read.js";
 import { loadRuleFile } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task } from "./shadow/tick.test-helpers.js";
+import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import { readMergedPrFiles, upkeepProvider, type MergedLanePr } from "./upkeep-signals.js";
 
 const NOW = "2026-11-18T12:00:00Z";
@@ -83,7 +83,7 @@ async function tickWith(gh: { exec: Runner }, merged: () => Promise<MergedLanePr
   const since: string[] = [];
   const mergedPrs = async (query: { since: string }) => (since.push(query.since), merged());
   const provider = upkeepProvider({ mergedPrs, exec: gh.exec, now: () => new Date(NOW) });
-  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [provider] });
+  const { rows } = await shadowTick({ loaded, verbs, now: new Date(NOW), wake: "w", providers: [provider], ports: wiredPorts });
   return { rows: rows.filter((row): row is RefusedRow => row.kind === "refused"), since, cacheFile: join(home.dir, "cache", "pr-files.json") };
 }
 
