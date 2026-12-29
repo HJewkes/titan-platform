@@ -50,7 +50,7 @@ describe("lane components from shepherd.repos", () => {
 });
 
 describe("dispatch verbs with a tagged repo in the factory config", () => {
-  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-13T12:00:00Z") }));
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-18T12:00:00Z") }));
   afterEach(() => void vi.useRealTimers());
 
   const rpc = () => fakeRpc({ tasks: [task(1)], bets: [selectedBet(1, 1, ["alpha/AL-1"])] });
