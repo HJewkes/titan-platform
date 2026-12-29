@@ -2251,7 +2251,8 @@ timeout.
 A repo whose CI posts a commit status instead of running Actions names those contexts in
 `shepherd.repos.<repo>.statusContexts` ([factory config](/guides/factory)). Each one then waits like
 a check run: a pending or not yet posted status holds the wait, as a queued job does, and a
-failure or error status is red.
+failure or error status is red. A context may also name an Actions job: with no status posted, the
+job's own check run at the head is judged instead.
 
 When GitHub refuses such a repo's rules read with its free-plan 403, the configured contexts
 stand in as its required contexts, so `MRG-AU` can allow on them with a reviewer `MERGE`
