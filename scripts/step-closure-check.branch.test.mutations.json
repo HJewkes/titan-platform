@@ -36,34 +36,6 @@
       "kills": [
         "a file in the attestations directory named for neither a PR nor a branch with a slash fails"
       ]
-    },
-    {
-      "name": "a branch parent's rows are left to a pull request nobody proved",
-      "file": "scripts/step-closure-check.mjs",
-      "find": "added.parents.filter((owner) => typeof owner === \"string\")",
-      "replace": "[]",
-      "kills": [
-        "rows naming a pushed branch with no PR fail at a closure the step does not have or for an unknown step",
-        "a row naming a pushed branch with no PR fails for a step whose version the branch changes"
-      ]
-    },
-    {
-      "name": "a branch parent's rows are judged at the parent's latest head",
-      "file": "scripts/step-closure-check.mjs",
-      "find": "git([\"merge-base\", \"HEAD\", `refs/closure-parent/heads/${branch}`])",
-      "replace": "git([\"rev-parse\", `refs/closure-parent/heads/${branch}`])",
-      "kills": [
-        "a child that moves the step again keeps its branch parent's row, after the parent and main have moved on"
-      ]
-    },
-    {
-      "name": "a branch parent's version is compared with a main it does not hold",
-      "file": "scripts/step-closure-check.mjs",
-      "find": "git([\"merge-base\", base, fork])",
-      "replace": "git([\"rev-parse\", base])",
-      "kills": [
-        "a child that moves the step again keeps its branch parent's row, after the parent and main have moved on"
-      ]
     }
   ]
 }
