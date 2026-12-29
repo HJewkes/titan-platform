@@ -74,8 +74,9 @@ const isSlug = (repo: string): repo is `${string}/${string}` => repo.includes("/
 function initiativeComponents(initiative: string, repos: ConfiguredRepos): Component[] {
   const named = INITIATIVE_COMPONENTS.get(initiative) ?? [];
   const names = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [repo.toLowerCase()] : []));
-  const added = names.filter(isSlug).map((repo) => `main:${repo}` as const).filter((component) => !named.includes(component));
-  return added.length < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...new Set([...named, ...added])];
+  // Config keys match in any case, so one repo can be tagged twice; only distinct repos may count towards the minimum.
+  const added = new Set(names.filter(isSlug).map((repo): Component => `main:${repo}`).filter((component) => !named.includes(component)));
+  return added.size < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...named, ...added];
 }
 
 /** The components a lane depends on; undefined when nothing lists it or its initiative, which means every component. */

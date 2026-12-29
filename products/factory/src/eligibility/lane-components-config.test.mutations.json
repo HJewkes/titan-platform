@@ -13,10 +13,19 @@
     {
       "name": "a partial list counts before its unnamed repos are tagged",
       "file": "products/factory/src/eligibility/lane-components.ts",
-      "find": "return added.length < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...new Set([...named, ...added])];",
-      "replace": "return [...new Set([...named, ...added])];",
+      "find": "return added.size < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...named, ...added];",
+      "replace": "return [...named, ...added];",
       "kills": [
         "lane components from shepherd.repos holds voltras-workspace on any red main until both of its unnamed repos are tagged"
+      ]
+    },
+    {
+      "name": "one repo in two casings counts twice",
+      "file": "products/factory/src/eligibility/lane-components.ts",
+      "find": "return added.size < (",
+      "replace": "return names.length < (",
+      "kills": [
+        "lane components from shepherd.repos holds voltras-workspace on any red main when one repo is tagged in two casings"
       ]
     },
     {

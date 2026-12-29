@@ -163,7 +163,9 @@ stays out of the repo.
   there then holds that initiative's lanes in `dispatch eligible` and the shadow tick, on top of any
   repos the checked-in lane map lists for it. It adds nothing to a lane the map lists by tag. An
   initiative with no repo in either place is held by any red main, and so is one whose checked-in
-  list leaves repos unnamed until that many more are tagged. A build without this key fails to
+  list leaves repos unnamed until that many more distinct repos are tagged. Like any `shepherd.repos`
+  key, a repo added only for this also becomes one where a console delete-branch answer may act,
+  within the configured branch prefixes. A build without this key fails to
   load a config that sets it, so deploy before adding it.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge

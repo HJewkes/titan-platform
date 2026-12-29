@@ -36,6 +36,15 @@ describe("lane components from shepherd.repos", () => {
     expect(laneComponents({ initiative: "voltras-workspace" }, undefined, one)).toBeUndefined();
   });
 
+  it("holds voltras-workspace on any red main when one repo is tagged in two casings", () => {
+    const twice = { "octo/first": { initiative: "voltras-workspace" }, "Octo/First": { initiative: "voltras-workspace" } };
+
+    const components = laneComponents({ initiative: "voltras-workspace" }, undefined, twice);
+
+    expect(components).toBeUndefined();
+    expect(admitLane({ ...calm, redMain: ["octo/second"] }, DEFAULT_LIMITS, components).decision).toBe("hold");
+  });
+
   it("resolves voltras-workspace from its named list and both tagged repos", () => {
     const both = { "octo/first": { initiative: "voltras-workspace" }, "octo/second": { initiative: "voltras-workspace" } };
 
