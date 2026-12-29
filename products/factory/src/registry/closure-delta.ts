@@ -11,7 +11,6 @@ interface FactStep {
 
 interface Change {
   path: string;
-  deleted: boolean;
   symlink: boolean;
 }
 
@@ -22,6 +21,9 @@ const WORKSPACE_PACKAGE = /^(?:(?:packages|products|apps)\/(?:.+\/)?)?package\.j
 /** `typings` and `typesVersions` too: the closure walk resolves as TypeScript does, and TypeScript reads both. */
 const RESOLUTION_FIELDS = ["name", "exports", "main", "module", "types", "typings", "typesVersions", "imports"];
 const SOURCE_FILE = /(?:\.d)?\.[cm]?[jt]sx?$/;
+const NODE_MODULES = /(?:^|\/)node_modules(?:\/|$)/;
+/** Where an import lands without the file becoming a member: node_modules reads as third-party, and a `dist` as its `src`. */
+const UNWALKED = [NODE_MODULES, /^(?:packages|products|apps)\/[^/]+\/dist\//];
 const LOCKFILE = "pnpm-lock.yaml";
 const MAX_GIT_OUTPUT = 512 * 1024 * 1024;
 
@@ -35,8 +37,8 @@ function changesOf(git: Git, base: string, tree: string): Change[] {
   const fields = git(["diff-tree", "-r", "-z", "--raw", "--no-renames", base, tree]).split("\0");
   const changes: Change[] = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [oldMode, newMode, , , status] = fields[i]!.slice(1).split(" ");
-    changes.push({ path: fields[i + 1]!, deleted: status === "D", symlink: oldMode === SYMLINK_MODE || newMode === SYMLINK_MODE });
+    const [oldMode, newMode] = fields[i]!.slice(1).split(" ");
+    changes.push({ path: fields[i + 1]!, symlink: oldMode === SYMLINK_MODE || newMode === SYMLINK_MODE });
   }
   return changes;
 }
@@ -70,17 +72,17 @@ function resolutionFields(git: Git, tree: string, path: string): string {
 
 /** Changes that can point an unchanged import at another file, so no step's member list alone can rule them out. */
 function movesEveryStep(git: Git, base: string, tree: string, change: Change): boolean {
-  if (change.symlink) return true;
+  if (change.symlink || UNWALKED.some((pattern) => pattern.test(change.path))) return true;
   return WORKSPACE_PACKAGE.test(change.path) && resolutionFields(git, base, change.path) !== resolutionFields(git, tree, change.path);
 }
 
-/** `x.ts` and `x/index.ts` answer one import, so deleting the first can hand it to the second. */
+/** `x.ts`, `x.js` and `x/index.ts` answer one import, so adding or deleting one can redirect it. */
 const importStem = (path: string): string => path.replace(SOURCE_FILE, "").replace(/\/index$/, "");
 
 function stepInputs(changes: readonly Change[], everyStep: ReadonlySet<string>, members: readonly string[]): string[] {
   const memberPaths = new Set(members);
   const stems = new Set(members.map(importStem));
-  const moves = ({ path, deleted }: Change): boolean => everyStep.has(path) || memberPaths.has(path) || (deleted && SOURCE_FILE.test(path) && stems.has(importStem(path)));
+  const moves = ({ path }: Change): boolean => everyStep.has(path) || memberPaths.has(path) || (SOURCE_FILE.test(path) && stems.has(importStem(path)));
   return changes.filter(moves).map(({ path }) => path).sort();
 }
 
@@ -93,9 +95,10 @@ function linkChanges(git: Git, base: string, tree: string, changes: readonly Cha
 function movedSteps(git: Git, root: string, base: string, tree: string, steps: readonly FactStep[], baseLock: BaseLock): StepDelta[] {
   const changes = changesOf(git, base, tree);
   const everyStep = new Set(changes.filter((change) => movesEveryStep(git, base, tree, change)).map(({ path }) => path));
+  const committedModules = new Set(git(["ls-tree", "-r", "-z", "--name-only", tree]).split("\0").filter((path) => NODE_MODULES.test(path)));
   const links = linkChanges(git, base, tree, changes);
   return steps.flatMap(({ name, body }) => {
-    const members = closureOf(root, body).files;
+    const members = closureOf(root, body, committedModules).files;
     const inputs = stepInputs(changes, everyStep, members);
     const relinked = links.filter(({ importer }) => importer === "." || members.some((path) => path.startsWith(`${importer}/`)));
     const row = baseLock[name];

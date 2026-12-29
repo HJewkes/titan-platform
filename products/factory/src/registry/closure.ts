@@ -39,10 +39,10 @@ const sha256 = (text: string | Buffer): string => createHash("sha256").update(te
 const repoPath = (root: string, file: string): string => relative(root, file).split(sep).join("/");
 
 /** A workspace package resolves to its built `dist`; the closure hashes the `src` file that build came from. */
-function sourceOf(root: string, resolved: string): string | undefined {
+function sourceOf(root: string, resolved: string, tracked: ReadonlySet<string>): string | undefined {
   const real = realpathSync(resolved);
   const path = repoPath(root, real);
-  if (path.includes("node_modules/")) return undefined;
+  if (path.includes("node_modules/")) return tracked.has(path) ? real : undefined;
   // A worktree nested in another checkout falls back to that checkout's links when its own are missing.
   if (path.startsWith("..")) throw new Error(`closure: ${path} is outside the repo; run \`pnpm install\` here`);
   const dist = WORKSPACE_DIST.exec(path);
@@ -54,26 +54,29 @@ function sourceOf(root: string, resolved: string): string | undefined {
 }
 
 /** Throws on an import that does not resolve: dropping it would shorten the closure, and a moved step would read as unmoved. */
-function importsOf(root: string, file: string): string[] {
+function importsOf(root: string, file: string, tracked: ReadonlySet<string>): string[] {
   const { importedFiles } = ts.preProcessFile(readFileSync(file, "utf8"), true, true);
   return importedFiles.flatMap(({ fileName }) => {
     const resolved = ts.resolveModuleName(fileName, file, COMPILER_OPTIONS, ts.sys).resolvedModule;
     if (!resolved && isBuiltin(fileName)) return [];
     if (!resolved) throw new Error(`closure: ${repoPath(root, file)} imports ${fileName}, which does not resolve; run \`pnpm install\` and \`pnpm build\``);
-    const source = sourceOf(root, resolved.resolvedFileName);
+    const source = sourceOf(root, resolved.resolvedFileName, tracked);
     return source ? [source] : [];
   });
 }
 
-/** The repo files `bodyPath` reaches by import, itself included: relative imports and workspace sources, never node_modules. */
-export function closureOf(repoRoot: string, bodyPath: string): { files: string[]; hash: string } {
+/**
+ * The repo files `bodyPath` reaches by import, itself included: relative imports and workspace sources. A file under
+ * node_modules is third-party unless `tracked` names it, since a committed one is this repo's own code.
+ */
+export function closureOf(repoRoot: string, bodyPath: string, tracked: ReadonlySet<string> = new Set()): { files: string[]; hash: string } {
   const root = realpathSync(repoRoot);
   const seen = new Set<string>();
   const queue = [join(root, bodyPath)];
   for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
     if (seen.has(file)) continue;
     seen.add(file);
-    queue.push(...importsOf(root, file));
+    queue.push(...importsOf(root, file, tracked));
   }
   const lines = [...seen].map((file) => `${repoPath(root, file)}\0${sha256(readFileSync(file))}`).sort();
   return { files: lines.map((line) => line.split("\0")[0]!), hash: sha256(lines.join("\n")) };

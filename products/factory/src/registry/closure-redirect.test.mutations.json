@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a committed node_modules or dist file moves nothing",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "change.symlink || UNWALKED.some((pattern) => pattern.test(change.path))",
+      "replace": "change.symlink",
+      "kills": [
+        "deleting a committed node_modules shadow moves the step",
+        "a committed workspace dist file moves the step"
+      ]
+    },
+    {
+      "name": "a committed node_modules file is third-party",
+      "file": "products/factory/src/registry/closure.ts",
+      "find": "return tracked.has(path) ? real : undefined;",
+      "replace": "return undefined;",
+      "kills": [
+        "an edit reached only through a landed node_modules shadow moves the step"
+      ]
+    },
+    {
+      "name": "a file sharing a member's name moves nothing",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "|| (SOURCE_FILE.test(path) && stems.has(importStem(path)))",
+      "replace": "",
+      "kills": [
+        "a .js file added beside a .ts member moves the step"
+      ]
+    }
+  ]
+}
