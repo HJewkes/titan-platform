@@ -182,7 +182,7 @@ export async function startFactoryServer(options: FactoryServerOptions): Promise
   const checkoutSweep = services && startSweep(() => sweepCheckouts(log), CHECKOUT_SWEEP_MS, "review checkout sweep", log);
   await checkoutSweep?.tick();
   const deploySweep = startDeployWatch(options.deployWatch, log);
-  const mainWatch = services && options.mainWatch && openMainWatch(services, options.mainWatch, stateDir, log);
+  const mainWatch = services && options.mainWatch && openMainWatch(services, options.mainWatch, stateDir, log, services.freeze);
   const mainSweep = mainWatch && startSweep(mainWatch.tick, MAIN_WATCH_MS, "main CI watch", log);
   void mainSweep?.tick();
   const digestSweep = startSeatDigest(host, services, options.seatDigest, stateDir, log);

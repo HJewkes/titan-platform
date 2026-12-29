@@ -777,6 +777,20 @@
   },
   {
    "repo": "titan-platform",
+   "path": "products/factory/src/shepherd/freeze-sweep.test.ts",
+   "fate": "survives",
+   "task": "D-M3-14",
+   "reason": "sh-main-ci, freeze and sh-spawn-fixer are kept; confirmation CI is D-M3-14 (v8 3.1)"
+  },
+  {
+   "repo": "titan-platform",
+   "path": "products/factory/src/shepherd/freeze-sweep.ts",
+   "fate": "survives",
+   "task": "D-M3-14",
+   "reason": "sh-main-ci, freeze and sh-spawn-fixer are kept; confirmation CI is D-M3-14 (v8 3.1)"
+  },
+  {
+   "repo": "titan-platform",
    "path": "products/factory/src/shepherd/freeze.test.ts",
    "fate": "survives",
    "task": "D-M3-14",

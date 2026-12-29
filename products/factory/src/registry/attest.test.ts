@@ -112,4 +112,11 @@ describe("claimedRows", () => {
 
     expect(claimedRows([before], [row, merge])).toEqual([row, merge]);
   });
+
+  it("the same closure attested under another branch is claimed again", () => {
+    const landed: Attestation = { step: "ci-wait", closure: CLOSURE, branch: "feat/first" };
+    const added: Attestation = { ...landed, branch: "feat/second" };
+
+    expect(claimedRows([landed], [landed, added])).toEqual([added]);
+  });
 });
