@@ -82,9 +82,10 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: WakePorts, sh
   const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
   const { planRead, basis } = read;
   const result = members === undefined ? read.result : narrowTo(read.result, members);
-  const limits = limitsOf(ports.config());
+  const config = ports.config();
+  const limits = limitsOf(config);
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
-  const admission = admitLane(signals, limits, laneComponents(scope));
+  const admission = admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos));
   return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, planRead, basis };
 }
 
