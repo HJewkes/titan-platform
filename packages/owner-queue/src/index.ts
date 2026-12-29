@@ -1,5 +1,6 @@
 export {
   AUDIENCES,
+  BY_REC_RESOLVER,
   BY_REC_TOPICS,
   DOORS,
   ITEM_KINDS,
@@ -23,7 +24,7 @@ export { HOLD_CLASSES, MERGE_WAITS, opKeys, ownerOpSchema } from "./op.js";
 export type { HostCommand, OwnerOp, OwnerOpKind } from "./op.js";
 export { byRecFactsSchema } from "./by-rec-facts.js";
 export type { ByRecFacts, ByRecFactsInput } from "./by-rec-facts.js";
-export { BY_REC_RESOLVER, byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
+export { byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
 export type { ByRecPolicy, ByRecRow } from "./by-rec-schema.js";
 export { consolidate } from "./consolidate.js";
 export type { ConsolidateInput, Flow, FlowGroup, HeldItem, ShipBlock, ShipBlockReason } from "./consolidate.js";

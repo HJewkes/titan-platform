@@ -49,6 +49,15 @@
       "kills": [
         "decisions class and line keeps the owner's pick and note when an escape opened in the summary closes in a label"
       ]
+    },
+    {
+      "name": "an automation answer is ledgered as the owner's",
+      "file": "apps/console/server/decision-log.ts",
+      "find": "answered_by: answeredBy(answer)",
+      "replace": "answered_by: \"owner-remote\"",
+      "kills": [
+        "decision log ledgers an automation answer as the decider's and names the automation"
+      ]
     }
   ]
 }

@@ -479,6 +479,8 @@ const { open, dropped, flags } = recheck(asked, answered);
   written, case-insensitively: a short sha is a different head from its full form.
 - **Conflict.** Free text, a change request or a different pick against an item's
   recommendation is a conflict. An item with no recommendation reads as reasked.
+- **Not the owner's answer.** An answer by class `asker` (a sitting's closing tally) or
+  `automation` (`BY_REC_RESOLVER`) closes only its own item, so it never drops or flags another.
 - **Order.** `open` is sorted by id and `flags` by item, answer and kind, so the result is the
   same for any input order.
 
@@ -531,8 +533,9 @@ const flow = consolidate(openItems, {
 **Ship gate.** Each PR group carries `shipBlockedBy`, the open change requests on that PR at
 its live head, on any tab: `change-requested`, `free-text` (text or variant comments), or
 `other-choice` (a pick that is not the recommended, implemented one). An unanswered question
-never blocks. A newer answer to the same `ask:` replaces an older one, and an answer on an
-old head is withdrawn, so neither blocks. An empty list means Ship may go.
+never blocks. A newer owner answer to the same `ask:` replaces an older one, and an answer on an
+old head is withdrawn, so neither blocks. An `asker` or `automation` answer never blocks and
+never replaces the owner's. An empty list means Ship may go.
 
 **Order.** The Flow is the same for any order of `open` and `answered`. Flags keep the id of
 the item `recheck` saw, which may be a non-primary item that step 3 merged away.

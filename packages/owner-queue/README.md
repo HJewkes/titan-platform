@@ -110,6 +110,8 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   names; a PR key with no `@<sha>` on either side pins nothing. An older or other-head answer on the same `ask:` key flags `conflict` when it is not
   the item's recommendation (free text and change requests included) and `reasked` otherwise.
   Sharing only a `component:`, `token:` or `topic:` key flags `related-answer` and never drops.
+  An answer by class `asker` or `automation` closes only its own item: it never drops or flags
+  another, and in `consolidate` it neither blocks a ship nor replaces an owner answer.
 - `staleLabel(item, evidence)` returns `{ status: "gone-elsewhere", rule, reason }` or null for
   an open item, from a snapshot of source facts the caller read: `prs[<owner>/<repo>#<n>]`
   (state and head), `tasks[id].status`, `askers[name].retired` and `onNoAnswer[itemId]`. Rules,

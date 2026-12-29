@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an answer the owner did not give stands in for the owner's on a PR",
+      "file": "packages/owner-queue/src/consolidate.ts",
+      "find": "answered.filter((item) => !closesOwnItemOnly(item.answer!))",
+      "replace": "[...answered]",
+      "kills": [
+        "consolidate: shipBlockedBy keeps the owner's change request blocking after a newer automation answer to the same ask",
+        "consolidate: shipBlockedBy keeps the owner's change request blocking after a newer asker answer to the same ask",
+        "consolidate: shipBlockedBy adds no ship block for a closed sitting that names the PR"
+      ]
+    }
+  ]
+}
