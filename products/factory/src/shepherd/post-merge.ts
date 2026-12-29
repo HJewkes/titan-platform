@@ -62,17 +62,11 @@ export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget,
     await onMainGreen(ctx, red);
   }
   else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail, demotions);
-  else if (!result.unreported) await onMainUnread(ctx, target, result, demotions);
+  else if (target.mergeSha !== "" && !result.unreported) await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
+  else if (target.mergeSha === "") await mainRedAck(ctx, demotions, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
   if (result.after.length > 0) await askOwner(ctx, "after-stages", `PR #${target.pr} in ${target.repo} merged as ${target.mergeSha} with after stages [${result.after.join(", ")}]. Shepherd runs none of them; do them by hand, then acknowledge.`, { ...target, headline: `PR #${target.pr} in ${target.repo} merged with after stages`, detail: `Do by hand: ${result.after.join(", ")}.` });
   await step(ctx, "sh-cleanup", cleanupInput(ctx, target), CleanupResult);
   return result;
-}
-
-/** Asks about a main that reported nothing in time; a base branch nothing ever reports on never gets here. */
-async function onMainUnread(ctx: WorkflowContext, target: MergedTarget, { verdict, detail }: MainCi, demotions: GateDemotions): Promise<void> {
-  const where = `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is`;
-  if (target.mergeSha === "") return mainRedAck(ctx, demotions, `${where} ${verdict}: ${detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${verdict}`, detail });
-  await askOwner(ctx, "main-ci-timeout", `${where} not red, but unread: ${detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail });
 }
 
 /** A merge that named no merge sha leaves cleanup to read the PR, so the task still cites the sha GitHub reports. */
