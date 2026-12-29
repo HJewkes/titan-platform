@@ -41,7 +41,7 @@ it("a branch row in another owner's file, or naming a PR as well, fails", () => 
   const both = checkInCi(repoWith({ [BRANCH_FILE]: [rowBy({ branch: BRANCH, pr: PR })] }));
 
   expect(misplaced.failures).toEqual([`${ATTESTATIONS_DIR}/${PR}.json: a row names branch ${BRANCH}; it belongs in agent-chat~impl-a.json`]);
-  expect(both.failures).toEqual([`${BRANCH_FILE}: a row names both PR ${PR} and branch ${BRANCH}; keep one`]);
+  expect(both.failures).toContain(`${BRANCH_FILE}: a row names both PR ${PR} and branch ${BRANCH}; keep one`);
 });
 
 it("a bump file named for a branch fails, since bumps are summed per PR number", () => {

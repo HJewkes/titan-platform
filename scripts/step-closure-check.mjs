@@ -39,9 +39,8 @@ function readBaseLock(git, base) {
   }
 }
 
-/** What a row says wrote it: its head branch, a string, or its PR number. */
+/** What a row says wrote it: its head branch, a string, or its PR number. Every row past `rowsOfFiles` names exactly one. */
 const ownerOf = (row) => row.branch ?? row.pr;
-/** A row naming neither has no owner, so an unknown head branch never claims it. */
 const isOwnRow = (row, prNumber, headBranch) => ownerOf(row) !== undefined && [prNumber, headBranch].includes(ownerOf(row));
 const ownerName = (owner) => (typeof owner === "string" ? `branch ${owner}` : `PR ${owner}`);
 const ownerFile = (owner) => `${String(owner).replaceAll("/", "~")}.json`;
@@ -53,9 +52,20 @@ function ownerOfFile(name, dir) {
   return dir === ATTESTATIONS_DIR ? BRANCH_FILE.exec(name)?.[1].replaceAll("~", "/") : undefined;
 }
 
+/**
+ * Why a row names no single owner of the right type, or undefined when it does. A branch spelled in `pr`, say, would be
+ * accepted as one owner and judged as another, so such a row is refused before anything reads its owner.
+ */
+function ownerFault(row) {
+  const { pr, branch } = row ?? {};
+  if (pr !== undefined && branch !== undefined) return `a row names both PR ${pr} and branch ${branch}; keep one`;
+  const typed = branch === undefined ? Number.isInteger(pr) && pr > 0 : typeof branch === "string" && branch !== "";
+  return typed ? undefined : "a row must name its owner as a positive integer pr or a branch name";
+}
+
 const FILE_SHAPES = { [ATTESTATIONS_DIR]: "<pr>.json or <branch>.json", [BUMPS_DIR]: "<pr>.json" };
 
-/** The rows of each named file in `dir`, with a failure for a name no PR file could have or a row naming another owner. */
+/** The rows of each named file in `dir` that name one owner, with a failure for each other row, a name no PR file could have, or a row naming another owner. */
 function rowsOfFiles(names, read, dir = ATTESTATIONS_DIR) {
   const rows = [];
   const failures = [];
@@ -63,10 +73,11 @@ function rowsOfFiles(names, read, dir = ATTESTATIONS_DIR) {
     const owner = ownerOfFile(name, dir);
     if (owner === undefined) failures.push(`${dir}/${name}: not a ${FILE_SHAPES[dir]} ${dir.split("/").at(-1)} file`);
     if (owner === undefined) continue;
-    const fileRows = JSON.parse(read(`${dir}/${name}`));
+    const written = JSON.parse(read(`${dir}/${name}`));
+    failures.push(...written.map(ownerFault).filter(Boolean).map((fault) => `${dir}/${name}: ${fault}`));
+    const fileRows = written.filter((row) => !ownerFault(row));
     rows.push(...fileRows);
     failures.push(...fileRows.filter((row) => ownerOf(row) !== owner).map((row) => `${dir}/${name}: a row names ${ownerName(ownerOf(row))}; it belongs in ${ownerFile(ownerOf(row))}`));
-    failures.push(...fileRows.filter((row) => row.branch !== undefined && row.pr !== undefined).map((row) => `${dir}/${name}: a row names both PR ${row.pr} and branch ${row.branch}; keep one`));
   }
   return { rows, failures };
 }
@@ -113,20 +124,23 @@ export const readHeadBranch = (env, readFile) => readPullRequest(env, readFile)?
 const sameRow = (a, b) => a.step === b.step && a.closure === b.closure && a.pr === b.pr && a.branch === b.branch;
 
 /**
- * Whether `owner` is a parent this branch is stacked on: every commit in base..HEAD that touched the owner's file is in
- * its own head, fetched from GitHub's refs/pull/<pr>/head or the named branch. Resolved from git, not the PR body, so it is the
- * same on every run; a commit of this branch's own that writes the file, or a fetch that fails, judges it foreign.
+ * The newest commit of `owner` this branch holds, when `owner` is a parent it is stacked on, else undefined: the commit
+ * in base..HEAD that last wrote the owner's file is in the owner's own head, fetched from GitHub's refs/pull/<pr>/head or the
+ * named branch. Resolved from git, not the PR body, so it is the same on every run; a commit of this branch's own that
+ * writes the file, or a fetch that fails, judges it foreign. Once the parent has merged main, a main commit is a merge base
+ * too, so the commit returned must contain the one that last wrote the file, which main does not hold.
  */
-function isStackedParent(git, base, owner, dir = ATTESTATIONS_DIR) {
+function stackedParentCommit(git, base, owner, dir = ATTESTATIONS_DIR) {
   const source = typeof owner === "string" ? `heads/${owner}` : `pull/${owner}/head`;
   const parentHead = `refs/closure-parent/${source}`;
   try {
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/${source}:${parentHead}`]);
-    const commits = git(["log", "--format=%H", `${base}..HEAD`, "--", `${dir}/${ownerFile(owner)}`]).split("\n").filter(Boolean);
-    for (const commit of commits) git(["merge-base", "--is-ancestor", commit, parentHead]);
-    return commits.length > 0;
+    const writer = git(["log", "-1", "--topo-order", "--format=%H", `${base}..HEAD`, "--", `${dir}/${ownerFile(owner)}`]).trim();
+    if (!writer) return undefined;
+    const held = git(["merge-base", "--all", "HEAD", parentHead]).split("\n").filter(Boolean);
+    return held.find((commit) => git(["rev-list", "--max-count=1", writer, `^${commit}`]) === "");
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -163,13 +177,13 @@ function judgeAttestedClosures(baseLock = {}, committed, addedRows) {
 
 /**
  * A pushed branch proves no pull request that would judge its rows, so they are judged here (TP-6970): against the lock at
- * the parent commit this branch holds, not this branch's own, since a child may move a step its parent attested.
+ * `commit`, the parent as this branch holds it, not this branch's own, since a child may move a step its parent attested.
  */
-function judgeBranchParentRows(git, base, branch, addedRows) {
-  const fork = git(["merge-base", "HEAD", `refs/closure-parent/heads/${branch}`]).trim();
-  const forkBase = git(["merge-base", base, fork]).trim();
-  const rows = addedRows.filter((row) => row.branch === branch);
-  return judgeAttestedClosures(readBaseLock(git, forkBase), readBaseLock(git, fork) ?? {}, rows).map((failure) => `branch ${branch}: ${failure}`);
+function judgeBranchParentRows(git, base, { branch, commit }, addedRows) {
+  const commitBase = git(["merge-base", base, commit]).trim();
+  const rows = addedRows.filter((row) => ownerOf(row) === branch);
+  const failures = judgeAttestedClosures(readBaseLock(git, commitBase), readBaseLock(git, commit) ?? {}, rows);
+  return failures.map((failure) => `branch ${branch} at ${commit.slice(0, 12)}: ${failure}`);
 }
 
 const sameBump = (a, b) => a.step === b.step && a.pr === b.pr;
@@ -193,15 +207,18 @@ export function runCheck({ git, readFile, listDir, check, base, prNumber, headBr
   const baseLock = readBaseLock(git, base);
   const result = check({ base: baseLock, baseRef: base, committed, attestations: tree.rows });
   const baseAttestations = readBaseAttestations(git, base);
-  const parents = [];
-  const isParent = (owner) => isStackedParent(git, base, owner) && parents.push(owner) > 0;
+  const branchParents = [];
+  const isParent = (owner) => {
+    const commit = stackedParentCommit(git, base, owner);
+    if (commit && typeof owner === "string") branchParents.push({ branch: owner, commit });
+    return commit !== undefined;
+  };
   const added = judgeAddedRows(baseAttestations, tree.rows, prNumber, isParent, headBranch);
   const addedRows = tree.rows.filter((row) => !baseAttestations.some((old) => sameRow(old, row)));
   const ownRows = addedRows.filter((row) => prNumber === undefined || isOwnRow(row, prNumber, headBranch));
-  const branchParents = parents.filter((owner) => typeof owner === "string");
-  const attested = [...judgeAttestedClosures(baseLock, committed, ownRows), ...branchParents.flatMap((branch) => judgeBranchParentRows(git, base, branch, addedRows))];
+  const attested = [...judgeAttestedClosures(baseLock, committed, ownRows), ...branchParents.flatMap((parent) => judgeBranchParentRows(git, base, parent, addedRows))];
   const bumps = rowsOfFiles(listDir(BUMPS_DIR), readFile, BUMPS_DIR);
-  const isBumpParent = (pr) => isStackedParent(git, base, pr, BUMPS_DIR);
+  const isBumpParent = (pr) => stackedParentCommit(git, base, pr, BUMPS_DIR) !== undefined;
   const bumpFailures = judgeBumps({ baseRows: readBaseBumps(git, base), rows: bumps.rows, steps: Object.keys(committed), prNumber, isParent: isBumpParent });
   const failures = [...result.failures, ...tree.failures, ...added.failures, ...attested, ...bumps.failures, ...bumpFailures];
   return { ...result, failures, notices: [...result.notices, ...added.notices] };
