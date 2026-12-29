@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the archive is never read",
+      "file": "products/factory/src/eligibility/shadow/dep-states.ts",
+      "find": "(await archivedTasks(activeRoot)) ?? []",
+      "replace": "[]",
+      "kills": [
+        "readDepStates an archived dep is closed, and an id filed nowhere has no state"
+      ]
+    },
+    {
+      "name": "a closed twin hides an open one",
+      "file": "products/factory/src/eligibility/shadow/dep-states.ts",
+      "find": " && states.get(id) !== \"open\"",
+      "replace": "",
+      "kills": [
+        "readDepStates an id filed closed in one initiative and open in another is open"
+      ]
+    }
+  ]
+}
