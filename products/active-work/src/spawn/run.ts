@@ -113,7 +113,8 @@ async function withTaskContext(brief: string, task: string, deps: SpawnDeps): Pr
   let block: TaskBrief;
   try {
     // The key rides in the text because context.brief reads a task's done_when and owned files from keys it finds there.
-    block = await (deps.contextBrief ?? defaultContextBrief)({ for: `${brief}\n\n${id}`, initiative });
+    // It goes first because only the first few keys are read.
+    block = await (deps.contextBrief ?? defaultContextBrief)({ for: `${id}\n\n${brief}`, initiative });
   } catch (err) {
     deps.stderr(`context.brief skipped: ${err instanceof Error ? err.message : String(err)}\n`);
     return brief;
