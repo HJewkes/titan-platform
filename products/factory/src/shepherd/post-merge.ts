@@ -54,13 +54,14 @@ const OwnerAck = z.object({ decision: z.literal("acknowledged"), mergeSha: z.str
 /**
  * Reads main CI on the merge commit once and records it. Green redeploys the factory when the merge is into its own repo,
  * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode. Then cleans up. An unread
- * main opens no gate: `lateMainCi` takes over, unless the run was recorded on the old gate. Runs no after stage.
+ * main opens no gate: `lateMainCi` takes over, unless the run was recorded on the old gate or nothing ever reports on the
+ * base branch. Runs no after stage.
  */
 export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget, after: readonly AfterStage[], fixer = false, demotions: GateDemotions = GATE_DEMOTIONS): Promise<MainCi> {
   await restackLanded(ctx, target);
   const result = await step(ctx, "sh-main-ci", { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, after, ...(target.landed && { baseRef: target.landed.baseRef }) }, MainCiResult);
   const run: MainRun = { ctx, target, fixer, demotions };
-  if (result.verdict === "none" && target.mergeSha !== "" && !recordedTimeoutGate(ctx)) return lateMainCi(run, result);
+  if (result.verdict === "none" && target.mergeSha !== "" && !result.unreported && !recordedTimeoutGate(ctx)) return lateMainCi(run, result);
   await actOnMain(run, result);
   await askAfterStages(run, result.after);
   await step(ctx, "sh-cleanup", cleanupInput(ctx, target), CleanupResult);
@@ -89,7 +90,7 @@ async function lateMainCi(run: MainRun, unread: MainCi): Promise<MainCi> {
   return late;
 }
 
-/** Green redeploys and may unfreeze; red freezes. Only a run recorded on main-ci-timeout, or a merge with no sha, gets here unread. */
+/** Green redeploys and may unfreeze; red freezes; a main nothing reports on needs nothing. Otherwise only a run recorded on main-ci-timeout, or a merge with no sha, gets here unread. */
 async function actOnMain({ ctx, target, fixer, demotions }: MainRun, result: MainCi): Promise<void> {
   const red = { repo: target.repo, pr: target.pr, mergeSha: result.verdict === "red" ? (result.readSha ?? target.mergeSha) : target.mergeSha, runId: ctx.runId };
   if (result.verdict === "green") {
@@ -97,6 +98,7 @@ async function actOnMain({ ctx, target, fixer, demotions }: MainRun, result: Mai
     await onMainGreen(ctx, red);
   }
   else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail, demotions);
+  else if (result.unreported) return;
   else if (target.mergeSha !== "") await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
   else await mainRedAck(ctx, demotions, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
 }
