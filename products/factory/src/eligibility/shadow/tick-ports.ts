@@ -1,6 +1,7 @@
 import type { Task } from "@titan-design/pm";
 import { activeWorkRoot } from "@titan-design/app-paths";
 import type { Verbs } from "../../cli-types.js";
+import type { FactoryConfig } from "../../config.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
 import type { DepState, SelectionPolicy } from "../intake.js";
 import { citedPrs, liveStoppedPrs, type StoppedPrRead } from "../intake-signals.js";
@@ -10,8 +11,14 @@ import { shadowAgentLanes, type AgentLanesRead } from "./agent-lanes.js";
 import { readDepStates } from "./dep-states.js";
 import type { RuleFile } from "./rule-file.js";
 
+/** What the CLI must wire into a tick: each live reader's module can reach a launch path, so no fenced file may import it. */
+export interface WiredPorts {
+  /** The factory config, read per lane, so an invalid file fails that lane's read. */
+  config: () => FactoryConfig;
+}
+
 /** The tick's outside reads beyond active-work's rpc, each replaceable in a test. */
-export interface TickPorts {
+export interface TickPorts extends WiredPorts {
   /** active-work's data root: the plan store the plan-read fallback reads. */
   activeRoot: string;
   stoppedPrs: StoppedPrRead;
@@ -27,12 +34,12 @@ export interface WakePorts extends TickPorts {
   depStates: (tasks: readonly Task[]) => Promise<ReadonlyMap<string, DepState>>;
 }
 
-export function tickPorts(verbs: Verbs, given: Partial<TickPorts>, rules: RuleFile): WakePorts {
+export function tickPorts(verbs: Verbs, given: WiredPorts & Partial<TickPorts>, rules: RuleFile): WakePorts {
   const activeRoot = given.activeRoot ?? activeWorkRoot({ env: verbs.io.env });
   const agentLanes = given.agentLanes ?? shadowAgentLanes(activeWorkOrigin(verbs.io.env), activeRoot, verbs.deps.fetch);
   const stalledRuns = given.stalledRuns ?? liveStalledRuns(verbs);
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
-  const ports: TickPorts = { activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns };
+  const ports: TickPorts = { config: given.config, activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns };
   return { ...ports, facts: wakeFacts(rules, source, stalledRuns), depStates: (tasks) => readDepStates(source, activeRoot, tasks) };
 }
 

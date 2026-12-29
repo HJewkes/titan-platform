@@ -98,8 +98,6 @@ function boundaryEdges(fenced: string[]): string[] {
  * leads anywhere forbidden, so the list only shrinks.
  */
 const ALLOWED_BOUNDARY_EDGES: string[] = [
-  "eligibility/shadow/rule-file.ts -> config.ts", // TP-6157
-  "eligibility/shadow/tick.ts -> config.ts", // TP-6157
   "eligibility/shadow/tick.ts -> eligibility/command.ts", // TP-6157
   "eligibility/shadow/tick.ts -> eligibility/lane-signals.ts", // TP-6157
 ];

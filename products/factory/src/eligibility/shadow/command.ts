@@ -10,6 +10,7 @@ import { liveRefillPorts, refillLine } from "./refill-ports.js";
 import { defaultRuleFilePath, loadRuleFile, type LoadedRules } from "./rule-file.js";
 import type { ShadowRow } from "./row.js";
 import { shadowTick } from "./tick.js";
+import type { WiredPorts } from "./tick-ports.js";
 import { appendShadowRows } from "./writer.js";
 
 interface TickOptions {
@@ -21,10 +22,10 @@ function summary(rows: readonly ShadowRow[], wake: string, file: string): string
   return `dispatcher shadow wake ${wake}: ${count("would-dispatch")} would-dispatch, ${count("refused")} refused -> ${file}\n`;
 }
 
-async function tick(loaded: LoadedRules, dir: string, verbs: Verbs): Promise<number> {
+async function tick(loaded: LoadedRules, dir: string, verbs: Verbs, ports: WiredPorts): Promise<number> {
   const now = new Date();
   const wake = `${now.toISOString().slice(0, 19)}Z#${randomBytes(2).toString("hex")}`;
-  const { rows, unreadLanes } = await shadowTick({ loaded, verbs, now, wake });
+  const { rows, unreadLanes } = await shadowTick({ loaded, verbs, now, wake, ports });
   verbs.io.stdout(summary(rows, wake, appendShadowRows(dir, now, rows)));
   for (const outcome of await refillLanes({ rules: loaded.rules, dir, now, ports: liveRefillPorts(verbs) })) {
     if (outcome.result === "failed") verbs.io.stderr(refillLine(outcome));
@@ -34,7 +35,7 @@ async function tick(loaded: LoadedRules, dir: string, verbs: Verbs): Promise<num
   return unreadLanes > 0 ? EXIT.UNAVAILABLE : EXIT.OK;
 }
 
-async function runShadowTick(opts: TickOptions, verbs: Verbs): Promise<number> {
+async function runShadowTick(opts: TickOptions, verbs: Verbs, ports: WiredPorts): Promise<number> {
   let loaded: LoadedRules | undefined;
   try {
     loaded = loadRuleFile(opts.ruleFile ?? defaultRuleFilePath(verbs.io.env));
@@ -48,7 +49,7 @@ async function runShadowTick(opts: TickOptions, verbs: Verbs): Promise<number> {
     return EXIT.OK;
   }
   try {
-    return await tick(loaded, dir, verbs);
+    return await tick(loaded, dir, verbs, ports);
   } catch (error) {
     verbs.io.stderr(`error: ${errorMessage(error)}\n`);
     return EXIT.UNAVAILABLE;
@@ -56,12 +57,12 @@ async function runShadowTick(opts: TickOptions, verbs: Verbs): Promise<number> {
 }
 
 /** The shadow dispatcher's verbs under `dispatch`; later slices add theirs here, one line each. */
-export function registerShadowVerbs(dispatch: Command, verbs: Verbs): void {
+export function registerShadowVerbs(dispatch: Command, verbs: Verbs, ports: WiredPorts): void {
   dispatch
     .command("shadow-tick")
     .description("one shadow wake: judge every lane in the dispatcher rule file and append would-dispatch and refused rows to the shadow dir; dispatches nothing")
     .option("--rule-file <path>", "the dispatcher rule file (default: dispatcher.json beside the factory config.json)")
-    .action(async (opts: TickOptions) => verbs.setExit(await runShadowTick(opts, verbs)));
+    .action(async (opts: TickOptions) => verbs.setExit(await runShadowTick(opts, verbs, ports)));
   registerShadowCompare(dispatch, verbs);
   registerSheetVerbs(dispatch, verbs);
 }
