@@ -63,6 +63,15 @@ function freezeWait(run: WorkflowRun, steps: readonly StepResult[]): string | un
   return hold.success ? hold.data.result.reason : undefined;
 }
 
+const PreflightData = z.object({ result: z.object({ blockers: z.array(z.string()) }) });
+
+/** A release blocked only by npm has no gate, so its next action names what npm lacks. */
+function publishWaiting(run: WorkflowRun, steps: readonly StepResult[]): string | undefined {
+  if (run.currentStep === null || !stepIdMatches("sh-release-publish-wait", run.currentStep)) return undefined;
+  const preflight = PreflightData.safeParse(steps.filter((result) => stepIdMatches("sh-release-preflight", result.stepId)).at(-1)?.data);
+  return `waiting-on-publish${preflight.success ? `: ${preflight.data.result.blockers.join("; ")}` : ""}`;
+}
+
 const WAITING: Readonly<Record<Phase, string>> = {
   "awaiting-pr": "waiting for a PR on the registered branch",
   ci: "waiting for CI",
@@ -108,6 +117,7 @@ const ciHeadUnread = ({ run, headSha, pending }: WaitContext): string | undefine
 const LEADING_WAITS: readonly ((context: WaitContext) => string | undefined)[] = [
   ({ run, steps }) => freezeWait(run, steps),
   ({ run, steps }) => baseWait(run, steps),
+  ({ run, steps }) => publishWaiting(run, steps),
   ({ run, steps }) => heldWakeWait(run, steps),
   ({ run, phase }) => cleanupWait(run, phase),
   ciHeadUnread,
