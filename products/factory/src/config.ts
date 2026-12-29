@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { ASK_LABEL_PATTERN } from "@titan-design/agent-dispatch";
 import { z } from "zod";
 import { ArConfigSchema } from "./autoresearch/config.js";
+import { configPath } from "./config-path.js";
 import { MarkersConfigSchema } from "./markers/config.js";
 import { ReconcilerConfigSchema, reconcilerDeprecations } from "./reconciler/config.js";
 import { isRepoKey } from "./shepherd/seats.js";
@@ -13,6 +14,8 @@ import { VisualThresholdSchema } from "./shepherd/visual-threshold-config.js";
 import { VisualGateSchema } from "./shepherd/visual-gate-config.js";
 import { RedSeatConfigSchema } from "./shepherd/red-seat-config.js";
 import { BranchPrefixSchema } from "./owner-ops/branch-policy.js";
+
+export { configPath };
 
 /** execFile throws on a NUL byte, which would fail the post-merge step after the merge instead of at config load. */
 const noNul = z.string().refine((value) => !value.includes("\0"), "must not contain a NUL byte");
@@ -336,12 +339,6 @@ export interface ConfigSources {
   env: NodeJS.ProcessEnv;
   /** The `--db` flag, which beats every other source. */
   dbFlag?: string;
-}
-
-/** `TITAN_FACTORY_CONFIG` exists because agent sessions cannot set `XDG_CONFIG_HOME`. */
-export function configPath(env: NodeJS.ProcessEnv): string {
-  if (env.TITAN_FACTORY_CONFIG) return env.TITAN_FACTORY_CONFIG;
-  return join(env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "titan-factory", "config.json");
 }
 
 /** Holds the default database, the service logs and the deployer's lock, backups and record. */
