@@ -3,12 +3,12 @@ import { stepIdMatches, type StepDeclaration } from "../definition.js";
 import { SEND_BACK } from "../gate-brief.js";
 import { approveMergeAsk, tableGateRule } from "../workflows/land-approval.js";
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
+import type { PolicyRule } from "../gate-policy.js";
 import type { FactoryHost, PendingGate } from "../host.js";
 import { AUTHORITY_WIDENED, judgeUncovered, releaseG10Hold, type G10ReleaseResult, type G10WorkflowRun } from "./g10-release.js";
 import { approveMergeRun, movedHead } from "./head-moved.js";
 import { isAdversaryHold } from "./hold-slots.js";
 import { LeaveLand } from "./leave-land.js";
-import { guardRule } from "./merge-facts.js";
 import { isCleanMergeUpOf } from "./merge-up-carry.js";
 import { releaseUnlandable, retakeOrder } from "./merge-order-steps.js";
 import { sendBackOffer } from "./owner-send-back.js";
@@ -41,8 +41,9 @@ export const g10OwnerReleaseRoute = (deps: Pick<ShepherdDeps, "port" | "store" |
   });
 
 const WIDENED_LEAD = "Authority widened";
-const RULE = guardRule("owner-tier");
-const WIDENED_GATE = `Policy ${RULE.table}/${RULE.rowId}: ${WIDENED_LEAD}: `;
+/** Its own table, never land's: an approve here lifts a hold, so no reader of merge answers may take it for one (`landGateHead`). */
+const RULE: PolicyRule = { table: "shepherd-hold-release", rowId: "authority-widened", version: 1 };
+export const WIDENED_GATE = `Policy ${RULE.table}/${RULE.rowId}: ${WIDENED_LEAD}: `;
 
 function widenedReason(refused: G10ReleaseResult): string {
   const finding = refused.finding ?? "its review names no reason beyond the line; read the review on the PR";

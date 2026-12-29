@@ -1661,6 +1661,9 @@ the hold at that head, recorded as `owner:approve-merge`. A `g10-review` hold pa
 judged at once, as after Shepherd's own release. A clean merge-up that keeps the verdict
 keeps the same gate; any other new head, or a `shepherd release` by the seat, closes it. While the
 gate waits, the run holds no merge-order reservation and does not update a stale-green branch.
+The gate asks under its own table, `shepherd-hold-release/authority-widened`, so the approve lifts the
+hold and nothing else: `landGateHead` counts an answer as a merge approval only under a table land
+itself asks with, and a parked run is never merged on this one.
 
 A restart replays each recorded `sh-g10-release` answer rather than asking again. When the newest
 answer at the head being merged was no, the merge waiting on the hold ends once at its first

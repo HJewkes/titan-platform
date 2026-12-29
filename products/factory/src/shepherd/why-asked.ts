@@ -46,7 +46,7 @@ const GUARD_ROWS: Readonly<Record<MergeGuardRow, Row>> = {
   "attest-unmet": { gateClass: "accidental", words: "it claims a step's behaviour is unchanged, and no independent reviewer's MERGE at this head attests it; a fresh review or a version bump clears it, and a reviewer's decline goes back to the implementer for the bump first" },
   "attest-deploy-skew": { gateClass: "accidental", words: "main has registry commits the running Shepherd build lacks, so its attestation read waits for the deploy rather than judge the claims (transient deploy skew)" },
   "old-path-untagged": { gateClass: "deliberate", words: "it changes old-path code frozen since M1b exit, and its task carries no superseded-at or survives carve-out tag" },
-  "owner-tier": { gateClass: "deliberate", words: "it changes a file on your merge stop list: Shepherd's merge, hold or gate-resolve rules, CI workflows, publish or settings; or the adversary reviewer says it widens authority" },
+  "owner-tier": { gateClass: "deliberate", words: "it changes a file on your merge stop list: Shepherd's merge, hold or gate-resolve rules, CI workflows, publish or settings" },
   "owner-validate": { gateClass: "deliberate", words: "its task is tagged owner-validate, or could not be read, and you have not approved the task's current done_when in the console; that one approval clears every PR of the task" },
 };
 
@@ -55,6 +55,7 @@ const OTHER_ROWS: Readonly<Record<string, Row>> = {
   "shepherd-release/owner-gate": { gateClass: "deliberate", words: "npm publish: the seat's policy has a release PR wait for you" },
   "shepherd-release/no-preflight": { gateClass: "accidental", words: "no release preflight ran at this head" },
   "shepherd-release/preflight-blocked": { gateClass: "accidental", words: "the release preflight found blockers, so the release cannot land yet" },
+  "shepherd-hold-release/authority-widened": { gateClass: "deliberate", words: "the adversary reviewer says it widens authority, so only you lift the g10-adversary hold; every other merge gate is still asked" },
   "factory-default/gate-all": { gateClass: "accidental", words: "no gate policy was configured for this run, so the factory's default gates every action" },
 };
 

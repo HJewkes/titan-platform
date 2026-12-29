@@ -72,7 +72,7 @@ function seatPolicyClass(prompt: string): DClass {
 function tableClass(table: string, rowId: string, prompt: string): DClass | undefined {
   if (table === SHEPHERD_POLICY_TABLE) return seatPolicyClass(prompt);
   if (table === "shepherd-merge-guard") return MERGE_GUARD_CLASS[rowId];
-  if (table === "authority") return "D4";
+  if (table === "authority" || table === "shepherd-hold-release") return "D4";
   if (table === "shepherd-release") return "D11";
   if (table === DEAD_END_TABLE) return DEAD_END_CLASS[rowId];
   if (table !== "shepherd-route") return undefined;

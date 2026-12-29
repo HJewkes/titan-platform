@@ -52,7 +52,7 @@ describe("an adversary MERGE that widens authority", () => {
     const scene = widenedRun();
 
     await asked(scene);
-    expect(scene.approveMerge()?.prompt).toContain(`Merge PR #${PR} in ${REPO} at head ${HEAD}? CI is green. Policy shepherd-merge-guard/owner-tier: Authority widened: `);
+    expect(scene.approveMerge()?.prompt).toContain(`Merge PR #${PR} in ${REPO} at head ${HEAD}? CI is green. Policy shepherd-hold-release/authority-widened: Authority widened: `);
     expect(held(scene)).toBe(true);
     answer(scene, "merge");
 
