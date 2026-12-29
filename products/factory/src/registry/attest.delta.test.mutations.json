@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a delta row meets any token for its step",
+      "file": "products/factory/src/registry/attest.ts",
+      "find": "if (!claimedHash(row).startsWith(token.closure12))",
+      "replace": "if (!(\"delta\" in row) && !claimedHash(row).startsWith(token.closure12))",
+      "kills": ["delta attestation rows (TP-5732) a token naming another delta reads closure-mismatch"]
+    },
+    {
+      "name": "any delta row at the base covers a new delta for its step",
+      "file": "products/factory/src/registry/attest.ts",
+      "find": "\"delta\" in b && a.delta === b.delta;",
+      "replace": "\"delta\" in b;",
+      "kills": ["delta attestation rows (TP-5732) a delta row the base holds is not claimed again, and a new delta for its step is"]
+    }
+  ]
+}
