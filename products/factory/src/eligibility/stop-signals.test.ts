@@ -5,16 +5,20 @@ import { dirname, join } from "node:path";
 import { SCORECARD_MIGRATIONS, upsertTaskRows, type TaskRow } from "@titan-design/session-analytics";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import { partialFake } from "@titan-design/test-kit";
-import type { StepResult } from "@titan-design/workflow";
+import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Verbs } from "../cli-types.js";
+import type { CliDeps, Verbs } from "../cli-types.js";
+import { openFactoryHost } from "../host.js";
 import { stackFrozen } from "../shepherd/stack-cascade.js";
+import { ShepherdStore } from "../shepherd/store.js";
+import { AWAIT_NEW_HEAD_STEP } from "../shepherd/wake.js";
+import { factoryRoutes, factoryWorkflows } from "../workflows.js";
 import type { LoadedRules } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
 import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./shadow/tick.test-helpers.js";
 import * as stopSignals from "./stop-signals.js";
-import { fixRoundsOf, readScorecardSpend, readStopMarks, stopProvider, type StopSignalRead } from "./stop-signals.js";
+import { fixRoundsOf, liveStopSignals, readScorecardSpend, readStopMarks, stopProvider, type StopSignalRead } from "./stop-signals.js";
 
 const fsCalls = vi.hoisted(() => ({ writes: [] as string[] }));
 
@@ -48,10 +52,38 @@ function runWith(rounds: number): { stepResults: Record<string, StepResult> } {
 
 describe("fixRoundsOf", () => {
   it("counts only pushed heads, and agrees with stack-cascade's freeze on the same runs", () => {
-    const counted = [0, 1, 2, 3, 4].map((rounds) => fixRoundsOf(runWith(rounds)));
+    const counted = [0, 1, 2, 3, 4].map((rounds) => fixRoundsOf(runWith(rounds), AWAIT_NEW_HEAD_STEP));
 
     expect(counted).toEqual([0, 1, 2, 3, 4]);
     expect([0, 1, 2, 3, 4].map((rounds) => stackFrozen(runWith(rounds)))).toEqual(counted.map((rounds) => rounds > 2));
+  });
+});
+
+describe("liveStopSignals fix-round step", () => {
+  /** One registered run over a real store, its stored steps standing in for the run's own. */
+  async function readRuns(deps: Pick<CliDeps, "fixRoundStep">) {
+    const home = shadowHome();
+    const host = openFactoryHost({ dbPath: join(home.dir, "factory.db"), workflows: factoryWorkflows, routes: factoryRoutes() });
+    try {
+      new ShepherdStore(host.db).register({ runId: "run-1", repo: "acme/app", pr: 1, task: "alpha/AL-1", implementer: "synthetic-impl", policy: { merge: "auto", mergeMethod: "squash", fixer: false, seat: "synthetic-seat" } });
+      vi.spyOn(host.runtime, "status").mockReturnValue(partialFake<WorkflowRun>({ id: "run-1", workflowName: "shepherd-pr", params: { repo: "acme/app" }, status: "running", currentStep: null, activeSteps: {}, stepResults: runWith(2).stepResults, error: null }));
+      const rpc = fakeRpc({ tasks: [], bets: [] });
+      const env = { ...home.env, TITAN_SCORECARD_STORE: join(home.dir, "no-scorecard.sqlite3") };
+      const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch: rpc.fetch, ...deps }, withHost: async (fn) => void (await fn(host, factoryRoutes())) });
+      return await liveStopSignals({ initiative: "alpha", wanted: new Set(["alpha/AL-1"]), marksFile: undefined, verbs });
+    } finally {
+      host.close();
+    }
+  }
+
+  it("counts a run's fix rounds by the injected step id", async () => {
+    const { runs } = await readRuns({ fixRoundStep: AWAIT_NEW_HEAD_STEP });
+
+    expect(runs.map((run) => run.fixRounds)).toEqual([2]);
+  });
+
+  it("throws, so the provider holds, when a run has to be counted and no step id is wired", async () => {
+    await expect(readRuns({})).rejects.toThrow("no fix-round step is wired");
   });
 });
 

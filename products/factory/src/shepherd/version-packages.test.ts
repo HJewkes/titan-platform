@@ -1,10 +1,14 @@
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { defineWorkflow, type WorkflowDefinition } from "../definition.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
 import { LEAKY_MESSAGE, expectNoLeak } from "../test-support/leak.js";
 import { BRANCH, callCommand, shepherdFixture, shepherdRuns, type ShepherdFixture } from "../test-support/shepherd.js";
-import { REGISTRY_BACKOFF_MS, VERSION_PACKAGES_BRANCH, type PackageRegistry } from "./release.js";
+import { step } from "../workflows/land.js";
+import { VERSION_PACKAGES_BRANCH, type PackageRegistry } from "./release.js";
+import { SHEPHERD_STEPS } from "./shepherd-steps.js";
 import { START_CI_AFTER_MS, START_CI_MESSAGE, startCiIfIdle, sweepVersionPackages } from "./version-packages.js";
 
 const hosts: FactoryHost[] = [];
@@ -91,10 +95,22 @@ describe("sweepVersionPackages and the release preflight", () => {
   const BASE = fakeSha("release-base");
   const WIDGET = "packages/widget/package.json";
 
+  /** What a build before the publish hold (TP-6962) recorded: a blocked preflight, then the owner's gate. */
+  const preflightThenGate = defineWorkflow({
+    name: "shepherd-pr",
+    steps: SHEPHERD_STEPS,
+    run: async (ctx) => {
+      if (ctx.param("pr") === "1") return;
+      const input = { repo: REPO, pr: Number(ctx.param("pr")), head: VP_HEAD, runId: ctx.runId, merge: "approve" };
+      await step(ctx, `sh-release-preflight:${VP_HEAD}`, input, z.looseObject({}));
+      await ctx.assisted("approve-merge", `Merge PR #${input.pr} in ${REPO} at head ${VP_HEAD}? CI is green. Policy shepherd-release/preflight-blocked: the release cannot land yet`, { brief: { summary: "A release npm blocks", evidenceRef: `https://github.com/${REPO}/pull/${input.pr}` } });
+    },
+  });
+
   /** A watched repo whose Version Packages PR bumps one public package; `registry` answers both the run and the sweep. */
-  async function releaseRepo(registry: PackageRegistry, headManifest = JSON.stringify({ name: "@demo/widget", version: "1.1.0" })) {
+  async function releaseRepo(registry: PackageRegistry, headManifest = JSON.stringify({ name: "@demo/widget", version: "1.1.0" }), workflow?: WorkflowDefinition) {
     const fixture = shepherdFixture({ registry });
-    const host = openFactoryHost({ dbPath: ":memory:", workflows: fixture.workflows, routes: fixture.routes, gatePollMs: 5 });
+    const host = openFactoryHost({ dbPath: ":memory:", workflows: workflow ? [workflow] : fixture.workflows, routes: fixture.routes, gatePollMs: 5 });
     hosts.push(host);
     fixture.fake.addPr({ headSha: H1, headRef: BRANCH });
     const envelope = await callCommand(host, fixture.routes, "shepherd.register", { repo: REPO, pr: 1, task: "demo/T-1", implementer: "impl-a" });
@@ -111,28 +127,19 @@ describe("sweepVersionPackages and the release preflight", () => {
     return { ...w, sweepNow, runOf, preflightOf };
   }
 
-  it("retries a registry that cannot be read, stores no blocked result for the head, and the next sweep reads it again", async () => {
-    let reads = 0;
-    const w = await releaseRepo(async () => {
-      reads += 1;
-      if (reads <= REGISTRY_BACKOFF_MS.length + 1) throw new Error("registry.npmjs.org answered 503 for @demo/widget");
-      return "trusted";
-    });
-
+  it("leaves a run holding on npm alone, whatever the registry answers", async () => {
+    const w = await releaseRepo(async () => Promise.reject(new Error("registry.npmjs.org answered 503 for @demo/widget")));
     await w.sweepNow();
-    const first = await w.host.runtime.wait(w.runOf());
-    const notes = await w.sweepNow();
-    await gateOpened(w.host, gateId(w.runOf(), "approve-merge"));
+    await vi.waitFor(() => expect(w.host.runtime.status(w.runOf())?.currentStep).toBe("sh-release-publish-wait"), { timeout: 5_000 });
+    const held = w.runOf();
 
-    expect([first.status, first.error]).toEqual(["failed", expect.stringContaining("answered 503")]);
-    expect(w.preflightOf(first.id)).toBeUndefined();
-    expect(notes).toEqual([{ repo: REPO, pr: w.vp, registered: w.runOf() }]);
-    expect(w.preflightOf(w.runOf())).toEqual({ head: VP_HEAD, blockers: [], packages: ["@demo/widget"], unpublished: [], versions: { "@demo/widget": "1.1.0" } });
+    expect(await w.sweepNow()).toEqual([]);
+    expect([w.runOf(), w.host.runtime.status(held)?.status]).toEqual([held, "running"]);
   });
 
-  it("re-reads npm for a head blocked only by an unpublished package, and starts a fresh run once it is published by hand", async () => {
+  it("cancels a gate an earlier build opened for an unpublished package, and starts a fresh run once it is published by hand", async () => {
     const published = new Set<string>();
-    const w = await releaseRepo(async (name) => (published.has(name) ? "trusted" : "missing"));
+    const w = await releaseRepo(async (name) => (published.has(name) ? "trusted" : "missing"), undefined, preflightThenGate);
     await w.sweepNow();
     const blocked = w.runOf();
     await gateOpened(w.host, gateId(blocked, "approve-merge"));
@@ -140,13 +147,11 @@ describe("sweepVersionPackages and the release preflight", () => {
     const beforePublish = await w.sweepNow();
     published.add("@demo/widget");
     const afterPublish = await w.sweepNow();
-    await gateOpened(w.host, gateId(w.runOf(), "approve-merge"));
 
     expect(beforePublish).toEqual([]);
     expect(afterPublish).toEqual([{ repo: REPO, pr: w.vp, unblocked: gateId(blocked, "approve-merge"), registered: w.runOf() }]);
     expect(w.host.runtime.status(blocked)?.status).toBe("failed");
     expect(w.preflightOf(blocked)).toMatchObject({ unpublished: ["@demo/widget"] });
-    expect(w.preflightOf(w.runOf())).toMatchObject({ blockers: [], unpublished: [] });
   });
 
   it("restarts a release run that stopped not-mergeable once the changesets action pushes a new head, and only once per head", async () => {
