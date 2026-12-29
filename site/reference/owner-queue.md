@@ -560,6 +560,29 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
 - **Log row.** `byRecRowSchema` records the facts read and what shadow mode would have done,
   attributed to `BY_REC_RESOLVER` (`{ class: "automation", id: "auto-by-rec" }`).
 
+### Observed silence
+
+`observeSilence` says since when the owner has been silent on each question. Only observed time
+counts: the time between complete passes over the queue that are at most two intervals apart.
+
+```ts
+import { observeSilence } from "@titan-design/owner-queue";
+import { readRestores } from "@titan-design/owner-queue/withdraw";
+
+const restores = await readRestores(dir);
+const next = observeSilence(stored, { at: new Date(), shown: ids, restores, intervalMs: 3_600_000 });
+// { lastPass, since: { [id]: "2031-03-05T00:00:00.000Z" } }
+```
+
+- **Every wait restarts** when the stored record is absent or malformed, or when its `lastPass`
+  is in the future or over two intervals old. An outage is not silence.
+- **One wait restarts** when the last complete pass did not show the question, or when the
+  question was restored since its silence began.
+- **The caller skips the clock** on a pass that could not read the whole queue and while the
+  policy is `off`. Those hours then show up as a gap.
+- `readRestores(dir)` gives the latest restore of each deposit from `withdrawals.jsonl`. It is
+  empty with no log and throws on a line it cannot read, which makes that pass incomplete.
+
 ## What it deliberately does not do
 
 - No I/O outside the spool subpath. Adapters, the projection store and the schedule belong to
