@@ -149,11 +149,6 @@
       "count": 1
     }
   },
-  "products/factory/src/shepherd/main-red.ts": {
-    "titan/max-line-length": {
-      "count": 1
-    }
-  },
   "products/factory/src/shepherd/main-verdict.ts": {
     "titan/max-line-length": {
       "count": 1
@@ -200,11 +195,6 @@
     }
   },
   "products/factory/src/shepherd/policy.ts": {
-    "titan/max-line-length": {
-      "count": 3
-    }
-  },
-  "products/factory/src/shepherd/post-merge.ts": {
     "titan/max-line-length": {
       "count": 3
     }

@@ -325,6 +325,7 @@
   "shepherd/main-green-ack.ts",
   "shepherd/main-red-freeze.ts",
   "shepherd/main-red-logs.ts",
+  "shepherd/main-red-text.ts",
   "shepherd/main-red.ts",
   "shepherd/main-rerun.ts",
   "shepherd/main-verdict.ts",

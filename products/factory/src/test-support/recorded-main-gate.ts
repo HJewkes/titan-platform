@@ -13,7 +13,7 @@ import { step } from "../workflows/land.js";
 import { REPO, gateId, gateOpened } from "./land.js";
 
 /** The merge the recorded gate asks about. */
-export const GATED_MERGE = fakeSha("recorded-gate-merge");
+const GATED_MERGE = fakeSha("recorded-gate-merge");
 
 /** A run as an earlier build left it: PR 1's red froze the repo, and the run waits on `gate`, then cleans up. */
 export const recordedGateWorkflow = (gate: FrozenGate) =>
