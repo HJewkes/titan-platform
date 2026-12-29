@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "none is answered with no completed read of the followed commit",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "  if (watch.judged === watch.sha) return",
+      "replace": "  if (watch.sha !== \"\") return",
+      "kills": [
+        "readMainCi at its limit answers red when the merge run was cancelled and the newer main tip is red",
+        "readMainCi at its limit answers red when the first read after the restart throws and main is red",
+        "readMainCi at its limit without a restart, reads the newer commit when the last poll before the limit only found it"
+      ]
+    },
+    {
+      "name": "a restarted read counts its wait from the restart",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "const startedAt = notAfterNow(timing, timing.startedAt);",
+      "replace": "const startedAt = timing.now();",
+      "kills": [
+        "readMainCi restarted partway through a wait a restart at 50 min waits only the 10 min left",
+        "readMainCi restarted partway through a wait a restart inside the last re-check of a queued run grants no further one"
+      ]
+    },
+    {
+      "name": "the route drops the step's first start",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "{ ...timing, startedAt: clock.firstStartedAtMs }",
+      "replace": "{ ...timing, startedAt: clock.firstStartedAtMs && undefined }",
+      "kills": [
+        "the sh-main-ci route counts its wait from the step's first start, not from the restart"
+      ]
+    },
+    {
+      "name": "the red hold counts from the read, not from the red's own runs",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "wait.redSince = notAfterNow(timing, watch.redFinishedAt);",
+      "replace": "wait.redSince = timing.now();",
+      "kills": [
+        "readMainCi restarted partway through a wait a restart 30 min into a red hold waits only the 30 min left",
+        "readMainCi restarted partway through a wait a red that finished over an hour ago stands at once, unless a later main commit is green"
+      ]
+    }
+  ]
+}
