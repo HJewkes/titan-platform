@@ -3,6 +3,7 @@ import { activeWorkRoot } from "@titan-design/app-paths";
 import type { Verbs } from "../../cli-types.js";
 import type { FactoryConfig } from "../../config.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
+import type { LaneSignalRead } from "../back-pressure.js";
 import type { DepState, SelectionPolicy } from "../intake.js";
 import { citedPrs, liveStoppedPrs, type StoppedPrRead } from "../intake-signals.js";
 import type { RankedPolicy } from "../rules.js";
@@ -15,6 +16,8 @@ import type { RuleFile } from "./rule-file.js";
 export interface WiredPorts {
   /** The factory config, read per lane, so an invalid file fails that lane's read. */
   config: () => FactoryConfig;
+  /** The lane's back-pressure signals, from the factory's own stores and serve's /health. */
+  laneSignals: LaneSignalRead;
 }
 
 /** The tick's outside reads beyond active-work's rpc, each replaceable in a test. */
@@ -39,7 +42,7 @@ export function tickPorts(verbs: Verbs, given: WiredPorts & Partial<TickPorts>, 
   const agentLanes = given.agentLanes ?? shadowAgentLanes(activeWorkOrigin(verbs.io.env), activeRoot, verbs.deps.fetch);
   const stalledRuns = given.stalledRuns ?? liveStalledRuns(verbs);
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
-  const ports: TickPorts = { config: given.config, activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns };
+  const ports: TickPorts = { config: given.config, laneSignals: given.laneSignals, activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns };
   return { ...ports, facts: wakeFacts(rules, source, stalledRuns), depStates: (tasks) => readDepStates(source, activeRoot, tasks) };
 }
 

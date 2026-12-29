@@ -1,10 +1,14 @@
 import type { ReviewerAgent } from "@titan-design/review-panel";
 
-/** One row of an `attestations/<pr>.json` file, the shape of the closure check's own: the PR claims `step`'s behaviour is unchanged at import closure `closure`. */
+/**
+ * One closure row of an attestations file, the shape of the closure check's own: the PR claims `step`'s behaviour is unchanged at
+ * import closure `closure`. It names its PR by number, or by head branch when written before the PR was opened (TP-6970).
+ */
 interface ClosureAttestation {
   step: string;
   closure: string;
-  pr: number;
+  pr?: number;
+  branch?: string;
 }
 
 /** One row of an `attestations/<step>-<delta12>.json` file: the claim names the PR's own change to the step's closure, which a move of main leaves as it was (TP-5732). */
@@ -75,7 +79,7 @@ function parseAttestTokens(tokens: readonly string[]): AttestToken[] {
 function sameRow(a: Attestation, b: Attestation): boolean {
   if (a.step !== b.step) return false;
   if ("delta" in a || "delta" in b) return "delta" in a && "delta" in b && a.delta === b.delta;
-  return a.closure === b.closure && a.pr === b.pr;
+  return a.closure === b.closure && a.pr === b.pr && a.branch === b.branch;
 }
 
 /** The head rows with no identical row at base: a row carried over unchanged was attested before and is not claimed again. */
