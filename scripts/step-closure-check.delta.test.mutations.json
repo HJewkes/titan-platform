@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the check is not handed the base ref",
+      "file": "scripts/step-closure-check.mjs",
+      "find": "baseRef: base, ",
+      "replace": "",
+      "kills": [
+        "a pull request run prints one delta per moved step, the same after main moves the closure"
+      ]
+    },
+    {
+      "name": "the check's own notices are dropped",
+      "file": "scripts/step-closure-check.mjs",
+      "find": "[...result.notices, ...added.notices]",
+      "replace": "added.notices",
+      "kills": [
+        "a pull request run prints one delta per moved step, the same after main moves the closure"
+      ]
+    }
+  ]
+}

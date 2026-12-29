@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "hunk positions stay in the delta",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "else if (line.startsWith(\"@@ \")) inHunk = true;",
+      "replace": "else if (line.startsWith(\"@@ \")) { inHunk = true; lines.push(line); }",
+      "kills": [
+        "main changing another part of the same file leaves the delta unchanged"
+      ]
+    },
+    {
+      "name": "the changed lines are left out of the delta",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "[path, patchLines(git, base, tree, path)]",
+      "replace": "[path]",
+      "kills": [
+        "a merge resolved inside the PR's own hunk changes the delta",
+        "a whitespace change inside a string changes the delta"
+      ]
+    },
+    {
+      "name": "a -diff attribute hides the change",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "[\"--text\", \"--no-color\"",
+      "replace": "[\"--no-color\"",
+      "kills": [
+        "a member marked -diff in .gitattributes still changes the delta"
+      ]
+    },
+    {
+      "name": "the exports field is not a resolution input",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "\"name\", \"exports\", \"main\"",
+      "replace": "\"name\", \"main\"",
+      "kills": [
+        "a changed package exports field moves every step"
+      ]
+    },
+    {
+      "name": "closure membership is ignored",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "everyStep.has(path) || memberPaths.has(path)",
+      "replace": "everyStep.has(path) || SOURCE_FILE.test(path)",
+      "kills": [
+        "a changed file beside the members but imported by none of them moves no step"
+      ]
+    }
+  ]
+}

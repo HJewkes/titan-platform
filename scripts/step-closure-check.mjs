@@ -7,6 +7,8 @@
 // Rows live one file per PR, attestations/<pr>.json, so two PRs adding rows never conflict (TP-4745); a row's pr names its file.
 // Version bumps are rows too, bumps/<pr>.json of { step, pr }, summed into the step's bump by the registry, so two PRs
 // bumping one step both count when either lands (TP-5705). Bump rows are append-only and an added one must name this PR.
+// Each run also prints `delta <step>@<12 hex>` for every step the change moves: an id of the change itself, which main
+// moving the same closure leaves alone. It is a notice only; nothing is decided with it yet (TP-5732).
 // Usage: node scripts/step-closure-check.mjs [--write] [base]   (base: argv, CLOSURE_BASE, origin/$GITHUB_BASE_REF on a PR, then origin/main)
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -153,7 +155,7 @@ export function runCheck({ git, readFile, listDir, check, base, prNumber }) {
   const tree = readTreeAttestations(listDir, readFile);
   const committed = JSON.parse(readFile(LOCK_PATH));
   const baseLock = readBaseLock(git, base);
-  const result = check({ base: baseLock, committed, attestations: tree.rows });
+  const result = check({ base: baseLock, baseRef: base, committed, attestations: tree.rows });
   const baseAttestations = readBaseAttestations(git, base);
   const added = judgeAddedRows(baseAttestations, tree.rows, prNumber, (pr) => isStackedParent(git, base, pr));
   const ownRows = tree.rows.filter((row) => (prNumber === undefined || row.pr === prNumber) && !baseAttestations.some((old) => sameRow(old, row)));
