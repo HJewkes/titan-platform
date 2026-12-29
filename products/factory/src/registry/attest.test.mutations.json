@@ -18,14 +18,14 @@
     {
       "name": "the closure compare reads fewer than 12 hex",
       "file": "products/factory/src/registry/attest.ts",
-      "find": "if (!row.closure.startsWith(token.closure12))",
-      "replace": "if (!row.closure.startsWith(token.closure12.slice(0, 8)))",
+      "find": "if (!claimedHash(row).startsWith(token.closure12))",
+      "replace": "if (!claimedHash(row).startsWith(token.closure12.slice(0, 8)))",
       "kills": ["judgeAttestations an Attests line for another closure meets nothing: closure-mismatch"]
     },
     {
       "name": "claimedRows drops a row whose closure changed",
       "file": "products/factory/src/registry/attest.ts",
-      "find": "old.step === row.step && old.closure === row.closure && old.pr === row.pr",
+      "find": "sameRow(old, row)",
       "replace": "old.step === row.step",
       "kills": ["claimedRows a changed closure in an existing row is claimed again, and a new row is claimed"]
     },
