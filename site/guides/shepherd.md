@@ -2156,8 +2156,8 @@ is stuck: a cleared pull request can be conflicted again by the merges it let th
 ## The Version Packages pull request {#version-packages}
 
 The changesets action opens a "Version Packages" pull request from `changeset-release/main`.
-Shepherd lands it with no human step (`products/factory/src/shepherd/release.ts` and
-`version-packages.ts`):
+Shepherd lands it with no human step (`products/factory/src/shepherd/release.ts`,
+`release-publish-wait.ts` and `version-packages.ts`):
 
 1. **Registered by a sweep.** Every minute, `titan-factory serve` looks for an open pull
    request from `changeset-release/main` in each repo Shepherd watches. It registers one it
@@ -2175,15 +2175,24 @@ Shepherd lands it with no human step (`products/factory/src/shepherd/release.ts`
    trusted publishing until its first version is published by hand, so it blocks with its
    name. The package's latest version must also name a trusted publisher
    (`_npmUser.trustedPublisher` with an `id`), read from `/<name>/latest` with a 10-second
-   timeout. Provenance attestations alone do not count, because a token publish can carry them. A hand-published latest version blocks, so the owner confirms the trusted
-   publisher is saved before `release.yml` tries to publish. An unreadable registry fails the
-   step, and the next sweep reads it again.
-4. **The `shepherd-release` decision.** A passed preflight at the exact head merges under an
+   timeout. Provenance attestations alone do not count, because a token publish can carry them. A hand-published latest version blocks, and so does a
+   registry that cannot be read.
+4. **A hold, not a gate, while npm is all that blocks it.** The run waits in
+   `sh-release-publish-wait` and `shepherd status` shows `waiting-on-publish` with the packages.
+   It reads npm again every minute. Each package npm answers missing or untrusted files one owner
+   inbox item, keyed on the package name, so a head move or a new run files no second one. A round
+   of reads with any failure files nothing and keeps the hold. When npm shows a trusted publisher
+   on every package, or the head moves, the run reads CI and the preflight again, and lands under
+   the next rule with no answer from anyone. Nothing here publishes. npm shows a trusted publisher
+   only on a version `release.yml` published, so a package published only by hand keeps the hold
+   until the owner merges the pull request. An owner's earlier `approve-merge` answer does not
+   carry past a publish hold.
+5. **The `shepherd-release` decision.** A passed preflight at the exact head merges under an
    `auto` seat with the `release-merge` grant (`shepherd-release/version-packages`). An `auto`
-   seat without the grant gates (`no-release-grant`). A blocked preflight
-   (`preflight-blocked`), a missing one (`no-preflight`) or an `owner-gate` seat
+   seat without the grant gates (`no-release-grant`). A preflight blocked by
+   anything besides npm (`preflight-blocked`), a missing one (`no-preflight`) or an `owner-gate` seat
    (`owner-gate`) opens `approve-merge`, and a `never` seat denies.
-5. **A merge freeze.** Every main push regenerates the pull request. While its head is ready,
+6. **A merge freeze.** Every main push regenerates the pull request. While its head is ready,
    meaning the preflight passed under an `auto` seat with the `release-merge` grant, the repo's other Shepherd merges wait in
    `merging`, then read CI again. The freeze ends when the release merges, its head moves, or
    30 minutes pass.
