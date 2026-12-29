@@ -164,7 +164,7 @@ describe("roundQueueItems with the console's own round fields", () => {
     const [question] = round.manifest.questions;
     if (question?.kind !== "pick-one") throw new Error(`${round.id} opens with no pick-one question`);
     const planApprovals = [{ questionId: question.id, approve: question.options[0] ?? "", task: "example/TP-1", repo: "example-org/example-repo", gate: "skill" as const, scope: { paths: [".claude/skills/example/SKILL.md"] } }];
-    return { ...round, manifest: { ...round.manifest, supersedes: ["older-r1"], planApprovals } };
+    return { ...round, manifest: { ...round.manifest, supersedes: ["older-r1"], planApprovals, byRec: { topic: "design" as const, spend: false, guarded: false } } };
   };
 
   it("asks an open round that supersedes others and binds plan approvals, with no gap", async () => {
