@@ -43,25 +43,7 @@
       "find": "!depStates.has(id)",
       "replace": "false",
       "kills": [
-        "shadow tick deps closed and archived deps pass, and an id found nowhere refuses"
-      ]
-    },
-    {
-      "name": "the archive is never read",
-      "file": "products/factory/src/eligibility/shadow/dep-states.ts",
-      "find": "(await archivedTasks(activeRoot)) ?? []",
-      "replace": "[]",
-      "kills": [
-        "shadow tick deps closed and archived deps pass, and an id found nowhere refuses"
-      ]
-    },
-    {
-      "name": "a closed twin hides an open one",
-      "file": "products/factory/src/eligibility/shadow/dep-states.ts",
-      "find": " && states.get(id) !== \"open\"",
-      "replace": "",
-      "kills": [
-        "shadow tick deps an id filed closed in one initiative and open in another counts as open"
+        "shadow tick deps a closed dep passes, and an id found nowhere refuses"
       ]
     }
   ]

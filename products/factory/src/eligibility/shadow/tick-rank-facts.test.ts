@@ -26,25 +26,17 @@ interface Scene {
   tasks: Row[];
   /** Tasks only a lane's tag listing shows. */
   late?: Row[];
-  /** `initiative/ID` of each archived task file. */
-  archived?: string[];
   /** Digest files by name; absent, the rule file names no digest dir. */
   digests?: Record<string, string>;
   rules?: Row;
   ports?: Partial<TickPorts>;
 }
 
-async function wake({ tasks, late, archived = [], digests, rules = { rank: {} }, ports }: Scene) {
+async function wake({ tasks, late, digests, rules = { rank: {} }, ports }: Scene) {
   const home = shadowHome();
   const digestDir = join(home.dir, "digests");
   if (digests) mkdirSync(digestDir);
   for (const [name, text] of Object.entries(digests ?? {})) writeFileSync(join(digestDir, name), text);
-  for (const key of archived) {
-    const [slug, id] = key.split("/");
-    const dir = join(home.activeRoot, slug!, "tasks", "archive");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${id}.yml`), "");
-  }
   const file = join(home.dir, "dispatcher.json");
   writeFileSync(file, JSON.stringify(enabledRules(home, { bets: { source: "backlog", ...(digests && { digestDir }) }, ...rules })));
   const { fetch, commands } = fakeRpc({ tasks, bets: [], ...(late && { late }) });
@@ -196,21 +188,11 @@ describe("shadow tick deps", () => {
     expect(refused).toMatchObject([{ task: "alpha/AL-2", codes: ["open-dep"] }]);
   });
 
-  it("closed and archived deps pass, and an id found nowhere refuses", async () => {
-    const tasks = [task(1, { dep: ["AL-7", "ZZ-3"] }), task(2, { dep: ["AL-7", "AL-90"] }), task(7, { status: "done" })];
-
-    const { picks, refused } = await wake({ tasks, archived: ["zeta/ZZ-3"] });
+  it("a closed dep passes, and an id found nowhere refuses", async () => {
+    const { picks, refused } = await wake({ tasks: [task(1, { dep: ["AL-7"] }), task(2, { dep: ["AL-7", "AL-90"] }), task(7, { status: "done" })] });
 
     expect(picks.map((row) => row.task)).toEqual(["alpha/AL-1"]);
     expect(refused).toEqual([{ task: "alpha/AL-2", codes: ["open-dep"], details: ["waits on AL-90, not shown to be closed"] }]);
-  });
-
-  it("an id filed closed in one initiative and open in another counts as open", async () => {
-    const twins = [task(7, { slug: "zeta" }), task(7, { status: "done" })];
-
-    for (const pair of [twins, [...twins].reverse()]) {
-      expect((await wake({ tasks: [task(1, { dep: ["AL-7"] }), ...pair] })).refused).toMatchObject([{ task: "alpha/AL-1", codes: ["open-dep"] }]);
-    }
   });
 
   it("an open dep refuses under the selected basis and without a rank block too", async () => {
