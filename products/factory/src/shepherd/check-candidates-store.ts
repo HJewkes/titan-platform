@@ -64,13 +64,22 @@ export function checkCandidatesMigration(version = 54): Migration {
   return { version, name: "factory:shepherd_check_candidates", up: (db) => db.exec(CANDIDATES_DDL) };
 }
 
+interface CandidatesSince {
+  rows: CheckCandidate[];
+  /** Stored rows in the range that could not be read, so are not in `rows`. */
+  skipped: number;
+}
+
 export interface CheckCandidates {
-  /** Upserts on (repo, pr, head, class key): a member or locator already on the row is not added again. */
-  record(rows: readonly CandidateInput[]): void;
+  /**
+   * Upserts on (repo, pr, head, class key): a member or locator already on the row is not added again. An input whose
+   * stored row cannot be read is logged and leaves that row as it is; returns how many inputs were written.
+   */
+  record(rows: readonly CandidateInput[]): number;
   /** Sets confirmed on the PR's rows at these heads only; returns how many rows it marked. */
   confirm(repo: RepoSlug, pr: number, heads: readonly string[]): number;
-  /** Rows recorded at or after `date` (ISO), oldest first. */
-  since(date: string): CheckCandidate[];
+  /** Rows recorded at or after `date` (ISO), oldest first, and how many more could not be read. */
+  since(date: string): CandidatesSince;
 }
 
 const jsonText = <T extends z.ZodType>(schema: T) =>
@@ -89,12 +98,12 @@ const StoredCandidate = z.object({
   confirmed: z.number().int().nullable(), at: z.string(),
 });
 
-/** A row whose JSON cannot be read is skipped, so one bad row never stops the aggregate. */
-function fromRow(raw: unknown): CheckCandidate[] {
+/** Null for a stored row that cannot be read, which is not the same as no row. */
+function fromRow(raw: unknown): CheckCandidate | null {
   const parsed = StoredCandidate.safeParse(raw);
-  if (!parsed.success) return [];
+  if (!parsed.success) return null;
   const { run_id: runId, class_key: classKey, confirmed, ...rest } = parsed.data;
-  return [{ ...rest, runId, classKey, confirmed: confirmed === null ? null : confirmed === 1 }];
+  return { ...rest, runId, classKey, confirmed: confirmed === null ? null : confirmed === 1 };
 }
 
 const sameMember = (a: CandidateMember, b: CandidateMember): boolean => a.shape === b.shape && a.agentId === b.agentId;
@@ -110,25 +119,36 @@ const UPSERT = `INSERT INTO check_candidates (run_id, repo, pr, head, class_key,
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
   ON CONFLICT (repo, pr, head, class_key) DO UPDATE SET run_id = excluded.run_id, verdict = excluded.verdict, members = excluded.members, locators = excluded.locators, at = excluded.at`;
 
-function recordOne(db: Db, input: CandidateInput, at: string): void {
+/** False when the stored row cannot be read: writing over it would erase the members and locators it holds. */
+function recordOne(db: Db, input: CandidateInput, at: string): boolean {
   const repo = input.repo.toLowerCase();
-  const existing = fromRow(db.prepare("SELECT * FROM check_candidates WHERE repo = ? AND pr = ? AND head = ? AND class_key = ?").get(repo, input.pr, input.head, input.classKey))[0];
+  const stored = db.prepare("SELECT * FROM check_candidates WHERE repo = ? AND pr = ? AND head = ? AND class_key = ?").get(repo, input.pr, input.head, input.classKey);
+  const existing = stored === undefined ? undefined : fromRow(stored);
+  if (existing === null) {
+    console.warn(`shepherd: the check candidate ${JSON.stringify(input.classKey)} of ${repo}#${input.pr} at ${input.head} was not recorded: its stored row could not be read and is left as it is`);
+    return false;
+  }
   const members = mergeMembers(existing?.members ?? [], input.member);
   const locators = [...new Set([...(existing?.locators ?? []), input.locator])];
   db.prepare(UPSERT).run(input.runId, repo, input.pr, input.head, input.classKey, input.route, input.sketch, input.area, verdictOf(members), JSON.stringify(members), JSON.stringify(locators), at);
+  return true;
 }
 
 export function checkCandidatesTable(db: Db, stamp: () => string): CheckCandidates {
   return {
     record: (rows) => {
       const at = stamp();
-      db.transaction(() => rows.forEach((row) => recordOne(db, row, at)))();
+      return db.transaction(() => rows.filter((row) => recordOne(db, row, at)).length)();
     },
     confirm: (repo, pr, heads) => {
       if (heads.length === 0) return 0;
       const marks = heads.map(() => "?").join(", ");
       return db.prepare(`UPDATE check_candidates SET confirmed = 1 WHERE repo = ? AND pr = ? AND head IN (${marks})`).run(repo.toLowerCase(), pr, ...heads).changes;
     },
-    since: (date) => db.prepare("SELECT * FROM check_candidates WHERE at >= ? ORDER BY at, repo, pr, head, class_key").all(date).flatMap(fromRow),
+    since: (date) => {
+      const stored = db.prepare("SELECT * FROM check_candidates WHERE at >= ? ORDER BY at, repo, pr, head, class_key").all(date);
+      const rows = stored.map(fromRow).filter((row) => row !== null);
+      return { rows, skipped: stored.length - rows.length };
+    },
   };
 }
