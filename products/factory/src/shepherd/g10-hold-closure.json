@@ -30,6 +30,7 @@
   "cli-shepherd-rpc.ts",
   "cli-types.ts",
   "compose-routes.ts",
+  "config-path.ts",
   "config-ref.ts",
   "config.ts",
   "context.ts",

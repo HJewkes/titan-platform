@@ -9,7 +9,7 @@ import { EXIT } from "../../cli.js";
 import type { Verbs } from "../../cli-types.js";
 import { loadRuleFile } from "./rule-file.js";
 import { shadowTick } from "./tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
+import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
 
 /*
  * The tick under the rule file's selection policy (TP-5755 S3): the relax list, the plan-read fallback for a daemon
@@ -156,8 +156,8 @@ describe("shadow tick selection policy", () => {
     const input = { loaded, verbs, now: new Date(NOW), wake: "w", providers: [] };
     const asked: string[][] = [];
 
-    const stopped = await shadowTick({ ...input, ports: { stoppedPrs: async (prs) => (asked.push([...prs]), new Set(["acme/widgets#12"])) } });
-    const unread = await shadowTick({ ...input, ports: { stoppedPrs: async () => Promise.reject(new Error("store locked")) } });
+    const stopped = await shadowTick({ ...input, ports: { ...wiredPorts, stoppedPrs: async (prs) => (asked.push([...prs]), new Set(["acme/widgets#12"])) } });
+    const unread = await shadowTick({ ...input, ports: { ...wiredPorts, stoppedPrs: async () => Promise.reject(new Error("store locked")) } });
 
     expect(asked).toEqual([["acme/widgets#12"]]);
     expect(stopped.rows.slice(1).map((row) => (row.kind === "wake" ? [] : [row.kind, row.task, row.kind === "refused" ? row.codes : []]))).toEqual([
@@ -180,7 +180,7 @@ describe("shadow tick rank block", () => {
     const file = join(home.dir, "dispatcher.json");
     writeFileSync(file, JSON.stringify(enabledRules("/synthetic/shadow", extra)));
     const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks, bets: [bet] }).fetch, laneSignals: async () => calm } });
-    const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
+    const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { ...wiredPorts, agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
     const picks = rows.filter((row) => row.kind === "would-dispatch");
     return { hash: rows.flatMap((row) => (row.kind === "wake" ? [row.rule_hash] : []))[0], picks };
   }
