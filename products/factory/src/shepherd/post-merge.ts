@@ -11,6 +11,7 @@ import { clearedOnGreen } from "./main-green-ack.js";
 import { AfterStagesSchema, MainCiResult, SH_MAIN_CI_POLL_MS, SH_MAIN_CI_TIMEOUT_MS, readMainCi, type AfterStage, type MainCi, type MainCiInput } from "./main-ci-judge.js";
 import { MAIN_LATE_STEPS, mainLateRoutes, noticeMain, readMainLate, recordedTimeoutGate } from "./main-ci-late.js";
 import { MainCiReads } from "./main-ci-reads.js";
+import { freezeAtNewestRed } from "./main-red-freeze.js";
 import { rerunAlongsideFixer, rerunRedMain, type RerunInput } from "./main-rerun.js";
 import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput } from "./main-red.js";
 import type { ShepherdDeps } from "./phases.js";
@@ -171,6 +172,7 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   return [
     codeRoute("sh-main-ci", deps.now, (input: MainCiInput, signal, clock) => readMainCi(mainReads, input, { ...timing, startedAt: clock.firstStartedAtMs }, signal)),
     ...mainLateRoutes(mainReads, deps, deps.exitNotice),
+    codeRoute("sh-freeze", deps.now, (input: RedInput, signal) => freezeAtNewestRed(deps, mainRed, input, signal)),
     ...mainRedRoutes(deps, mainRed),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
     ...stackLandRoutes(deps),

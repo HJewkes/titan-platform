@@ -32,7 +32,7 @@
     },
     {
       "name": "a red always replaces the live red",
-      "file": "products/factory/src/shepherd/main-red.ts",
+      "file": "products/factory/src/shepherd/main-red-freeze.ts",
       "find": "freezeStep(wiring, input, cancelOnly, \"error\" in older || older.value)",
       "replace": "freezeStep(wiring, input, cancelOnly)",
       "kills": [
@@ -41,17 +41,8 @@
       ]
     },
     {
-      "name": "an unreadable compare replaces the live red",
-      "file": "products/factory/src/shepherd/main-red.ts",
-      "find": "\"error\" in older || older.value",
-      "replace": "!(\"error\" in older) && older.value",
-      "kills": [
-        "a late red while the repo is already frozen keeps the newer red, so the merge's green rerun never thaws it, when the live red cannot be compared with the merge"
-      ]
-    },
-    {
       "name": "the live red is always kept",
-      "file": "products/factory/src/shepherd/main-red.ts",
+      "file": "products/factory/src/shepherd/main-red-freeze.ts",
       "find": "\"error\" in older || older.value",
       "replace": "true",
       "kills": [

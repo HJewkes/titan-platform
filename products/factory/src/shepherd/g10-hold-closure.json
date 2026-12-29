@@ -320,6 +320,7 @@
   "shepherd/main-ci-reads.ts",
   "shepherd/main-fixed.ts",
   "shepherd/main-green-ack.ts",
+  "shepherd/main-red-freeze.ts",
   "shepherd/main-red-logs.ts",
   "shepherd/main-red.ts",
   "shepherd/main-rerun.ts",
