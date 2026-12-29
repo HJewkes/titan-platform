@@ -1,10 +1,8 @@
 import { z } from "zod";
 import { BY_REC_SOURCES, byRecRecommendationSchema } from "./by-rec-facts.js";
+import { BY_REC_RESOLVER } from "./schema.js";
 
 const MIN_WAIT_HOURS = 24;
-
-/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
-export const BY_REC_RESOLVER = Object.freeze({ class: "automation", id: "auto-by-rec" } as const);
 
 const timestamp = z.iso.datetime({ offset: true });
 const note = z.string().trim().min(1).max(500);
