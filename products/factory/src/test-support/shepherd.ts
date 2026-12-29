@@ -1,4 +1,5 @@
 import { fakeGitHub, githubPort, successRun, type FakeGitHub, type GitHubPort } from "@titan-design/github";
+import type { OwnerItemDeposit } from "@titan-design/owner-queue";
 import { inProcessCaller, type JsonEnvelope } from "@titan-design/registry";
 import type { WorkflowDefinition } from "../definition.js";
 import type { FactoryHost, FactoryRoutes } from "../host.js";
@@ -53,6 +54,8 @@ export interface FixtureOptions {
   releaseAppLogin?: string;
   /** Task tags read at registration while main is red; absent means no tag marks a fix PR. */
   taskTags?: ShepherdServices["taskTags"];
+  /** Files the owner's publish items; absent files none. */
+  tellOwner?: (deposit: OwnerItemDeposit) => Promise<void>;
 }
 
 /** A fake GitHub whose checks pass on every head, and the factory routes over it on a fake clock. */
@@ -77,6 +80,7 @@ export function shepherdFixture(options: FixtureOptions = {}): ShepherdFixture {
     ...(options.visualThreshold && { visualThreshold: () => options.visualThreshold }),
     ...(options.taskTags && { taskTags: options.taskTags }),
     ...(options.releaseAppLogin && { releaseAppLogin: options.releaseAppLogin }),
+    ...(options.tellOwner && { tellOwner: options.tellOwner }),
   });
   return { fake, routes, workflows: [shepherdPrWorkflow(IDLE_PHASES), landPrWorkflow()] };
 }
