@@ -2,7 +2,7 @@ import { fakeGitHub, fakeSha, githubPort, successRun, type CommitStatus } from "
 import { describe, expect, it } from "vitest";
 import { H1, REPO } from "../test-support/land.js";
 import { readCi } from "../workflows/land-ci.js";
-import { readMainCi, SH_MAIN_CI_TIMEOUT_MS } from "./post-merge.js";
+import { readMainCi, SH_MAIN_CI_TIMEOUT_MS } from "./main-ci-judge.js";
 import { configuredStatusContexts, withStatusChecks } from "./status-checks.js";
 
 const GATE = "local-gate";
