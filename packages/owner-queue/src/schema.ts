@@ -92,6 +92,15 @@ export const STEP_OUTCOMES = ["done", "skipped"] as const;
  * item only: the asker is self-declared, so the answer never settles or flags another item (`recheck`).
  */
 export const ASKER_ANSWER_CLASS = "asker";
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+export const BY_REC_RESOLVER = Object.freeze({ class: "automation", id: "auto-by-rec" } as const);
+const OWN_ITEM_ONLY_CLASSES: ReadonlySet<string> = new Set([ASKER_ANSWER_CLASS, BY_REC_RESOLVER.class]);
+
+/** True for an asker's or an automation's answer. It closes its own item, and never settles, flags or replaces another's. */
+export function closesOwnItemOnly(answer: Pick<OwnerAnswer, "by">): boolean {
+  return OWN_ITEM_ONLY_CLASSES.has(answer.by.class);
+}
+
 export const MAX_SITTING_STEPS = 20;
 
 /** One owner step in a sitting: the command to paste, an optional typed op the console can tap, and how to tell it worked. */

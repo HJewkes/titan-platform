@@ -1,5 +1,5 @@
 import { O as OwnerItem, A as Audience, I as ItemStatus, S as SourceRef, a as OwnerAnswer } from './schema.js';
-export { b as AUDIENCES, B as BY_REC_TOPICS, D as DOORS, c as ITEM_KINDS, d as ITEM_STATUSES, L as LENSES, e as LocatorCite, f as ON_SILENCE_ACTIONS, g as OnSilence, R as ROUTE_TARGETS, h as SOURCE_SYSTEMS, i as SittingStep, j as StepOutcome, k as byRecDeclarationSchema, l as locatorCiteSchema, o as ownerItemSchema, s as sourceRefSchema } from './schema.js';
+export { b as AUDIENCES, B as BY_REC_RESOLVER, c as BY_REC_TOPICS, D as DOORS, d as ITEM_KINDS, e as ITEM_STATUSES, L as LENSES, f as LocatorCite, g as ON_SILENCE_ACTIONS, h as OnSilence, R as ROUTE_TARGETS, i as SOURCE_SYSTEMS, j as SittingStep, k as StepOutcome, l as byRecDeclarationSchema, m as locatorCiteSchema, o as ownerItemSchema, s as sourceRefSchema } from './schema.js';
 import * as zod_v4_core from 'zod/v4/core';
 import * as zod from 'zod';
 import { z } from 'zod';
@@ -659,11 +659,6 @@ interface SilencePass {
  */
 declare function observeSilence(record: unknown, pass: SilencePass): SilenceRecord;
 
-/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
-declare const BY_REC_RESOLVER: Readonly<{
-    readonly class: "automation";
-    readonly id: "auto-by-rec";
-}>;
 /**
  * The owner's policy file. It can turn the sweeps off, lengthen the wait, set a confidence floor and add exclusions.
  * Strict, so a file that tries to allow something fails to parse instead of being ignored. No mode answers anything:
@@ -782,9 +777,8 @@ interface Recheck {
  * other-head answer on the same `ask:` key flags `conflict` when it is not the item's
  * recommendation and `reasked` when it is or there is none. Sharing only a `component:`,
  * `token:` or `topic:` key flags `related-answer` and never drops. Answers are the items
- * carrying an `answer`; others are ignored. An answer the item's own asker wrote (`ASKER_ANSWER_CLASS`, a sitting's
- * closing tally) is no one's decision, so it neither drops nor flags anything. Output is sorted, so input order never
- * changes it.
+ * carrying an `answer`; others are ignored. An answer the owner did not give (`closesOwnItemOnly`: a sitting's closing
+ * tally, an auto-by-rec answer) neither drops nor flags anything. Output is sorted, so input order never changes it.
  */
 declare function recheck(open: readonly OwnerItem[], answered: readonly OwnerItem[]): Recheck;
 
@@ -1167,7 +1161,7 @@ interface StaleLabel {
  */
 declare function staleLabel(item: OwnerItem, evidence: StaleEvidence): StaleLabel | null;
 
-export { type AnsweredContext, Audience, BY_REC_RESOLVER, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SilencePass, type SilenceRecord, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, observeSilence, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
+export { type AnsweredContext, Audience, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SilencePass, type SilenceRecord, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, observeSilence, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
 
 // ./dist/deposit.d.ts
 import { z } from 'zod';
@@ -1590,6 +1584,11 @@ declare const answerSchema: z.ZodObject<{
     covers: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strip>;
 declare const STEP_OUTCOMES: readonly ["done", "skipped"];
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+declare const BY_REC_RESOLVER: Readonly<{
+    readonly class: "automation";
+    readonly id: "auto-by-rec";
+}>;
 /** A step as the inbox reads it: the deposit's step plus the outcome its asker recorded, if any. */
 declare const itemStepSchema: z.ZodObject<{
     title: z.ZodString;
@@ -2100,4 +2099,4 @@ type OnSilence = z.infer<typeof onSilenceSchema>;
 type SittingStep = z.infer<typeof itemStepSchema>;
 type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
-export { type Audience as A, BY_REC_TOPICS as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, byRecDeclarationSchema as k, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
+export { type Audience as A, BY_REC_RESOLVER as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, BY_REC_TOPICS as c, ITEM_KINDS as d, ITEM_STATUSES as e, type LocatorCite as f, ON_SILENCE_ACTIONS as g, type OnSilence as h, SOURCE_SYSTEMS as i, type SittingStep as j, type StepOutcome as k, byRecDeclarationSchema as l, locatorCiteSchema as m, ownerItemSchema as o, sourceRefSchema as s };
