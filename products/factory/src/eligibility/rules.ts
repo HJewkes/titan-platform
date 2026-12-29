@@ -49,8 +49,11 @@ interface EligibleTask {
   why?: RankWhy;
 }
 
-/** A selection policy that may also carry the rule file's rank weights; without them the owner's bet order stands. */
-export type RankedPolicy = SelectionPolicy & { rank?: RankRules };
+/**
+ * A selection policy that may also carry the rule file's rank weights; without them the owner's bet order stands.
+ * `rankFacts` absent ranks against the candidates alone.
+ */
+export type RankedPolicy = SelectionPolicy & { rank?: RankRules; rankFacts?: Omit<RankFacts, "initiative" | "today"> };
 
 export interface RefusedTask {
   id: string;
@@ -180,5 +183,5 @@ export function evaluateEligibility(tasks: readonly Task[], plan: PlanView, poli
     else refused.push({ id: task.id, refusals: verdict.refusals });
   }
   if (policy?.rank === undefined) return { eligible: eligible.sort(dispatchOrder), refused };
-  return { eligible: rankEligible(eligible, { initiative: plan.initiative, today: policy.today, openTasks: tasks }, policy.rank), refused };
+  return { eligible: rankEligible(eligible, { openTasks: tasks, ...policy.rankFacts, initiative: plan.initiative, today: policy.today }, policy.rank), refused };
 }
