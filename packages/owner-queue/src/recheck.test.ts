@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askKey, componentKey, prKey, tokenKey, topicKey } from "./keys.js";
 import { recheck } from "./recheck.js";
-import type { OwnerAnswer, OwnerItem } from "./schema.js";
+import { BY_REC_RESOLVER, type OwnerAnswer, type OwnerItem } from "./schema.js";
 import { item, SHA_A, SHA_B } from "./test-fixtures.js";
 
 const OPENED = "2026-01-02T00:00:00Z";
@@ -35,6 +35,19 @@ describe("recheck", () => {
     const tally = answer("deposit:sitting", AFTER, [ASK], { text: "sitting complete: 1 done, 0 skipped", by: { class: "asker", id: "seat-a", channel: "inbox-step" } });
 
     const result = recheck([asked], [tally]);
+
+    expect(result).toEqual({ open: [asked], dropped: [], flags: [] });
+  });
+
+  it.each([
+    ["ask key it would settle", ASK, AFTER],
+    ["ask key it would flag", ASK, BEFORE],
+    ["topic key", topicKey("Alert colours"), AFTER],
+  ])("neither drops nor flags a one-way item on an automation answer sharing an %s", (_kind, key, at) => {
+    const asked = open("deposit:one-way", { keys: [key], door: "one-way" });
+    const automated = answer("deposit:two-way", at, [key], { optionId: "blue", by: { ...BY_REC_RESOLVER, channel: "console-sweep" } });
+
+    const result = recheck([asked], [automated]);
 
     expect(result).toEqual({ open: [asked], dropped: [], flags: [] });
   });

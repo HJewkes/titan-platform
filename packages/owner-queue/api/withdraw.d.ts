@@ -148,6 +148,11 @@ declare const answerSchema: z.ZodObject<{
     covers: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strip>;
 declare const STEP_OUTCOMES: readonly ["done", "skipped"];
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+declare const BY_REC_RESOLVER: Readonly<{
+    readonly class: "automation";
+    readonly id: "auto-by-rec";
+}>;
 /** A step as the inbox reads it: the deposit's step plus the outcome its asker recorded, if any. */
 declare const itemStepSchema: z.ZodObject<{
     title: z.ZodString;
@@ -658,4 +663,4 @@ type OnSilence = z.infer<typeof onSilenceSchema>;
 type SittingStep = z.infer<typeof itemStepSchema>;
 type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
-export { type Audience as A, BY_REC_TOPICS as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, byRecDeclarationSchema as k, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
+export { type Audience as A, BY_REC_RESOLVER as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, BY_REC_TOPICS as c, ITEM_KINDS as d, ITEM_STATUSES as e, type LocatorCite as f, ON_SILENCE_ACTIONS as g, type OnSilence as h, SOURCE_SYSTEMS as i, type SittingStep as j, type StepOutcome as k, byRecDeclarationSchema as l, locatorCiteSchema as m, ownerItemSchema as o, sourceRefSchema as s };

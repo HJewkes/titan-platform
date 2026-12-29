@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a v2 row's bump leaves out the recorded rows",
+      "file": "products/factory/src/deploy-intents.ts",
+      "find": "row.declaredBump + recordedBumps(rows, step)",
+      "replace": "row.declaredBump",
+      "kills": [
+        "versionRefusal across lock formats (TP-5732) the same version read from a v1 lock and a v2 lock is no version change",
+        "versionRefusal across lock formats (TP-5732) a bump row added between two v2 locks refuses a deploy over an open intent"
+      ]
+    },
+    {
+      "name": "a failed listing reads as no bump rows",
+      "file": "products/factory/src/deploy-intents.ts",
+      "find": "if (listed.code !== 0) throw",
+      "replace": "if (listed.code < 0) throw",
+      "kills": [
+        "versionRefusal across lock formats (TP-5732) a v2 lock whose bump rows cannot be listed refuses rather than reading as no change"
+      ]
+    }
+  ]
+}

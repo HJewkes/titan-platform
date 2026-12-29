@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an automation answer counts as the owner's",
+      "file": "packages/owner-queue/src/schema.ts",
+      "find": "new Set([ASKER_ANSWER_CLASS, BY_REC_RESOLVER.class])",
+      "replace": "new Set([ASKER_ANSWER_CLASS])",
+      "kills": [
+        "recheck neither drops nor flags a one-way item on an automation answer sharing an ask key it would settle",
+        "recheck neither drops nor flags a one-way item on an automation answer sharing an ask key it would flag",
+        "recheck neither drops nor flags a one-way item on an automation answer sharing an topic key"
+      ]
+    }
+  ]
+}
