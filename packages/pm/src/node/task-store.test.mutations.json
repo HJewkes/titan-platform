@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the slug guard is not called",
+      "file": "packages/pm/src/node/task-store.ts",
+      "find": "  assertSlugStaysInRoot(slug);\n",
+      "replace": "",
+      "kills": ["readInitiativeTasks throws on the slug \"../x\", naming it, and reads nothing"]
+    },
+    {
+      "name": "a backslash is not treated as a separator",
+      "file": "packages/pm/src/node/task-store.ts",
+      "find": "/[/\\\\]/.test(slug)",
+      "replace": "slug.includes(\"/\")",
+      "kills": ["readInitiativeTasks throws on the slug \"a\\\\b\", naming it, and reads nothing"]
+    },
+    {
+      "name": "the empty slug is allowed",
+      "file": "packages/pm/src/node/task-store.ts",
+      "find": "slug === \"\" || ",
+      "replace": "",
+      "kills": ["readInitiativeTasks throws on the slug \"\", naming it, and reads nothing"]
+    }
+  ]
+}

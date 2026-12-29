@@ -33,6 +33,13 @@ export interface InitiativeTasks {
 
 const TASK_FILE = /\.ya?ml$/;
 
+// The slug is joined into a path, so one that can leave the active root is refused before anything is read.
+function assertSlugStaysInRoot(slug: string): void {
+  if (slug === "" || slug === "." || slug.includes("..") || /[/\\]/.test(slug)) {
+    throw new Error(`Invalid initiative slug ${JSON.stringify(slug)}: it must be one directory name with no path separator or ".."`);
+  }
+}
+
 function isMissingDir(err: unknown): boolean {
   return err instanceof Error && "code" in err && err.code === "ENOENT";
 }
@@ -89,9 +96,11 @@ async function readOneDir(activeRoot: string, slug: string, archived: boolean): 
 /**
  * Every task file of one initiative, sorted by filename, live rows first and then `tasks/archive/` rows when
  * `archive` is set. A file that fails YAML or the schema lands in `unparsed`; a missing `tasks/` gives
- * `missing: true`; any other directory error throws. Repeated ids are all returned.
+ * `missing: true`; any other directory error throws. Repeated ids are all returned. A slug that is empty, is
+ * `.`, or holds `..` or a path separator throws before anything is read.
  */
 export async function readInitiativeTasks(activeRoot: string, slug: string, options: { archive?: boolean } = {}): Promise<InitiativeTasks> {
+  assertSlugStaysInRoot(slug);
   const live = await readOneDir(activeRoot, slug, false);
   if (live.missing || options.archive !== true) return live;
   const archive = await readOneDir(activeRoot, slug, true);
