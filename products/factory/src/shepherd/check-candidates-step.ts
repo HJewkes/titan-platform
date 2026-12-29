@@ -96,9 +96,8 @@ export async function checkCandidatesBody(deps: FilesDeps, mode: () => CheckCand
     if (mode() === "off") return { recorded: 0, ...warning, skipped: "off" };
     if ((input.checkCandidates ?? []).length === 0) return { recorded: 0, ...warning };
     const area = await prAreaOf(deps, input, timeoutMs);
-    const rows = rowsOf(input, area);
-    deps.store.get().checkCandidates().record(rows);
-    return { recorded: rows.length, ...(area !== undefined && { area }), ...warning };
+    const recorded = deps.store.get().checkCandidates().record(rowsOf(input, area));
+    return { recorded, ...(area !== undefined && { area }), ...warning };
   } catch (error) {
     return { recorded: 0, ...warning, error: errorOf(error) };
   }

@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an unreadable stored row reads as no row",
+      "file": "products/factory/src/shepherd/check-candidates-store.ts",
+      "find": "stored === undefined ? undefined : fromRow(stored)",
+      "replace": "stored === undefined ? undefined : fromRow(stored) ?? undefined",
+      "kills": [
+        "checkCandidatesTable record leaves a stored row with members that are not JSON as it is, logs its key and writes the other rows"
+      ]
+    },
+    {
+      "name": "since does not count the rows it skips",
+      "file": "products/factory/src/shepherd/check-candidates-store.ts",
+      "find": "skipped: stored.length - rows.length",
+      "replace": "skipped: 0",
+      "kills": [
+        "checkCandidatesTable since counts the unreadable rows in its range and returns the rest"
+      ]
+    }
+  ]
+}
