@@ -63,8 +63,8 @@ export function fakeRpc(ws: FakeWorkspace): { fetch: typeof globalThis.fetch; co
 
 export const calm: LaneSignals = { openPrs: 0, mergedNotDeployed: 0, ownerQueue: 0, reviewers: { accounts: 1, exhausted: 0 }, deployStall: [], redMain: [], unread: {} };
 
-/** What the CLI wires, for a test that calls `shadowTick` itself: a config file that sets nothing. */
-export const wiredPorts: WiredPorts = { config: () => ({}) };
+/** What the CLI wires, for a test that calls `shadowTick` itself: a config file that sets nothing, and a calm lane. */
+export const wiredPorts: WiredPorts = { config: () => ({}), laneSignals: async () => calm };
 
 interface Home {
   dir: string;

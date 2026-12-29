@@ -38,6 +38,15 @@
         "shadow tick factory config judges a lane by the PR limit the config file sets",
         "shadow tick factory config refuses the lane as unread when the config file does not parse"
       ]
+    },
+    {
+      "name": "a throwing hold provider holds nothing",
+      "file": "products/factory/src/eligibility/shadow/tick.ts",
+      "find": "      holds.push(...eligible.map((entry): TaskHold => ({ task: `${lane.initiative}/${entry.task.id}`, stage: \"admission\", codes: [\"signal-unreadable\"], details: [detail] })));\n",
+      "replace": "      void detail;\n",
+      "kills": [
+        "shadowTick hold providers a provider hold keeps its task back at the provider's stage, and a throwing provider holds every task"
+      ]
     }
   ]
 }
