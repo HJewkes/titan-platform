@@ -63,3 +63,44 @@ describe("lane component lookup", () => {
     expect(laneComponents({ initiative: "beta", tag: "console" }, table)).toBeUndefined();
   });
 });
+
+describe("shadow v2 lanes", () => {
+  const redIn = (repo: string, lane: { initiative: string; tag?: string }) => admitLane({ ...calm, redMain: [repo] }, DEFAULT_LIMITS, laneComponents(lane)).decision;
+
+  it("a red main in relay does not hold the titan-design lane", () => {
+    expect(redIn("octo/relay", { initiative: "titan-design" })).toBe("admit");
+  });
+
+  it.each([
+    [{ initiative: "claude-channels", tag: "repo:agent-chat" }, "HJewkes/agent-chat"],
+    [{ initiative: "claude-channels" }, "HJewkes/agent-chat"],
+    [{ initiative: "claude-channels" }, "HJewkes/active-work"],
+    [{ initiative: "claude-channels" }, "HJewkes/ci"],
+    [{ initiative: "claude-channels" }, "HJewkes/dotfiles"],
+    [{ initiative: "titan-design" }, "HJewkes/titan-design"],
+    [{ initiative: "codewatch" }, "HJewkes/codewatch"],
+    [{ initiative: "titan-platform" }, "HJewkes/titan-platform"],
+  ])("holds lane %o on a red main in %s, and not on one in relay", (lane, repo) => {
+    expect(redIn(repo, lane)).toBe("hold");
+    expect(redIn("octo/relay", lane)).toBe("admit");
+  });
+
+  it("holds an unmapped lane of a known initiative on its own repos only", () => {
+    const lane = { initiative: "titan-design", tag: "new-lane" };
+
+    expect(redIn("HJewkes/titan-design", lane)).toBe("hold");
+    expect(redIn("HJewkes/titan-platform", lane)).toBe("admit");
+  });
+
+  it("holds the voltras-workspace lane on any red main, since its repo list cannot be written out here", () => {
+    expect(redIn("octo/relay", { initiative: "voltras-workspace" })).toBe("hold");
+  });
+
+  it("holds the agent-chat lane on agent-chat only among its initiative's repos", () => {
+    expect(redIn("HJewkes/active-work", { initiative: "claude-channels", tag: "repo:agent-chat" })).toBe("admit");
+  });
+
+  it("holds a lane of an unknown initiative on any red main", () => {
+    expect(redIn("octo/relay", { initiative: "never-listed" })).toBe("hold");
+  });
+});
