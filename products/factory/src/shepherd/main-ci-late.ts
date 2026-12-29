@@ -3,6 +3,7 @@ import type { GitHubPort, RepoSlug } from "@titan-design/github";
 import type { StepRoute, WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import type { StepDeclaration } from "../definition.js";
+import { isoAt } from "../time-iso.js";
 import { codeRoute, step } from "../workflows/land.js";
 import { failureOf } from "./error-class.js";
 import { liveRoute, runSeat, toldDetail } from "./exit-notice.js";
@@ -58,7 +59,7 @@ function mainNoticeText({ repo, pr, mergeSha, kind, detail }: NoticeInput, now: 
   const at = `Shepherd: main CI on ${repo} at merge ${mergeSha} (PR #${pr})`;
   const read = dataFence("main CI read", detail);
   if (kind === "late-red") return `${at} turned red after it was reported unread.\n${read}\nThe run now freezes the repo and files a fix task, and spawns a fixer where the policy grants one.`;
-  const until = new Date(now + LATE_WATCH_MS).toISOString();
+  const until = isoAt(now + LATE_WATCH_MS);
   return `${at} is not red, but unread.\n${read}\nNo owner gate is open. Shepherd cleans up now and keeps reading main for ${LATE_WATCH_MS / HOUR_MS} h, until about ${until}: a green finishes the run, and a red freezes the repo and is reported here. If main is still unread then, the run ends with no further message.`;
 }
 

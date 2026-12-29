@@ -8,7 +8,7 @@
       "replace": "step(\"sh-held-wait\", \"dispatch\", \"software\", { class: \"effect\", target: \"item\", reason: \"writes outside the run: mutant\" })",
       "kills": [
         "Shepherd READ review (TP-3106 S4) a restart whose replay diverged before sh-held-wait drops its orphan and the run continues, not parks",
-        "restart contract only the twenty-four read-only steps are dropped, and the irreversible five stay irreversible"
+        "restart contract only the twenty-five read-only steps are dropped, and the irreversible five stay irreversible"
       ]
     },
     {

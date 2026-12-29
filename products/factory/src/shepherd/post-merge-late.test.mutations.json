@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a late red is only recorded, as an unread main is",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  if (late.verdict !== \"none\") await actOnMain(run, late);",
+      "replace": "  if (late.verdict === \"green\") await actOnMain(run, late);",
+      "kills": [
+        "post-merge on an unread main a run still going past the first budget that then turns red freezes the repo, files one fix task, spawns one fixer and tells the seat",
+        "post-merge on an unread main freezes at the later main commit the red was read at, not at the merge"
+      ]
+    },
+    {
+      "name": "a run recorded on main-ci-timeout takes the notice",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": " && !recordedTimeoutGate(ctx)) return lateMainCi",
+      "replace": ") return lateMainCi",
+      "kills": [
+        "a run paused on main-ci-timeout by the earlier build replays to the same gate, and finishes on the owner's acknowledgement with no notice and no late watch"
+      ]
+    },
+    {
+      "name": "cleanup runs again after the late watch",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  await askAfterStages(run, unread.after);\n  return late;",
+      "replace": "  await askAfterStages(run, unread.after);\n  await step(ctx, \"sh-cleanup\", cleanupInput(ctx, target), CleanupResult);\n  return late;",
+      "kills": [
+        "post-merge on an unread main a late green unfreezes the repo and answers green, so a release follows",
+        "post-merge on an unread main asks about the after stages last, once the late watch has ended"
+      ]
+    }
+  ]
+}
