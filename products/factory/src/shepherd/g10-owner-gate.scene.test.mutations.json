@@ -27,6 +27,15 @@
       "kills": [
         "the sweep over a widened gate takes the gate back once a seat lifts the hold at the head, and the PR merges"
       ]
+    },
+    {
+      "name": "the owner's release never judges the hold it uncovers",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  await judgeUncovered(run, done.gating);\n",
+      "replace": "",
+      "kills": [
+        "an adversary MERGE that widens authority judges a g10-review hold the approve uncovers at once on the MERGE in hand, before any merge wait"
+      ]
     }
   ]
 }

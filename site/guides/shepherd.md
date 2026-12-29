@@ -1657,7 +1657,8 @@ under it, the run judges that hold at once on the opus `MERGE` it already has (T
 
 When `widened` is the only thing keeping that hold, the run opens one owner `approve-merge` gate
 for the verdict's head, quoting what the adversary says widens (TP-7057). Approving it releases
-the hold at that head, recorded as `owner:approve-merge`. A clean merge-up that keeps the verdict
+the hold at that head, recorded as `owner:approve-merge`. A `g10-review` hold parked under it is then
+judged at once, as after Shepherd's own release. A clean merge-up that keeps the verdict
 keeps the same gate; any other new head, or a `shepherd release` by the seat, closes it. While the
 gate waits, the run holds no merge-order reservation and does not update a stale-green branch.
 

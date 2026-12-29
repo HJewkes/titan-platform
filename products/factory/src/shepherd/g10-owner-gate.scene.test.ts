@@ -11,6 +11,7 @@ import type { CarryResult } from "./tree-carry.js";
  * went release (refused), rehold (nothing to do), merge-wait, order TTL, update-branch, and round again at each new head.
  */
 const HELD = "g10-adversary: policy touch";
+const PARKED = "g10-review: 900 changed lines";
 const MOVED = fakeSha("outside-push");
 const MAIN = fakeSha("main-tip");
 const TREE = fakeSha("merge-tree");
@@ -59,6 +60,22 @@ describe("an adversary MERGE that widens authority", () => {
     expect(scene.fake.pr(PR).headSha).toBe(HEAD);
     expect(scene.store.get().eventsOf(scene.runId).filter(({ kind }) => kind === "release")).toEqual([expect.objectContaining({ reason: HELD, actor: "owner:approve-merge", headSha: HEAD })]);
     expect(steps(scene).filter((id) => id.startsWith("sh-g10-owner-release"))).toHaveLength(1);
+  });
+
+  it("judges a g10-review hold the approve uncovers at once on the MERGE in hand, before any merge wait", async () => {
+    const scene = widenedRun();
+    scene.store.get().hold(scene.runId, PARKED, undefined, { actor: "shepherd" });
+    await asked(scene);
+    expect(scene.store.get().byRun(scene.runId)?.holdReason).toBe(HELD);
+
+    answer(scene, "merge");
+
+    await vi.waitFor(() => expect(scene.fake.effects.merge).toBe(1), WAIT);
+    const releases = scene.store.get().eventsOf(scene.runId).filter(({ kind }) => kind === "release");
+    expect(releases).toMatchObject([{ reason: HELD, actor: "owner:approve-merge" }, { reason: PARKED, actor: "shepherd", headSha: HEAD }]);
+    const ran = steps(scene);
+    expect(ran[ran.indexOf(`sh-g10-owner-release:${HEAD}`) + 1]).toMatch(/^sh-g10-release:/);
+    expect(ran).not.toContain("ci-wait:1");
   });
 
   it("reserves nothing and never updates the branch while it waits, though the base moved under the green head", async () => {

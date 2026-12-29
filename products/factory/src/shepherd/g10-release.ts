@@ -374,8 +374,13 @@ export const g10Recheck = (store: () => { byPr: (repo: RepoSlug, pr: number) => 
  */
 export async function releaseG10Hold(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<G10ReleaseResult | undefined> {
   const done = await askRelease(run, holdReason);
-  if (done?.released && holdClassOf(holdReason) === G10_ADVERSARY_CLASS && holdClassOf(done.gating) === G10_REVIEW_CLASS) await askRelease(run, done.gating);
+  if (done?.released && holdClassOf(holdReason) === G10_ADVERSARY_CLASS) await judgeUncovered(run, done.gating);
   return done;
+}
+
+/** Every release of a `g10-adversary` hold ends here, Shepherd's or the owner's: a `g10-review` hold it left gating has nothing else to ask for it. */
+export async function judgeUncovered(run: G10WorkflowRun, gating: string | null | undefined): Promise<void> {
+  if (holdClassOf(gating) === G10_REVIEW_CLASS) await askRelease(run, gating);
 }
 
 async function askRelease(run: G10WorkflowRun, holdReason: string | null | undefined): Promise<G10ReleaseResult | undefined> {

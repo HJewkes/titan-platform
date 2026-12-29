@@ -4,7 +4,7 @@ import { SEND_BACK } from "../gate-brief.js";
 import { approveMergeAsk, tableGateRule } from "../workflows/land-approval.js";
 import { codeRoute, step, type LandOutcome } from "../workflows/land.js";
 import type { FactoryHost, PendingGate } from "../host.js";
-import { AUTHORITY_WIDENED, releaseG10Hold, type G10ReleaseResult, type G10WorkflowRun } from "./g10-release.js";
+import { AUTHORITY_WIDENED, judgeUncovered, releaseG10Hold, type G10ReleaseResult, type G10WorkflowRun } from "./g10-release.js";
 import { approveMergeRun, movedHead } from "./head-moved.js";
 import { isAdversaryHold } from "./hold-slots.js";
 import { LeaveLand } from "./leave-land.js";
@@ -25,7 +25,7 @@ export const OWNER_RELEASE_STEPS: readonly StepDeclaration[] = [{ id: OWNER_RELE
 const OWNER_GATE_ACTOR = "owner:approve-merge";
 
 const OwnerReleaseInput = z.looseObject({ runId: z.string(), repo: z.string(), pr: z.number(), head: z.string(), holdReason: z.string() });
-const OwnerReleaseResult = z.looseObject({ released: z.boolean(), head: z.string() });
+const OwnerReleaseResult = z.looseObject({ released: z.boolean(), head: z.string(), gating: z.string().nullable() });
 
 /**
  * Lifts the hold the owner approved past, at the head their gate named, and only while it is still that hold. `head` is the
@@ -35,7 +35,9 @@ export const g10OwnerReleaseRoute = (deps: Pick<ShepherdDeps, "port" | "store" |
   codeRoute(OWNER_RELEASE_STEP, deps.now, async (raw: unknown) => {
     const input = OwnerReleaseInput.parse(raw);
     const { headSha } = await deps.port.getPr(input.repo, input.pr);
-    return { released: deps.store.get().releaseIfHeld(input.runId, input.holdReason, { actor: OWNER_GATE_ACTOR, headSha: input.head }), head: headSha };
+    const store = deps.store.get();
+    const released = store.releaseIfHeld(input.runId, input.holdReason, { actor: OWNER_GATE_ACTOR, headSha: input.head });
+    return { released, head: headSha, gating: store.byRun(input.runId)?.holdReason ?? null };
   });
 
 const WIDENED_LEAD = "Authority widened";
@@ -47,10 +49,10 @@ function widenedReason(refused: G10ReleaseResult): string {
   return `${WIDENED_LEAD}: only you can lift the g10-adversary hold. The adversary said MERGE at ${refused.reviewedHead ?? refused.head}; what it says widens: ${finding}`;
 }
 
-type OwnerGateRun = GateRun & OrderRun;
+type OwnerGateRun = GateRun & OrderRun & G10WorkflowRun;
 
 /** The hold is settled before the run retakes its place in the merge order, so a run waiting on the owner orders nobody (TP-7057). */
-export async function settleG10Hold(run: OwnerGateRun & G10WorkflowRun, headSha: string, holdReason: string | null | undefined): Promise<void> {
+export async function settleG10Hold(run: OwnerGateRun, headSha: string, holdReason: string | null | undefined): Promise<void> {
   await askOwnerOnWidened(run, await releaseG10Hold(run, holdReason));
   await retakeOrder(run, headSha);
 }
@@ -58,7 +60,7 @@ export async function settleG10Hold(run: OwnerGateRun & G10WorkflowRun, headSha:
 /**
  * Asks the owner about a MERGE whose adversary says it widens authority (D10), since nothing else ever lifts that hold. It
  * opens before land's merge decision, so the run neither updates the branch nor orders another PR while the owner reads, and
- * an approve lifts this hold only: every other gate the head needs is still asked after it.
+ * an approve lifts this hold only: a `g10-review` hold it uncovers is judged on its own MERGE, and every other gate the head needs is still asked.
  */
 export async function askOwnerOnWidened(run: OwnerGateRun, refused: G10ReleaseResult | undefined): Promise<void> {
   if (refused?.refused !== AUTHORITY_WIDENED || refused.holdReason === undefined) return;
@@ -68,6 +70,7 @@ export async function askOwnerOnWidened(run: OwnerGateRun, refused: G10ReleaseRe
   if (decision !== "merge") throw new LeaveLand(decision);
   const done = await step(run.ctx, `${OWNER_RELEASE_STEP}:${headSha}`, { runId: run.ctx.runId, ...run.target, head: headSha, holdReason: refused.holdReason }, OwnerReleaseResult);
   if (done.head !== headSha) throw new LeaveLand();
+  await judgeUncovered(run, done.gating);
 }
 
 /** The owner's answer, or how the round ends without an approve; undefined lands the next round after a sweep took the gate back. */
