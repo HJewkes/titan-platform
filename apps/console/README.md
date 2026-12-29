@@ -284,7 +284,8 @@ shape (`source: "queue"`, keyed `round:<round>:<question>:<submittedAt>`), appen
 `O_APPEND|O_NOFOLLOW` to a file kept at mode 0600. A one-way, A/B (a decide with two or more options
 and a pick) or policy (a D-row `class`, or category `policy`) answer also gets one bullet under
 `## Queue answers <date>` in `TITAN_CONSOLE_DECISIONS_FILE`, which must already exist. A Ship
-approval is two-way, so it reaches the ledger only. A personal item, an item of a human-only
+approval is two-way, so it reaches the ledger only. An answer by class `automation` is ledgered
+with `answered_by: "decider"`, never as the owner's, and its `by` names the automation. A personal item, an item of a human-only
 initiative, or any answer while active-work cannot say which initiatives are human-only writes
 nothing. A failed log write never undoes the submit: the result's `log` array says what was
 written per question, with a reason that names no path, and the daemon log has the error.
