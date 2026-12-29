@@ -1,5 +1,6 @@
 import type { AgentIdentity } from "@titan-design/authority";
 import type { GitHubPort, RepoSlug } from "@titan-design/github";
+import type { OwnerItemDeposit } from "@titan-design/owner-queue";
 import type { AuthorityLine, OwnerBrief, ReviewShape } from "@titan-design/review-panel";
 import type { WorkflowContext } from "@titan-design/workflow";
 import type { FixFirstEntry, FixRound } from "./fix-first-trail.js";
@@ -188,4 +189,6 @@ export interface ShepherdDeps {
   visualBaselineCheck?: (repo: string) => string | undefined;
   /** `shepherd.releaseAppLogin` (TP-5606): only a head it pushed takes the owner's carried release answer; absent means none does. */
   releaseAppLogin?: string;
+  /** Files the owner's item for each npm package a release waits on; absent files none, and only the run's next action says why it holds. */
+  tellOwner?: (deposit: OwnerItemDeposit) => Promise<void>;
 }
