@@ -328,9 +328,19 @@ records `kept`. `shepherd stats --reviews` reports the counts per week, and coun
 
 ## After the merge {#after-the-merge}
 
-The `sh-main-ci` step reads main CI on the merge commit once, for up to 60 minutes. What
-happens next depends on the verdict (`products/factory/src/shepherd/post-merge.ts` and
-`main-red.ts`).
+The `sh-main-ci` step reads main CI on the merge commit once, for up to 60 minutes. While a
+run is still queued or in progress it waits again, at most three times. What happens next
+depends on the verdict (`products/factory/src/shepherd/post-merge.ts` and `main-red.ts`).
+
+`products/factory/src/shepherd/main-ci-judge.ts` reads the verdict, and a restart neither
+renews nor skips its waits:
+
+- The wait for a run counts from the step's first start.
+- A red is held for 60 minutes from when its failed runs finished, in case a later main
+  commit turns green. When GitHub gives no finish time, it counts from the first read.
+- An unread main is reported only after a completed read of the commit being followed. If the
+  last read at the limit failed, or only found a newer push, Shepherd polls up to ten more
+  times first.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that
@@ -2238,7 +2248,8 @@ timeout.
 A repo whose CI posts a commit status instead of running Actions names those contexts in
 `shepherd.repos.<repo>.statusContexts` ([factory config](/guides/factory)). Each one then waits like
 a check run: a pending or not yet posted status holds the wait, as a queued job does, and a
-failure or error status is red.
+failure or error status is red. A context may also name an Actions job: with no status posted, the
+job's own check run at the head is judged instead.
 
 When GitHub refuses such a repo's rules read with its free-plan 403, the configured contexts
 stand in as its required contexts, so `MRG-AU` can allow on them with a reviewer `MERGE`

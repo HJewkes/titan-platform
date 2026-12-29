@@ -191,7 +191,8 @@ stays out of the repo.
   its GitHub Actions check runs, for a repo whose CI posts a commit status instead of running
   Actions (TP-4645). Land's `ci-wait`, its no-required-checks rule and `sh-main-ci` read each
   context as a check run: `success` is green, `pending` holds, `failure` or `error` is red, and a
-  context with no status yet holds until the wait times out. A failed status read fails that poll,
+  context with no status yet holds until the wait times out, unless an Actions check run of the same
+  name exists at the head: that run is then judged alone (TP-7022). A failed status read fails that poll,
   so it is read again rather than judged. A repo without the key reads only its check runs, as
   before. The list is re-read on every check-run read. When GitHub refuses the repo's rules read
   with its free-plan 403 ("Upgrade to GitHub Pro"), these contexts stand in as the required
