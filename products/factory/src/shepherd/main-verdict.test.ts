@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REPO } from "../test-support/land.js";
 import { readBaseRequiredChecks, readClassicRequiredChecks } from "../required-checks.js";
 import { greenAfterRed } from "./freeze.js";
-import { readMainCi, SH_MAIN_CI_TIMEOUT_MS } from "./post-merge.js";
+import { readMainCi, SH_MAIN_CI_TIMEOUT_MS } from "./main-ci-judge.js";
 
 const MERGE = fakeSha("merge");
 const RED = fakeSha("red");

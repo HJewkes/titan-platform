@@ -8,7 +8,7 @@ import { factoryRoutesFor } from "../workflows.js";
 import { freezeStoreRef } from "./freeze.js";
 import type { MainRedWiring } from "./main-red.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
-import { readMainCi, SH_MAIN_CI_TIMEOUT_MS, type MainCiInput } from "./post-merge.js";
+import { readMainCi, SH_MAIN_CI_TIMEOUT_MS, type MainCiInput } from "./main-ci-judge.js";
 import { shepherdPrWorkflow } from "./pr.js";
 import { shepherdStoreRef } from "./store.js";
 
