@@ -256,7 +256,8 @@ function fixTaskFields(input: RedInput, read: FailingRead, key: string, fallback
     ...failing.map((run) => `- ${run.name}: ${run.url}`),
     dataFence("CI log", log),
   ].join("\n\n");
-  return { title: `main red on ${input.repo} at ${short}: ${jobs}`.slice(0, 200), severity: "high", priority: 1, done_when: `Main CI on ${input.repo} is green at a commit after ${short}.`, tags: ["shepherd", "main-red", key], notes };
+  const title = `main red on ${input.repo} at ${short}: ${jobs}`.slice(0, 200);
+  return { title, severity: "high", priority: 1, done_when: `Main CI on ${input.repo} is green at a commit after ${short}.`, tags: ["shepherd", "main-red", key], notes };
 }
 
 type FixTask = z.infer<typeof FixTaskResult>;

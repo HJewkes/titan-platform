@@ -76,8 +76,8 @@ interface Recorded {
   asked: string[];
 }
 
-/** A context whose code steps answer `result` and record their input, and whose gates are acknowledged at once. */
-function recordingCtx(result: (stepId: string, input: Record<string, unknown>) => unknown = (_id, input) => ({ ...input, commentId: 7 })): Recorded {
+/** A context whose code steps answer `result` and record their input, and whose gates are acknowledged at once; `paused` is the gate a resumed run waits on. */
+function recordingCtx(result: (stepId: string, input: Record<string, unknown>) => unknown = (_id, input) => ({ ...input, commentId: 7 }), paused?: string): Recorded {
   const steps: Recorded["steps"] = [];
   const asked: string[] = [];
   async function dispatch<T extends Record<string, unknown>>(stepId: string, _template: string, options: DispatchOptions<T> = {}): Promise<StepResult<T>> {
@@ -90,7 +90,7 @@ function recordingCtx(result: (stepId: string, input: Record<string, unknown>) =
     const data = StepInput.parse(options?.schema?.parse({ decision: "acknowledged", mergeSha: MERGED }) ?? {});
     return { stepId, iteration: 0, agentId: null, signal: null, completedAt: "", data };
   };
-  return { ctx: partialFake<WorkflowContext>({ runId: "run-1", param: () => undefined, dispatch, assisted }), steps, asked };
+  return { ctx: partialFake<WorkflowContext>({ runId: "run-1", param: () => undefined, historyNext: () => undefined, resumedGate: () => paused, dispatch, assisted }), steps, asked };
 }
 
 const FAILED: Escalated = { escalation: "failed-rounds", detail: `the last at ${HEAD} ended with no reviewer verdict` };
@@ -363,10 +363,10 @@ describe("D13: a red main with no freeze store", () => {
   const RED_READ = { verdict: "red", mergeSha: MERGED, after: [], detail: "failed: validate" };
   const UNWIRED = { state: "unwired", fixTask: null, fixer: null, episode: null, fixPr: null };
   const CLEANED = { ref: "branch", task: "T-0", retired: [], caveats: [] };
-  const BY_STEP: Record<string, object> = { "sh-main-ci": RED_READ, "sh-freeze": UNWIRED, "sh-cleanup": CLEANED };
+  const BY_STEP: Record<string, object> = { "sh-main-ci": RED_READ, "sh-freeze": UNWIRED, "sh-cleanup": CLEANED, "sh-main-notice:unfrozen": { sent: true, detail: "" } };
   const unwired = (stepId: string, input: Record<string, unknown>) => BY_STEP[stepId] ?? { ...input, commentId: 7 };
 
-  it("records an FYI line, naming the rule and the merge, and opens no gate", async () => {
+  it("records an FYI line, naming the rule and the merge, tells the seat and opens no gate", async () => {
     const { ctx, steps, asked } = recordingCtx(unwired);
 
     await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGED }, []);
@@ -375,6 +375,16 @@ describe("D13: a red main with no freeze store", () => {
     const fyi = steps.find((recorded) => recorded.stepId.startsWith("sh-auto-pass"));
     expect(fyi).toMatchObject({ stepId: `sh-auto-pass:D13-main-red-fyi:${MERGED}`, input: { rule: "D13/main-red-fyi", headSha: MERGED } });
     expect(fyi?.input["evidence"]).toEqual([`merge sha: ${MERGED}`, "main CI read: failed: validate. No freeze store is wired.", "run: run-1"]);
+    expect(steps.find((recorded) => recorded.stepId === "sh-main-notice:unfrozen")?.input).toMatchObject({ kind: "unfrozen", mergeSha: MERGED });
+  });
+
+  it("replays with no seat notice when the run went past the FYI record before the notice existed", async () => {
+    const { ctx, steps, asked } = recordingCtx((stepId, input) => (stepId === "sh-main-ci" ? { ...RED_READ, after: ["deploy"] } : unwired(stepId, input)), "after-stages");
+
+    await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGED }, ["deploy"]);
+
+    expect(asked).toEqual(["after-stages"]);
+    expect(steps.map((recorded) => recorded.stepId)).not.toContain("sh-main-notice:unfrozen");
   });
 
   it("still freezes a red main where the store is wired, and records no FYI line", async () => {
@@ -387,18 +397,18 @@ describe("D13: a red main with no freeze store", () => {
     expect(steps.map((recorded) => recorded.stepId)).toEqual(["sh-main-ci", "sh-freeze", "sh-file-fix-task", "sh-cleanup"]);
   });
 
-  it("asks the owner to acknowledge with the demotion reverted", async () => {
-    const { ctx, asked } = recordingCtx(unwired);
+  it("replays the main-red gate of a run an earlier build paused on it", async () => {
+    const { ctx, asked } = recordingCtx(unwired, "main-red");
 
-    await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGED }, [], false, { ...GATE_DEMOTIONS, mainRed: false });
+    await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGED }, []);
 
     expect(asked).toEqual(["main-red"]);
   });
 });
 
 describe("the demotion config", () => {
-  it("demotes D7, its residual, D8, D9 and D13, asks the owner only over a reviewer MERGE, diagnoses never-verdict rounds, and sends dead ends to the registering seat", () => {
-    expect(GATE_DEMOTIONS).toEqual({ failedRounds: true, mainRed: true, failedFallback: true, conflict: true, fixFirstRunaway: true, noMergeNoAsk: true, neverVerdictDiagnosis: true, deadEndSeat: true });
+  it("demotes D7, its residual, D8 and D9, asks the owner only over a reviewer MERGE, diagnoses never-verdict rounds, and sends dead ends to the registering seat", () => {
+    expect(GATE_DEMOTIONS).toEqual({ failedRounds: true, failedFallback: true, conflict: true, fixFirstRunaway: true, noMergeNoAsk: true, neverVerdictDiagnosis: true, deadEndSeat: true });
   });
 });
 

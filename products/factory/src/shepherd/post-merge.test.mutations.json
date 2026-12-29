@@ -18,6 +18,16 @@
       "kills": [
         "shepherd-pr on a red main neither freezes nor unfreezes when no run appears at the merge sha"
       ]
+    },
+    {
+      "name": "a second red leaves the spent fix mark in place",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  const cleared = await step(ctx, CLEAR_FIX_MARK_STEP, red, ClearMarkResult);",
+      "replace": "  const cleared = { thawed: false, marked: frozen.fixPr ?? null, detail: \"\" };",
+      "kills": [
+        "shepherd-pr on a red main clears a merged fix PR's mark on the red it left, spawns no fixer and names it to the seat",
+        "shepherd-pr on a red main after a second red, the seat can mark a new fix PR and it merges through the freeze"
+      ]
     }
   ]
 }

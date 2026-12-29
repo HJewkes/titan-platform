@@ -5,16 +5,14 @@ import { partialFake } from "@titan-design/test-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import type { FactoryContext } from "../context.js";
-import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
-import { OWNER } from "../test-support/resolver.js";
+import { H1, REPO, gateId } from "../test-support/land.js";
+import { recordedGateWorkflow, waitingOnRecordedGate } from "../test-support/recorded-main-gate.js";
 import { factoryRoutesFor } from "../workflows.js";
 import { eventsSince } from "./events.js";
 import { freezeStoreRef } from "./freeze.js";
 import { formatShepherd } from "./format.js";
 import type { MainRedWiring } from "./main-red.js";
 import { shepherdPrWorkflow } from "./pr.js";
-import { OWNER_GATE_POLICY } from "./policy.js";
-import type { EffectivePolicy } from "./policy-schema.js";
 import type { ThawAlertPorts } from "./services.js";
 import { shepherdStoreRef } from "./store.js";
 import { thawCommand } from "./thaw-command.js";
@@ -22,7 +20,6 @@ import { thawCommand } from "./thaw-command.js";
 const RED_SHA = fakeSha("hand-thaw-red");
 const LATER_RED = fakeSha("hand-thaw-later-red");
 const FIXER = "fix-demo-aaaaaaa";
-const FIXER_POLICY: EffectivePolicy = { ...OWNER_GATE_POLICY, fixer: true, seat: "demo-seat" };
 const REASON = "flaky timer test; rerun was green at the red sha";
 
 const hosts: FactoryHost[] = [];
@@ -47,7 +44,7 @@ function alertTo(sent: Sent[], send?: ThawAlertPorts["send"]): ThawAlertPorts {
 }
 
 /** PR 1 merges onto a main that is red at its merge sha; `thawAlert` is where a hand thaw's alert goes. */
-function redMainWorld(thawAlert?: ThawAlertPorts) {
+function redMainWorld(thawAlert?: ThawAlertPorts, workflow = shepherdPrWorkflow()) {
   const fake = fakeGitHub();
   fake.addPr({ headSha: H1 });
   fake.onGetPr = (pr) => fake.setRuns(pr.headSha, [successRun("validate", 1), successRun("dag-check", 2)]);
@@ -58,7 +55,7 @@ function redMainWorld(thawAlert?: ThawAlertPorts) {
   const store = shepherdStoreRef();
   const freeze = freezeStoreRef(() => clock);
   const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)), mainRed, ...(thawAlert && { thawAlert }) });
-  const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow()], routes, gatePollMs: 5 });
+  const host = openFactoryHost({ dbPath: ":memory:", workflows: [workflow], routes, gatePollMs: 5 });
   hosts.push(host);
   const ctx = partialFake<FactoryContext>({ host, shepherd: routes.shepherd! });
   return { host, store, ctx, freezes: () => freeze.get() };
@@ -157,13 +154,9 @@ describe("shepherd thaw", () => {
 
 describe("shepherd thaw and the episode's pending main gates", () => {
   it("cancels a pending main-red-again gate with a gate-cancel event, and the run cleans up", async () => {
-    const w = redMainWorld(alertTo([]));
+    const w = redMainWorld(alertTo([]), recordedGateWorkflow("main-red-again"));
     frozenWithFixer(w);
-    const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: "1", policy: JSON.stringify(FIXER_POLICY) });
-    w.store.get().register({ repo: REPO, pr: 1, runId, task: "demo/FX-1", implementer: FIXER, policy: FIXER_POLICY });
-    await gateOpened(w.host, gateId(runId, "approve-merge"));
-    w.host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
-    await gateOpened(w.host, gateId(runId, "main-red-again"));
+    const runId = await waitingOnRecordedGate(w, "main-red-again");
     const redSha = w.freezes().get(REPO)!.redSha;
 
     const result = await thaw(w, { redSha });

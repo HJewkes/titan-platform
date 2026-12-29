@@ -132,22 +132,26 @@ async function onMainRed(ctx: WorkflowContext, red: RedInput, fixer: boolean, de
   if (filed.thawed) return;
   if (filed.task === null) {
     const why = `no fix task was filed: ${filed.detail}`;
-    return noWayOut(ctx, "no-fixer", episode, { prompt: `${where} The repo is frozen; ${why}. ${NO_FIXER_EXIT}`, detail: `${detail}; ${why}` });
+    const prompt = `${where} The repo is frozen; ${why}. ${NO_FIXER_EXIT}`;
+    return noWayOut(ctx, "no-fixer", episode, { prompt, detail: `${detail}; ${why}` });
   }
   const [rerun, spawned] = await rerunAlongsideFixer(ctx, { ...episode, task: filed.task }, fixer);
   if (rerun.thawed || spawned.thawed || spawned.fixer !== null || (spawned.fixPr ?? null) !== null) return;
   const why = `no fixer was spawned: ${spawned.detail}`;
-  await noWayOut(ctx, "no-fixer", episode, { prompt: `${where} The repo is frozen with fix task ${filed.task}; ${why}. ${NO_FIXER_EXIT}`, detail: `${detail}; ${why}`, task: filed.redTask ?? filed.task });
+  const prompt = `${where} The repo is frozen with fix task ${filed.task}; ${why}. ${NO_FIXER_EXIT}`;
+  await noWayOut(ctx, "no-fixer", episode, { prompt, detail: `${detail}; ${why}`, task: filed.redTask ?? filed.task });
 }
 
 /** The episode's one fix did not hold or is still under way, so this red gets its own task, and the seat a free mark for the next fix. */
 async function onRedAgain(ctx: WorkflowContext, red: EpisodeInput, frozen: Froze, where: string, detail: string): Promise<void> {
-  if (recordedGate(ctx, "main-red-again")) return askFrozen(ctx, "main-red-again", red, `${where} The repo was already frozen with ${fixOf(frozen)} on task ${frozen.fixTask}. Stay frozen, or unfreeze?`);
+  const prompt = `${where} The repo was already frozen with ${fixOf(frozen)} on task ${frozen.fixTask}. Stay frozen, or unfreeze?`;
+  if (recordedGate(ctx, "main-red-again")) return askFrozen(ctx, "main-red-again", red, prompt);
   const filed = await step(ctx, "sh-file-fix-task", red, FixTaskResult);
   if (filed.thawed) return;
   const cleared = await step(ctx, CLEAR_FIX_MARK_STEP, red, ClearMarkResult);
   if (cleared.thawed) return;
-  await noticeMain(ctx, red, "red-again", `${detail}; the freeze had ${fixOf(frozen)}; fix task: ${filed.detail}; ${cleared.detail}`, { episode: red.episode, task: filed.redTask ?? filed.task, fixPr: cleared.marked });
+  const read = `${detail}; the freeze had ${fixOf(frozen)}; fix task: ${filed.detail}; ${cleared.detail}`;
+  await noticeMain(ctx, red, "red-again", read, { episode: red.episode, task: filed.redTask ?? filed.task, fixPr: cleared.marked });
 }
 
 /** A green merge that leaves the repo frozen has no fixer left to clear it, so the seat is told; the freeze sweep thaws it. */

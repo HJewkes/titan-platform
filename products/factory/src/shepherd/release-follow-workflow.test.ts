@@ -1,5 +1,5 @@
 import { fakeGitHub, fakeSha, githubPort, successRun } from "@titan-design/github";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
 import { OWNER } from "../test-support/resolver.js";
@@ -92,7 +92,7 @@ describe("shepherd-pr follows a merged Version Packages PR to npm", () => {
     const w = world({ main: "failure" });
     const runId = startRelease(w);
 
-    await vi.waitFor(() => expect(w.host.runtime.status(runId)?.status).toBe("paused"));
+    await w.host.runtime.wait(runId);
 
     expect(mainCiOf(w, runId)).toMatchObject({ verdict: "red" });
     expect(followOf(w, runId)).toBeUndefined();

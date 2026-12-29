@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a paused main-red-again gate takes the notice",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "if (recordedGate(ctx, \"main-red-again\")) return askFrozen",
+      "replace": "if (false) return askFrozen",
+      "kills": [
+        "a run an earlier build left on a main gate replays main-red-again after a red under a fixer, thaws on the owner's word and tells no seat"
+      ]
+    },
+    {
+      "name": "a paused main-frozen gate takes the notice",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "if (recordedGate(ctx, \"main-frozen\")) return askFrozen",
+      "replace": "if (false) return askFrozen",
+      "kills": [
+        "a run an earlier build left on a main gate replays main-frozen after no fixer was spawned, thaws on the owner's word and tells no seat",
+        "a run an earlier build left on a main gate replays main-frozen after a green merge left the repo frozen, thaws on the owner's word and tells no seat"
+      ]
+    },
+    {
+      "name": "a replay asks for the rerun before the fixer it recorded first",
+      "file": "products/factory/src/shepherd/main-rerun.ts",
+      "find": "ctx.historyNext() === \"sh-spawn-fixer\" ? askFixer() : undefined",
+      "replace": "undefined",
+      "kills": [
+        "a run an earlier build left on a main gate replays main-frozen after no fixer was spawned, thaws on the owner's word and tells no seat",
+        "a run an earlier build left on a main gate replays past a main-frozen gate the owner already answered"
+      ]
+    }
+  ]
+}

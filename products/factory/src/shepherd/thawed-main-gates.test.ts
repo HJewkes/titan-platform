@@ -1,81 +1,43 @@
-import { tmpdir } from "node:os";
-import { fakeGitHub, fakeSha, githubPort, successRun } from "@titan-design/github";
+import { fakeGitHub, fakeSha, githubPort } from "@titan-design/github";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
-import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
-import { OWNER } from "../test-support/resolver.js";
+import { H1, REPO, gateId } from "../test-support/land.js";
+import { recordedGateWorkflow, waitingOnRecordedGate } from "../test-support/recorded-main-gate.js";
 import { factoryRoutesFor } from "../workflows.js";
 import { appendEvent, eventsSince, gateCancelKindMigration, reclassMarkMigration, shepherdEventMigration, widenEventKinds } from "./events.js";
 import { freezeStoreRef } from "./freeze.js";
-import type { MainRedWiring } from "./main-red.js";
-import { shepherdPrWorkflow } from "./pr.js";
-import { OWNER_GATE_POLICY } from "./policy.js";
-import type { EffectivePolicy } from "./policy-schema.js";
+import type { FrozenGate } from "./recorded-main-gates.js";
 import { resyncShepherd } from "./resync.js";
 import { shepherdStoreRef } from "./store.js";
 
 const RED_SHA = fakeSha("earlier-red");
-const FIXER = "fix-widget-aaaaaaa";
-const FIXER_POLICY: EffectivePolicy = { ...OWNER_GATE_POLICY, fixer: true, seat: "demo-seat" };
-
 const hosts: FactoryHost[] = [];
 afterEach(() => hosts.splice(0).forEach((host) => host.close()));
 
-const mainRed: Omit<MainRedWiring, "freezes"> = {
-  tasks: { findByTag: async () => undefined, add: async () => "FX-9" },
-  fixers: { roster: async () => [], spawn: async () => undefined },
-  checkoutFor: () => tmpdir(),
-};
-
-/** PR 1 merges onto a main that is red at the merge sha. */
-function redMainWorld() {
+/** An earlier build left PR 1's run waiting on `gate`, over a repo its red froze. */
+async function waitingWorld(gate: FrozenGate) {
   const fake = fakeGitHub();
   fake.addPr({ headSha: H1 });
-  fake.onGetPr = (pr) => fake.setRuns(pr.headSha, [successRun("validate", 1), successRun("dag-check", 2)]);
-  const base = githubPort(fake.wire);
-  const red = [successRun("validate", 5, undefined, "failure"), successRun("dag-check", 6)];
-  const port = { ...base, checkRuns: async (repo: string, sha: string) => (sha === fake.pr(1).mergeSha && fake.setRuns(sha, red), base.checkRuns(repo, sha)) };
   let clock = 0;
   const store = shepherdStoreRef();
   const freeze = freezeStoreRef(() => clock);
-  const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)), mainRed });
-  const host = openFactoryHost({ dbPath: ":memory:", workflows: [shepherdPrWorkflow()], routes, gatePollMs: 5 });
+  const routes = factoryRoutesFor({ port: githubPort(fake.wire), store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)) });
+  const host = openFactoryHost({ dbPath: ":memory:", workflows: [recordedGateWorkflow(gate)], routes, gatePollMs: 5 });
   hosts.push(host);
-  return { host, store, services: routes.shepherd!, freezes: () => freeze.get() };
+  const runId = await waitingOnRecordedGate({ host, store }, gate);
+  return { host, store, runId, services: routes.shepherd!, freezes: () => freeze.get() };
 }
 
-type World = ReturnType<typeof redMainWorld>;
-
-/** The repo is already frozen with a fixer, so a red at PR 1's merge asks main-red-again. */
-function frozenWithFixer(w: World): void {
-  const freezes = w.freezes();
-  freezes.freeze(REPO, RED_SHA);
-  freezes.setFixTask(REPO, 1, "demo/FX-1");
-  freezes.setFixer(REPO, 1, FIXER);
-}
-
-/** A PR into a frozen repo merges only as the freeze's fix, so the main-red-again case registers as the fixer. */
-async function mergedOnto(w: World, policy: EffectivePolicy, gate: string, as = { task: "demo/TP-1", implementer: "impl-a" }): Promise<string> {
-  const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: "1", policy: JSON.stringify(policy) });
-  w.store.get().register({ repo: REPO, pr: 1, runId, ...as, policy });
-  await gateOpened(w.host, gateId(runId, "approve-merge"));
-  w.host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
-  await gateOpened(w.host, gateId(runId, gate));
-  return runId;
-}
+type World = Awaited<ReturnType<typeof waitingWorld>>;
 
 const stepIds = (w: World, runId: string): string[] => Object.values(w.host.runtime.status(runId)!.stepResults).map((result) => result.stepId);
 const gateCancels = (w: World, runId: string) => w.store.get().eventsOf(runId).filter((event) => event.kind === "gate-cancel");
 
 describe("a main gate on a merged PR once its freeze episode thawed", () => {
-  it.each([
-    ["main-red-again", FIXER_POLICY, frozenWithFixer, { task: "demo/FX-1", implementer: FIXER }],
-    ["main-frozen", OWNER_GATE_POLICY, () => undefined, undefined],
-  ] as const)("cancels the %s gate with a gate-cancel event, and the run cleans up without thawing", async (gate, policy, before, as) => {
-    const w = redMainWorld();
-    before(w);
-    const runId = await mergedOnto(w, policy, gate, as);
+  it.each(["main-red-again", "main-frozen"] as const)("cancels the %s gate with a gate-cancel event, and the run cleans up without thawing", async (gate) => {
+    const w = await waitingWorld(gate);
+    const { runId } = w;
     w.freezes().release(REPO, w.freezes().get(REPO)!.episode, "owner");
 
     const report = await resyncShepherd(w.host, w.services);
@@ -90,8 +52,8 @@ describe("a main gate on a merged PR once its freeze episode thawed", () => {
   });
 
   it("cancels an earlier episode's main-frozen gate once a later red froze the repo again, and leaves the new freeze", async () => {
-    const w = redMainWorld();
-    const runId = await mergedOnto(w, OWNER_GATE_POLICY, "main-frozen");
+    const w = await waitingWorld("main-frozen");
+    const { runId } = w;
     const freezes = w.freezes();
     freezes.unfreeze(REPO, fakeSha("hand-fix"));
     freezes.freeze(REPO, RED_SHA);
@@ -104,8 +66,8 @@ describe("a main gate on a merged PR once its freeze episode thawed", () => {
   });
 
   it("keeps the gate while the episode it asked about is still frozen", async () => {
-    const w = redMainWorld();
-    const runId = await mergedOnto(w, OWNER_GATE_POLICY, "main-frozen");
+    const w = await waitingWorld("main-frozen");
+    const { runId } = w;
 
     const report = await resyncShepherd(w.host, w.services);
 
@@ -115,8 +77,8 @@ describe("a main gate on a merged PR once its freeze episode thawed", () => {
   });
 
   it("a dry run lists the gate it would cancel and cancels nothing", async () => {
-    const w = redMainWorld();
-    const runId = await mergedOnto(w, OWNER_GATE_POLICY, "main-frozen");
+    const w = await waitingWorld("main-frozen");
+    const { runId } = w;
     w.freezes().release(REPO, 1, "owner");
 
     const report = await resyncShepherd(w.host, w.services, { dryRun: true });
@@ -129,8 +91,8 @@ describe("a main gate on a merged PR once its freeze episode thawed", () => {
 
 describe("a main gate cancelled for another reason", () => {
   it("still fails the run, and records no gate-cancel event", async () => {
-    const w = redMainWorld();
-    const runId = await mergedOnto(w, OWNER_GATE_POLICY, "main-frozen");
+    const w = await waitingWorld("main-frozen");
+    const { runId } = w;
 
     w.host.gates.cancel(gateId(runId, "main-frozen"), "abandoned by hand");
     await w.host.runtime.wait(runId).catch(() => undefined);
