@@ -85,10 +85,8 @@ const ShepherdRepoConfigSchema = z.strictObject({
   advisory: z.boolean().optional(),
   /** Opt-in: after Shepherd's own merge, restack the repo's stacked agent-chat children by a fast-forward push. Absent means off. */
   stackRestack: z.boolean().optional(),
-  /** Commit-status contexts that count as the repo's CI beside its Actions check runs, for CI that posts a status (TP-4645). */
-  statusContexts: z.array(z.string().min(1)).optional(),
-  /** The active-work initiative that lands through this repo, so its red main holds that initiative's lanes; for a repo the public lane map cannot name. */
-  initiative: z.string().min(1).optional(),
+  /** Commit-status contexts that count as the repo's CI beside its Actions check runs, for CI that posts a status (TP-4645). `initiative`: whose lanes a red main here holds. */
+  statusContexts: z.array(z.string().min(1)).optional(), initiative: z.string().min(1).optional(),
 });
 
 export type ShepherdRepoConfig = z.infer<typeof ShepherdRepoConfigSchema>;

@@ -60,8 +60,11 @@ const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map
 /** The factory config's `shepherd.repos`, as far as this reads it. */
 type ConfiguredRepos = Readonly<Record<string, { initiative?: string | undefined }>>;
 
+const isSlug = (repo: string): repo is `${string}/${string}` => repo.includes("/");
+
 function initiativeComponents(initiative: string, repos: ConfiguredRepos): Component[] {
-  const tagged = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [`main:${repo.toLowerCase() as `${string}/${string}`}` as const] : []));
+  const names = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [repo.toLowerCase()] : []));
+  const tagged = names.filter(isSlug).map((repo) => `main:${repo}` as const);
   return [...new Set([...(INITIATIVE_COMPONENTS.get(initiative) ?? []), ...tagged])];
 }
 
