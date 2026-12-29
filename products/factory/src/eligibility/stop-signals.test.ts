@@ -12,7 +12,7 @@ import { stackFrozen } from "../shepherd/stack-cascade.js";
 import type { LoadedRules } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./shadow/tick.test-helpers.js";
+import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import * as stopSignals from "./stop-signals.js";
 import { fixRoundsOf, readScorecardSpend, readStopMarks, stopProvider, type StopSignalRead } from "./stop-signals.js";
 
@@ -116,7 +116,7 @@ describe("stop rows in a shadow tick", () => {
     const rpc = fakeRpc({ tasks: [task(1), task(2)], bets: [selectedBet(1, 1, ["alpha/AL-1", "alpha/AL-2", "alpha/AL-3"])] });
     fsCalls.writes.length = 0;
 
-    const { rows } = await shadowTick({ loaded, verbs: verbs(rpc.fetch, {}), now: new Date(NOW), wake: "w", providers: [stopProvider(read)], ports: { agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
+    const { rows } = await shadowTick({ loaded, verbs: verbs(rpc.fetch, {}), now: new Date(NOW), wake: "w", providers: [stopProvider(read)], ports: { ...wiredPorts, agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
 
     const held = rows.filter((row): row is RefusedRow => row.kind === "refused" && row.stage === "stop");
     expect(held.map((row) => [row.task, row.codes, row.next, row.would_ask, row.numbers])).toEqual([

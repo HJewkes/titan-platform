@@ -1,6 +1,5 @@
 import { buildSha } from "../../build-info.js";
 import type { Verbs } from "../../cli-types.js";
-import { configPath, loadConfig } from "../../config.js";
 import { errorMessage } from "../../narrow.js";
 import { activeWorkOrigin } from "../../shepherd/active-work-origin.js";
 import { isoWeek } from "../../shepherd/stats.js";
@@ -15,7 +14,7 @@ import type { Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { readBacklogEligibility } from "./backlog-read.js";
-import { policyFor, tickPorts, type TickPorts } from "./tick-ports.js";
+import { policyFor, tickPorts, type TickPorts, type WiredPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
 import { laneClaim, rowLane, type LoadedRules, type ShadowLane } from "./rule-file.js";
 import type { RefusedRow, ShadowRow, WouldDispatchRow } from "./row.js";
@@ -31,7 +30,7 @@ interface TickInput {
   now: Date;
   wake: string;
   providers?: readonly HoldProvider[];
-  ports?: Partial<TickPorts>;
+  ports: WiredPorts & Partial<TickPorts>;
 }
 
 interface TickResult {
@@ -82,7 +81,7 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sh
   const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
   const { planRead, basis } = read;
   const result = members === undefined ? read.result : narrowTo(read.result, members);
-  const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
+  const limits = limitsOf(ports.config());
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
   return { result, admission: admitLane(signals, limits, laneComponents(scope)), signals, limits, planRead, basis };
 }

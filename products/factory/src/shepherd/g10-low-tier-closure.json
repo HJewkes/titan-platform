@@ -446,6 +446,7 @@
   "packages/workflow/src/types.ts",
   "packages/workflow/src/usage.ts",
   "products/factory/src/autoresearch/config.ts",
+  "products/factory/src/config-path.ts",
   "products/factory/src/config.ts",
   "products/factory/src/definition.ts",
   "products/factory/src/digest/gate-alarm.ts",

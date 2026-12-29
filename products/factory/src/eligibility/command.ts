@@ -184,5 +184,5 @@ export function registerDispatch(program: Command, verbs: Verbs): void {
     .option("--explain [id]", "order by rank v2 (shadow) at its starting weights and print each task's score components, or only the named task")
     .option("--json", "print { admission, week, eligible, refused, counts } as JSON")
     .action(async (opts: EligibleOptions) => verbs.setExit(await run(opts, verbs)));
-  registerShadowVerbs(dispatch, verbs);
+  registerShadowVerbs(dispatch, verbs, { config: () => loadConfig(configPath(verbs.io.env)) });
 }

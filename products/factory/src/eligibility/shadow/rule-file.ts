@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { configPath } from "../../config.js";
+import { configPath } from "../../config-path.js";
 import { errorMessage } from "../../narrow.js";
 import { RELAXATIONS, SEVERITIES } from "../intake.js";
 import { RankSchema } from "../rank.js";
