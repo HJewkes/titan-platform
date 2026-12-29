@@ -211,16 +211,6 @@ describe("inbox.deposit on loopback", () => {
     expect(await spoolFiles()).toEqual([]);
   });
 
-  it("files a by-recommendation declaration on the item, and refuses one that leaves a field out with 400", async () => {
-    const byRec = { topic: "wording", spend: false, guarded: false };
-
-    const filed = await post(deposit({ byRec }));
-    const refused = await post(deposit({ depositId: "ask-2", byRec: { topic: "wording", spend: false } }));
-
-    expect([filed.status, refused.status]).toEqual([200, 400]);
-    expect((await readSpool(config.inboxDir)).items.map((item) => item.byRec)).toEqual([byRec]);
-  });
-
   it("refuses a __proto__ key nested in recommended with 400", async () => {
     const raw = JSON.stringify(deposit()).replace('"recommended":{', '"recommended":{"__proto__":{"hidden":true},');
 

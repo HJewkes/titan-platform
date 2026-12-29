@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the filed deposit loses its by-recommendation declaration",
+      "file": "apps/console/server/inbox.ts",
+      "find": "writeDeposit(dir, deposit, { events })",
+      "replace": "writeDeposit(dir, { ...deposit, byRec: undefined }, { events })",
+      "kills": [
+        "a by-recommendation declaration through titan-console inbox file is carried on the filed item"
+      ]
+    }
+  ]
+}
