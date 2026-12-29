@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a later red in the episode files no task of its own",
+      "file": "products/factory/src/shepherd/main-red.ts",
+      "find": "if (fixTask !== null && live.redCount === 1 && live.redSha === input.mergeSha) return",
+      "replace": "if (fixTask !== null) return",
+      "kills": [
+        "the fix task of each red sha files a second task for a later red sha in the episode, and leaves the episode's own fix task in place"
+      ]
+    },
+    {
+      "name": "a later red files into its own run's initiative",
+      "file": "products/factory/src/shepherd/main-red.ts",
+      "find": "initiativeOf(fixTask ?? deps",
+      "replace": "initiativeOf(deps",
+      "kills": [
+        "the fix task of each red sha files no second task for a red sha another run already filed, though that run's own task is in another initiative"
+      ]
+    }
+  ]
+}

@@ -470,8 +470,8 @@ commit after the red, never on the red sha itself unless that red was only cance
 nobody can take is recorded as unsent, and the repo stays frozen.
 
 **Runs recorded on the older gates.** A run an earlier build left on `main-red`, `main-red-again`
-or `main-frozen` replays that gate. For the last two the answer is `{"decision":"stay-frozen"|"unfreeze","mergeSha":"<merge sha>"}`. `unfreeze`
-thaws only the episode the gate opened for. If the repo has thawed and frozen again since,
+or `main-frozen` replays that gate. For the last two the answer is
+`{"decision":"stay-frozen"|"unfreeze","mergeSha":"<merge sha>"}`. `unfreeze` thaws only the episode the gate opened for. If the repo has thawed and frozen again since,
 the answer changes nothing. Each run opens its own gate, so one episode can leave several
 open; answer any one with `unfreeze` and the rest go stale. Outside a gate, the owner or a
 seat thaws the episode with [`shepherd thaw`](#thaw).

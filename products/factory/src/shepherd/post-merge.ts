@@ -97,8 +97,14 @@ async function actOnMain({ ctx, target, fixer }: MainRun, result: MainCi): Promi
     await onMainGreen(ctx, red);
   }
   else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail);
-  else if (target.mergeSha !== "") await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
-  else await mainUnfrozen(ctx, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
+  else await actOnUnread(ctx, target, result);
+}
+
+async function actOnUnread(ctx: WorkflowContext, target: MergedTarget, { verdict, detail }: MainCi): Promise<void> {
+  const where = `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is`;
+  if (target.mergeSha === "") return mainUnfrozen(ctx, `${where} ${verdict}: ${detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${verdict}`, detail });
+  const about = { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail };
+  await askOwner(ctx, "main-ci-timeout", `${where} not red, but unread: ${detail}. Acknowledge.`, about);
 }
 
 async function askAfterStages({ ctx, target }: MainRun, after: readonly AfterStage[]): Promise<void> {
