@@ -1,11 +1,11 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { depositItemId, type OwnerItemDeposit } from "./deposit.js";
 import { readAnswer, readSpool, writeAnswer, writeDeposit } from "./spool.js";
-import { readWithdrawal, restoreDeposit, WITHDRAW_LOG, withdrawDeposit, withdrawMatching, WithdrawRefusedError } from "./withdraw.js";
+import { readRestores, readWithdrawal, restoreDeposit, WITHDRAW_LOG, withdrawDeposit, withdrawMatching, WithdrawRefusedError } from "./withdraw.js";
 
 const NOW = new Date("2031-03-05T12:00:00.000Z");
 const LATER = new Date("2031-03-05T13:00:00.000Z");
@@ -207,5 +207,47 @@ describe("withdrawMatching", () => {
     expect(listed.map((item) => item.id)).toEqual([depositItemId("seat-a", "alarm-1")]);
     expect(await readWithdrawal(dir, depositItemId("seat-a", "alarm-1"))).toBeUndefined();
     expect(await readdir(dir)).not.toContain(WITHDRAW_LOG);
+  });
+});
+
+describe("readRestores", () => {
+  const as = { as: "seat-a", actor: OPS };
+
+  async function writeLog(...lines: string[]): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, WITHDRAW_LOG), lines.map((line) => `${line}\n`).join(""));
+  }
+
+  it("gives the latest restore of each deposit and leaves out one only withdrawn", async () => {
+    await writeDeposit(dir, deposit());
+    await writeDeposit(dir, deposit({ depositId: "d-2" }));
+    await withdrawDeposit(dir, depositItemId("seat-a", "d-2"), { ...as, reason: "obsolete", now: NOW });
+    for (const now of [NOW, LATER]) {
+      await withdrawDeposit(dir, ID, { ...as, reason: "obsolete", now });
+      await restoreDeposit(dir, ID, { ...as, now });
+    }
+
+    expect(await readRestores(dir)).toEqual(new Map([[ID, LATER.toISOString()]]));
+  });
+
+  it("goes by the restore time, not the line order", async () => {
+    const restore = (at: Date): string => JSON.stringify({ op: "restore", id: ID, by: "seat-a", actor: OPS, at: at.toISOString() });
+    await writeLog(restore(LATER), restore(NOW));
+
+    expect(await readRestores(dir)).toEqual(new Map([[ID, LATER.toISOString()]]));
+  });
+
+  it("is empty with no log", async () => {
+    expect(await readRestores(dir)).toEqual(new Map());
+  });
+
+  it.each([
+    ["torn", "{torn"],
+    ["with an unknown op", JSON.stringify({ op: "reopen", id: ID, at: NOW.toISOString() })],
+    ["with no time", JSON.stringify({ op: "restore", id: ID })],
+  ])("throws on a line %s", async (_name, line) => {
+    await writeLog(line);
+
+    await expect(readRestores(dir)).rejects.toThrow();
   });
 });
