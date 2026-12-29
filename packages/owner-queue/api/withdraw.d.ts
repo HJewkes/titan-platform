@@ -50,6 +50,11 @@ type RestoreResult = {
 /** The withdrawal of item `id`, or undefined when none is filed. Throws on a malformed marker. */
 declare function readWithdrawal(dir: string, id: string): Promise<Withdrawal | undefined>;
 /**
+ * When each restored deposit last came back, by item id, from `withdrawals.jsonl`; empty when no log is there. Throws on
+ * a line it cannot read, since that line may be the restore a caller's clock must start from.
+ */
+declare function readRestores(dir: string): Promise<Map<string, string>>;
+/**
  * Withdraws the deposit `ref` names, which `as` filed: its full id, or a hex prefix of at least 8
  * with or without `deposit:`. The result carries the full id. Throws WithdrawRefusedError on an
  * unknown id or a refusal.
@@ -60,7 +65,7 @@ declare function restoreDeposit(dir: string, ref: string, { as, actor, now }: Re
 /** Every open deposit `asker` filed with one of `keys`, each withdrawn with `reason` unless `dryRun`. */
 declare function withdrawMatching(dir: string, { asker, actor, keys, reason, now, dryRun }: MatchRequest): Promise<OwnerItem[]>;
 
-export { type MatchRequest, type RestoreRequest, type RestoreResult, WITHDRAW_LOG, WITHDRAW_REASON, WithdrawRefusedError, type WithdrawRequest, type WithdrawResult, type Withdrawal, readWithdrawal, restoreDeposit, withdrawDeposit, withdrawMatching, withdrawalSchema };
+export { type MatchRequest, type RestoreRequest, type RestoreResult, WITHDRAW_LOG, WITHDRAW_REASON, WithdrawRefusedError, type WithdrawRequest, type WithdrawResult, type Withdrawal, readRestores, readWithdrawal, restoreDeposit, withdrawDeposit, withdrawMatching, withdrawalSchema };
 
 // ./dist/schema.d.ts
 import { z } from 'zod';
