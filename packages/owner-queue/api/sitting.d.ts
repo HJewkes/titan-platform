@@ -47,6 +47,8 @@ declare const ROUTE_TARGETS: readonly ["owner-now", "owner-queue", "decider"];
 declare const AUDIENCES: readonly ["owner", "operator"];
 declare const ITEM_STATUSES: readonly ["open", "answered", "decided", "expired", "gone-elsewhere", "withdrawn"];
 declare const ON_SILENCE_ACTIONS: readonly ["wait", "apply-default", "expire"];
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+declare const BY_REC_TOPICS: readonly ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"];
 declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"wait">;
 }, z.core.$strict>, z.ZodObject<{
@@ -56,6 +58,26 @@ declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }>;
     afterHours: z.ZodNumber;
 }, z.core.$strict>], "action">;
+/**
+ * What the asker says answering the question touches. All three are stated, so a forgotten one is refused instead of
+ * reading as harmless. It lives here, not beside the by-rec facts, because those are built from this module.
+ */
+declare const byRecDeclarationSchema: z.ZodObject<{
+    topic: z.ZodEnum<{
+        authority: "authority";
+        content: "content";
+        design: "design";
+        money: "money";
+        ops: "ops";
+        other: "other";
+        planning: "planning";
+        publish: "publish";
+        security: "security";
+        wording: "wording";
+    }>;
+    spend: z.ZodBoolean;
+    guarded: z.ZodBoolean;
+}, z.core.$strict>;
 declare const sourceRefSchema: z.ZodObject<{
     system: z.ZodEnum<{
         "active-work": "active-work";
@@ -253,6 +275,22 @@ declare const ownerItemSchema: z.ZodObject<{
         }>;
         afterHours: z.ZodNumber;
     }, z.core.$strict>], "action">>;
+    byRec: z.ZodOptional<z.ZodObject<{
+        topic: z.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: z.ZodBoolean;
+        guarded: z.ZodBoolean;
+    }, z.core.$strict>>;
     category: z.ZodOptional<z.ZodString>;
     summary: z.ZodString;
     context: z.ZodString;
@@ -589,4 +627,4 @@ type OnSilence = z.infer<typeof onSilenceSchema>;
 type SittingStep = z.infer<typeof itemStepSchema>;
 type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
-export { type Audience as A, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
+export { type Audience as A, BY_REC_TOPICS as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, byRecDeclarationSchema as k, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
