@@ -224,6 +224,26 @@ describe("watchServe run errors after a restart", () => {
     });
   });
 
+  describe("when a timer that began before the restart ended a run (TP-7011)", () => {
+    const carrying = (failed: number, ids: readonly string[]) => ({ ...answer([], failed), carriedTimeouts: [...ids] });
+
+    it("a step that throws after the restart rolls back", async () => {
+      expect(await watch([answer([]), carrying(226, [])], drained([])).why).toContain("1 more run(s) failed or need recovery");
+    });
+
+    it("rolls back on a step that throws beside a run its own timer ended", async () => {
+      expect(await watch([answer([]), carrying(227, ["timed-out"])], drained([])).why).toContain("1 more run(s) failed or need recovery");
+    });
+
+    it("does not let a timed-out run already counted before the watch hide a later failure", async () => {
+      expect(await watch([carrying(226, ["timed-out"]), carrying(227, ["timed-out"])], null).why).toContain("1 more run(s) failed or need recovery");
+    });
+
+    it("counts every failure of a build that does not say which its timers ended", async () => {
+      expect(await watch([answer([]), answer([], 226)], drained([])).why).toContain("1 more run(s) failed or need recovery");
+    });
+  });
+
   it("judges against the confirmed answer when the drain read no answer before the restart", async () => {
     expect(await watch([answer(["p1"]), answer(["p1", "p2"])], null).why).toContain("1 more run(s)");
   });

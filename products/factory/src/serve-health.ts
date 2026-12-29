@@ -80,7 +80,8 @@ export function serveHealth(host: FactoryHost, options: HealthOptions, inputs: H
 
 /** Without `routeFor`, `busy` cannot see park-routed steps. Finished runs are counted, not listed, so a probe never parses every one (TP-2419); recovery_required
  * runs are listed by id, so a deploy's watch can tell a run its restart interrupted, one on a closed PR, or one strict replay parked for the diverged sweep,
- * from one that broke after it. Only restarts whose successor run exists are listed (TP-3889). A review spawn the gate still queues is not busy (TP-4474). */
+ * from one that broke after it. Only restarts whose successor run exists are listed (TP-3889).
+ * `carriedTimeouts` lists the failed runs a timer begun before this serve ended (TP-7011). A review spawn the gate still queues is not busy (TP-4474). */
 export function factoryHealth(
   host: FactoryHost,
   routeFor: RoutedRunner["routeFor"] = () => undefined,
@@ -101,6 +102,7 @@ export function factoryHealth(
     recoveryPrClosed: recoveryRequired.filter((id) => prClosed.has(id)),
     recoveryReplayDiverged: parked.filter(isReplayDiverged).map((run) => run.id),
     divergedRestarts: restarts.filter((restart) => host.runtime.status(restart.newRunId) !== undefined),
+    carriedTimeouts: host.carriedTimeouts(),
     pendingGates: host.pendingGates().length,
     busy,
     heldSkipped: held,

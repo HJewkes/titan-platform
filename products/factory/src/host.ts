@@ -39,6 +39,7 @@ import {
   WorkflowRuntime,
 } from "@titan-design/workflow";
 import type { ArConfig } from "./autoresearch/config.js";
+import { carriedTimeouts, type CarriedTimeouts } from "./carried-timeouts.js";
 import { composeRoutes } from "./compose-routes.js";
 import type { ConfigRef } from "./config-ref.js";
 import type { ShepherdServices } from "./shepherd/services.js";
@@ -123,6 +124,8 @@ export interface FactoryHost {
   pendingGates(): PendingGate[];
   /** Runs per status from the status index, for callers that need totals and must not parse every run's step results. */
   countRuns<S extends WorkflowRun["status"]>(statuses: readonly S[]): Map<S, number>;
+  /** Runs that failed since this host opened, only because a ci-wait begun before it opened ran out its own timer. */
+  carriedTimeouts(): readonly string[];
   close(): void;
 }
 
@@ -142,7 +145,8 @@ export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
   const batches = new GateBatchStore(db, options.now);
   const authorize = presenceAuthorize(batches, deviceGateAuthorize, options.now);
   const gates = new SqliteGateStore(db, { migrate: false, requireBrief: true, allowances: FACTORY_ANSWER_ALLOWANCES, evidencePolicy: coordinatorEvidencePolicy, authorize });
-  const runtime = createRuntime(db, gates, options);
+  const carried = carriedTimeouts(Date.now(), (runId) => runtime.status(runId));
+  const runtime: WorkflowRuntime = createRuntime(db, gates, options, carried);
   const unbind = tenant?.bind(db);
   const pendingGates = (): PendingGate[] => listPendingGates(runtime, gates);
   const runs = new WorkflowRunStore(db);
@@ -155,6 +159,7 @@ export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
     asks: new GateAskStore(db, options.now),
     pendingGates,
     countRuns: (statuses) => runs.countByStatus(statuses),
+    carriedTimeouts: () => carried.runIds(),
     resume: () => resume(runtime, pendingGates, options.gatePollMs ?? 250, options.now ?? Date.now),
     adopt: (adoptOptions) => runtime.hydrate(adoptOptions),
     close: () => void (runtime.shutdown(), unbindHost?.(), unbind?.(), db.close()),
@@ -163,7 +168,7 @@ export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
   return host;
 }
 
-function createRuntime(db: Db, gates: SqliteGateStore, options: FactoryHostOptions): WorkflowRuntime {
+function createRuntime(db: Db, gates: SqliteGateStore, options: FactoryHostOptions, carried: CarriedTimeouts): WorkflowRuntime {
   const runner = routedRunner(options.routes);
   const runtime = new WorkflowRuntime({
     db,
@@ -173,7 +178,7 @@ function createRuntime(db: Db, gates: SqliteGateStore, options: FactoryHostOptio
     leaseMs: options.leaseMs,
     gatePollMs: options.gatePollMs,
     runtimeId: options.runtimeId,
-    onEvent: composeRoutes({ onEvent: options.onEvent }, options.routes).onEvent,
+    onEvent: composeRoutes(carried, composeRoutes({ onEvent: options.onEvent }, options.routes)).onEvent,
     capabilities: options.capabilities,
   });
   const registered = new Set(options.workflows);
