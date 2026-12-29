@@ -54,6 +54,11 @@ export interface EpisodeRecords {
    * A later red in the episode moves its red sha, and a green rerun of the earlier one must not thaw that.
    */
   thawOnRerun(repo: RepoSlug, episode: number, redSha: string, tests: readonly string[]): "thawed" | "red-moved" | "not-live";
+  /**
+   * Clears live `episode`'s fix mark only while it still names `pr`, recording it as a freeze event for `runId`, so a PR
+   * marked meanwhile keeps its mark. False when nothing was cleared.
+   */
+  clearFixPr(repo: RepoSlug, episode: number, pr: number, runId: string): boolean;
   /** The failing tests of each rerun thaw of `repo` at or after `since` (ISO time). */
   rerunThawedTests(repo: RepoSlug, since: string): string[];
   /**
@@ -132,6 +137,17 @@ function thawByHand({ db, freezes }: Records, repo: RepoSlug, redSha: string, ac
   }).immediate();
 }
 
+const CLEAR_FIX_PR = "UPDATE shepherd_freeze SET fix_pr = NULL, fix_pr_actor = NULL WHERE repo = ? AND episode = ? AND thawed_at IS NULL AND fix_pr = ?";
+
+function clearFixPr({ db, now, freezes, repoKey }: Records, repo: RepoSlug, episode: number, pr: number, runId: string): boolean {
+  return db.transaction(() => {
+    if (db.prepare(CLEAR_FIX_PR).run(repoKey(repo), episode, pr).changes === 0) return false;
+    const headSha = freezes.live(repo, episode)?.redSha;
+    appendEvent(db, { repo, pr, runId, kind: "freeze", at: new Date(now()).toISOString(), actor: SHEPHERD_ACTOR, headSha, reason: `fix PR #${pr} mark cleared: main is red again` });
+    return true;
+  }).immediate();
+}
+
 function rerunThawedTests({ db, repoKey }: Records, repo: RepoSlug, since: string): string[] {
   const rows = db.prepare("SELECT run_id, reason FROM shepherd_event WHERE repo = ? AND kind = 'thaw' AND at >= ? AND reason LIKE ?").all(repoKey(repo), since, `${RERUN_THAW} %`);
   return rows.flatMap((row) => testsOf(ReasonRow.parse(row).reason));
@@ -145,6 +161,7 @@ export function episodeRecords(db: Db, now: () => number, freezes: EpisodeFreeze
     rerunClaim: (repo, episode) => rerunClaim(records, repo, episode),
     claimRerun: (repo, episode, runId, after) => claimRerun(records, repo, episode, runId, after),
     thawOnRerun: (repo, episode, redSha, tests) => thawOnRerun(records, repo, episode, redSha, tests),
+    clearFixPr: (repo, episode, pr, runId) => clearFixPr(records, repo, episode, pr, runId),
     rerunThawedTests: (repo, since) => rerunThawedTests(records, repo, since),
     thawByHand: (repo, redSha, actor, reason) => thawByHand(records, repo, redSha, actor, reason),
   };

@@ -42,11 +42,15 @@ const stays = (detail: string): Rerun => ({ thawed: false, detail });
 
 /**
  * Runs the rerun and the fixer spawn at once, so a deterministic red never waits a CI run for its fixer. A rerun that
- * thaws leaves the fixer on the same task, now the flake task, so the flake still gets its root-cause fix.
+ * thaws leaves the fixer on the same task, now the flake task, so the flake still gets its root-cause fix. The two finish
+ * in either order, so a replay asks for them in the order it recorded, or `historyNext` would name the other one, not
+ * what followed them both.
  */
-export function rerunAlongsideFixer(ctx: WorkflowContext, input: RerunInput, fixer: boolean): Promise<[Rerun, z.infer<typeof FixerResult>]> {
+export async function rerunAlongsideFixer(ctx: WorkflowContext, input: RerunInput, fixer: boolean): Promise<[Rerun, z.infer<typeof FixerResult>]> {
   const spawn = { repo: input.repo, mergeSha: input.mergeSha, task: input.task, fixer, episode: input.episode };
-  return Promise.all([step(ctx, MAIN_RERUN_STEP, input, RerunResult), step(ctx, "sh-spawn-fixer", spawn, FixerResult)]);
+  const askFixer = () => step(ctx, "sh-spawn-fixer", spawn, FixerResult);
+  const recordedFirst = ctx.historyNext() === "sh-spawn-fixer" ? askFixer() : undefined;
+  return Promise.all([step(ctx, MAIN_RERUN_STEP, input, RerunResult), recordedFirst ?? askFixer()]);
 }
 
 /**
