@@ -37,6 +37,9 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   one-way item never acts on silence). `ownerCardSchema` is `ownerItemSchema` plus those rules,
   one issue per broken rule named by its id; `ownerItemSchema` itself still accepts an item
   with no card fields.
+- `byRec` (`byRecDeclarationSchema`, optional on an item and a deposit) is the asker's statement of
+  what the question touches: `{ topic, spend, guarded }`, all required, with `topic` one of
+  `BY_REC_TOPICS`. An item without it waits for the owner.
 - `@titan-design/owner-queue/spool` is the only part of the package that touches the
   filesystem; the root export stays I/O-free. `writeDeposit(dir, deposit)` files a deposit
   once as `<asker>-<depositId>.json` (0600, temp file then a no-clobber link, 64 KB cap),

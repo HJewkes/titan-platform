@@ -22,6 +22,10 @@ function deposit(overrides: Partial<OwnerItemDeposit> = {}): OwnerItemDeposit {
   };
 }
 
+/** Where the schema refuses a deposit carrying this declaration; empty when it files. */
+const refusedPaths = (byRec: unknown): string[] =>
+  (ownerItemDepositSchema.safeParse({ ...deposit(), byRec }).error?.issues ?? []).map((issue) => issue.path.join("."));
+
 describe("ownerItemDepositSchema", () => {
   it("accepts a deposit carrying only agent-settable fields", () => {
     expect(ownerItemDepositSchema.safeParse(deposit()).success).toBe(true);
@@ -66,6 +70,42 @@ describe("ownerItemDepositSchema", () => {
 
   it("refuses an audience outside owner and operator", () => {
     expect(ownerItemDepositSchema.safeParse({ ...deposit(), audience: "admin" }).success).toBe(false);
+  });
+
+  it("a deposit with no declaration still files", () => {
+    const filed = fromDeposit(deposit(), NOW);
+
+    expect(filed.status).toBe("open");
+    expect(filed).not.toHaveProperty("byRec");
+  });
+
+  it.each([
+    [{ topic: "wording", spend: false, guarded: false }],
+    [{ topic: "money", spend: true, guarded: true }],
+  ] as const)("files the declaration %j on the item as stated", (byRec) => {
+    const filed = fromDeposit(deposit({ byRec }), NOW);
+
+    expect(ownerItemSchema.parse(filed).byRec).toEqual(byRec);
+  });
+
+  it.each(["billing", "Design", ""])("an unknown topic is refused: %j", (topic) => {
+    expect(refusedPaths({ topic, spend: false, guarded: false })).toEqual(["byRec.topic"]);
+  });
+
+  it.each([
+    ["spend", { topic: "design", guarded: false }],
+    ["guarded", { topic: "design", spend: false }],
+    ["topic", { spend: false, guarded: false }],
+  ])("a declaration missing spend or guarded is refused: no %s", (field, byRec) => {
+    expect(refusedPaths(byRec)).toEqual([`byRec.${field}`]);
+  });
+
+  it.each([
+    ["an extra field", { topic: "design", spend: false, guarded: false, note: "safe" }, "byRec"],
+    ["a string for a boolean", { topic: "design", spend: "false", guarded: false }, "byRec.spend"],
+    ["a null declaration", null, "byRec"],
+  ])("refuses a declaration with %s", (_label, byRec, at) => {
+    expect(refusedPaths(byRec)).toEqual([at]);
   });
 
   it("refuses a hidden recommendation", () => {
