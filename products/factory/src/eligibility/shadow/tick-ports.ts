@@ -32,11 +32,15 @@ export function tickPorts(verbs: Verbs, given: Partial<TickPorts>, rules: RuleFi
   const agentLanes = given.agentLanes ?? shadowAgentLanes(activeWorkOrigin(verbs.io.env), activeRoot, verbs.deps.fetch);
   const stalledRuns = given.stalledRuns ?? liveStalledRuns(verbs);
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
-  return { activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns, facts: wakeFacts(rules, source, stalledRuns), depStates: (tasks) => readDepStates(source, activeRoot, tasks) };
+  const ports: TickPorts = { activeRoot, stoppedPrs: given.stoppedPrs ?? liveStoppedPrs(verbs), agentLanes, stalledRuns };
+  return { ...ports, facts: wakeFacts(rules, source, stalledRuns), depStates: (tasks) => readDepStates(source, activeRoot, tasks) };
 }
 
+type PolicyPorts = Pick<WakePorts, "stoppedPrs" | "facts" | "depStates">;
+
 /** The rule file's policy for one lane read; an unread Shepherd leaves `stoppedPrs` unread, which refuses each task citing a PR, and an unread backlog or dep lookup throws. */
-export function policyFor(rules: RuleFile, today: string, { stoppedPrs, facts, depStates: readDeps }: Pick<WakePorts, "stoppedPrs" | "facts" | "depStates">, initiative: string): (tasks: readonly Task[]) => Promise<RankedPolicy> {
+export function policyFor(rules: RuleFile, today: string, ports: PolicyPorts, initiative: string): (tasks: readonly Task[]) => Promise<RankedPolicy> {
+  const { stoppedPrs, facts, depStates: readDeps } = ports;
   return async (tasks) => {
     let stopped: SelectionPolicy["stoppedPrs"];
     try {
