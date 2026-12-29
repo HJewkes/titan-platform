@@ -175,7 +175,8 @@ function stepEntry(result: StepResult): TimelineEntry {
   if (ci?.success) return { kind: "ci", stepId: result.stepId, headSha: ci.data.headSha, conclusion: ci.data.verdict, runUrl: null };
   const recorded = recordedEntry(result.stepId, payload);
   if (recorded !== undefined) return recorded;
-  return { kind: "step", stepId: result.stepId, iteration: result.iteration, startedAt: null, completedAt: result.completedAt, signal: result.signal, status: "done", ...refusedRelease(result.stepId, payload) };
+  const { stepId, iteration, completedAt, signal } = result;
+  return { kind: "step", stepId, iteration, startedAt: null, completedAt, signal, status: "done", ...refusedRelease(stepId, payload) };
 }
 
 const LocatorRecord = z.looseObject({

@@ -8,9 +8,11 @@ import { withMergeWake } from "./merge-wake.js";
 import { successorAccounts, withHoldAdversary } from "./workflows-live.js";
 import type { DatabaseTenant, FactoryRoutes } from "./host.js";
 import { hostCarryPorts } from "./shepherd/carry-cache-adapter.js";
+import type { GitCachePorts } from "./shepherd/carry-cache-ports.js";
+import type { MergeUpProbe } from "./shepherd/ports.js";
 import { inheritedRedCheck } from "./shepherd/inherited-red.js";
 import { freezeCancelOnlyMigration, freezeFixPrMigration, freezeGuard, freezeMigration, freezeStoreRef, recheckedFrozen } from "./shepherd/freeze.js";
-import { carry, type CarryInput } from "./shepherd/tree-carry.js";
+import { carry } from "./shepherd/tree-carry.js";
 import { adversaryGuard } from "./shepherd/adversary-guard.js";
 import { firstReason, heldCheck, holdSatisfier, holdingPort, openHeadRead, waitWhileHeld, type HoldSatisfier } from "./shepherd/hold.js";
 import { releaseGuard } from "./shepherd/release.js";
@@ -70,8 +72,7 @@ export function factoryRoutesFor(given: FactoryRouteDeps): FactoryRoutes {
   const orderRules = deps.mergeOrderRules ?? fileRules;
   const orderWaits: OrderWaits = new Map();
   const ordered = mergeOrderGuard({ order: () => order.get(), registrations: holds, rules: orderRules, now: deps.now, waits: orderWaits });
-  const probe = (input: CarryInput) => carry(input, { ports: deps.gitCache, ...deps.review?.carry });
-  const adversary = adversaryGuard({ store: holds, carry: probe });
+  const adversary = adversaryGuard({ store: holds, carry: mergeUpProbe(deps) });
   const guard = firstReason(advisoryGuard(isAdvisory), freezeGuard({ freezes: () => freeze.get(), registrations: holds, now: deps.now }), releaseGuard(holds, deps.now), adversary, ordered);
   const satisfy = holdSatisfierFor(deps);
   const held = heldCheck(deps.port, holds, guard, satisfy, deps.snapshot);
@@ -88,8 +89,13 @@ export function factoryRoutesFor(given: FactoryRouteDeps): FactoryRoutes {
   const review = deps.review && withHoldAdversary({ ...deps.review, isFrozen: deps.isFrozen ?? recheckedFrozen(deps.port, () => freeze.get(), holds, deps.now) }, deps.review);
   const shepherd = shepherdRoutes(shepherdDeps, { review, park: deps.park, registry: deps.registry, versions: deps.versions, mainRed: { ...deps.mainRed, freezes: () => freeze.get() } });
   const database: DatabaseTenant = { extraMigrations: SHEPHERD_MIGRATIONS, bind: (db) => bindAll(db, deps.store, freeze, train, accountLimits, shadow.shadow, order) };
-  const services: ShepherdServices = { store: deps.store, port: deps.port, heldMerge: heldCheck(deps.port, holds, guard, satisfy), seats: deps.seats ?? (() => NO_SEATS), train, freeze, carry: probe, snapshot: deps.snapshot, pacing: deps.pacing, now: shepherdDeps.now, prFiles: deps.prFiles, gateway: deps.gateway, ...(deps.spawnGate && { reviewSlots: deps.spawnGate.reviewSlots }), ...(deps.visualDelivery && { visualDelivery: deps.visualDelivery }), ...(deps.thawAlert && { thawAlert: deps.thawAlert }), mergeOrder: { order: () => order.get(), holds, rules: orderRules, waits: orderWaits, now: shepherdDeps.now }, ...(deps.roster && { roster: deps.roster }), ...(deps.exitNotice?.hubSeat && { hubSeat: deps.exitNotice.hubSeat }), visualThreshold: deps.visualThreshold ?? deps.review?.visualThreshold, lowTierPolicy: () => current(deps.lowTierPolicy), releaseAppLogin: deps.releaseAppLogin };
+  const services: ShepherdServices = { store: deps.store, port: deps.port, heldMerge: heldCheck(deps.port, holds, guard, satisfy), seats: deps.seats ?? (() => NO_SEATS), train, freeze, carry: mergeUpProbe(deps), snapshot: deps.snapshot, pacing: deps.pacing, now: shepherdDeps.now, prFiles: deps.prFiles, gateway: deps.gateway, ...(deps.spawnGate && { reviewSlots: deps.spawnGate.reviewSlots }), ...(deps.visualDelivery && { visualDelivery: deps.visualDelivery }), ...(deps.thawAlert && { thawAlert: deps.thawAlert }), mergeOrder: { order: () => order.get(), holds, rules: orderRules, waits: orderWaits, now: shepherdDeps.now }, ...(deps.roster && { roster: deps.roster }), ...(deps.exitNotice?.hubSeat && { hubSeat: deps.exitNotice.hubSeat }), visualThreshold: deps.visualThreshold ?? deps.review?.visualThreshold, lowTierPolicy: () => current(deps.lowTierPolicy), releaseAppLogin: deps.releaseAppLogin };
   return Object.assign([...retryingGhServerErrors([...land, ...withMergeWake(shepherd, deps.mergeWake)], { sleep: pause, now: shepherdDeps.now }), trainLeaveRoute(train, shepherdDeps.now), ...mergeOrderRoutes({ order: () => order.get(), holds, rules: orderRules, port: deps.port, train, timing, now: shepherdDeps.now }), orderExpiryRoute({ order: () => order.get(), rules: orderRules, now: shepherdDeps.now }), redeployRoute(shepherdDeps.now, deps.redeploy), ...auditRoutes(deps.audit ?? systemAuditPorts(ownCheckout())), ...buildSurfaceRoutes(factoryBuildPorts({ ...deps, port: given.port, agentChatBin: shepherdDeps.agentChatBin }))], { database, shepherd: services });
+}
+
+/** Shepherd's own answer to whether a moved head is a clean merge-up, from the git cache the caller gave. */
+function mergeUpProbe({ gitCache, review }: Pick<FactoryRouteDeps, "review"> & { gitCache: GitCachePorts }): MergeUpProbe {
+  return (input) => carry(input, { ports: gitCache, ...review?.carry });
 }
 
 /** Logs a merge wait on the PR's run; a PR with no run logs nothing. */

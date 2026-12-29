@@ -138,3 +138,14 @@ export interface SuiteRules {
 }
 
 export type RemoveDir = (path: string) => Promise<void>;
+
+/** Compares a moved head with the merge-up of `fromHead` that Shepherd would make; `tree-carry.ts` answers it from the git cache. */
+export type MergeUpProbe = (input: { repo: string; baseRef: string; fromHead: string; head: string }) => Promise<MergeUpReading>;
+
+export interface MergeUpReading {
+  equal: boolean;
+  base?: string;
+  firstParent?: string;
+  headTree?: string;
+  mergeTree?: string;
+}

@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "nothing asks the owner about a widened refusal",
+      "file": "products/factory/src/shepherd/pr.ts",
+      "find": "await askOwnerOnWidened(run, await releaseG10Hold(run, await narrowToRegistration(run)));",
+      "replace": "await releaseG10Hold(run, await narrowToRegistration(run));",
+      "kills": [
+        "an adversary MERGE that widens authority asks the owner once at the head, and the approve lifts that hold and merges there"
+      ]
+    },
+    {
+      "name": "the gate takes an answer from a delegate",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "{ schema, brief, ...(rule && { rule }) }",
+      "replace": "{ schema, brief }",
+      "kills": [
+        "an adversary MERGE that widens authority takes no answer from a coordinator, and the hold stays"
+      ]
+    },
+    {
+      "name": "a clean merge-up takes the gate back",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "if (head === undefined || (await isMergeUpOf(services, runId, asked, head))) return undefined;",
+      "replace": "if (head === undefined) return undefined;",
+      "kills": [
+        "the sweep over a widened gate keeps the same gate across a clean merge-up someone else pushed"
+      ]
+    },
+    {
+      "name": "a gate stays open after a seat lifts the hold",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  if (!registration.held || !isAdversaryHold(registration.holdReason)) return \"the g10-adversary hold was lifted\";\n",
+      "replace": "",
+      "kills": [
+        "the sweep over a widened gate takes the gate back once a seat lifts the hold at the head, and the PR merges"
+      ]
+    }
+  ]
+}
