@@ -9,7 +9,9 @@ import { GATE_DEMOTIONS, type GateDemotions } from "./auto-pass.js";
 import { CleanupResult, runCleanup, type CleanupInput } from "./cleanup.js";
 import { clearedOnGreen } from "./main-green-ack.js";
 import { AfterStagesSchema, MainCiResult, SH_MAIN_CI_POLL_MS, SH_MAIN_CI_TIMEOUT_MS, readMainCi, type AfterStage, type MainCi, type MainCiInput } from "./main-ci-judge.js";
+import { MAIN_LATE_STEPS, mainLateRoutes, noticeMain, readMainLate, recordedTimeoutGate } from "./main-ci-late.js";
 import { MainCiReads } from "./main-ci-reads.js";
+import { freezeAtNewestRed } from "./main-red-freeze.js";
 import { rerunAlongsideFixer, rerunRedMain, type RerunInput } from "./main-rerun.js";
 import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput } from "./main-red.js";
 import type { ShepherdDeps } from "./phases.js";
@@ -22,6 +24,7 @@ export const POST_MERGE_STEPS: readonly StepDeclaration[] = [
   { id: "sh-main-ci", kind: "dispatch" },
   { id: REDEPLOY_STEP, kind: "dispatch" },
   ...MAIN_RED_STEPS,
+  ...MAIN_LATE_STEPS,
   { id: "main-red", kind: "assisted" },
   { id: "main-ci-timeout", kind: "assisted" },
   { id: "main-red-again", kind: "assisted" },
@@ -50,12 +53,44 @@ const OwnerAck = z.object({ decision: z.literal("acknowledged"), mergeSha: z.str
 
 /**
  * Reads main CI on the merge commit once and records it. Green redeploys the factory when the merge is into its own repo,
- * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode; an unread main goes to
- * the owner. Then cleans up. Runs no after stage.
+ * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode. Then cleans up. An unread
+ * main opens no gate: `lateMainCi` takes over, unless the run was recorded on the old gate. Runs no after stage.
  */
 export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget, after: readonly AfterStage[], fixer = false, demotions: GateDemotions = GATE_DEMOTIONS): Promise<MainCi> {
   await restackLanded(ctx, target);
   const result = await step(ctx, "sh-main-ci", { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, after, ...(target.landed && { baseRef: target.landed.baseRef }) }, MainCiResult);
+  const run: MainRun = { ctx, target, fixer, demotions };
+  if (result.verdict === "none" && target.mergeSha !== "" && !recordedTimeoutGate(ctx)) return lateMainCi(run, result);
+  await actOnMain(run, result);
+  await askAfterStages(run, result.after);
+  await step(ctx, "sh-cleanup", cleanupInput(ctx, target), CleanupResult);
+  return result;
+}
+
+interface MainRun {
+  ctx: WorkflowContext;
+  target: MergedTarget;
+  fixer: boolean;
+  demotions: GateDemotions;
+}
+
+/**
+ * An unread main is no decision for anyone (TP-2400 b): the seat is told, the run cleans up, and main is judged again for
+ * a day. A late green or red then takes the same way the first read would have; a main still unread is only recorded.
+ */
+async function lateMainCi(run: MainRun, unread: MainCi): Promise<MainCi> {
+  const { ctx, target } = run;
+  await noticeMain(ctx, target, "unread", unread.detail);
+  await step(ctx, "sh-cleanup", cleanupInput(ctx, target), CleanupResult);
+  const late = await readMainLate(ctx, target, unread.after);
+  if (late.verdict === "red") await noticeMain(ctx, target, "late-red", late.detail);
+  if (late.verdict !== "none") await actOnMain(run, late);
+  await askAfterStages(run, unread.after);
+  return late;
+}
+
+/** Green redeploys and may unfreeze; red freezes. Only a run recorded on main-ci-timeout, or a merge with no sha, gets here unread. */
+async function actOnMain({ ctx, target, fixer, demotions }: MainRun, result: MainCi): Promise<void> {
   const red = { repo: target.repo, pr: target.pr, mergeSha: result.verdict === "red" ? (result.readSha ?? target.mergeSha) : target.mergeSha, runId: ctx.runId };
   if (result.verdict === "green") {
     await redeployStep(ctx, { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, ...(result.readSha !== undefined && { greenSha: result.readSha }) });
@@ -64,9 +99,10 @@ export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget,
   else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail, demotions);
   else if (target.mergeSha !== "") await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
   else await mainRedAck(ctx, demotions, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
-  if (result.after.length > 0) await askOwner(ctx, "after-stages", `PR #${target.pr} in ${target.repo} merged as ${target.mergeSha} with after stages [${result.after.join(", ")}]. Shepherd runs none of them; do them by hand, then acknowledge.`, { ...target, headline: `PR #${target.pr} in ${target.repo} merged with after stages`, detail: `Do by hand: ${result.after.join(", ")}.` });
-  await step(ctx, "sh-cleanup", cleanupInput(ctx, target), CleanupResult);
-  return result;
+}
+
+async function askAfterStages({ ctx, target }: MainRun, after: readonly AfterStage[]): Promise<void> {
+  if (after.length > 0) await askOwner(ctx, "after-stages", `PR #${target.pr} in ${target.repo} merged as ${target.mergeSha} with after stages [${after.join(", ")}]. Shepherd runs none of them; do them by hand, then acknowledge.`, { ...target, headline: `PR #${target.pr} in ${target.repo} merged with after stages`, detail: `Do by hand: ${after.join(", ")}.` });
 }
 
 /** A merge that named no merge sha leaves cleanup to read the PR, so the task still cites the sha GitHub reports. */
@@ -135,6 +171,8 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   const mainReads = new MainCiReads(deps.port, deps.now, timing.pollMs).over(deps.port);
   return [
     codeRoute("sh-main-ci", deps.now, (input: MainCiInput, signal, clock) => readMainCi(mainReads, input, { ...timing, startedAt: clock.firstStartedAtMs }, signal)),
+    ...mainLateRoutes(mainReads, deps, deps.exitNotice),
+    codeRoute("sh-freeze", deps.now, (input: RedInput, signal) => freezeAtNewestRed(deps, mainRed, input, signal)),
     ...mainRedRoutes(deps, mainRed),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
     ...stackLandRoutes(deps),

@@ -52,6 +52,8 @@ export const shepherdSteps = [
   step("sh-stack-children", "dispatch", "software", effect("item", `${RECORD}: the stacked children listed after the parent landed`)),
   step("sh-restack", "dispatch", "software", effect("pr", `${WRITE}: pushes a child's restack and retargets its base`)),
   step("sh-main-ci", "dispatch", "software", READ_EFFECT),
+  step("sh-main-notice", "dispatch", "software", effect("external", `${WRITE}: tells the repo's seat that main CI is unread, or red after all`)),
+  step("sh-main-ci-late", "dispatch", "software", READ_EFFECT),
   step("sh-redeploy", "dispatch", "software", irreversible("external", `${WRITE}: starts a service deploy`)),
   step("sh-unfreeze", "dispatch", "software", effect("item", `${WRITE}: releases the repo freeze`)),
   step("sh-freeze", "dispatch", "software", effect("item", `${WRITE}: freezes the repo on a red main`)),

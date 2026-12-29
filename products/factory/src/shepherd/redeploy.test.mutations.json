@@ -9,6 +9,15 @@
       "kills": [
         "deployPacerPorts spawns through the same systemd-run unit and log as the per-merge deployer, in the deployer's state dir"
       ]
+    },
+    {
+      "name": "an unread main redeploys as if it were green",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  if (late.verdict !== \"none\") await actOnMain(run, late);",
+      "replace": "  await actOnMain(run, late.verdict === \"none\" ? { ...late, verdict: \"green\" } : late);",
+      "kills": [
+        "sh-redeploy after main CI spawns nothing when main CI on the factory's repo is never read"
+      ]
     }
   ]
 }

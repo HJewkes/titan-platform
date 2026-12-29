@@ -17,9 +17,7 @@ import { OWNER_GATE_POLICY } from "./policy.js";
 import type { EffectivePolicy } from "./policy-schema.js";
 import type { MAIN_CI_ROUTES } from "./route-table.js";
 import { shepherdStoreRef } from "./store.js";
-import type { Waiting } from "./waiting-schema.js";
 import { expectBrief } from "../test-support/brief.js";
-import { callCommand } from "../test-support/shepherd.js";
 import { OWNER } from "../test-support/resolver.js";
 import { LEAKY_MESSAGE, expectNoLeak } from "../test-support/leak.js";
 import type { CleanupPorts } from "./ports.js";
@@ -765,41 +763,6 @@ describe("shepherd-pr after land", () => {
     expect(main?.data).toMatchObject({ result: { after: ["deploy", "release"] } });
   });
 
-  it("opens the main-ci-timeout gate when no run appears at the merge sha", async () => {
-    const w = shepherdWorld(() => []);
-    const runId = await runToMerge(w);
-
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
-
-    const main = Object.values(w.host.runtime.status(runId)!.stepResults).find((result) => result.stepId === "sh-main-ci");
-    expect(main?.data).toMatchObject({ result: { verdict: "none" } });
-  });
-
-  it("lists the main-ci-timeout gate in shepherd waiting with no head verdict, since it names the merge, not the PR head", async () => {
-    const w = shepherdWorld(() => []);
-    const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: "1", policy: JSON.stringify(OWNER_GATE_POLICY) });
-    w.store.get().register({ repo: REPO, pr: 1, runId, task: "demo/TP-1", implementer: "impl-a", policy: OWNER_GATE_POLICY });
-    await gateOpened(w.host, gateId(runId, "approve-merge"));
-    w.host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
-
-    const envelope = await callCommand<Waiting>(w.host, w.routes, "shepherd.waiting", {});
-
-    expect(w.host.gates.get(gateId(runId, "main-ci-timeout"))?.prompt).toContain(`at merge ${w.fake.pr(1).mergeSha}`);
-    expect(envelope).toMatchObject({ ok: true, data: { owner: [{ gateId: gateId(runId, "main-ci-timeout"), head: H1, headIsCurrent: null }] } });
-  });
-
-  it("asks once with main-ci-timeout, never main-red, and says no completed run contains the merge, when a run stays queued", async () => {
-    const w = shepherdWorld(() => [{ ...successRun("validate", 1), status: "queued", conclusion: null }]);
-    const runId = await runToMerge(w);
-
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
-
-    const sha = w.fake.pr(1).mergeSha!;
-    expect(JSON.stringify(w.host.gates.get(gateId(runId, "main-ci-timeout")))).toContain(`no completed main run containing ${sha} within 240 min`);
-    expect(w.host.gates.get(gateId(runId, "main-red"))).toBeUndefined();
-  });
-
   it("fails a malformed after list before any merge, not after it", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5)]);
     const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: "1", policy: JSON.stringify(OWNER_GATE_POLICY), after: "not json" });
@@ -924,7 +887,7 @@ describe("shepherd-pr on a red main", () => {
     frozenWithFixer(w);
     const runId = await registeredToMerge(w, "demo/FX-1", FIXER);
 
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
+    await w.host.runtime.wait(runId);
 
     expect(w.freezes().get(REPO)).toMatchObject({ redSha: EARLIER_RED, redCount: 1 });
     expect(stepIds(w, runId)).not.toContain("sh-freeze");
@@ -1037,16 +1000,6 @@ describe("shepherd-pr on a red main", () => {
 
 describe("post-merge gate briefs", () => {
   const MAIN_RUNS = (sha: string) => new RegExp(`^\\$ gh run list -R ${REPO} -c ${sha}$`);
-
-  it("opens main-ci-timeout with a summary naming the merge sha and an evidence command", async () => {
-    const w = shepherdWorld(() => []);
-    const runId = await runToMerge(w);
-
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
-
-    const sha = w.fake.pr(1).mergeSha!;
-    expectBrief(w.host.gates.get(gateId(runId, "main-ci-timeout")), sha, MAIN_RUNS(sha));
-  });
 
   it("opens after-stages with a summary naming the merge sha and an evidence command", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5)]);

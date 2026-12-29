@@ -10,7 +10,7 @@ const dirs: string[] = [];
 afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 /** The Shepherd reads S4 classified `read`: each body only reads GitHub or the store, so an orphan holds no write. */
-const READ_STEPS = ["sh-flake-check", "sh-fix-proof", "sh-review-stop", "sh-main-ci", "sh-conflict-check", "sh-stale-base", "sh-merge-main", "sh-base-wait", "sh-held-wait"];
+const READ_STEPS = ["sh-flake-check", "sh-fix-proof", "sh-review-stop", "sh-main-ci", "sh-main-ci-late", "sh-conflict-check", "sh-stale-base", "sh-merge-main", "sh-base-wait", "sh-held-wait"];
 
 /** The S4 rows kept non-read, each with the write its body performs. */
 const KEPT_STEPS: readonly (readonly [string, string])[] = [

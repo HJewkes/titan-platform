@@ -144,8 +144,13 @@ function formatRegistered(registered: Registered): string {
   const { runId, registration } = registered;
   const target = `${registration.repo}${registration.pr === null ? "" : `#${registration.pr}`}${registration.branch ? ` (${registration.branch})` : ""}`;
   const held = registered.g10Hold === undefined ? "" : `; held ${registered.g10Hold}`;
-  const notes = `${sizeWarning(registered)}${kindHintLine(registered)}`;
+  const notes = `${sizeWarning(registered)}${fixPrLine(registered)}${kindHintLine(registered)}`;
   return `run ${runId} shepherd-pr ${target}: ${registerOutcome(registered)}; policy ${registration.policy.merge}${held}\n${notes}`;
+}
+
+function fixPrLine({ fixPr }: Registered): string {
+  if (fixPr === undefined) return "";
+  return `${fixPr.marked ? "marked" : "not marked"} as the fix of main-red episode ${fixPr.episode}: ${fixPr.detail}\n`;
 }
 
 function kindHintLine({ kindHint }: Registered): string {

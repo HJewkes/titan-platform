@@ -28,7 +28,7 @@
       "find": "step(\"merge-settle\", \"dispatch\", \"software\", READ_EFFECT)",
       "replace": "step(\"merge-settle\", \"dispatch\", \"software\", { class: \"effect\", target: \"item\", reason: \"writes outside the run: mutant\" })",
       "kills": [
-        "restart contract only the twenty-four read-only steps are dropped, and the irreversible five stay irreversible",
+        "restart contract only the twenty-five read-only steps are dropped, and the irreversible five stay irreversible",
         "TP-3106 S3 READ review a restart whose replay diverged before merge-settle drops its orphan and the run continues, not parks"
       ]
     },
@@ -38,7 +38,7 @@
       "find": "step(\"bs-await-land\", \"dispatch\", \"software\", READ_EFFECT)",
       "replace": "step(\"bs-await-land\", \"dispatch\", \"software\", { class: \"effect\", target: \"item\", reason: \"writes outside the run: mutant\" })",
       "kills": [
-        "restart contract only the twenty-four read-only steps are dropped, and the irreversible five stay irreversible",
+        "restart contract only the twenty-five read-only steps are dropped, and the irreversible five stay irreversible",
         "TP-3106 S3 READ review a restart whose replay diverged before bs-await-land drops its orphan and the run continues, not parks"
       ]
     }

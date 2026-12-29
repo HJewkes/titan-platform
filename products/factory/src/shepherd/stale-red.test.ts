@@ -136,8 +136,9 @@ describe("shepherd-pr on a main red that is stale or only cancelled", () => {
     });
     const runId = await merged(w);
 
-    await gateOpened(w.host, gateId(runId, "main-ci-timeout"));
+    await w.host.runtime.wait(runId);
 
+    expect(stepIds(w, runId)).toContain("sh-main-notice");
     expect(stepIds(w, runId)).not.toContain("sh-freeze");
     expect(w.freezes().isFrozen(REPO)).toBe(false);
     expect(w.added).toEqual([]);
