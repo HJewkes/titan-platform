@@ -111,6 +111,8 @@ const STEP_PHASE: Readonly<Record<string, Phase>> = {
   "sh-stack-children": "post-merge",
   "sh-restack": "post-merge",
   "sh-main-ci": "post-merge",
+  "sh-main-notice": "post-merge",
+  "sh-main-ci-late": "post-merge",
   "sh-release-follow": "post-merge",
   "sh-redeploy": "post-merge",
   "main-red": "post-merge",

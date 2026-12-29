@@ -37,6 +37,9 @@ interface MergeUps {
   retry: number;
 }
 
+/** The steps that judge main CI for a run: the read at the merge, and the late watch of a main that read left unread. */
+export const MAIN_CI_READS: ReadonlySet<string> = new Set(["sh-main-ci", "sh-main-ci-late"]);
+
 /** A dispatch step's answer sits under `data.result` in the ledger. */
 export const payloadOf = (result: StepResult): Record<string, unknown> => {
   const wrapped = result.data?.result;

@@ -1,0 +1,79 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a late red is only recorded, as an unread main is",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  if (late.verdict !== \"none\") await actOnMain(run, late);",
+      "replace": "  if (late.verdict === \"green\") await actOnMain(run, late);",
+      "kills": [
+        "post-merge on an unread main a run still going past the first budget that then turns red freezes the repo, files one fix task, spawns one fixer and tells the seat",
+        "post-merge on an unread main freezes at the later main commit the red was read at, not at the merge"
+      ]
+    },
+    {
+      "name": "a run recorded on main-ci-timeout takes the notice",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": " && !recordedTimeoutGate(ctx)) return lateMainCi",
+      "replace": ") return lateMainCi",
+      "kills": [
+        "a run paused on main-ci-timeout by the earlier build replays to the same gate, and finishes on the owner's acknowledgement with no notice and no late watch"
+      ]
+    },
+    {
+      "name": "cleanup runs again after the late watch",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  await askAfterStages(run, unread.after);\n  return late;",
+      "replace": "  await askAfterStages(run, unread.after);\n  await step(ctx, \"sh-cleanup\", cleanupInput(ctx, target), CleanupResult);\n  return late;",
+      "kills": [
+        "post-merge on an unread main a late green unfreezes the repo and answers green, so a release follows",
+        "post-merge on an unread main asks about the after stages last, once the late watch has ended"
+      ]
+    },
+    {
+      "name": "the late route drops the step's first start",
+      "file": "products/factory/src/shepherd/main-ci-late.ts",
+      "find": "startedAt: clock.firstStartedAtMs }",
+      "replace": "startedAt: clock.firstStartedAtMs && undefined }",
+      "kills": [
+        "the late watch of main restarted partway waits only what is left of the 24 h"
+      ]
+    },
+    {
+      "name": "the late watch reads only main's tip",
+      "file": "products/factory/src/shepherd/main-ci-late.ts",
+      "find": ", scanMain: true }",
+      "replace": " }",
+      "kills": [
+        "the late watch of main counts a green on a later main commit that is no longer the tip, while the merge's own run still goes"
+      ]
+    },
+    {
+      "name": "a held red is cleared by a green older than it",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "acknowledge.read(watch.red?.readSha ?? main.mergeSha)",
+      "replace": "acknowledge.read(main.mergeSha)",
+      "kills": [
+        "the late watch of main never clears a red with a green main commit older than it"
+      ]
+    },
+    {
+      "name": "past the limit the late watch keeps its backed-off wait",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "  if (left <= 0) return Math.min(timing.pollMs, SH_MAIN_CI_POLL_MS);",
+      "replace": "  if (left <= 0) return timing.maxPollMs;",
+      "kills": [
+        "the late watch of main re-reads a failed last read at the exit rate, not an hour later"
+      ]
+    },
+    {
+      "name": "a held red is read at the backed-off wait",
+      "file": "products/factory/src/shepherd/main-ci-judge.ts",
+      "find": "timing.maxPollMs === undefined || watch.red !== undefined",
+      "replace": "timing.maxPollMs === undefined",
+      "kills": [
+        "the late watch of main reads main every 5 min while it holds a red, and lets a fix that turns green within the hour clear it"
+      ]
+    }
+  ]
+}

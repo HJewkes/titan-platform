@@ -1,6 +1,6 @@
 import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { REVERTED_STEP } from "./reverts.js";
-import { inRange, isoWeek, payloadOf, type StatsRange } from "./stats.js";
+import { MAIN_CI_READS, inRange, isoWeek, payloadOf, type StatsRange } from "./stats.js";
 
 interface RedAfterMergeRow {
   repo: string;
@@ -18,10 +18,10 @@ interface RedAfterMergeRow {
   revertedPrs: number[];
 }
 
-/** The run's last sh-main-ci read; a run re-reads main CI only after a crash, and the last read is the one it acted on. */
+/** The run's last main CI read, the one it acted on: a late read replaces an unread first one. */
 function lastMainCi(run: WorkflowRun): StepResult | undefined {
   return Object.values(run.stepResults)
-    .filter((result) => result.stepId === "sh-main-ci")
+    .filter((result) => MAIN_CI_READS.has(result.stepId))
     .sort((a, b) => a.completedAt.localeCompare(b.completedAt))
     .at(-1);
 }
@@ -40,7 +40,7 @@ function count(row: RedAfterMergeRow, run: WorkflowRun, red: boolean): void {
   }
 }
 
-/** Per repo and ISO week: merged runs whose stored sh-main-ci read was red, and those since marked reverted. */
+/** Per repo and ISO week: merged runs whose last stored main CI read was red, and those since marked reverted. */
 export function redAfterMerge(runs: readonly WorkflowRun[], range: StatsRange = {}): RedAfterMergeRow[] {
   const rows = new Map<string, RedAfterMergeRow>();
   for (const run of runs) {

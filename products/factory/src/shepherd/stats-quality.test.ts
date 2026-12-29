@@ -26,6 +26,14 @@ describe("redAfterMerge", () => {
     expect(redAfterMerge([run(1, [[T0, "red"], [T0 + 60_000, "green"]])])[0]).toMatchObject({ merged: 1, red: 0, rate: 0 });
   });
 
+  it("counts the late watch's red over the unread first read it replaces", () => {
+    const unread = run(1, []);
+    const read = (stepId: string, at: number, verdict: string) => ({ stepId, iteration: 0, agentId: null, signal: null, completedAt: iso(at), data: { result: { verdict } } });
+    const stepResults = { "sh-main-ci:0": read("sh-main-ci", T0, "none"), "sh-main-ci-late:0": read("sh-main-ci-late", T0 + 60_000, "red") };
+
+    expect(redAfterMerge([{ ...unread, stepResults }])[0]).toMatchObject({ merged: 1, red: 1, redPrs: [1] });
+  });
+
   it("keeps only reads inside the range", () => {
     expect(redAfterMerge([run(1, [[T0, "red"]]), run(2, [[T0 + 7 * DAY, "red"]])], { from: "2026-09-20" })).toMatchObject([{ week: "2026-W39", redPrs: [2] }]);
   });
