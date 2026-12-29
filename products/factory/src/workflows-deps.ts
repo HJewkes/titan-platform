@@ -22,7 +22,7 @@ import { type ShepherdStoreRef } from "./shepherd/store.js";
 import { type MergeTrainRef } from "./shepherd/train.js";
 import { type LandPrDeps } from "./workflows/land-pr.js";
 import { type TickPacing } from "./tick-pacing.js";
-import type { ThawAlertPorts, VisualDeliveryWatch } from "./shepherd/services.js";
+import type { ShepherdServices, ThawAlertPorts, VisualDeliveryWatch } from "./shepherd/services.js";
 import type { VisualThreshold } from "./shepherd/visual-delta-read.js";
 import type { PostMergeHost } from "./workflows/post-merge-adapter.js";
 import type { DiagnosisPorts, PrVisualFrames, ReplanPorts, VisualPacketPorts } from "./shepherd/spawn-ports.js";
@@ -114,6 +114,8 @@ export interface FactoryRouteDeps extends Omit<LandPrDeps, "gitCache" | keyof Po
   releaseAppLogin?: string;
   /** Where `shepherd thaw` alerts the repo's red seat; absent means each hand thaw only logs its alert. */
   thawAlert?: ThawAlertPorts;
+  /** Reads a registered PR's task tags while its repo's main is red; absent means no tag marks a fix PR. */
+  taskTags?: ShepherdServices["taskTags"];
   /** Which repos order overlapping merges behind a conflicted PR's reservation; absent means `merge-order.json`. */
   mergeOrderRules?: MergeOrderRules;
   /** `shepherd.visualThreshold` for `shepherd visual-delta`; absent means the review wiring's, and with neither that command refuses. */

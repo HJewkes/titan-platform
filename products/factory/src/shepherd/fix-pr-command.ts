@@ -1,9 +1,9 @@
 import { EXIT, defineCommand } from "@titan-design/registry";
 import { z } from "zod";
 import type { FactoryContext } from "../context.js";
+import { markEpisodeFix } from "./fix-pr-mark.js";
 import type { Freeze, FreezeStore } from "./freeze.js";
 import { PrArg, RepoArg, coded } from "./register-args.js";
-import { supersedeTransientGates } from "./resync.js";
 import type { ShepherdServices } from "./services.js";
 
 const FixPrArgs = z.object({
@@ -42,11 +42,11 @@ function openEpisode(freezes: FreezeStore, { repo, episode }: FixPrArgs): Freeze
 }
 
 /** The mark itself is all the store keeps; a race that ended or took the episode between the read and the write is refused here. */
-function mark(freezes: FreezeStore, live: Freeze, args: FixPrArgs, runId: string): boolean {
-  const outcome = freezes.markFixPr(args.repo, live.episode, args.pr, args.actor, runId);
+async function mark(ctx: FactoryContext, services: ShepherdServices, freezes: FreezeStore, live: Freeze, args: FixPrArgs, runId: string): Promise<Pick<FixPrResult, "marked" | "supersededGates">> {
+  const { outcome, supersededGates } = await markEpisodeFix(ctx.host, services, freezes, live, { repo: args.repo, pr: args.pr, actor: args.actor, runId });
   if (outcome === "taken") throw refused(`episode ${live.episode} on ${args.repo} already has fix PR #${freezes.get(args.repo)?.fixPr ?? "?"}`);
   if (outcome === "not-live") throw refused(`episode ${live.episode} on ${args.repo} is no longer open`);
-  return outcome === "marked";
+  return { marked: outcome === "marked", supersededGates };
 }
 
 async function runFixPr(args: FixPrArgs, ctx: FactoryContext): Promise<FixPrResult> {
@@ -55,9 +55,8 @@ async function runFixPr(args: FixPrArgs, ctx: FactoryContext): Promise<FixPrResu
   const live = openEpisode(freezes, args);
   const registration = services.store.get().byPr(args.repo, args.pr);
   if (!registration) throw refused(`${args.repo}#${args.pr} is not registered with shepherd`);
-  const marked = mark(freezes, live, args, registration.runId);
-  const superseded = await supersedeTransientGates(ctx.host, services, { repo: args.repo });
-  return { repo: args.repo, pr: args.pr, episode: live.episode, redSha: live.redSha, marked, actor: args.actor, supersededGates: superseded.map((gate) => gate.gateId) };
+  const { marked, supersededGates } = await mark(ctx, services, freezes, live, args, registration.runId);
+  return { repo: args.repo, pr: args.pr, episode: live.episode, redSha: live.redSha, marked, actor: args.actor, supersededGates };
 }
 
 /** A seat's way to name the PR that fixes a red main when it is not the auto-fixer's own; the freeze stays for every other PR. */

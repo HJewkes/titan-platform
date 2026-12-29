@@ -31,6 +31,7 @@ import { mergeBaseCommand } from "./merge-base-command.js";
 import { repoFreezeCommand } from "./repo-freeze-command.js";
 import { reviewCommand } from "./review-request.js";
 import { thawCommand } from "./thaw-command.js";
+import { autoMarkFixPr, type AutoFixPr } from "./fix-pr-auto.js";
 import { fixPrCommand } from "./fix-pr-command.js";
 import { findRegistration, releaseFinishedBranch } from "./registration-lookup.js";
 import type { Registration, ShepherdStore } from "./store.js";
@@ -65,6 +66,8 @@ export interface Registered {
   sizeFlag?: SliceFlag;
   /** Set when a correctness registration is on a PR that changes only tests, once the guard accepts test-only. */
   kindHint?: string;
+  /** Set when the repo's main is red and this PR was marked as the episode's fix, or was a candidate that was not. */
+  fixPr?: AutoFixPr;
 }
 
 export interface MergeEvaluation {
@@ -176,8 +179,10 @@ export async function register(args: RegisterArgs, ctx: FactoryContext): Promise
  */
 async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const registered = await classifyRegistered(ctx, await register(args, ctx));
-  const kindHint = await kindHintFor(servicesOf(ctx), registered.registration);
-  return kindHint === undefined ? registered : { ...registered, kindHint };
+  const services = servicesOf(ctx);
+  const fixPr = await autoMarkFixPr(ctx, services, registered.registration);
+  const kindHint = await kindHintFor(services, registered.registration);
+  return { ...registered, ...(fixPr && { fixPr }), ...(kindHint !== undefined && { kindHint }) };
 }
 
 /** Holds and flags a registration for the diff it has now; a run Shepherd restarts is classed the way a live register would class it. */
