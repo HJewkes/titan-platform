@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BY_REC_RESOLVER, byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
+import { byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
+import { BY_REC_RESOLVER } from "./schema.js";
 
 const policy = (overrides: Record<string, unknown> = {}) => byRecPolicySchema.safeParse({ schema: "titan/auto-by-rec-policy@1", ...overrides });
 
