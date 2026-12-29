@@ -17,7 +17,8 @@ import { cachedByHead, localPrFiles } from "./git-pr-files.js";
 import { applyRegistrationHold } from "./registration-hold.js";
 import { briefCommand } from "./brief-command.js";
 import { prsCommand } from "./prs-command.js";
-import { kindHintFor, kindMove } from "./register-kind.js";
+import { kindMove } from "./register-kind.js";
+import { registerNotes, type RegisterNotes } from "./register-notes.js";
 import type { KindMove } from "./task-kind.js";
 import { PrArg, RegisterArgs, RepoArg, coded, headBranch, policyFor, refuseKindMove, sliceAfter } from "./register-args.js";
 import { cancelSupersededGates, pendingGateIds, endSuperseded, isDivergedEnd, isReplayDiverged, restartFor } from "./restart.js";
@@ -50,7 +51,7 @@ import type { WatchRow } from "./view-schema.js";
 import { LIST_FILTER, mapRows, rowOf, runFinished, waitingFilter, watchRows, withOrder } from "./watch-rows.js";
 import { stackFrozen } from "./stack-cascade.js";
 
-export interface Registered {
+export interface Registered extends RegisterNotes {
   runId: string;
   /** False when `repo#pr`, or the PR's head branch, was already registered and its run came back instead. */
   created: boolean;
@@ -63,8 +64,6 @@ export interface Registered {
   g10Hold?: string;
   /** Set when a security-kind or guard-area PR is over the 400 non-generated line slice cap; advisory, never a hold. */
   sizeFlag?: SliceFlag;
-  /** Set when a correctness registration is on a PR that changes only tests, once the guard accepts test-only. */
-  kindHint?: string;
 }
 
 export interface MergeEvaluation {
@@ -176,8 +175,7 @@ export async function register(args: RegisterArgs, ctx: FactoryContext): Promise
  */
 async function registerWithHold(args: RegisterArgs, ctx: FactoryContext): Promise<Registered> {
   const registered = await classifyRegistered(ctx, await register(args, ctx));
-  const kindHint = await kindHintFor(servicesOf(ctx), registered.registration);
-  return kindHint === undefined ? registered : { ...registered, kindHint };
+  return { ...registered, ...(await registerNotes(ctx, servicesOf(ctx), registered.registration)) };
 }
 
 /** Holds and flags a registration for the diff it has now; a run Shepherd restarts is classed the way a live register would class it. */

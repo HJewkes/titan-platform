@@ -30,6 +30,12 @@ describe("outcomeFacts", () => {
     expect(outcomeFacts(gate, [run], NONE_LINKED, LATER).mainRed).toBe(true);
   });
 
+  it("reads a red from the late watch of an unread main as main red", () => {
+    const run = auditRun("run-1", { "sh-landed": landed, "sh-main-ci:0": step("sh-main-ci", RESOLVED + 2 * HOUR, { verdict: "none" }), "sh-main-ci-late:0": step("sh-main-ci-late", RESOLVED + 8 * HOUR, { verdict: "red" }) });
+
+    expect(outcomeFacts(gate, [run], NONE_LINKED, LATER).mainRed).toBe(true);
+  });
+
   it("keeps the window open for a resolve 10 h before now", () => {
     const run = auditRun("run-1", { "sh-landed": landed });
 
