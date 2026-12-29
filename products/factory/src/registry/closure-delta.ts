@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { closureOf } from "./closure.js";
 
 interface FactStep {
@@ -56,7 +57,7 @@ function patchLines(git: Git, base: string, tree: string, path: string): string[
 
 function resolutionFields(git: Git, tree: string, path: string): string {
   if (git(["ls-tree", "--name-only", tree, "--", `:(top,literal)${path}`]) === "") return "";
-  const manifest = JSON.parse(git(["cat-file", "blob", `${tree}:${path}`])) as Record<string, unknown>;
+  const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(git(["cat-file", "blob", `${tree}:${path}`])));
   return JSON.stringify(RESOLUTION_FIELDS.map((field) => manifest[field] ?? null));
 }
 
@@ -96,7 +97,7 @@ function mergedTree(git: Git, base: string): string | undefined {
   try {
     return git(["merge-tree", "--write-tree", base, "HEAD"]).trim();
   } catch (error) {
-    if ((error as { status?: number }).status === 1) return undefined;
+    if (error instanceof Error && "status" in error && error.status === 1) return undefined;
     throw error;
   }
 }
@@ -116,6 +117,6 @@ export function deltaNotices(root: string, baseRef: string, steps: readonly Fact
     if (tree === git(["rev-parse", "HEAD^{tree}"]).trim()) return notices;
     return [...notices, `delta closures were walked on HEAD, which lacks commits of ${baseRef}; a pull request's CI run walks the merge`];
   } catch (error) {
-    return [`delta not computed: ${(error as Error).message.split("\n")[0]}`];
+    return [`delta not computed: ${(error instanceof Error ? error.message : String(error)).split("\n")[0]}`];
   }
 }
