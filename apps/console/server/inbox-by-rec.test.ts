@@ -6,7 +6,7 @@ import { readSpool } from "@titan-design/owner-queue/spool";
 import { INBOX_DEPOSIT, inboxCommands } from "./inbox.js";
 import type { ConsoleContext } from "./owner-guard.js";
 
-const LOOPBACK = { surface: "http", listener: "loopback" } as unknown as ConsoleContext;
+const LOOPBACK: ConsoleContext = { warnings: [], format: "json", surface: "http", auth: null, ownerWrites: false };
 
 let dir: string;
 beforeEach(async () => {
