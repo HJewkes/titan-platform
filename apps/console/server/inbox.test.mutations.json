@@ -48,6 +48,15 @@
       "kills": [
         "the open-deposit cap accepts a sixth open deposit from an automation asker on the exempt list"
       ]
+    },
+    {
+      "name": "the filed deposit loses its by-recommendation declaration",
+      "file": "apps/console/server/inbox.ts",
+      "find": "writeDeposit(dir, deposit, { events })",
+      "replace": "writeDeposit(dir, { ...deposit, byRec: undefined }, { events })",
+      "kills": [
+        "inbox.deposit on loopback files a by-recommendation declaration on the item, and refuses one that leaves a field out with 400"
+      ]
     }
   ]
 }
