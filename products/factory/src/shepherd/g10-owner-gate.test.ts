@@ -13,7 +13,7 @@ const REFUSED = { released: false, head: HEAD, refused: "authority-widened", hol
 function askedRun(liveHead = HEAD) {
   const assisted = vi.fn<WorkflowContext["assisted"]>(async (stepId) => ({ stepId, iteration: 0, agentId: null, signal: null, completedAt: "", data: { decision: "merge", headSha: HEAD } }));
   const dispatch = vi.fn(async (stepId: string) => ({ stepId, iteration: 0, agentId: null, signal: null, completedAt: "", data: { result: { offered: false, released: true, head: liveHead } } }));
-  const ctx = partialFake<WorkflowContext>({ runId: "run-1", historyNext: () => undefined, assisted, dispatch: dispatch as WorkflowContext["dispatch"] });
+  const ctx = Object.assign(partialFake<WorkflowContext>({ runId: "run-1", historyNext: () => undefined, assisted }), { dispatch });
   const order = { reserved: true };
   return { assisted, dispatch, run: { ctx, target: { repo: "octo/demo" as const, pr: 1 }, state: { waits: 0 }, orderSteps: 0, ...order } };
 }

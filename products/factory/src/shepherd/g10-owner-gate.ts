@@ -77,7 +77,7 @@ async function ownerDecision(run: OwnerGateRun, headSha: string, reason: string)
   return { kind: "stopped", reason: "abandoned", headSha, detail: "a human declined the merge" };
 }
 
-export interface WidenedGateEnd {
+interface WidenedGateEnd {
   runId: string;
   gateId: string;
   why: string;
