@@ -110,10 +110,20 @@ function divergedReport(health: Health): string | undefined {
   return `replay diverged under the new build, not counted against it: ${parts.join("; ")}`;
 }
 
-/** The failed runs `end` lists as ended by a timer that began before the restart, leaving out any `before` had already counted. */
-function carriedSince(before: Health, end: Health): string[] {
-  const known = new Set(stringsOf(before.carriedTimeouts));
-  return [...new Set(stringsOf(end.carriedTimeouts))].filter((id) => !known.has(id));
+/** The run an entry of `carriedTimeouts` names, when its timer was no shorter than the one the old serve published in `bounds`. */
+function carriedRun(entry: unknown, bounds: unknown): string[] {
+  const [runId, timer, afterMs] = [field(entry, "runId"), field(entry, "timer"), field(entry, "afterMs")];
+  const bound = typeof timer === "string" ? field(bounds, timer) : undefined;
+  return typeof runId === "string" && typeof afterMs === "number" && typeof bound === "number" && afterMs >= bound ? [runId] : [];
+}
+
+/**
+ * The failed runs `end` lists as ended by a timer that began before the restart. The new build writes that list, so each timer is held to the old serve's
+ * own bound: with no answer from the old serve, or one that published none, no run is excused.
+ */
+function carriedSince(atRestart: Health | null, end: Health): string[] {
+  const entries: unknown[] = Array.isArray(end.carriedTimeouts) ? end.carriedTimeouts : [];
+  return [...new Set(entries.flatMap((entry) => carriedRun(entry, atRestart?.ciWaitBounds)))];
 }
 
 /** The ids the drain still saw busy when it let the restart go. */
@@ -144,7 +154,7 @@ function newlyParked(before: Health, end: Health, interrupted: ReadonlySet<strin
  */
 function addedErrors({ confirmed, atRestart }: WatchBaseline, end: Health): number {
   const before = atRestart ?? confirmed;
-  const failed = count(end, "failed") - count(before, "failed") - carriedSince(before, end).length;
+  const failed = count(end, "failed") - count(before, "failed") - carriedSince(atRestart, end).length;
   return Math.max(0, failed) + Math.max(0, newlyParked(before, end, interruptedBy(atRestart)));
 }
 
@@ -185,7 +195,7 @@ function atWindowEnd(readings: readonly Reading[], baseline: WatchBaseline, duri
   if (answers.length === 0) return undefined;
   const diverged = divergedReport(answers.at(-1)!);
   if (diverged !== undefined) report?.(`${diverged}\n`);
-  const carried = carriedSince(baseline.atRestart ?? baseline.confirmed, answers.at(-1)!);
+  const carried = carriedSince(baseline.atRestart, answers.at(-1)!);
   if (carried.length > 0) report?.(`${carried.length} run(s) failed on a timer that began before the restart, not counted against the build: ${carried.join(", ")}\n`);
   const added = Math.min(...answers.map((health) => addedErrors(baseline, health)));
   if (added > 0) return `${added} more run(s) failed or need recovery ${during}`;

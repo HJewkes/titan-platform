@@ -39,7 +39,7 @@ import {
   WorkflowRuntime,
 } from "@titan-design/workflow";
 import type { ArConfig } from "./autoresearch/config.js";
-import { carriedTimeouts, type CarriedTimeouts } from "./carried-timeouts.js";
+import { carriedTimeouts, type CarriedTimeout, type CarriedTimeouts } from "./carried-timeouts.js";
 import { composeRoutes } from "./compose-routes.js";
 import type { ConfigRef } from "./config-ref.js";
 import type { ShepherdServices } from "./shepherd/services.js";
@@ -125,7 +125,7 @@ export interface FactoryHost {
   /** Runs per status from the status index, for callers that need totals and must not parse every run's step results. */
   countRuns<S extends WorkflowRun["status"]>(statuses: readonly S[]): Map<S, number>;
   /** Runs that failed since this host opened, only because a ci-wait begun before it opened ran out its own timer. */
-  carriedTimeouts(): readonly string[];
+  carriedTimeouts(): readonly CarriedTimeout[];
   close(): void;
 }
 
@@ -145,7 +145,7 @@ export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
   const batches = new GateBatchStore(db, options.now);
   const authorize = presenceAuthorize(batches, deviceGateAuthorize, options.now);
   const gates = new SqliteGateStore(db, { migrate: false, requireBrief: true, allowances: FACTORY_ANSWER_ALLOWANCES, evidencePolicy: coordinatorEvidencePolicy, authorize });
-  const carried = carriedTimeouts(Date.now(), (runId) => runtime.status(runId));
+  const carried = carriedTimeouts((runId) => runtime.status(runId));
   const runtime: WorkflowRuntime = createRuntime(db, gates, options, carried);
   const unbind = tenant?.bind(db);
   const pendingGates = (): PendingGate[] => listPendingGates(runtime, gates);
@@ -159,7 +159,7 @@ export function openFactoryHost(options: FactoryHostOptions): FactoryHost {
     asks: new GateAskStore(db, options.now),
     pendingGates,
     countRuns: (statuses) => runs.countByStatus(statuses),
-    carriedTimeouts: () => carried.runIds(),
+    carriedTimeouts: () => carried.list(),
     resume: () => resume(runtime, pendingGates, options.gatePollMs ?? 250, options.now ?? Date.now),
     adopt: (adoptOptions) => runtime.hydrate(adoptOptions),
     close: () => void (runtime.shutdown(), unbindHost?.(), unbind?.(), db.close()),

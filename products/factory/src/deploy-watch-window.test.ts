@@ -225,22 +225,36 @@ describe("watchServe run errors after a restart", () => {
   });
 
   describe("when a timer that began before the restart ended a run (TP-7011)", () => {
-    const carrying = (failed: number, ids: readonly string[]) => ({ ...answer([], failed), carriedTimeouts: [...ids] });
+    const MIN = 60_000;
+    const old = { ...drained([]), ciWaitBounds: { timeout: 45 * MIN, backlog: 135 * MIN } };
+    const gaveUp = { runId: "gave-up", timer: "backlog", afterMs: 135 * MIN };
+    const carrying = (failed: number, carriedTimeouts: readonly unknown[]) => ({ ...answer([], failed), ciWaitBounds: { timeout: 1, backlog: 3 }, carriedTimeouts });
+    const verdict = (failed: number, carried: readonly unknown[], atRestart: Record<string, unknown> | null = old) => watch([answer([]), carrying(failed, carried)], atRestart).why;
+    const ONE = "1 more run(s) failed or need recovery";
+
+    it("keeps the build when the timer ran as long as the old serve's", async () => {
+      expect(await verdict(226, [gaveUp])).toBeUndefined();
+    });
 
     it("a step that throws after the restart rolls back", async () => {
-      expect(await watch([answer([]), carrying(226, [])], drained([])).why).toContain("1 more run(s) failed or need recovery");
+      expect(await verdict(226, [])).toContain(ONE);
     });
 
     it("rolls back on a step that throws beside a run its own timer ended", async () => {
-      expect(await watch([answer([]), carrying(227, ["timed-out"])], drained([])).why).toContain("1 more run(s) failed or need recovery");
+      expect(await verdict(227, [gaveUp])).toContain(ONE);
     });
 
-    it("does not let a timed-out run already counted before the watch hide a later failure", async () => {
-      expect(await watch([carrying(226, ["timed-out"]), carrying(227, ["timed-out"])], null).why).toContain("1 more run(s) failed or need recovery");
+    it.each([
+      ["a timeout", { runId: "short", timer: "timeout", afterMs: 1 }],
+      ["a backlog ceiling", { runId: "short", timer: "backlog", afterMs: 45 * MIN }],
+      ["a timer the old serve never named", { runId: "odd", timer: "other", afterMs: 999 * MIN }],
+    ])("rolls back when the new build shortened the timer: %s", async (_name, entry) => {
+      expect(await verdict(226, [entry])).toContain(ONE);
     });
 
-    it("counts every failure of a build that does not say which its timers ended", async () => {
-      expect(await watch([answer([]), answer([], 226)], drained([])).why).toContain("1 more run(s) failed or need recovery");
+    it("rolls back when the old serve published no timers or did not answer", async () => {
+      expect(await verdict(226, [gaveUp], drained([]))).toContain(ONE);
+      expect(await watch([carrying(225, []), carrying(226, [gaveUp])], null).why).toContain(ONE);
     });
   });
 

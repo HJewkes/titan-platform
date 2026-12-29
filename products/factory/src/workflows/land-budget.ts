@@ -121,6 +121,9 @@ export function missingCheckGraceSpent(firstReads: FirstReads, headKey: string, 
  */
 export const CI_BACKLOG_CEILING_FACTOR = 3;
 
+/** One `ci-wait` window. Serve sets no other, so `/health` publishes it as the timer its waits run on. */
+export const CI_WAIT_TIMEOUT_MS = 45 * 60_000;
+
 /**
  * How many `ci-wait` windows land spends in a row on a wait only GitHub ends: mergeable_state unknown, an open repo's
  * second read, or a read that hit a 5xx. A queue backlog leaves all three standing long after the checks go green.

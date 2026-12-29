@@ -9,7 +9,7 @@ import { checkBase, mergeOnAllowedBase, waitForRetarget, type BaseCheckInput, ty
 import type { MergeInput } from "./land-merge-message.js";
 import type { CiInput } from "./land-ci.js";
 import { afterWrite, waitForCi } from "./land-ci-wait.js";
-import type { FirstReads } from "./land-budget.js";
+import { CI_WAIT_TIMEOUT_MS, type FirstReads } from "./land-budget.js";
 import { flakyState, type FlakyChecks } from "./land-flaky.js";
 import { rerunOrphans, type OrphanRerunInput } from "./land-orphan.js";
 import { settleRun, type MergeTreeProbe, type SettleInput } from "./land-settle.js";
@@ -46,7 +46,7 @@ export function landRoutes(deps: LandDeps): StepRoute[] {
   return [
     codeRoute("land-rules", now, (input: { repo: string; pr: number }) => readRules(deps.port, input)),
     codeRoute("ci-wait", now, (input: CiInput, signal, clock) => {
-      const ciTiming = { ...timing, timeoutMs: deps.ciTimeoutMs ?? 45 * 60_000, startedAt: clock.firstStartedAtMs };
+      const ciTiming = { ...timing, timeoutMs: deps.ciTimeoutMs ?? CI_WAIT_TIMEOUT_MS, startedAt: clock.firstStartedAtMs };
       return waitForCi(deps, input, ciTiming, signal, flaky, firstReads);
     }),
     codeRoute("ci-orphan-rerun", now, (input: OrphanRerunInput) => afterWrite(deps, input, rerunOrphans(deps.port, input))),
