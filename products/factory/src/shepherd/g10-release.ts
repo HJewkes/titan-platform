@@ -378,7 +378,7 @@ export async function releaseG10Hold(run: G10WorkflowRun, holdReason: string | n
   return done;
 }
 
-/** Every release of a `g10-adversary` hold ends here, Shepherd's or the owner's: a `g10-review` hold it left gating has nothing else to ask for it. */
+/** Every release of a `g10-adversary` hold ends here, Shepherd's or the owner's: a `g10-review` hold it left gating is judged before the run waits on it. */
 export async function judgeUncovered(run: G10WorkflowRun, gating: string | null | undefined): Promise<void> {
   if (holdClassOf(gating) === G10_REVIEW_CLASS) await askRelease(run, gating);
 }
