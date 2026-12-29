@@ -3,7 +3,7 @@ import { relationKind } from "./keys.js";
 import { mergeByKeys } from "./merge.js";
 import { rank } from "./rank.js";
 import { recheck, type RecheckDrop, type RecheckFlag } from "./recheck.js";
-import type { ItemStatus, OwnerItem } from "./schema.js";
+import { closesOwnItemOnly, type ItemStatus, type OwnerItem } from "./schema.js";
 import { stackContext, supersede, type WithdrawnItem } from "./supersede.js";
 
 export interface ConsolidateInput {
@@ -186,9 +186,10 @@ function asks(item: OwnerItem): string[] {
   return item.keys.filter((key) => relationKind(key) === "ask");
 }
 
-/** A newer answer to the same `ask:` replaces an older one, so a change request the owner withdrew stops blocking. */
+/** A newer owner answer to the same `ask:` replaces an older one, so a change request the owner withdrew stops blocking. */
 function currentAnswers(answered: readonly OwnerItem[]): OwnerItem[] {
-  const newest = [...answered].sort((a, b) => Date.parse(b.answer!.at) - Date.parse(a.answer!.at) || byText(a.id, b.id));
+  const owners = answered.filter((item) => !closesOwnItemOnly(item.answer!));
+  const newest = owners.sort((a, b) => Date.parse(b.answer!.at) - Date.parse(a.answer!.at) || byText(a.id, b.id));
   const seen = new Set<string>();
   return newest.filter((item) => {
     const keys = asks(item);
