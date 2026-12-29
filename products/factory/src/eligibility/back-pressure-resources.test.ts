@@ -22,7 +22,7 @@ describe("lane admission on the resources model", () => {
   const held = (...args: Parameters<typeof admit>) => admit(...args).holds.map((hold) => hold.code);
 
   it("admits a lane while every resource has room", () => {
-    expect(admit({})).toEqual({ decision: "admit", holds: [], scoreAdjustment: 0, skippedAccounts: [] });
+    expect(admit({})).toEqual({ decision: "admit", holds: [], scoreAdjustment: 0, repoSlots: { repoOpenPrs: 0, repoOpenPrsLimit: 8, free: 8 }, skippedAccounts: [] });
   });
 
   it("CPU PSI some avg60 at 40 holds every lane as machine-cpu", () => {
@@ -84,7 +84,9 @@ describe("lane admission on the resources model", () => {
   });
 
   it("under the resources model 5 open PRs in a lane do not hold but lower rank", () => {
-    expect(admit({}, APP, { openPrs: 5, mergedNotDeployed: 4 })).toMatchObject({ decision: "admit", holds: [], scoreAdjustment: -2.5 });
+    const admission = admit({ repoOpenPrs: { "octo/app": 5, "octo/lib": 7 } }, APP, { openPrs: 5, mergedNotDeployed: 4 });
+
+    expect(admission).toMatchObject({ decision: "admit", holds: [], scoreAdjustment: -2.5, repoSlots: { free: 3 } });
   });
 
   it("the owner's queue holds nothing, read or unread", () => {

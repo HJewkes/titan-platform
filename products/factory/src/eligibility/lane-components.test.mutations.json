@@ -9,13 +9,6 @@
       "kills": ["mapped lane admission admits a lane through a stall in a component it does not name"]
     },
     {
-      "name": "a mapped lane ignores the mapping and depends on everything",
-      "file": "products/factory/src/eligibility/back-pressure.ts",
-      "find": "const stalls = components === undefined ? everyStall(signals) : namedStalls(signals, components);",
-      "replace": "const stalls = everyStall(signals);",
-      "kills": ["mapped lane admission admits a lane through a stall in a component it does not name"]
-    },
-    {
       "name": "the red-main match is case-sensitive",
       "file": "products/factory/src/eligibility/back-pressure.ts",
       "find": "const red = new Set(signals.redMain?.map((repo) => repo.toLowerCase()));",
@@ -35,6 +28,13 @@
       "find": "entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null)",
       "replace": "entry.initiative === lane.initiative",
       "kills": ["lane component lookup leaves a lane with no entry unmapped", "lane component lookup finds a lane by initiative and tag, and the untagged lane only without a tag"]
+    },
+    {
+      "name": "an unlisted lane ignores its initiative's repos",
+      "file": "products/factory/src/eligibility/lane-components.ts",
+      "find": "return entry?.components ?? INITIATIVE_COMPONENTS.get(lane.initiative);",
+      "replace": "return entry?.components;",
+      "kills": ["shadow v2 lanes a red main in relay does not hold the titan-design lane", "shadow v2 lanes holds an unmapped lane of a known initiative on its own repos only"]
     }
   ]
 }
