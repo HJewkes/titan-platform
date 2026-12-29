@@ -203,6 +203,11 @@ function machineHolds({ cpuSomeAvg60: cpu, memory, headless }: ResourceSignals):
   return holds;
 }
 
+/** The headless agents the machine may still start under the cap; undefined when the roster was not read. */
+export function machineSlots({ headless }: ResourceSignals): number | undefined {
+  return headless === undefined ? undefined : Math.max(0, RESOURCE_LIMITS.headless - headless);
+}
+
 const hasHeadroom = ({ usedPct }: AccountHeadroom): boolean => usedPct !== undefined && usedPct < RESOURCE_LIMITS.accountSevenDayPct;
 
 function accountHolds(accounts: ResourceSignals["accounts"]): Hold[] {

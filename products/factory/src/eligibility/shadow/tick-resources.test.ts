@@ -86,7 +86,7 @@ describe("shadow tick on the resources model", () => {
 describe("dispatch eligible --explain on the resources model", () => {
   it("shows what the lane's open PRs took off the score", async () => {
     let stdout = "";
-    const io = { stdout: (text: string) => void (stdout += text), stderr: () => {}, env: {} };
+    const io = { stdout: (text: string) => void (stdout += text), stderr: () => {}, env: { TITAN_FACTORY_DB: process.env.TITAN_FACTORY_DB } };
     const { fetch } = fakeRpc({ tasks: [task(1, { severity: "high", estimate: 1 })], bets: [selectedBet(1, 1, ["alpha/AL-1"])] });
     const laneSignals = async () => ({ ...calm, openPrs: 3, resources: idle });
 
