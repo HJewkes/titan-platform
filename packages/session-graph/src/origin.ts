@@ -109,14 +109,23 @@ export const NO_ORIGINS: OriginEnrichment = Object.freeze({ requested: 0, applie
 const IN_FLIGHT_PHASES = ["prepared", "dispatching", "running", "cancel_requested", "recovery_required"] as const;
 
 /**
+ * Days past a session's last activity that an in-flight phase is still worth asking about. An idle session can be
+ * retired weeks after its last write, so a week is too short; a ledger row stuck for a month will not finish.
+ */
+const IN_FLIGHT_OFFER_DAYS = 30;
+
+/**
  * A session whose transcript grew after its origin was resolved may have been retired or handed off since.
  * A null `task_source` means no task-aware resolver has answered for the row yet. An in-flight
- * `execution_phase` is offered again because the ledger reaches its terminal phase after the transcript's last write.
+ * `execution_phase` is offered again because the ledger reaches its terminal phase after the transcript's last write,
+ * until a resolution lands past the bound. `spawned_at` stands in while the transcript has no timestamped event; with
+ * neither, the row is not offered until its transcript gains one.
  */
 const SESSIONS_NEEDING_ORIGIN = `
   SELECT s.session_id FROM session s LEFT JOIN session_origin o ON o.session_id = s.session_id
   WHERE o.session_id IS NULL OR o.resolved_at < s.ended_at OR o.task_source IS NULL
-    OR o.execution_phase IN (${IN_FLIGHT_PHASES.map((p) => `'${p}'`).join(", ")})
+    OR (o.execution_phase IN (${IN_FLIGHT_PHASES.map((p) => `'${p}'`).join(", ")})
+      AND julianday(o.resolved_at) - julianday(COALESCE(s.ended_at, o.spawned_at)) < ${IN_FLIGHT_OFFER_DAYS})
   ORDER BY s.session_id`;
 
 const camel = (column: string): string => column.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());

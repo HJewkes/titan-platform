@@ -418,7 +418,7 @@ describe("origin execution phase", () => {
 
   it("is refreshed from the ledger after the transcript stopped growing, until it is terminal", async () => {
     const g = openSessionGraph(":memory:");
-    g.db.prepare("INSERT INTO session (session_id, cwd) VALUES ('worker', '/scratch')").run();
+    g.db.prepare("INSERT INTO session (session_id, cwd, ended_at) VALUES ('worker', '/scratch', ?)").run(new Date().toISOString());
     const resolveAs = (executionPhase: string) =>
       resolveOrigins(g, () => ({ origins: { worker: { originSystem: "agent-chat", taskIds: [], executionPhase } } }));
 
