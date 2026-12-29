@@ -80,11 +80,16 @@ export function openMainWatch(services: ShepherdServices, ports: MainWatchPorts,
       else if (note.outcome === "queued") log.info({ ...note }, "main CI watch queued a redeploy");
       else log.warn({ ...note }, "main CI watch");
     }
-    for (const note of freezes ? await sweepFreezes(services.port, freezes.get(), Date.now()) : []) {
-      log[note.outcome === "thawed" ? "info" : "warn"]({ ...note }, "main CI watch freeze sweep");
-    }
+    await thawFreezes(services.port, freezes, log);
   };
   return { tick, close: () => ledger.close() };
+}
+
+async function thawFreezes(port: GitHubPort, freezes: FreezeStoreRef | undefined, log: Logger): Promise<void> {
+  if (freezes === undefined) return;
+  for (const note of await sweepFreezes(port, freezes.get(), Date.now())) {
+    log[note.outcome === "thawed" ? "info" : "warn"]({ ...note }, "main CI watch freeze sweep");
+  }
 }
 
 /** Every seat's owned remotes and the deploy repo, once each: the repos whose main a merge can land on outside a run. */

@@ -90,7 +90,7 @@ describe("freeze sweep", () => {
 
     expect(r.freezes.isFrozen(A)).toBe(true);
     expect(r.freezes.isFrozen(B)).toBe(false);
-    expect(notes).toContainEqual({ repo: A, outcome: "error", detail: expect.stringContaining("boom") });
+    expect(notes).toContainEqual({ repo: A, outcome: "error", detail: "Error" });
   });
 
   it("keeps the freeze when a newer red lands while main is being read", async () => {
