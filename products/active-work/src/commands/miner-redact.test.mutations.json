@@ -41,7 +41,7 @@
     {
       "name": "a name merely containing a slug as a substring is folded",
       "file": "products/active-work/src/commands/_miner-redact.ts",
-      "find": "`-${word}-`.includes(`-${slug}-`)",
+      "find": "`-${word}-`.includes(`-${slug.toLowerCase()}-`)",
       "replace": "word.includes(slug)",
       "kills": [
         "miner outcomes seat and agent names for a non-owner folds a seat and an agent named after an owner-only slug and keeps the rest"

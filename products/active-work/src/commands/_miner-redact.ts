@@ -88,11 +88,17 @@ const sumOutcome = (a: OutcomeBucket, b: OutcomeBucket): OutcomeBucket =>
     requests: a.requests + b.requests,
   });
 
-type OutcomeNames = { bySeat: OutcomeBucket[]; seatCostUsd: { key: string; costUsd: number }[]; unmatchedAgents: string[] };
+type OutcomeNames = {
+  bySeat: OutcomeBucket[];
+  byKind: OutcomeBucket[];
+  byValue: OutcomeBucket[];
+  seatCostUsd: { key: string; costUsd: number }[];
+  unmatchedAgents: string[];
+};
 
 /**
- * Seat and agent names are free-form, so one can carry an owner-only initiative slug (`<slug>-coord`).
- * A name holding a withheld slug as a whole hyphen-delimited token run is served as the owner-only key.
+ * Seat and agent names, and a dispatch row's kind and value, are free-form, so one can carry an
+ * owner-only initiative slug (`<slug>-coord`). A name holding a withheld slug as a whole hyphen-delimited token run is served as the owner-only key.
  */
 export function redactOutcomeReport<T extends { byInitiative: OutcomeBucket[] } & OutcomeNames>(
   report: T,
@@ -105,6 +111,8 @@ export function redactOutcomeReport<T extends { byInitiative: OutcomeBucket[] } 
     ...report,
     byInitiative: fold(report.byInitiative, keyFor, sumOutcome),
     bySeat: fold(report.bySeat, nameFor, sumOutcome),
+    byKind: fold(report.byKind, nameFor, sumOutcome),
+    byValue: fold(report.byValue, nameFor, sumOutcome),
     seatCostUsd: fold(report.seatCostUsd, nameFor, (a, b) => ({ key: a.key, costUsd: a.costUsd + b.costUsd })),
     unmatchedAgents: withheld ? [...unmatched.filter((name) => name !== OWNER_ONLY_KEY), OWNER_ONLY_KEY] : unmatched,
   };
@@ -125,11 +133,12 @@ export async function minerKeys(ctx: Pick<CommandContext, 'activeRoot' | 'caller
   };
 }
 
+/** Case is ignored: a slug is lower case, but a seat or agent named after one need not be. */
 const hasSlugTokens = (name: string, slug: string): boolean =>
-  name.split(/[^A-Za-z0-9-]+/).some((word) => `-${word}-`.includes(`-${slug}-`));
+  name.toLowerCase().split(/[^a-z0-9-]+/).some((word) => `-${word}-`.includes(`-${slug.toLowerCase()}-`));
 
 /**
- * The name a seat or agent is served under. `withheldSlugs` lists only initiatives on disk now, so a
+ * The name a seat, agent, kind or value is served under. `withheldSlugs` lists only initiatives on disk now, so a
  * slug that has left the root cannot be matched here; the owner, shown everything, has none withheld.
  */
 export async function minerNames(ctx: Pick<CommandContext, 'activeRoot' | 'caller' | 'warnings'>): Promise<MinerKey> {
