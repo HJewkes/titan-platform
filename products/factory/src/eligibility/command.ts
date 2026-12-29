@@ -12,7 +12,7 @@ import { admitLane, DEFAULT_LIMITS, filingFlow, holdsFor, type Admission, type B
 import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
 import { explainRank, RankSchema } from "./rank.js";
-import { rankEligible, type Eligibility } from "./rules.js";
+import { adjustRank, rankEligible, type Eligibility } from "./rules.js";
 import { registerShadowVerbs } from "./shadow/command.js";
 
 interface EligibleOptions {
@@ -135,12 +135,13 @@ async function readResult(source: LiveSourceOptions, lane: { initiative: string;
 async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string; today: string }, now: number): Promise<string> {
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
-  const [result, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain !== undefined), readLaneTasks(source, lane)]);
+  const [read, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain !== undefined), readLaneTasks(source, lane)]);
   const config = loadConfig(configPath(verbs.io.env));
   const limits = limitsOf(config);
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
   const components = laneComponents(lane, undefined, config.shepherd?.repos);
   const admission = admitLane(signals, limits, components);
+  const result = adjustRank(read, admission.scoreAdjustment);
   const next = admission.decision === "admit" ? (result.eligible.find((entry) => heldCodes(admission, entry).length === 0)?.task.id ?? null) : null;
   const laneReport: LaneReport = {
     lane: { initiative: opts.initiative, tag: opts.tag ?? null },

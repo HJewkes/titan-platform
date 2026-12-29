@@ -11,7 +11,7 @@ import { admitLane, holdsFor, type Admission, type BackPressureLimits, type Lane
 import { limitsOf } from "../command.js";
 import { laneComponents } from "../lane-components.js";
 import { liveLaneSignals } from "../lane-signals.js";
-import type { Eligibility } from "../rules.js";
+import { adjustRank, type Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { readBacklogEligibility } from "./backlog-read.js";
@@ -85,12 +85,14 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sh
   const config = loadConfig(configPath(verbs.io.env));
   const limits = limitsOf(config);
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
-  return { result, admission: admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos)), signals, limits, planRead, basis };
+  const admission = admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos));
+  return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, planRead, basis };
 }
 
-/** Slots left under the lane's PR limit; a held lane has none, and an unread count reads as none. */
+/** Slots left under the lane's PR limit, or under the repo cap on the resources model; a held lane has none, and an unread count reads as none. */
 function freeSlots({ admission, signals, limits }: LaneRead): number {
   if (admission.decision === "hold" || signals.openPrs === undefined) return 0;
+  if (signals.resources !== undefined) return admission.repoSlots?.free ?? 0;
   return Math.max(0, limits.laneOpenPrs - signals.openPrs - (signals.mergedNotDeployed ?? 0));
 }
 
@@ -140,14 +142,15 @@ function eligibilityRows(base: LaneBase, result: Eligibility): RefusedRow[] {
 
 function candidateRows(base: LaneBase, read: LaneRead, extra: TaskHold[]): ShadowRow[] {
   const free = freeSlots(read);
-  const numbers = { open: read.signals.openPrs ?? 0, mergedNotDeployed: read.signals.mergedNotDeployed ?? 0, limit: read.limits.laneOpenPrs, free };
+  const full = read.signals.resources === undefined ? "lane-open-prs" : "repo-open-prs";
+  const numbers = read.admission.repoSlots ?? { open: read.signals.openPrs ?? 0, mergedNotDeployed: read.signals.mergedNotDeployed ?? 0, limit: read.limits.laneOpenPrs, free };
   let slot = 0;
   return read.result.eligible.map((entry, at): ShadowRow => {
     const key = `${base.lane.initiative}/${entry.task.id}`;
     const relaxed = entry.relaxed === undefined ? {} : { relaxed: entry.relaxed, strict_codes: entry.strictCodes ?? [] };
     const holds = [admissionHold(read.admission, entry, key), ...extra.filter((hold) => hold.task === key)].filter((hold) => hold !== undefined);
     if (holds.length > 0) return { ...heldRow(base, key, at + 1, holds), ...relaxed };
-    if (slot >= free) return { ...base, kind: "refused", task: key, stage: "admission", rank: at + 1, codes: ["lane-open-prs"], numbers, ...relaxed };
+    if (slot >= free) return { ...base, kind: "refused", task: key, stage: "admission", rank: at + 1, codes: [full], numbers, ...relaxed };
     slot += 1;
     const why = entry.why && { why: entry.why };
     const row: WouldDispatchRow = { ...base, kind: "would-dispatch", task: key, bet: entry.bet?.id ?? null, rank: at + 1, slot, free, class: entry.task.class ?? null, ...why, ...relaxed };
