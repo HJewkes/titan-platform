@@ -27,6 +27,15 @@
       "kills": [
         "the owner's gate on a widened verdict starts a new round after the release when the head moved while the gate waited"
       ]
+    },
+    {
+      "name": "the gate takes an answer from a delegate",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "{ schema, brief, ...(rule && { rule }) }",
+      "replace": "{ schema, brief }",
+      "kills": [
+        "the owner's gate on a widened verdict carries the adversary's finding and the reviewed head, and pins the answer to the owner"
+      ]
     }
   ]
 }
