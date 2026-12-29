@@ -5,7 +5,7 @@ import { H1, REPO, gateId, gateOpened } from "../test-support/land.js";
 import { OWNER } from "../test-support/resolver.js";
 import { BRANCH, callCommand, shepherdFixture } from "../test-support/shepherd.js";
 import { supersedeMovedGates } from "./head-moved.js";
-import { VERSION_PACKAGES_BRANCH } from "./release.js";
+import { VERSION_PACKAGES_BRANCH, type PackageRegistry } from "./release.js";
 import { sweepVersionPackages } from "./version-packages.js";
 
 const hosts: FactoryHost[] = [];
@@ -27,8 +27,8 @@ const FOREIGN = "branch-pusher";
  * A watched repo whose Version Packages PR bumps one public package, its release run parked on the owner's gate at GATED.
  * `null` configures no release App login. `versionAt` records `pusher` moving the branch to the head, or no move for `null`.
  */
-async function gatedRelease(releaseAppLogin: string | null = RELEASE_BOT) {
-  const fixture = shepherdFixture(releaseAppLogin === null ? {} : { releaseAppLogin });
+async function gatedRelease(releaseAppLogin: string | null = RELEASE_BOT, registry: PackageRegistry = async () => "trusted") {
+  const fixture = shepherdFixture({ registry, ...(releaseAppLogin !== null && { releaseAppLogin }) });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: fixture.workflows, routes: fixture.routes, gatePollMs: 5 });
   hosts.push(host);
   fixture.fake.addPr({ headSha: H1, headRef: BRANCH });
@@ -139,6 +139,23 @@ describe("an owner release gate across a changesets re-head (TP-5591)", () => {
     await vi.waitFor(() => expect(ownerGateAt(w, REGENERATED)).toBeDefined(), { timeout: 10_000 });
 
     expect(superseded).toMatchObject([{ gateId: blockedGate, from: BLOCKED, to: REGENERATED }]);
+    expect(ownerGateAt(w, REGENERATED)?.prompt).toContain("Policy shepherd-release/owner-gate:");
+    expect(resultOf(w, `sh-approval-carry:${REGENERATED}`)).toBeUndefined();
+    expect(resultOf(w, "sh-landed")).toBeUndefined();
+  });
+
+  it("asks the owner fresh after a publish hold, so the answer never covers a package npm had not seen (TP-6962)", async () => {
+    let answer: "trusted" | "missing" = "trusted";
+    const w = await gatedRelease(RELEASE_BOT, async () => answer);
+    answer = "missing";
+    w.versionAt(REGENERATED, "1.2.0");
+    w.fake.pushHead(w.vp, REGENERATED);
+    w.host.gates.resolve(w.gate, { decision: "merge", headSha: GATED }, OWNER);
+    await vi.waitFor(() => expect(w.host.runtime.status(w.runId)?.currentStep).toBe("sh-release-publish-wait"), { timeout: 10_000 });
+
+    answer = "trusted";
+    await vi.waitFor(() => expect(ownerGateAt(w, REGENERATED)).toBeDefined(), { timeout: 10_000 });
+
     expect(ownerGateAt(w, REGENERATED)?.prompt).toContain("Policy shepherd-release/owner-gate:");
     expect(resultOf(w, `sh-approval-carry:${REGENERATED}`)).toBeUndefined();
     expect(resultOf(w, "sh-landed")).toBeUndefined();

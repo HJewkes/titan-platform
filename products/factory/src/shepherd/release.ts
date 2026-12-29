@@ -5,11 +5,13 @@ import type { StepDeclaration } from "../definition.js";
 import type { GateDecision, PolicyRule } from "../gate-policy.js";
 import { codeRoute, step, type LandOptions } from "../workflows/land.js";
 import type { FreezeGuard } from "./freeze.js";
+import { LeaveLand } from "./leave-land.js";
 import type { FixTasks } from "./main-red.js";
 import type { ShepherdDeps, Verdict } from "./phases.js";
 import { publishReview } from "./publish-review.js";
 import { RELEASE_AUTHOR_STEP, releaseAuthorRoute } from "./release-author.js";
 import type { EffectivePolicy, MergeMode } from "./policy-schema.js";
+import { PUBLISH_WAIT_STEP, publishWait, publishWaitRoute, type PackageRegistry } from "./release-publish-wait.js";
 import { RELEASE_FOLLOW_STEP, followRelease, npmVersionRegistry, type VersionRegistry } from "./release-follow.js";
 import { registryGet } from "./registry-get.js";
 import type { ShepherdStore } from "./store.js";
@@ -17,11 +19,13 @@ import { readPath } from "../narrow.js";
 import { VERSION_PACKAGES_BRANCH, manifestEditBlockers, nonReleaseFiles, readManifests, type ManifestPair } from "./release-diff.js";
 
 export { VERSION_PACKAGES_BRANCH, nonReleaseFiles } from "./release-diff.js";
+export type { PackageRegistry } from "./release-publish-wait.js";
 /** The registration's implementer: no agent writes this PR, so a wake for it is never handled. */
 export const RELEASE_IMPLEMENTER = "changesets";
 const RELEASE_PREFLIGHT_STEP = "sh-release-preflight";
 export const RELEASE_STEPS: readonly StepDeclaration[] = [
   { id: RELEASE_PREFLIGHT_STEP, kind: "dispatch" },
+  { id: PUBLISH_WAIT_STEP, kind: "dispatch" },
   { id: RELEASE_FOLLOW_STEP, kind: "dispatch" },
   { id: RELEASE_AUTHOR_STEP, kind: "dispatch" },
 ];
@@ -31,14 +35,6 @@ export const RELEASE_FREEZE_MS = 30 * 60_000;
 export function releaseTask(repo: RepoSlug): string {
   return `${repo.split("/")[1] ?? repo}/version-packages`;
 }
-
-/**
- * `missing` when npm answers 404, `trusted` when its latest version was published by a trusted publisher, `untrusted`
- * otherwise; any other answer throws. Only a trusted publisher shows that release.yml can publish the next version;
- * provenance attestations do not, because a token publish can carry them too.
- */
-type NpmPresence = "missing" | "untrusted" | "trusted";
-export type PackageRegistry = (name: string) => Promise<NpmPresence>;
 
 const LatestVersion = z.looseObject({ _npmUser: z.looseObject({ trustedPublisher: z.unknown().optional() }).optional() });
 const TrustedPublisher = z.looseObject({ id: z.string().min(1) });
@@ -85,14 +81,16 @@ export interface ReleasePreflight {
   unpublished: string[];
   /** The packages whose latest version no trusted publisher published; each is also one of `blockers`. */
   untrusted?: string[];
+  /** The package whose read failed; it is also one of `blockers`, and no package after it was read. */
+  unreadable?: string[];
   /** Each public package whose version this release bumps, to its head version: what npm must serve once it publishes. */
   versions: Record<string, string>;
 }
 
 /**
  * Every public package in the release must already exist on npm with a trusted publisher, shown by its latest version,
- * because release.yml publishes through one and has no token. A registry that cannot be read throws, so no blocked
- * result is stored for a head npm never answered for.
+ * because release.yml publishes through one and has no token. A registry that cannot be read is a blocker too, so the
+ * release holds until npm answers.
  */
 export async function releasePreflight(port: GitHubPort, registry: PackageRegistry, target: ReleaseTarget): Promise<ReleasePreflight> {
   const pr = await port.getPr(target.repo, target.pr);
@@ -103,21 +101,24 @@ export async function releasePreflight(port: GitHubPort, registry: PackageRegist
   const manifests = await readManifests(port, target, pr.baseRef, files);
   blockers.push(...manifests.blockers, ...manifestEditBlockers(manifests.pairs));
   const packages = publicPackages(manifests.pairs);
-  const { unpublished, untrusted } = await npmPresence(registry, packages);
+  const { unpublished, untrusted, unreadable } = await npmPresence(registry, packages);
   blockers.push(...unpublished.map((name) => `${name} is not on registry.npmjs.org yet; publish its first version by hand (CLAUDE.md, Releasing)`));
   blockers.push(...untrusted.map((name) => `${name}'s latest version on registry.npmjs.org has no trusted publisher; the owner confirms one is saved (CLAUDE.md, Releasing)`));
-  return { head: target.head, blockers, packages, unpublished, ...(untrusted.length > 0 && { untrusted }), versions: bumpedVersions(manifests.pairs) };
+  blockers.push(...unreadable.map((name) => `registry.npmjs.org could not be read for ${name}`));
+  return { head: target.head, blockers, packages, unpublished, ...(untrusted.length > 0 && { untrusted }), ...(unreadable.length > 0 && { unreadable }), versions: bumpedVersions(manifests.pairs) };
 }
 
-async function npmPresence(registry: PackageRegistry, packages: readonly string[]): Promise<{ unpublished: string[]; untrusted: string[] }> {
+/** Stops at the first failed read, because each one waits out every backoff. */
+async function npmPresence(registry: PackageRegistry, packages: readonly string[]): Promise<{ unpublished: string[]; untrusted: string[]; unreadable: string[] }> {
   const unpublished: string[] = [];
   const untrusted: string[] = [];
   for (const name of packages) {
-    const presence = await registry(name);
+    const presence = await registry(name).catch(() => undefined);
+    if (presence === undefined) return { unpublished, untrusted, unreadable: [name] };
     if (presence === "missing") unpublished.push(name);
     if (presence === "untrusted") untrusted.push(name);
   }
-  return { unpublished, untrusted };
+  return { unpublished, untrusted, unreadable: [] };
 }
 
 function headBlockers(target: ReleaseTarget, headRef: string, headRepo: string | null, headSha: string): string[] {
@@ -160,6 +161,7 @@ export function releaseRoutes(deps: ShepherdDeps, registry: PackageRegistry, ver
       if (store.byRun(input.runId)) store.setReleaseReady(input.runId, ready ? input.head : null);
       return preflight;
     }),
+    publishWaitRoute(deps, registry),
     codeRoute(RELEASE_FOLLOW_STEP, deps.now, async (input: FollowInput, signal) => {
       const task = deps.store.get().byRun(input.runId)?.task;
       return followRelease({ ...deps, registry: versions, tasks }, { ...input, task }, signal);
@@ -175,7 +177,7 @@ export async function releaseFollowStep(ctx: WorkflowContext, target: { repo: Re
   return step(ctx, RELEASE_FOLLOW_STEP, { ...target, runId: ctx.runId, versions }, FollowResult);
 }
 
-const PreflightResult = z.looseObject({ head: z.string(), blockers: z.array(z.string()), packages: z.array(z.string()), unpublished: z.array(z.string()).default([]), versions: z.record(z.string(), z.string()).default({}) });
+const PreflightResult = z.looseObject({ head: z.string(), blockers: z.array(z.string()), packages: z.array(z.string()), unpublished: z.array(z.string()).default([]), untrusted: z.array(z.string()).optional(), unreadable: z.array(z.string()).optional(), versions: z.record(z.string(), z.string()).default({}) });
 
 const NPM_BLOCKED_ROW = "Policy shepherd-release/preflight-blocked:";
 
@@ -201,10 +203,25 @@ export async function publishedSince(registry: PackageRegistry, preflight: Relea
   }
 }
 
-/** The Version Packages PR is reviewed by its preflight, not by an agent: changesets wrote it, and the preflight checks exactly that. */
+/** The packages the release waits on when npm is all that blocks it; empty when anything else does, since no publish clears that. */
+function awaitingPublish({ blockers, unpublished, untrusted = [], unreadable = [] }: ReleasePreflight): string[] {
+  const waiting = [...unpublished, ...untrusted, ...unreadable];
+  return waiting.length === blockers.length ? waiting : [];
+}
+
+/**
+ * The Version Packages PR is reviewed by its preflight, not by an agent: changesets wrote it, and the preflight checks
+ * exactly that. A head blocked only by npm holds with no gate; when that hold ends with the PR still open, the next land
+ * round reads CI and the preflight again, so nothing merges on what was read before the wait.
+ */
 export async function releaseVerdict(ctx: WorkflowContext, target: ReleaseTarget, { merge, release }: Pick<EffectivePolicy, "merge" | "release">): Promise<Verdict> {
   const preflight = await step(ctx, `${RELEASE_PREFLIGHT_STEP}:${target.head}`, { ...target, runId: ctx.runId, merge, ...(release && { release }) }, PreflightResult);
   await publishReview(ctx, target, { outcome: "MERGE", verdictHead: preflight.head, head: target.head, releaseBlockers: preflight.blockers.length });
+  const packages = awaitingPublish(preflight);
+  if (packages.length > 0 && merge !== "never") {
+    const ended = await publishWait(ctx, { ...target, packages });
+    if (ended === "published" || ended === "head-moved") throw new LeaveLand();
+  }
   return { kind: "MERGE", headSha: target.head, evidence: { release: preflight } };
 }
 
