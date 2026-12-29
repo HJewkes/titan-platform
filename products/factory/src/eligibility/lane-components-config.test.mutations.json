@@ -6,35 +6,45 @@
       "file": "products/factory/src/eligibility/lane-components.ts",
       "find": "entry.initiative === initiative ? [",
       "replace": "false ? [",
-      "kills": ["lane components from shepherd.repos resolves a lane with no code entry from the repos tagged with its initiative"]
+      "kills": [
+        "lane components from shepherd.repos resolves a lane with no code entry from the repos tagged with its initiative"
+      ]
     },
     {
-      "name": "every configured repo counts for every initiative",
+      "name": "a partial list counts before its unnamed repos are tagged",
       "file": "products/factory/src/eligibility/lane-components.ts",
-      "find": "entry.initiative === initiative ? [",
-      "replace": "initiative !== \"\" ? [",
-      "kills": ["lane components from shepherd.repos resolves a lane with no code entry from the repos tagged with its initiative"]
+      "find": "return added.length < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...new Set([...named, ...added])];",
+      "replace": "return [...new Set([...named, ...added])];",
+      "kills": [
+        "lane components from shepherd.repos holds voltras-workspace on any red main until both of its unnamed repos are tagged"
+      ]
     },
     {
       "name": "no match depends on nothing",
       "file": "products/factory/src/eligibility/lane-components.ts",
       "find": "return components.length > 0 ? components : undefined;",
       "replace": "return components;",
-      "kills": ["lane components from shepherd.repos holds on any red main when no repo is tagged with the lane's initiative"]
+      "kills": [
+        "lane components from shepherd.repos holds on any red main when no repo is tagged with the lane's initiative"
+      ]
     },
     {
       "name": "dispatch eligible drops the configured repos",
       "file": "products/factory/src/eligibility/command.ts",
       "find": "laneComponents(lane, undefined, config.shepherd?.repos)",
       "replace": "laneComponents(lane)",
-      "kills": ["dispatch verbs with a tagged repo in the factory config dispatch eligible admits a lane through a red main outside its tagged repos"]
+      "kills": [
+        "dispatch verbs with a tagged repo in the factory config dispatch eligible admits a lane through a red main outside its tagged repos"
+      ]
     },
     {
       "name": "the shadow tick drops the configured repos",
       "file": "products/factory/src/eligibility/shadow/tick.ts",
       "find": "laneComponents(scope, undefined, config.shepherd?.repos)",
       "replace": "laneComponents(scope)",
-      "kills": ["dispatch verbs with a tagged repo in the factory config the shadow tick does not stall a lane on a red main outside its tagged repos"]
+      "kills": [
+        "dispatch verbs with a tagged repo in the factory config the shadow tick does not stall a lane on a red main outside its tagged repos"
+      ]
     }
   ]
 }

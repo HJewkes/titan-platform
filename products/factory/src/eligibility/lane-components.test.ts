@@ -74,10 +74,11 @@ describe("shadow v2 lanes", () => {
   it.each([
     [{ initiative: "claude-channels", tag: "repo:agent-chat" }, "HJewkes/agent-chat"],
     [{ initiative: "claude-channels" }, "HJewkes/agent-chat"],
+    [{ initiative: "claude-channels" }, "HJewkes/active-work"],
+    [{ initiative: "claude-channels" }, "HJewkes/ci"],
+    [{ initiative: "claude-channels" }, "HJewkes/dotfiles"],
     [{ initiative: "titan-design" }, "HJewkes/titan-design"],
     [{ initiative: "codewatch" }, "HJewkes/codewatch"],
-    [{ initiative: "voltras-workspace" }, "HJewkes/voltras-mcp"],
-    [{ initiative: "voltras-workspace" }, "HJewkes/workout-analytics"],
     [{ initiative: "titan-platform" }, "HJewkes/titan-platform"],
   ])("holds lane %o on a red main in %s, and not on one in relay", (lane, repo) => {
     expect(redIn(repo, lane)).toBe("hold");
@@ -89,6 +90,14 @@ describe("shadow v2 lanes", () => {
 
     expect(redIn("HJewkes/titan-design", lane)).toBe("hold");
     expect(redIn("HJewkes/titan-platform", lane)).toBe("admit");
+  });
+
+  it("holds the voltras-workspace lane on any red main, since its repo list cannot be written out here", () => {
+    expect(redIn("octo/relay", { initiative: "voltras-workspace" })).toBe("hold");
+  });
+
+  it("holds the agent-chat lane on agent-chat only among its initiative's repos", () => {
+    expect(redIn("HJewkes/active-work", { initiative: "claude-channels", tag: "repo:agent-chat" })).toBe("admit");
   });
 
   it("holds a lane of an unknown initiative on any red main", () => {

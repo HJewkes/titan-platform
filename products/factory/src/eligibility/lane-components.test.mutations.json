@@ -32,8 +32,8 @@
     {
       "name": "an unlisted lane ignores its initiative's repos",
       "file": "products/factory/src/eligibility/lane-components.ts",
-      "find": "return [...new Set([...(INITIATIVE_COMPONENTS.get(initiative) ?? []), ...tagged])];",
-      "replace": "return [...tagged];",
+      "find": "const named = INITIATIVE_COMPONENTS.get(initiative) ?? [];",
+      "replace": "const named: readonly Component[] = [];",
       "kills": ["shadow v2 lanes a red main in relay does not hold the titan-design lane", "shadow v2 lanes holds an unmapped lane of a known initiative on its own repos only"]
     }
   ]

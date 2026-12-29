@@ -39,23 +39,32 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
     components: ["main:hjewkes/titan-platform", "factory-deploy"],
     why: "Shepherd runs inside the factory build, so its work lands through titan-platform main and the factory deploy",
   },
+  {
+    initiative: "claude-channels",
+    tag: "repo:agent-chat",
+    components: ["main:hjewkes/agent-chat"],
+    why: "the lane takes only tasks tagged for agent-chat, which merge to agent-chat main",
+  },
 ];
 
 /**
- * The repos an initiative lands through that may be named here, for its whole-initiative, catch-all and unlisted lanes;
- * `shepherd.repos` entries tagged with the initiative add the rest. An initiative with neither depends on everything, so any
- * stall holds it.
+ * The repos an initiative lands through that may be named in this public file, for its whole-initiative, catch-all and
+ * unlisted lanes: the `repos` rows of the seat files. `shepherd.repos` entries tagged with the initiative add the rest. An
+ * initiative with neither depends on everything, so any stall holds it.
  */
 const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
   ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
-  ["claude-channels", ["main:hjewkes/agent-chat"]],
+  ["claude-channels", ["main:hjewkes/agent-chat", "main:hjewkes/active-work", "main:hjewkes/ci", "main:hjewkes/dotfiles"]],
   ["titan-design", ["main:hjewkes/titan-design"]],
   ["codewatch", ["main:hjewkes/codewatch"]],
-  [
-    "voltras-workspace",
-    ["main:hjewkes/voltras", "main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"],
-  ],
+  ["voltras-workspace", ["main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"]],
 ]);
+
+/**
+ * How many repos an initiative's list above leaves unnamed. Until `shepherd.repos` tags that many more, the list is partial
+ * and does not count, because it would read a missing repo's red main as healthy.
+ */
+const UNNAMED_REPOS: ReadonlyMap<string, number> = new Map([["voltras-workspace", 2]]);
 
 /** The factory config's `shepherd.repos`, as far as this reads it. */
 type ConfiguredRepos = Readonly<Record<string, { initiative?: string | undefined }>>;
@@ -63,9 +72,10 @@ type ConfiguredRepos = Readonly<Record<string, { initiative?: string | undefined
 const isSlug = (repo: string): repo is `${string}/${string}` => repo.includes("/");
 
 function initiativeComponents(initiative: string, repos: ConfiguredRepos): Component[] {
+  const named = INITIATIVE_COMPONENTS.get(initiative) ?? [];
   const names = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [repo.toLowerCase()] : []));
-  const tagged = names.filter(isSlug).map((repo) => `main:${repo}` as const);
-  return [...new Set([...(INITIATIVE_COMPONENTS.get(initiative) ?? []), ...tagged])];
+  const added = names.filter(isSlug).map((repo) => `main:${repo}` as const).filter((component) => !named.includes(component));
+  return added.length < (UNNAMED_REPOS.get(initiative) ?? 0) ? [] : [...new Set([...named, ...added])];
 }
 
 /** The components a lane depends on; undefined when nothing lists it or its initiative, which means every component. */

@@ -30,6 +30,18 @@ describe("lane components from shepherd.repos", () => {
     expect(redIn("octo/untagged", "orchard")).toBe("hold");
   });
 
+  it("holds voltras-workspace on any red main until both of its unnamed repos are tagged", () => {
+    const one = { "octo/first": { initiative: "voltras-workspace" }, "HJewkes/voltras-mcp": { initiative: "voltras-workspace" } };
+
+    expect(laneComponents({ initiative: "voltras-workspace" }, undefined, one)).toBeUndefined();
+  });
+
+  it("resolves voltras-workspace from its named list and both tagged repos", () => {
+    const both = { "octo/first": { initiative: "voltras-workspace" }, "octo/second": { initiative: "voltras-workspace" } };
+
+    expect(laneComponents({ initiative: "voltras-workspace" }, undefined, both)).toEqual(expect.arrayContaining(["main:hjewkes/voltras-mcp", "main:octo/first", "main:octo/second"]));
+  });
+
   it("leaves a lane with its own code entry on that entry", () => {
     const table = [{ initiative: "garden", tag: null, components: ["main:octo/demo"] as const, why: "synthetic" }];
 

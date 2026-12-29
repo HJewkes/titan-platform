@@ -162,7 +162,8 @@ stays out of the repo.
 - `initiative: "<slug>"` names the active-work initiative that lands through the repo. A red main
   there then holds that initiative's lanes in `dispatch eligible` and the shadow tick, on top of any
   repos the checked-in lane map lists for it. It adds nothing to a lane the map lists by tag. An
-  initiative with no repo in either place is held by any red main. A build without this key fails to
+  initiative with no repo in either place is held by any red main, and so is one whose checked-in
+  list leaves repos unnamed until that many more are tagged. A build without this key fails to
   load a config that sets it, so deploy before adding it.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge
