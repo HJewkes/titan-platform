@@ -9,7 +9,7 @@ import { EXIT } from "../../cli.js";
 import type { Verbs } from "../../cli-types.js";
 import { loadRuleFile } from "./rule-file.js";
 import { shadowTick } from "./tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
+import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
 
 /*
  * The tick under the rule file's selection policy (TP-5755 S3): the relax list, the plan-read fallback for a daemon
@@ -152,7 +152,7 @@ describe("shadow tick selection policy", () => {
     const home = homeWith();
     const loaded = loadRuleFile(join(home.dir, "dispatcher.json"))!;
     const followUp = task(1, { source: "follow-up", severity: "high", source_ref: { from_pr: "acme/widgets#12", from_task: "AL-9" } });
-    const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks: [followUp, task(2)], bets: [bet] }).fetch, laneSignals: async () => calm } });
+    const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks: [followUp, task(2)], bets: [bet] }).fetch } });
     const input = { loaded, verbs, now: new Date(NOW), wake: "w", providers: [] };
     const asked: string[][] = [];
 
@@ -179,7 +179,7 @@ describe("shadow tick rank block", () => {
     // One shadow dir for every run, so only the rank block can change the hash.
     const file = join(home.dir, "dispatcher.json");
     writeFileSync(file, JSON.stringify(enabledRules("/synthetic/shadow", extra)));
-    const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks, bets: [bet] }).fetch, laneSignals: async () => calm } });
+    const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: fakeRpc({ tasks, bets: [bet] }).fetch } });
     const { rows } = await shadowTick({ loaded: loadRuleFile(file)!, verbs, now: new Date(NOW), wake: "w1", providers: [], ports: { ...wiredPorts, agentLanes: async () => ({ lanes: new Set(["alpha"]), read: "rpc" }) } });
     const picks = rows.filter((row) => row.kind === "would-dispatch");
     return { hash: rows.flatMap((row) => (row.kind === "wake" ? [row.rule_hash] : []))[0], picks };
