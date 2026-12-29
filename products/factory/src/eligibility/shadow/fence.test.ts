@@ -100,7 +100,6 @@ function boundaryEdges(fenced: string[]): string[] {
 const ALLOWED_BOUNDARY_EDGES: string[] = [
   "eligibility/shadow/tick.ts -> eligibility/command.ts", // TP-6157
   "eligibility/shadow/tick.ts -> eligibility/lane-signals.ts", // TP-6157
-  "eligibility/stop-signals.ts -> shepherd/wake.ts", // TP-6157
 ];
 
 describe("launchImports", () => {
