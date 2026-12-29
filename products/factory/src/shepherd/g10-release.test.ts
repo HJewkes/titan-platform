@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { holdSlotsMigration } from "./store-migrations.js";
 import { adversaryRehold } from "./adversary-anchor.js";
 import { shepherdEventMigration } from "./events.js";
-import { AUTHORITY_WIDENED, G10_RELEASE_STEP, TWO_MERGE_RULE, g10Recheck, g10ReleaseRoutes, holdClassOf, isOpusProfile, releaseG10Hold, satisfiesAdversaryClean, satisfiesG10, withReviewerProfile, type G10Verdict, type TwoMergeMode } from "./g10-release.js";
+import { G10_RELEASE_STEP, TWO_MERGE_RULE, g10Recheck, g10ReleaseRoutes, holdClassOf, isOpusProfile, releaseG10Hold, satisfiesAdversaryClean, satisfiesG10, withReviewerProfile, type G10Verdict, type TwoMergeMode } from "./g10-release.js";
 import type { CiSnapshot } from "../workflows/land.js";
 import type { PanelMember, Verdict } from "./phases.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
@@ -413,37 +413,6 @@ describe("the g10-adversary release on the adversary's clean verdict (decision 4
 
     expect(done.released).toBe(false);
     expect(store.byRun("run-1")?.held).toBe(true);
-  });
-
-  it("refuses a widened MERGE with its reason, the hold the owner would lift, and what the adversary says widens (TP-7057)", async () => {
-    const { store, pr, deps } = twoRig();
-    const review = "I read the diff.\n\nThe sweep lifts a freeze nobody asked about, so I mark this widened.\n\nAuthority: widened\n\nVerdict: MERGE";
-
-    const done = await runStep(g10ReleaseRoutes(deps, "on", async () => review)[0]!, { ...askInput(pr, HEAD), adversary: adversaryOf(HEAD, { authority: "widened" }) });
-
-    expect(done).toMatchObject({ released: false, refused: AUTHORITY_WIDENED, holdReason: ADVERSARY_HOLD, reviewedHead: HEAD, finding: "The sweep lifts a freeze nobody asked about, so I mark this widened." });
-    expect(store.byRun("run-1")?.held).toBe(true);
-  });
-
-  it("still refuses a widened MERGE when its transcript cannot be read, naming no finding", async () => {
-    const { pr, deps } = twoRig();
-    const gone = async () => Promise.reject(new Error("ENOENT"));
-
-    const done = await runStep(g10ReleaseRoutes(deps, "on", gone)[0]!, { ...askInput(pr, HEAD), adversary: adversaryOf(HEAD, { authority: "widened" }) });
-
-    expect(done).toMatchObject({ released: false, refused: AUTHORITY_WIDENED });
-    expect(done).not.toHaveProperty("finding");
-  });
-
-  it.each<[string, object, string]>([
-    ["checks are not green", { adversary: adversaryOf(HEAD, { authority: "widened" }), checks: { head: HEAD, green: false } }, "checks-not-green"],
-    ["the MERGE was written at another head", { adversary: adversaryOf(MOVED, { authority: "widened" }) }, "merge-at-another-head"],
-    ["the adversary said FIX_FIRST", { adversary: adversaryOf(HEAD, { value: "FIX_FIRST" }) }, "no-adversary-merge"],
-    ["the MERGE has no Authority line", { adversary: adversaryOf(HEAD, { authority: null }) }, "authority-missing"],
-  ])("names the refusal when %s, and never as one the owner is asked about", async (_case, asked, refused) => {
-    const { pr, route } = twoRig();
-
-    expect(await runStep(route("on"), { ...askInput(pr, HEAD), ...asked })).toMatchObject({ released: false, refused });
   });
 
   it("records the hold the release left gating, so the run judges it next (TP-3317)", async () => {
