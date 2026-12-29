@@ -1,0 +1,97 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "hunk positions stay in the delta",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "else if (line.startsWith(\"@@ \")) inHunk = true;",
+      "replace": "else if (line.startsWith(\"@@ \")) { inHunk = true; lines.push(line); }",
+      "kills": [
+        "main changing another part of the same file leaves the delta unchanged"
+      ]
+    },
+    {
+      "name": "the changed lines are left out of the delta",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "[path, patchLines(git, base, tree, path)]",
+      "replace": "[path]",
+      "kills": [
+        "a merge resolved inside the PR's own hunk changes the delta",
+        "a whitespace change inside a string changes the delta"
+      ]
+    },
+    {
+      "name": "a -diff attribute hides the change",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "[\"--text\", \"--no-color\"",
+      "replace": "[\"--no-color\"",
+      "kills": [
+        "a member marked -diff in .gitattributes still changes the delta"
+      ]
+    },
+    {
+      "name": "the exports field is not a resolution input",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "\"name\", \"exports\", \"main\"",
+      "replace": "\"name\", \"main\"",
+      "kills": [
+        "a changed package exports field moves every step"
+      ]
+    },
+    {
+      "name": "any package.json change moves every step",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": " && resolutionFields(git, base, change.path) !== resolutionFields(git, tree, change.path)",
+      "replace": "",
+      "kills": [
+        "a package version change moves no step"
+      ]
+    },
+    {
+      "name": "a deleted file's stem is ignored",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": " || (deleted && SOURCE_FILE.test(path) && stems.has(importStem(path)))",
+      "replace": "",
+      "kills": [
+        "deleting x.ts so an import resolves to x/index.ts moves the step"
+      ]
+    },
+    {
+      "name": "closure membership is ignored",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "everyStep.has(path) || memberPaths.has(path)",
+      "replace": "everyStep.has(path) || SOURCE_FILE.test(path)",
+      "kills": [
+        "a changed file beside the members but imported by none of them moves no step"
+      ]
+    },
+    {
+      "name": "a symlink is read as an ordinary file",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "if (change.symlink) return true;",
+      "replace": "",
+      "kills": [
+        "replacing a member with a symlink to an unchanged file moves every step"
+      ]
+    },
+    {
+      "name": "a moved body is ignored",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "before === undefined || before === body",
+      "replace": "before !== body || before === body",
+      "kills": [
+        "a body that differs from the base lock moves its step alone"
+      ]
+    },
+    {
+      "name": "the base is diffed against HEAD instead of the merge",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "git([\"merge-tree\", \"--write-tree\", base, \"HEAD\"]).trim()",
+      "replace": "git([\"rev-parse\", \"HEAD^{tree}\"]).trim()",
+      "kills": [
+        "a branch behind its base prints the merge's delta and says where the closure was walked",
+        "a branch that conflicts with its base prints no delta"
+      ]
+    }
+  ]
+}
