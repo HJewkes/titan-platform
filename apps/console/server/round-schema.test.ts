@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { RoundSchema as PackageRoundSchema } from "@titan-design/review-schema";
 import { FIXTURE_ROUNDS } from "./round-fixtures.js";
-import { BLIND_AB_REFUSED, RoundSchema } from "./round-schema.js";
+import { BLIND_AB_REFUSED, reviewManifest, RoundSchema } from "./round-schema.js";
 
 const jsonObject = z.record(z.string(), z.unknown());
 const jsonObjects = z.array(jsonObject);
@@ -73,5 +73,35 @@ describe("the console's round schema", () => {
 
     expect(PackageRoundSchema.safeParse(round).success).toBe(true);
     expect(issuesOf(round)).toEqual([`questions: ${BLIND_AB_REFUSED}`]);
+  });
+});
+
+describe("a round's by-recommendation declaration", () => {
+  const byRec = { topic: "design", spend: false, guarded: false };
+
+  it("a round declaration is lifted off before the strict parse", () => {
+    const round = { ...td920(), byRec };
+
+    const parsed = RoundSchema.parse(round);
+
+    expect(PackageRoundSchema.safeParse(round).success).toBe(false);
+    expect(parsed.byRec).toEqual(byRec);
+    expect(reviewManifest(parsed)).toEqual(RoundSchema.parse(td920()));
+  });
+
+  it("reads a round with no declaration as carrying none", () => {
+    expect(RoundSchema.parse(td920())).not.toHaveProperty("byRec");
+  });
+
+  it.each([
+    ["an unknown topic", { ...byRec, topic: "billing" }, "byRec.topic"],
+    ["no spend", { topic: "design", guarded: false }, "byRec.spend"],
+    ["no guarded", { topic: "design", spend: false }, "byRec.guarded"],
+    ["an extra field", { ...byRec, note: "safe" }, "byRec"],
+  ])("refuses a round whose declaration has %s", (_label, declared, at) => {
+    const issues = issuesOf({ ...td920(), byRec: declared });
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.split(": ")[0]).toBe(at);
   });
 });

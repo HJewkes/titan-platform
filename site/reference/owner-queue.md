@@ -66,6 +66,11 @@ none is the owner's. It selects a view and grants no authority. `forAudience(ite
 keeps the matching items in input order, and `audienceOf(item)` reads an absent audience as
 `"owner"`.
 
+`byRec` is optional: `{ topic, spend, guarded }`, the asker's own statement of what the question
+touches. `topic` is one of `BY_REC_TOPICS`, `spend` says some answer spends money and `guarded` that
+some answer changes a guard. All three are required once it is given (`byRecDeclarationSchema`). A
+deposit without it still files, and waits for the owner.
+
 The schema is strict at every level. The system alone sets `id`, `status`, `answer`, `route`,
 `authority`, `lint` and hidden picks, so a deposit carrying any of them is refused rather than
 stripped. Unknown fields are refused the same way.
@@ -551,7 +556,7 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
 - **One spelling.** Parsing trims and folds the facts: `D01` becomes `D1`, `./` path segments
   go, `refs/heads/` comes off, hold classes are lower case and times become milliseconds. A
   path with `..`, a backslash or a leading `/` is malformed.
-- **Declaration.** `declaration` is the asker's own `{ topic, spend, guarded }`, or `null` when
+- **Declaration.** `declaration` is the asker's own `byRec`, `{ topic, spend, guarded }`, or `null` when
   they made none. `BY_REC_TOPICS` lists the topics; being listed does not mean a topic can
   resolve.
 - **Policy file.** `mode` is `off` or `shadow` (the default), `afterHours` is 24 to 720 (24 by
