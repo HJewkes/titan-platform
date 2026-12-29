@@ -95,6 +95,10 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   owner's policy file (`off` or `shadow`, `afterHours` 24 or more), `byRecRowSchema`
   (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution. Nothing in the
   package decides or answers by recommendation yet.
+- `observeSilence(record, pass)` is the clock for the owner's silence: pure, it takes the last
+  record and one complete pass and returns the next. Every wait restarts when the record is
+  unreadable or its last pass is in the future or over two intervals old, and one question's
+  wait restarts when a pass did not show it or it was restored.
 - `rank(items)` orders one-way items and blocking items routed `owner-now` first, then by how
   many keys an answer unblocks, then oldest first; ties group by initiative, then by id.
 - `promptLine(text, { lineBreak })` is the one cleaner for author- or agent-written text bound
