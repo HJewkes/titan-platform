@@ -518,6 +518,172 @@ type OwnerOpKind = OwnerOp["kind"];
  */
 declare function opKeys(op: OwnerOp): string[];
 
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+declare const BY_REC_TOPICS: readonly ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"];
+/**
+ * Everything the by-rec policy reads about one owner question, in one spelling. Every fact is required and "none" is
+ * stated as `null`, `[]` or `false`, so a fact its builder forgot is malformed instead of reading as harmless. Parsing
+ * only admits the facts: it says nothing about whether the question may resolve.
+ */
+declare const byRecFactsSchema: z.ZodObject<{
+    source: z.ZodEnum<{
+        deposit: "deposit";
+        gate: "gate";
+        round: "round";
+    }>;
+    id: z.ZodString;
+    initiative: z.ZodString;
+    openedAt: z.ZodPipe<z.ZodPipe<z.ZodISODateTime, z.ZodTransform<number, string>>, z.ZodNumber>;
+    silentSince: z.ZodNullable<z.ZodPipe<z.ZodPipe<z.ZodISODateTime, z.ZodTransform<number, string>>, z.ZodNumber>>;
+    closed: z.ZodBoolean;
+    expired: z.ZodBoolean;
+    kind: z.ZodPipe<z.ZodString, z.ZodEnum<{
+        approve: "approve";
+        decide: "decide";
+        do: "do";
+        know: "know";
+        review: "review";
+    }>>;
+    door: z.ZodEnum<{
+        "one-way": "one-way";
+        "two-way": "two-way";
+    }>;
+    irreversible: z.ZodBoolean;
+    onSilence: z.ZodNullable<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        action: z.ZodLiteral<"wait">;
+    }, z.core.$strict>, z.ZodObject<{
+        action: z.ZodEnum<{
+            "apply-default": "apply-default";
+            expire: "expire";
+        }>;
+        afterHours: z.ZodNumber;
+    }, z.core.$strict>], "action">>;
+    declaration: z.ZodNullable<z.ZodObject<{
+        topic: z.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: z.ZodBoolean;
+        guarded: z.ZodBoolean;
+    }, z.core.$strict>>;
+    recommendation: z.ZodObject<{
+        answer: z.ZodString;
+        by: z.ZodString;
+        rationale: z.ZodNullable<z.ZodString>;
+        confidence: z.ZodNullable<z.ZodNumber>;
+    }, z.core.$strict>;
+    options: z.ZodArray<z.ZodString>;
+    default: z.ZodNullable<z.ZodString>;
+    decisionClass: z.ZodNullable<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
+    authority: z.ZodNullable<z.ZodObject<{
+        table: z.ZodString;
+        family: z.ZodString;
+        ruleId: z.ZodString;
+        resolvers: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>>;
+    holdClasses: z.ZodArray<z.ZodString>;
+    ownerAtHead: z.ZodArray<z.ZodString>;
+    ownerFlags: z.ZodArray<z.ZodEnum<{
+        conflict: "conflict";
+        reasked: "reasked";
+        "related-answer": "related-answer";
+    }>>;
+    keys: z.ZodArray<z.ZodString>;
+    paths: z.ZodArray<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>>;
+    headRef: z.ZodNullable<z.ZodPipe<z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>, z.ZodString>>;
+    category: z.ZodNullable<z.ZodString>;
+    op: z.ZodNullable<z.ZodString>;
+    audience: z.ZodEnum<{
+        operator: "operator";
+        owner: "owner";
+    }>;
+    humanOnly: z.ZodBoolean;
+    personal: z.ZodBoolean;
+    changeRequested: z.ZodBoolean;
+    blind: z.ZodBoolean;
+    ship: z.ZodBoolean;
+    planApproval: z.ZodBoolean;
+    text: z.ZodArray<z.ZodString>;
+}, z.core.$strict>;
+type ByRecFacts = z.output<typeof byRecFactsSchema>;
+type ByRecFactsInput = z.input<typeof byRecFactsSchema>;
+
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+declare const BY_REC_RESOLVER: Readonly<{
+    readonly class: "automation";
+    readonly id: "auto-by-rec";
+}>;
+/**
+ * The owner's policy file. It can turn the sweeps off, lengthen the wait, set a confidence floor and add exclusions.
+ * Strict, so a file that tries to allow something fails to parse instead of being ignored. No mode answers anything:
+ * `shadow` only logs.
+ */
+declare const byRecPolicySchema: z.ZodObject<{
+    schema: z.ZodLiteral<"titan/auto-by-rec-policy@1">;
+    mode: z.ZodDefault<z.ZodEnum<{
+        off: "off";
+        shadow: "shadow";
+    }>>;
+    afterHours: z.ZodDefault<z.ZodNumber>;
+    minConfidence: z.ZodOptional<z.ZodNumber>;
+    exclude: z.ZodDefault<z.ZodArray<z.ZodObject<{
+        field: z.ZodEnum<{
+            authority: "authority";
+            by: "by";
+            category: "category";
+            class: "class";
+            hold: "hold";
+            id: "id";
+            path: "path";
+            source: "source";
+        }>;
+        value: z.ZodString;
+        note: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>;
+}, z.core.$strict>;
+/** One auto-by-rec decision as logged: the facts read, what shadow mode would have done and why. */
+declare const byRecRowSchema: z.ZodObject<{
+    schema: z.ZodLiteral<"titan/auto-by-rec@1">;
+    subject: z.ZodObject<{
+        source: z.ZodEnum<{
+            deposit: "deposit";
+            gate: "gate";
+            round: "round";
+        }>;
+        id: z.ZodString;
+        summary: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>;
+    recommendation: z.ZodObject<{
+        answer: z.ZodString;
+        by: z.ZodString;
+        rationale: z.ZodNullable<z.ZodString>;
+        confidence: z.ZodNullable<z.ZodNumber>;
+    }, z.core.$strict>;
+    openedAt: z.ZodISODateTime;
+    resolvedAt: z.ZodISODateTime;
+    facts: z.ZodRecord<z.ZodString, z.ZodJSONSchema>;
+    mode: z.ZodLiteral<"shadow">;
+    result: z.ZodEnum<{
+        skipped: "skipped";
+        "would-resolve": "would-resolve";
+    }>;
+    reason: z.ZodOptional<z.ZodString>;
+    resolver: z.ZodObject<{
+        class: z.ZodLiteral<"automation">;
+        id: z.ZodLiteral<"auto-by-rec">;
+    }, z.core.$strict>;
+}, z.core.$strict>;
+type ByRecPolicy = z.output<typeof byRecPolicySchema>;
+type ByRecRow = z.output<typeof byRecRowSchema>;
+
 /**
  * Why A likely changes B: `base` (A is on B's base PR), `pr-decision` (A decides on B's PR),
  * `shared-unit` (A decides or is one-way on B's component or token), `unblocks` (A unblocks B's
@@ -958,7 +1124,7 @@ interface StaleLabel {
  */
 declare function staleLabel(item: OwnerItem, evidence: StaleEvidence): StaleLabel | null;
 
-export { type AnsweredContext, Audience, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
+export { type AnsweredContext, Audience, BY_REC_RESOLVER, BY_REC_TOPICS, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
 
 // ./dist/deposit.d.ts
 import { z } from 'zod';
