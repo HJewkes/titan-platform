@@ -81,11 +81,12 @@ describe("lane admission on the resources model", () => {
     expect(held({ repoOpenPrs: { "octo/app": 7 } }, APP)).toEqual([]);
     expect(held({ repoOpenPrs: { "octo/app": 8 } }, APP)).toEqual(["repo-open-prs"]);
     expect(held({ repoOpenPrs: { "octo/app": 8 } }, LIB)).toEqual([]);
-    expect(admit({ repoOpenPrs: { "octo/app": 8, "octo/lib": 2 } }, LIB).repoSlots?.free).toBe(6);
   });
 
   it("under the resources model 5 open PRs in a lane do not hold but lower rank", () => {
-    expect(admit({}, APP, { openPrs: 5, mergedNotDeployed: 4 })).toMatchObject({ decision: "admit", holds: [], scoreAdjustment: -2.5 });
+    const admission = admit({ repoOpenPrs: { "octo/app": 5, "octo/lib": 7 } }, APP, { openPrs: 5, mergedNotDeployed: 4 });
+
+    expect(admission).toMatchObject({ decision: "admit", holds: [], scoreAdjustment: -2.5, repoSlots: { free: 3 } });
   });
 
   it("the owner's queue holds nothing, read or unread", () => {

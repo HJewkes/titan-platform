@@ -6,14 +6,36 @@
       "file": "products/factory/src/eligibility/shadow/tick.ts",
       "find": "  if (signals.resources !== undefined) return admission.repoSlots?.free ?? 0;\n",
       "replace": "",
-      "kills": ["shadow tick on the resources model a lane with 3 open and 2 merged-not-deployed PRs still dispatches, up to the repo cap of 8"]
+      "kills": [
+        "shadow tick on the resources model a lane with 3 open and 2 merged-not-deployed PRs still dispatches, up to the repo cap of 8"
+      ]
     },
     {
       "name": "the lane's open PRs no longer reach the rank",
       "file": "products/factory/src/eligibility/shadow/tick.ts",
       "find": "adjustRank(result, admission.scoreAdjustment)",
       "replace": "adjustRank(result)",
-      "kills": ["shadow tick on the resources model each open PR in the lane takes 0.5 off every score and keeps the lane's order"]
+      "kills": [
+        "shadow tick on the resources model each open PR in the lane takes 0.5 off every score and keeps the lane's order"
+      ]
+    },
+    {
+      "name": "a lane's slots ignore its repo's open PRs",
+      "file": "products/factory/src/eligibility/back-pressure.ts",
+      "find": "free: Math.max(0, limit - most)",
+      "replace": "free: limit",
+      "kills": [
+        "shadow tick on the resources model the tasks past the repo cap are refused as repo-open-prs"
+      ]
+    },
+    {
+      "name": "--explain leaves out what the lane's open PRs took off",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "adjustRank(read, admission.scoreAdjustment)",
+      "replace": "adjustRank(read)",
+      "kills": [
+        "dispatch eligible --explain on the resources model shows what the lane's open PRs took off the score"
+      ]
     }
   ]
 }

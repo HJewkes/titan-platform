@@ -212,17 +212,6 @@ describe("dispatch eligible", () => {
       expect(stdout).toContain("refused AL-3 no-done-when\n");
     });
 
-    it("on the resources model shows what the lane's open PRs took off the score", async () => {
-      const { stdout } = await eligible(["--week", "2026-W47", "--explain"], rpc().fetch, { signals: { openPrs: 3, resources: { repoOpenPrs: {} } } });
-
-      const lines = [...stdout.matchAll(/^why \S+ (\S+) = \((\S+)×(\S+) \+ (\S+) \+ (\S+)\) \/ \((\S+)×(\S+)\) - 1\.5 · D3$/gm)];
-      expect(lines).toHaveLength(2);
-      for (const line of lines) {
-        const [score = NaN, lane = NaN, severity = NaN, unblock = NaN, age = NaN, estimate = NaN, risk = NaN] = line.slice(1).map(Number);
-        expect(((lane * severity + unblock + age) / (estimate * risk) - 1.5).toFixed(2)).toBe(score.toFixed(2));
-      }
-    });
-
     it("naming a task explains it alone, a refused one by its codes", async () => {
       const one = await eligible(["--week", "2026-W47", "--json", "--explain", "AL-1"], rpc().fetch);
       const refused = await eligible(["--week", "2026-W47", "--explain", "AL-3"], rpc().fetch);

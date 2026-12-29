@@ -2,9 +2,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { EXIT } from "../../cli.js";
+import { EXIT, runCli } from "../../cli.js";
 import type { LaneSignals, ResourceSignals } from "../back-pressure.js";
-import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
+import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task } from "./tick.test-helpers.js";
 
 const NOW = "2026-11-18T12:00:00Z";
 
@@ -80,5 +80,19 @@ describe("shadow tick on the resources model", () => {
     expect(busy[2]).toMatchObject({ codes: ["lane-open-prs"], numbers: { open: 1, mergedNotDeployed: 0, limit: 3, free: 2 } });
     expect(scores(busy.slice(0, 2))).toEqual(scores(clear.slice(0, 2)));
     expect(busy[0]!.why).not.toHaveProperty("openPrs");
+  });
+});
+
+describe("dispatch eligible --explain on the resources model", () => {
+  it("shows what the lane's open PRs took off the score", async () => {
+    let stdout = "";
+    const io = { stdout: (text: string) => void (stdout += text), stderr: () => {}, env: {} };
+    const { fetch } = fakeRpc({ tasks: [task(1, { severity: "high", estimate: 1 })], bets: [selectedBet(1, 1, ["alpha/AL-1"])] });
+    const laneSignals = async () => ({ ...calm, openPrs: 3, resources: idle });
+
+    await runCli(["dispatch", "eligible", "--initiative", "alpha", "--week", "2026-W47", "--explain"], io, { workflows: [], routes: [], fetch, laneSignals });
+
+    const [, score, value, age] = /^why AL-1 (\S+) = \(1\.0×(\S+) \+ 0 \+ (\S+)\) \/ \(1×1\.0\) - 1\.5 · D3$/m.exec(stdout) ?? [];
+    expect(Number(score)).toBeCloseTo(Number(value) + Number(age) - 1.5, 5);
   });
 });
