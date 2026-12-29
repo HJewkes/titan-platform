@@ -15,6 +15,8 @@ const MERGE = fakeSha("merge");
 const BEFORE = fakeSha("before-merge");
 const OLDEST = fakeSha("oldest");
 const TIP = fakeSha("newer-main-push");
+const NEWEST = fakeSha("newest-main-push");
+const CREATED = "0".repeat(40);
 const GATE = "local-gate";
 const CI = ".github/workflows/ci.yml";
 const POLICY = ".github/required-checks.json";
@@ -24,20 +26,33 @@ const PUSH = "on:\n  push:\n    branches: [main]\njobs: {}\n";
 const status = (state: string, context = GATE): CommitStatus => ({ context, state, targetUrl: null, description: null, createdAt: null, updatedAt: null });
 const configured = configuredStatusContexts(() => ({ [REPO]: { statusContexts: [GATE] } }));
 
-/** A merge into main with two commits before it, whose only workflow starts by hand. */
+/** The branch's moves, newest first, as it went through `tips`, oldest first. */
+const movesThrough = (...tips: string[]): Awaited<ReturnType<GitHubPort["refActivity"]>> =>
+  tips.slice(1).map((after, at) => ({ before: tips[at]!, after, ref: "refs/heads/main", activityType: "push", actor: "dev" })).reverse();
+
+/** Moves main past the merge through `tips`, each with the manual workflow. */
+function advance(fake: FakeGitHub, ...tips: string[]): void {
+  const line = [MERGE, ...tips];
+  fake.refs.set("main", line.at(-1)!);
+  fake.refActivity.set("main", movesThrough(CREATED, OLDEST, BEFORE, ...line));
+  tips.forEach((tip) => fake.files.set(`${tip}:${CI}`, { content: MANUAL, blobSha: fakeSha("blob") }));
+  line.forEach((from, at) => line.slice(at + 1).forEach((to) => fake.compares.set(`${from}...${to}`, { mergeBaseSha: from, files: [] })));
+}
+
+/** A merge into main with two tips before it, whose only workflow starts by hand. */
 function manualRepo(workflow = MANUAL): FakeGitHub {
   const fake = fakeGitHub();
   fake.addPr({ headSha: fakeSha("head"), baseRef: "main" });
   fake.refs.set("main", MERGE);
+  fake.refActivity.set("main", movesThrough(CREATED, OLDEST, BEFORE, MERGE));
   fake.commits.set(MERGE, { sha: MERGE, parents: [BEFORE], tree: fakeSha("tree-1") });
-  fake.commits.set(BEFORE, { sha: BEFORE, parents: [OLDEST], tree: fakeSha("tree-2") });
   fake.files.set(`${MERGE}:${CI}`, { content: workflow, blobSha: fakeSha("blob") });
   return fake;
 }
 
-async function readMain(fake: FakeGitHub, port: GitHubPort = githubPort(fake.wire)): Promise<{ result: MainCi; waited: number }> {
+async function readMain(fake: FakeGitHub, port: GitHubPort = githubPort(fake.wire), onTick: (clock: number) => void = () => undefined): Promise<{ result: MainCi; waited: number }> {
   let clock = 0;
-  const timing = { now: () => clock, sleep: async (ms: number) => void (clock += ms), pollMs: 10 * 60_000, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
+  const timing = { now: () => clock, sleep: async (ms: number) => onTick((clock += ms)), pollMs: 10 * 60_000, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
   const result = await readMainCi(port, { repo: REPO, pr: 1, baseRef: "main", mergeSha: MERGE, after: [] }, timing, new AbortController().signal);
   return { result, waited: clock };
 }
@@ -68,6 +83,25 @@ describe("readMainCi on a base branch nothing reports on", () => {
   it.each(["on: [pull_request, workflow_dispatch]", "on:\n  pull_request:\n  workflow_call:"])("accepts %j", async (on) => {
     expect((await readMain(manualRepo(`${on}\njobs: {}\n`))).result.unreported).toBe(true);
   });
+
+  it("does the same when main moved on through silent pushes", async () => {
+    const fake = manualRepo();
+    advance(fake, TIP, NEWEST);
+
+    const { result, waited } = await readMain(fake);
+
+    expect(result).toMatchObject({ verdict: "none", unreported: true });
+    expect(waited).toBe(SH_MAIN_CI_TIMEOUT_MS);
+  });
+
+  it("needs only the ten tips before the merge in an older branch", async () => {
+    const fake = manualRepo();
+    const tips = Array.from({ length: 11 }, (_, at) => fakeSha(`tip-${at}`));
+    fake.refActivity.set("main", movesThrough(...tips, MERGE));
+    fake.statuses.set(tips[0]!, [status("success", "outside-ci")]);
+
+    expect((await readMain(fake)).result.unreported).toBe(true);
+  });
 });
 
 describe("readMainCi keeps waiting for the owner when silence is not proven", () => {
@@ -89,7 +123,7 @@ describe("readMainCi keeps waiting for the owner when silence is not proven", ()
     expectStillUnread((await readMain(fake)).result);
   });
 
-  it.each(["listFiles", "getFile", "getCommit", "commitStatuses"] as const)("with a %s read that fails", async (read) => {
+  it.each(["listFiles", "getFile", "refActivity", "commitStatuses"] as const)("with a %s read that fails", async (read) => {
     const fake = manualRepo();
     const failing = async (): Promise<never> => Promise.reject(new Error("HTTP 403"));
 
@@ -121,11 +155,51 @@ describe("readMainCi keeps waiting for the owner when silence is not proven", ()
     expectStillUnread((await readMain(fake)).result);
   });
 
-  it("with no earlier commit to judge by", async () => {
+  it("with a report on the main tip before a rebase merge longer than the history read", async () => {
     const fake = manualRepo();
-    fake.commits.clear();
+    const rebased = Array.from({ length: 12 }, (_, at) => fakeSha(`rebased-${at}`));
+    [MERGE, ...rebased].forEach((sha, at) => fake.commits.set(sha, { sha, parents: [rebased[at] ?? BEFORE], tree: fakeSha("tree") }));
+    fake.statuses.set(BEFORE, [status("success", "outside-ci")]);
 
     expectStillUnread((await readMain(fake)).result);
+  });
+
+  it.each([
+    ["no moves", []],
+    ["only the branch's creation at the merge", movesThrough(CREATED, MERGE)],
+    ["no move to the merge", movesThrough(CREATED, OLDEST, BEFORE)],
+    ["a gap before the merge", [...movesThrough(BEFORE, MERGE), ...movesThrough(CREATED, OLDEST)]],
+    ["too few earlier tips and no creation", movesThrough(OLDEST, BEFORE, MERGE)],
+    ["a branch deleted and created again", movesThrough(CREATED, OLDEST, CREATED, BEFORE, MERGE)],
+    ["a newest move that is not the current tip", movesThrough(CREATED, OLDEST, BEFORE, MERGE, TIP)],
+  ])("with %s in the branch's activity", async (_name, moves) => {
+    const fake = manualRepo();
+    fake.refActivity.set("main", moves);
+
+    expectStillUnread((await readMain(fake)).result);
+  });
+
+  it("with a report on a tip between the merge and the current one", async () => {
+    const fake = manualRepo();
+    advance(fake, TIP, NEWEST);
+    fake.statuses.set(TIP, [status("success", "outside-ci")]);
+
+    expectStillUnread((await readMain(fake)).result);
+  });
+
+  it("with a run in progress on the newer push it follows, and reads that run's red after main moves on", async () => {
+    const fake = manualRepo();
+    fake.rules = { contexts: [], strict: false };
+    advance(fake, TIP);
+    fake.setRuns(TIP, [{ ...successRun("manual", 1), status: "in_progress", conclusion: null }]);
+
+    const { result, waited } = await readMain(fake, undefined, (clock) => {
+      if (clock === 30 * 60_000) advance(fake, TIP, NEWEST);
+      if (clock === 90 * 60_000) fake.setRuns(TIP, [successRun("manual", 1, undefined, "failure")]);
+    });
+
+    expect(result, result.detail).toMatchObject({ verdict: "red", readSha: TIP });
+    expect(waited).toBeGreaterThan(SH_MAIN_CI_TIMEOUT_MS);
   });
 
   it("with a main-only context named by the checks policy", async () => {
@@ -138,8 +212,7 @@ describe("readMainCi keeps waiting for the owner when silence is not proven", ()
 
   it("with a push workflow that arrived on a newer main commit", async () => {
     const fake = manualRepo();
-    fake.refs.set("main", TIP);
-    fake.compares.set(`${MERGE}...${TIP}`, { mergeBaseSha: MERGE, files: [] });
+    advance(fake, TIP);
     fake.files.set(`${TIP}:${CI}`, { content: PUSH, blobSha: fakeSha("blob-4") });
 
     expectStillUnread((await readMain(fake)).result);
@@ -160,7 +233,7 @@ describe("shepherd-pr after a merge that nothing on main reports on", () => {
       ...base,
       listFiles: async () => (workflow === undefined ? Promise.reject(new Error("HTTP 403")) : [{ path: CI, blobSha: fakeSha("blob") }]),
       getFile: async (repo, path, ref) => (path === CI && workflow !== undefined ? { path, content: workflow, blobSha: fakeSha("blob") } : base.getFile(repo, path, ref)),
-      getCommit: async (_repo, sha) => ({ sha, parents: sha === OLDEST ? [] : [OLDEST], tree: fakeSha("tree") }),
+      refActivity: async (repo, branch) => movesThrough(CREATED, OLDEST, (await base.getHeadSha(repo, branch))!),
     };
     let clock = 0;
     const routes = factoryRoutesFor({ port, store: shepherdStoreRef(), freeze: freezeStoreRef(() => clock), now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)) });

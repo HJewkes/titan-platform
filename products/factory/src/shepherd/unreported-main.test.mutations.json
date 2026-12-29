@@ -11,12 +11,23 @@
       ]
     },
     {
-      "name": "a report on an earlier main commit is ignored",
+      "name": "a report on an earlier main tip is ignored",
       "file": "products/factory/src/shepherd/unreported-main.ts",
-      "find": "    if (await reported(port, repo, parent)) return 0;",
-      "replace": "    await reported(port, repo, parent);",
+      "find": "new Set([...sinceMerge, ...tips.earlier])",
+      "replace": "new Set(sinceMerge)",
       "kills": [
-        "readMainCi keeps waiting for the owner when silence is not proven with the configured status on an earlier main commit, so this one is only late"
+        "readMainCi keeps waiting for the owner when silence is not proven with the configured status on an earlier main commit, so this one is only late",
+        "readMainCi keeps waiting for the owner when silence is not proven with a report on the main tip before a rebase merge longer than the history read"
+      ]
+    },
+    {
+      "name": "only the merge is read, not the watched commit or later tips",
+      "file": "products/factory/src/shepherd/unreported-main.ts",
+      "find": "new Set([mergeSha, watchedSha, ...tips.later])",
+      "replace": "new Set([mergeSha])",
+      "kills": [
+        "readMainCi keeps waiting for the owner when silence is not proven with a run in progress on the newer push it follows, and reads that run's red after main moves on",
+        "readMainCi keeps waiting for the owner when silence is not proven with a report on a tip between the merge and the current one"
       ]
     }
   ]

@@ -12,35 +12,58 @@ const WORKFLOWS_DIR = ".github/workflows";
  */
 const OFF_MAIN_EVENTS: readonly string[] = ["pull_request", "workflow_call", "workflow_dispatch"];
 
-/** How many first-parent commits before the merge must carry no report. */
-const HISTORY_SCAN = 10;
+/** How many base-branch tips before the merge must carry no report, unless the branch is younger than that. */
+const EARLIER_TIPS = 10;
+
+/** What GitHub gives as the commit before a branch was created. */
+const NO_COMMIT = "0".repeat(40);
+
+type RefMoves = Awaited<ReturnType<GitHubPort["refActivity"]>>;
 
 interface UnreportedRead {
   port: GitHubPort;
   repo: RepoSlug;
   base: string;
   mergeSha: string;
+  /** The commit whose runs the judge follows: the merge, or a newer push. */
+  watchedSha: string;
 }
 
 /**
  * Why nothing will ever report on the base branch, else undefined when that is not proven. The proof needs all of: every
- * workflow at the merge and at the base tip starts only from OFF_MAIN_EVENTS, the checks policy names no main-only context,
- * and no check run or status is on the tip, the merge or the commits before it. The history covers what no workflow file
- * shows: an outside CI, or GitHub's own workflows. A read that fails throws, and a missing workflow directory proves
- * nothing, because GitHub also answers 404 for what a token may not see.
+ * workflow at the merge and at each tip since starts only from OFF_MAIN_EVENTS, the checks policy names no main-only
+ * context, and no check run or status is on any of those tips, the watched commit or the tips before the merge. The earlier
+ * tips cover what no workflow file shows: an outside CI, or GitHub's own workflows. A read that fails throws, and a missing
+ * workflow directory proves nothing, because GitHub also answers 404 for what a token may not see.
  */
 export async function unreportedMain(read: UnreportedRead): Promise<string | undefined> {
-  const { port, repo, base, mergeSha } = read;
-  const tip = await port.getHeadSha(repo, base);
-  if (tip === null) return undefined;
-  const heads = [...new Set([mergeSha, tip])];
-  for (const sha of heads) if (!(await onlyOffMainWorkflows(port, repo, sha))) return undefined;
+  const { port, repo, base, mergeSha, watchedSha } = read;
+  const tips = tipsAround(await port.refActivity(repo, base), mergeSha, await port.getHeadSha(repo, base));
+  if (tips === undefined) return undefined;
+  const sinceMerge = [...new Set([mergeSha, watchedSha, ...tips.later])];
+  for (const sha of new Set([...sinceMerge, ...tips.earlier])) if (await reported(port, repo, sha)) return undefined;
   const policy = await readMainOnlyContexts(port, repo, base);
   if (!policy.readable || policy.contexts.length > 0) return undefined;
-  for (const sha of heads) if (await reported(port, repo, sha)) return undefined;
-  const earlier = await silentHistory(port, repo, mergeSha);
-  if (earlier === 0) return undefined;
-  return `nothing reports on ${base}, so main was not checked: every workflow starts only from ${OFF_MAIN_EVENTS.join(", ")}, and no check run or status is on merge ${mergeSha} or the ${earlier} commits before it`;
+  for (const sha of sinceMerge) if (!(await onlyOffMainWorkflows(port, repo, sha))) return undefined;
+  return `nothing reports on ${base}, so main was not checked: every workflow starts only from ${OFF_MAIN_EVENTS.join(", ")}, and no check run or status is on merge ${mergeSha}, any tip of ${base} since, or the ${tips.earlier.length} before it`;
+}
+
+/**
+ * The branch's tips after the merge and before it, from its moves, newest first. Commits' parents would not do: a rebase
+ * merge puts the PR's own commits there, which were never tips, so an outside CI never saw them. Undefined unless the moves
+ * run unbroken from the current tip back past the merge to EARLIER_TIPS tips or the branch's creation.
+ */
+function tipsAround(moves: Readonly<RefMoves>, mergeSha: string, tip: string | null): { later: string[]; earlier: string[] } | undefined {
+  const merged = moves.map((move) => move.after).lastIndexOf(mergeSha);
+  if (merged === -1 || moves[0]?.after !== tip) return undefined;
+  const read = moves.slice(0, merged + EARLIER_TIPS);
+  if (read.some((move, at) => at > 0 && move.after !== read[at - 1]?.before)) return undefined;
+  const earlier = read.slice(merged).map((move) => move.before);
+  const fromCreation = read.length === moves.length && earlier.at(-1) === NO_COMMIT;
+  if (fromCreation) earlier.pop();
+  else if (earlier.length < EARLIER_TIPS) return undefined;
+  const later = read.slice(0, merged).map((move) => move.after);
+  return earlier.length === 0 || [...later, ...earlier].includes(NO_COMMIT) ? undefined : { later, earlier };
 }
 
 async function onlyOffMainWorkflows(port: GitHubPort, repo: RepoSlug, sha: string): Promise<boolean> {
@@ -70,16 +93,4 @@ function eventsOf(content: string): string[] {
 async function reported(port: GitHubPort, repo: RepoSlug, sha: string): Promise<boolean> {
   const [runs, statuses] = await Promise.all([port.checkRuns(repo, sha), port.commitStatuses(repo, sha)]);
   return statuses.length > 0 || runs.some((run) => run.id > 0);
-}
-
-/** How many first-parent commits before `sha` were read with no report on any; 0 when one has a report or there is none. */
-async function silentHistory(port: GitHubPort, repo: RepoSlug, sha: string): Promise<number> {
-  let at = sha;
-  for (let read = 0; read < HISTORY_SCAN; read += 1) {
-    const parent = (await port.getCommit(repo, at)).parents[0];
-    if (parent === undefined) return read;
-    if (await reported(port, repo, parent)) return 0;
-    at = parent;
-  }
-  return HISTORY_SCAN;
 }

@@ -167,7 +167,7 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
   const requeued = watch.queued && rechecks < maxRechecksOf(timing);
   const newest = await newestSettled(main, watch.sha, await rules()).catch((error: unknown) => failedPoll(watch, error));
   if (newest !== undefined) return { readSha: newest.sha, verdict: newest.verdict, detail: newest.detail };
-  const unreported = watch.judged === watch.sha ? await neverReported(main) : undefined;
+  const unreported = watch.judged === watch.sha ? await neverReported(main, watch.sha) : undefined;
   if (unreported !== undefined) return { verdict: "none", unreported: true, detail: unreported };
   if (requeued) {
     Object.assign(wait, unreadWindow(timing, wait.startedAt), { exitReads: 0 });
@@ -180,10 +180,10 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
 }
 
 /** Read only at a limit, so a late run has had a full wait to appear; a failed read proves nothing and keeps the wait. */
-async function neverReported({ port, repo, mergeSha, base }: MainRead): Promise<string | undefined> {
+async function neverReported({ port, repo, mergeSha, base }: MainRead, watchedSha: string): Promise<string | undefined> {
   if (base === undefined) return undefined;
   try {
-    return await unreportedMain({ port, repo, mergeSha, base: await base() });
+    return await unreportedMain({ port, repo, mergeSha, watchedSha, base: await base() });
   } catch {
     return undefined;
   }

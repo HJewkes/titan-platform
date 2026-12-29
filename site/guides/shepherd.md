@@ -344,10 +344,12 @@ renews nor skips its waits:
 - A base branch that nothing ever reports on ends the wait at its first 60-minute limit with no
   owner gate (`unreported-main.ts`). The step records verdict `none` with `unreported: true` and
   the reason, so main counts as unchecked: nothing is redeployed, released or unfrozen on it. This
-  needs proof from GitHub: every workflow file at the merge and at the base tip starts only from
-  `workflow_dispatch`, `workflow_call` or `pull_request`, and no check run or commit status is on
-  the tip, the merge or up to ten first-parent commits before it. Any other event, a failed read, no
-  workflow file, or a `mainContexts` entry in the checks policy keeps the wait and the gate.
+  needs proof from GitHub: every workflow file at the merge and at each base tip since starts only
+  from `workflow_dispatch`, `workflow_call` or `pull_request`, and no check run or commit status is
+  on the merge, the commit being followed, any tip since, or the ten tips before the merge (all of
+  them in a younger branch). The tips come from the branch's activity list. Any other event, a failed
+  read, an activity list with a gap or without the merge, no workflow file, or a `mainContexts` entry
+  in the checks policy keeps the wait and the gate.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that
