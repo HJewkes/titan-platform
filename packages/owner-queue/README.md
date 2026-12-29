@@ -86,6 +86,12 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   names are lower-cased with spaces turned to `-`. A blank name throws. `relationKind(key)`
   returns `ask`, `component`, `token`, `topic` or null. `prKey(repo, pr, headSha)` builds the
   canonical PR merge key.
+- `byRecFactsSchema` admits the facts a by-recommendation policy reads about one question.
+  Every fact is required, "none" is `null`, `[]` or `false`, and a missing, unknown or
+  malformed fact fails the parse. `byRecPolicySchema` (`titan/auto-by-rec-policy@1`) is the
+  owner's policy file (`off` or `shadow`, `afterHours` 24 or more), `byRecRowSchema`
+  (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution. Nothing in the
+  package decides or answers by recommendation yet.
 - `rank(items)` orders one-way items and blocking items routed `owner-now` first, then by how
   many keys an answer unblocks, then oldest first; ties group by initiative, then by id.
 - `promptLine(text, { lineBreak })` is the one cleaner for author- or agent-written text bound
