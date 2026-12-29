@@ -61,6 +61,7 @@ export const PARKING_STEPS: Readonly<Record<string, string>> = {
   "sh-approval-carry": `${RECORD}: an approve-merge answer that followed the head`,
   "sh-merge-up": `${RECORD}: a MERGE carried across a clean merge-up`,
   "sh-release-preflight": `${WRITE}: records or clears the registration's release-ready head`,
+  "sh-release-publish-wait": `${WRITE}: files one owner item for each package npm lacks`,
   "sh-release-follow": `${WRITE}: files a fix task when the release job failed`,
   "sh-release-author": `${RECORD}: whether the release App authored the head a release answer follows to`,
   "sh-stack-children": `${RECORD}: the stacked children listed after the parent landed`,

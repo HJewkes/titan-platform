@@ -1,4 +1,5 @@
 import { type GitHubPort } from "@titan-design/github";
+import type { OwnerItemDeposit } from "@titan-design/owner-queue";
 import type { AuditPorts } from "./audit/ports.js";
 import { type Live } from "./config-ref.js";
 import { type MergeWake } from "./merge-wake.js";
@@ -112,6 +113,8 @@ export interface FactoryRouteDeps extends Omit<LandPrDeps, "gitCache" | keyof Po
   consoleAnswers?: boolean;
   /** `shepherd.releaseAppLogin`, read at serve start: the release App's bot login a carried release answer requires; absent means none carries. */
   releaseAppLogin?: string;
+  /** Files the owner's publish items in the console's deposit spool; absent files none. */
+  tellOwner?: (deposit: OwnerItemDeposit) => Promise<void>;
   /** Where `shepherd thaw` alerts the repo's red seat; absent means each hand thaw only logs its alert. */
   thawAlert?: ThawAlertPorts;
   /** Which repos order overlapping merges behind a conflicted PR's reservation; absent means `merge-order.json`. */

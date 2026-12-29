@@ -42,6 +42,7 @@
   "shepherd/redeploy.ts",
   "shepherd/release-author.ts",
   "shepherd/release-gate-carry.ts",
+  "shepherd/release-publish-wait.ts",
   "shepherd/release.ts",
   "shepherd/remerge-carry.ts",
   "shepherd/repair.ts",
