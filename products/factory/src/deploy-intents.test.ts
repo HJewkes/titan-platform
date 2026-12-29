@@ -16,10 +16,10 @@ function gitOver(trees: Record<string, Tree>, listFails = false): IntentPorts["g
   const answer = (stdout: string | undefined) => ({ code: stdout === undefined ? 128 : 0, stdout: stdout ?? "", stderr: "" });
   return async (args) => {
     if (args[0] === "show") {
-      const [sha, path] = args[1]!.split(":") as [string, string];
+      const [sha = "", path = ""] = args[1]!.split(":");
       return answer(trees[sha]?.[path]);
     }
-    const [sha, dir] = args.slice(-2) as [string, string];
+    const [sha = "", dir = ""] = args.slice(-2);
     return answer(args[0] === "ls-tree" && !listFails ? Object.keys(trees[sha] ?? {}).filter((path) => path.startsWith(dir)).join("\n") : undefined);
   };
 }
