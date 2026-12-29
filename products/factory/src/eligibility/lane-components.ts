@@ -19,7 +19,7 @@ interface LaneDependency {
   why: string;
 }
 
-/** A lane without an entry depends on everything, so any stall holds it. */
+/** Lanes that land through these; a lane not listed takes its initiative's entry below. */
 const LANE_COMPONENTS: readonly LaneDependency[] = [
   {
     initiative: "titan-platform",
@@ -39,9 +39,28 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
     components: ["main:hjewkes/titan-platform", "factory-deploy"],
     why: "Shepherd runs inside the factory build, so its work lands through titan-platform main and the factory deploy",
   },
+  {
+    initiative: "claude-channels",
+    tag: "repo:agent-chat",
+    components: ["main:hjewkes/agent-chat"],
+    why: "the lane takes only tasks tagged for agent-chat, which merge to agent-chat main",
+  },
 ];
 
-/** The components a lane depends on; undefined when the lane has no entry, which means every component. */
+/**
+ * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes: the `repos` rows of the seat
+ * files. An initiative is listed only when all of its repos can be named in this public file, because a partial list reads a
+ * missing repo's red main as healthy. One that is not listed, such as home-assistant or voltras-workspace, depends on everything.
+ */
+const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
+  ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
+  ["claude-channels", ["main:hjewkes/agent-chat", "main:hjewkes/active-work", "main:hjewkes/ci", "main:hjewkes/dotfiles"]],
+  ["titan-design", ["main:hjewkes/titan-design"]],
+  ["codewatch", ["main:hjewkes/codewatch"]],
+]);
+
+/** The components a lane depends on; undefined when neither it nor its initiative is listed, which means every component. */
 export function laneComponents(lane: { initiative: string; tag?: string }, table: readonly LaneDependency[] = LANE_COMPONENTS): readonly Component[] | undefined {
-  return table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null))?.components;
+  const entry = table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null));
+  return entry?.components ?? INITIATIVE_COMPONENTS.get(lane.initiative);
 }
