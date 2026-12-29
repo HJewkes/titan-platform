@@ -136,9 +136,10 @@ async function judge(opts: EligibleOptions, verbs: Verbs, query: Query, now: num
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
   const [read, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain === undefined ? undefined : liveStalledRuns(verbs)), readLaneTasks(source, lane)]);
-  const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
+  const config = loadConfig(configPath(verbs.io.env));
+  const limits = limitsOf(config);
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
-  const components = laneComponents(lane);
+  const components = laneComponents(lane, undefined, config.shepherd?.repos);
   const admission = admitLane(signals, limits, components);
   const result = adjustRank(read, admission.scoreAdjustment);
   const next = admission.decision === "admit" ? (result.eligible.find((entry) => heldCodes(admission, entry).length === 0)?.task.id ?? null) : null;
