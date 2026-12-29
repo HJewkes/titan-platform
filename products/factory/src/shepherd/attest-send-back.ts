@@ -66,7 +66,7 @@ export function attestDeclinedWake(headSha: string, payload: unknown): { reason:
   const unattested = groups.map(({ who, steps }) => `the ${who} did not attest that ${steps}`).join(" and ");
   const reason = [
     `The review of head ${headSha} said MERGE, but ${unattested} behave as before, so the PR's "no semantic change" claim for them stands unmet.`,
-    `Remove those rows from \`${declined.data.file}\`, bump each step's version in the factory registry, and run \`pnpm registry:closure --write\`.`,
+    `Remove those rows from \`${declined.data.file}\`, or from your head branch's own file beside it, bump each step's version in the factory registry, and run \`pnpm registry:closure --write\`.`,
     "If you can show the behaviour is unchanged instead, say how in your final message; the next head gets a fresh review either way.",
   ].join(" ");
   return { reason, payload: groups.map(({ who, steps }) => `Steps the ${who} did not attest: ${steps}`).join("\n") };
