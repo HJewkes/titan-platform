@@ -6,7 +6,7 @@ import { MAIN_WATCH_WINDOW_MS } from "./main-watch.js";
 const STALE_RED_SCAN = 10;
 
 /** True when `tip` is `sha`, or compare reads `sha` as the merge base, so `tip` is ahead of it. */
-async function contains(port: GitHubPort, repo: RepoSlug, tip: string, sha: string): Promise<boolean> {
+export async function contains(port: GitHubPort, repo: RepoSlug, tip: string, sha: string): Promise<boolean> {
   return tip === sha || (await port.compareFiles(repo, sha, tip)).mergeBaseSha === sha;
 }
 

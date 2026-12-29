@@ -29,6 +29,34 @@
         "post-merge on an unread main a late green unfreezes the repo and answers green, so a release follows",
         "post-merge on an unread main asks about the after stages last, once the late watch has ended"
       ]
+    },
+    {
+      "name": "a red always replaces the live red",
+      "file": "products/factory/src/shepherd/main-red.ts",
+      "find": "freezeStep(wiring, input, cancelOnly, \"error\" in older || older.value)",
+      "replace": "freezeStep(wiring, input, cancelOnly)",
+      "kills": [
+        "a late red while the repo is already frozen keeps the newer red, so the merge's green rerun never thaws it, when the live red contains the merge",
+        "a late red while the repo is already frozen keeps the newer red, so the merge's green rerun never thaws it, when the live red cannot be compared with the merge"
+      ]
+    },
+    {
+      "name": "an unreadable compare replaces the live red",
+      "file": "products/factory/src/shepherd/main-red.ts",
+      "find": "\"error\" in older || older.value",
+      "replace": "!(\"error\" in older) && older.value",
+      "kills": [
+        "a late red while the repo is already frozen keeps the newer red, so the merge's green rerun never thaws it, when the live red cannot be compared with the merge"
+      ]
+    },
+    {
+      "name": "the live red is always kept",
+      "file": "products/factory/src/shepherd/main-red.ts",
+      "find": "\"error\" in older || older.value",
+      "replace": "true",
+      "kills": [
+        "a late red while the repo is already frozen moves the freeze to the merge when the live red is an older commit"
+      ]
     }
   ]
 }

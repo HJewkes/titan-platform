@@ -385,7 +385,10 @@ these steps. A merge that reported no merge sha has nothing to watch and is reco
 **Red.** The run freezes the repo, then works through four steps:
 
 1. `sh-freeze` freezes the repo at the merge sha. A freeze is one row per repo; a red in a
-   live freeze counts up, and a red after a thaw starts a new episode.
+   live freeze counts up, and a red after a thaw starts a new episode. A red at a commit the
+   live red already contains, such as a late red on an older merge, leaves the live red sha as
+   it is, so a green rerun of the older commit cannot thaw the repo. A compare that stays
+   unreadable for 60 minutes leaves it as it is too.
 2. `sh-file-fix-task` files one high-severity active-work task per episode, over
    active-work's loopback rpc (`127.0.0.1:$AW_PORT`, default 7400). The task goes into the
    initiative of the merged pull request's `--task` when that reads `<initiative>/<id>`, and

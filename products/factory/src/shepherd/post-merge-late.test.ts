@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeSha, githubPort, type FakeGitHub } from "@titan-design/github";
+import { fakeSha, githubPort, type FakeGitHub, type GitHubPort } from "@titan-design/github";
 import type { WorkflowContext } from "@titan-design/workflow";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -33,10 +33,15 @@ interface PostMergeOptions {
   events?: MainEvents;
   after?: ("deploy" | "release")[];
   notice?: Partial<ExitNoticePorts>;
+  fixer?: boolean;
+  /** Whether compare can be read. */
+  comparable?: (base: string, head: string) => boolean;
 }
 
+const FLAKE_LOG = "FAIL  src/linear.test.ts > grows linearly\nAssertionError: ratio 8.1 is above the limit 5";
+
 /** Post-merge alone, for PR 1 merged at MERGE, on a clock that starts at 0. */
-function postMergeWorld({ events = () => [], after = [], notice }: PostMergeOptions = {}) {
+function postMergeWorld({ events = () => [], after = [], notice, fixer = true, comparable = () => true }: PostMergeOptions = {}) {
   const fake = mainWorld();
   const clock = { now: 0 };
   const told: { seat: string; text: string }[] = [];
@@ -46,13 +51,19 @@ function postMergeWorld({ events = () => [], after = [], notice }: PostMergeOpti
   const freeze = freezeStoreRef(() => clock.now);
   const exitNotice: ExitNoticePorts = { seatFor: () => "demo-seat", lastReport: async () => undefined, send: async (seat, text) => void told.push({ seat, text }), ...notice };
   const mainRed: Omit<MainRedWiring, "freezes"> = {
-    tasks: { findByTag: async () => undefined, add: async (_initiative, fields) => `FX-${added.push(fields.title)}` },
+    tasks: { findByTag: async () => undefined, add: async (_initiative, fields) => `FX-${added.push(fields.title)}`, markFlake: async () => undefined },
     fixers: { roster: async () => [], spawn: async (name) => void spawned.push(name) },
     checkoutFor: () => tmpdir(),
   };
-  const port = scheduled(fake, () => clock.now, events(fake));
+  const reads = scheduled(fake, () => clock.now, events(fake));
+  const rerunGreen = () => fake.setRuns(MERGE, [settled(6, "failure", 8 * HOUR), settled(20, "success", clock.now)]);
+  const port: GitHubPort = {
+    ...reads,
+    compareFiles: async (repo, base, head) => (comparable(base, head) ? reads.compareFiles(repo, base, head) : Promise.reject(new Error("compare is down"))),
+    rerunFailed: async () => (rerunGreen(), { done: true as const }),
+  };
   const routes = factoryRoutesFor({ port, store: shepherdStoreRef(), freeze, now: () => clock.now, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock.now += ms)), mainRed, exitNotice });
-  const workflow = defineWorkflow({ name: "post-merge-late", steps: POST_MERGE_STEPS, run: async (ctx) => void verdicts.push(await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGE }, after, true)) });
+  const workflow = defineWorkflow({ name: "post-merge-late", steps: POST_MERGE_STEPS, run: async (ctx) => void verdicts.push(await shepherdMainCi(ctx, { repo: REPO, pr: 1, mergeSha: MERGE }, after, fixer)) });
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [workflow], routes, gatePollMs: 5 });
   hosts.push(host);
   const runId = host.runtime.start("post-merge-late", {});
@@ -145,6 +156,57 @@ describe("post-merge on an unread main", () => {
 
     expect(before.at(-1)).toBe("sh-main-ci-late");
     expect(cleanups(w.ids())).toBe(1);
+  });
+});
+
+describe("a late red while the repo is already frozen", () => {
+  /** Main moves to TIP, red with no failing test named, at 5 h; the merge's own run then fails on a flake at 8 h. */
+  const redUnderRedTip = (fake: FakeGitHub): ReturnType<MainEvents> => {
+    fake.setRuns(MERGE, [running(5)]);
+    fake.jobLogs.set(6, FLAKE_LOG);
+    return [
+      [5 * HOUR, () => pushMain(fake, TIP, [MERGE], [settled(7, "failure", 5 * HOUR)])],
+      [8 * HOUR, () => fake.setRuns(MERGE, [settled(6, "failure", 8 * HOUR)])],
+    ];
+  };
+  const readable: [string, PostMergeOptions["comparable"]][] = [
+    ["contains the merge", () => true],
+    ["cannot be compared with the merge", (base, head) => !(base === MERGE && head === TIP)],
+  ];
+  it.each(readable)("keeps the newer red, so the merge's green rerun never thaws it, when the live red %s", async (_case, comparable) => {
+    const w = postMergeWorld({ events: redUnderRedTip, fixer: false, comparable });
+    w.freezes().freeze(REPO, TIP);
+
+    w.host.runtime.wait(w.runId).catch(() => undefined);
+    await gateOpened(w.host, gateId(w.runId, "main-frozen"));
+
+    expect(w.verdicts).toEqual([]);
+    expect(w.freezes().get(REPO)).toMatchObject({ redSha: TIP, redCount: 1 });
+    expect(w.resultOf("sh-main-rerun")).toMatchObject({ thawed: false, detail: expect.stringContaining(`moved on to ${TIP}`) });
+  });
+
+  it("moves the freeze to the merge when the live red is an older commit", async () => {
+    const events = (fake: FakeGitHub): ReturnType<MainEvents> => {
+      fake.compares.set(`${MERGE}...${EARLIER_RED}`, { mergeBaseSha: EARLIER_RED, files: [] });
+      return redAfter(8)(fake);
+    };
+    const w = postMergeWorld({ events });
+    w.freezes().freeze(REPO, EARLIER_RED);
+
+    await w.host.runtime.wait(w.runId);
+
+    expect(w.freezes().get(REPO)).toMatchObject({ redSha: MERGE, redCount: 2 });
+  });
+
+  it("opens a new episode at the merge when the live red thaws while the compare is down", async () => {
+    let thaw = () => {};
+    const w = postMergeWorld({ events: redAfter(8), comparable: () => (thaw(), false) });
+    const { episode } = w.freezes().freeze(REPO, EARLIER_RED);
+    thaw = () => void w.freezes().release(REPO, episode);
+
+    await w.host.runtime.wait(w.runId);
+
+    expect(w.freezes().get(REPO)).toMatchObject({ redSha: MERGE, episode: episode + 1 });
   });
 });
 
