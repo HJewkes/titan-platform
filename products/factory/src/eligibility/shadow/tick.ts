@@ -234,6 +234,7 @@ export async function shadowTick(input: TickInput): Promise<TickResult> {
   for (const lane of rules.lanes) judged.push(await laneRows(lane, input, at, ports, agentLanes, sheets));
   const reads = { ...wakePlanRead(judged.map((lane) => lane.planRead)), ...("via" in agentLanes && { visibility_read: agentLanes.via }) };
   const rankUnread = ports.facts.unread();
-  const wake: ShadowRow = { v: 1, kind: "wake", wake: input.wake, at, build: buildSha(), rule_hash: hash, lanes: rules.lanes.length, ...reads, ...(rankUnread.length > 0 && { rank_unread: rankUnread }) };
+  const unreadField = rankUnread.length > 0 && { rank_unread: rankUnread };
+  const wake: ShadowRow = { v: 1, kind: "wake", wake: input.wake, at, build: buildSha(), rule_hash: hash, lanes: rules.lanes.length, ...reads, ...unreadField };
   return { rows: [wake, ...shareSlots(judged)], unreadLanes: judged.filter((lane) => lane.unread).length };
 }

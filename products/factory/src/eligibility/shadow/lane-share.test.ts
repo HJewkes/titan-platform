@@ -22,7 +22,7 @@ const machineWith = (free: number): ResourceSignals => ({
 const inLane = (n: number, tag: string, fields: Row = {}): Row => task(n, { tags: [tag], created: "2026-11-09", ...fields });
 
 /** Three tasks in each of two lanes. */
-const sixTasks = (b: Row = {}): Row[] => [1, 2, 3].map((n) => inLane(n, "lane-a")).concat([4, 5, 6].map((n) => inLane(n, "lane-b", b)));
+const sixTasks = (b: Row = {}, a: Row = {}): Row[] => [1, 2, 3].map((n) => inLane(n, "lane-a", a)).concat([4, 5, 6].map((n) => inLane(n, "lane-b", b)));
 
 interface Wake {
   tasks?: Row[];
@@ -57,8 +57,11 @@ describe("the machine's slots shared over the wake's lanes", () => {
   });
 
   it("a lane's open PRs give its slots to the lane with fewer", async () => {
-    expect(taken(await wake({ free: 3 }))).toEqual(["AL-1", "AL-2", "AL-4"]);
-    expect(taken(await wake({ free: 3, aOpen: 2 }))).toEqual(["AL-1", "AL-4", "AL-5"]);
+    // lane-a's picks outrank lane-b's even after the open-PR penalty, so only the in-flight count can move a slot.
+    const tasks = sixTasks({}, { severity: "critical", estimate: 1 });
+
+    expect(taken(await wake({ free: 3, tasks }))).toEqual(["AL-1", "AL-2", "AL-4"]);
+    expect(taken(await wake({ free: 3, tasks, aOpen: 2 }))).toEqual(["AL-1", "AL-4", "AL-5"]);
   });
 
   it("an even deficit goes to the lane whose first pick ranks higher", async () => {

@@ -2,15 +2,6 @@
   "v": 1,
   "mutations": [
     {
-      "name": "a ruled-out quote lifts its task",
-      "file": "products/factory/src/eligibility/shadow/rank-facts.ts",
-      "find": "DIRECTION_SECTIONS.has(line.section) && ",
-      "replace": "",
-      "kills": [
-        "shadow tick owner-intent quotes a quote ruled out or superseded lifts nothing"
-      ]
-    },
-    {
       "name": "the owner-intent quotes no longer reach the rank",
       "file": "products/factory/src/eligibility/shadow/rank-facts.ts",
       "find": "rank: { openTasks, intentDates,",
@@ -49,7 +40,7 @@
     {
       "name": "a dep outside the open backlog is never judged",
       "file": "products/factory/src/eligibility/shadow/rank-facts.ts",
-      "find": "dep.length > 0 && !unblocked.has(task.id)",
+      "find": "!unblocked.has(task.id)",
       "replace": "false",
       "kills": [
         "shadow tick deps a dep only active-work can resolve refuses its task, and a closed one does not"

@@ -18,7 +18,7 @@ import type { RuleFile } from "./rule-file.js";
  */
 
 /** A Shepherd run still going that reads as stalled. */
-export interface StalledRun {
+interface StalledRun {
   runId: string;
   /** `owner/repo#n`; absent on a run with no pull request yet. */
   pr?: string;
@@ -121,18 +121,25 @@ async function unblockedIds(source: LiveSourceOptions, initiative: string): Prom
   return new Set(tasks.flatMap((row) => IdRow.safeParse(row).data?.id ?? []));
 }
 
+/** Ids are initiative-prefixed, so another prefix names another initiative's task. */
+const isForeign = (id: string, task: Task): boolean => id.slice(0, id.lastIndexOf("-")) !== task.id.slice(0, task.id.lastIndexOf("-"));
+
 /**
- * Why each task with an open dep is refused, by bare task id. A dep in the open backlog refuses its task even when the
- * unblocked list names the task: a daemon older than that filter ignores it and lists every task.
+ * Why each task with an open dep is refused, by bare task id. A daemon older than the unblocked filter ignores it and lists
+ * every task. That shows when it lists one whose dep is in the open backlog; then only the initiative's own deps can be
+ * judged here, and a dep on another initiative refuses its task as unchecked.
  */
 function openDepsOf(tasks: readonly Task[], unblocked: ReadonlySet<string>): Map<string, string> {
   const open = new Set(tasks.map((task) => task.id));
+  const waiting = tasks.map((task) => ({ task, dep: readEdges(task).dep })).filter(({ dep }) => dep.length > 0);
+  const filterIgnored = waiting.some(({ task, dep }) => unblocked.has(task.id) && dep.some((id) => open.has(id)));
   const refused = new Map<string, string>();
-  for (const task of tasks) {
-    const { dep } = readEdges(task);
+  for (const { task, dep } of waiting) {
     const known = dep.filter((id) => open.has(id));
+    const unchecked = filterIgnored ? dep.filter((id) => isForeign(id, task)) : [];
     if (known.length > 0) refused.set(task.id, `waits on open ${known.join(", ")}`);
-    else if (dep.length > 0 && !unblocked.has(task.id)) refused.set(task.id, `waits on ${dep.join(", ")}, at least one of them open or naming no task`);
+    else if (!unblocked.has(task.id)) refused.set(task.id, `waits on ${dep.join(", ")}, at least one of them open or naming no task`);
+    else if (unchecked.length > 0) refused.set(task.id, `waits on ${unchecked.join(", ")}, which the running active-work daemon cannot check`);
   }
   return refused;
 }

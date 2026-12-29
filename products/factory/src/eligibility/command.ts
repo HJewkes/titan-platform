@@ -118,6 +118,8 @@ function only(result: Eligibility, id: string): Eligibility {
   return named;
 }
 
+type Query = { week: string; today: string };
+
 /** What the shadow tick ranks the lane on, less the owner-intent quotes, whose digest dir only a rule file names; unread runs lift nothing. */
 async function explainFacts(source: LiveSourceOptions, initiative: string, today: string, readStalled: StalledRunRead): Promise<RankFacts> {
   const [openTasks, stalled] = await Promise.all([readInitiativeOpenTasks(source, initiative), readStalled().catch(() => [])]);
@@ -125,12 +127,12 @@ async function explainFacts(source: LiveSourceOptions, initiative: string, today
 }
 
 /** The lane's eligibility; under `--explain`, re-ordered by rank v2 at its starting weights. */
-async function readResult(source: LiveSourceOptions, lane: { initiative: string; tag?: string }, query: { week: string; today: string }, readStalled: StalledRunRead | undefined): Promise<Eligibility> {
+async function readResult(source: LiveSourceOptions, lane: { initiative: string; tag?: string }, query: Query, readStalled: StalledRunRead | undefined): Promise<Eligibility> {
   const [result, facts] = await Promise.all([readEligibility(source, { ...lane, ...query }), readStalled && explainFacts(source, lane.initiative, query.today, readStalled)]);
   return facts === undefined ? result : { ...result, eligible: rankEligible(result.eligible, facts, RankSchema.parse({})) };
 }
 
-async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string; today: string }, now: number): Promise<string> {
+async function judge(opts: EligibleOptions, verbs: Verbs, query: Query, now: number): Promise<string> {
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
   const [read, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain === undefined ? undefined : liveStalledRuns(verbs)), readLaneTasks(source, lane)]);

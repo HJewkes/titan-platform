@@ -172,6 +172,16 @@ describe("shadow tick deps", () => {
     expect(refused).toMatchObject([{ task: "alpha/AL-1", codes: ["open-dep"] }]);
   });
 
+  it("once the daemon is seen to ignore the filter, a dep on another initiative refuses its task as unchecked", async () => {
+    const { picks, refused } = await wake({ tasks: [task(1), task(2, { dep: ["AL-1"] }), task(3, { dep: ["ZZ-9"] }), task(4, { dep: ["AL-90"] })] });
+
+    expect(picks.map((row) => row.task)).toEqual(["alpha/AL-1", "alpha/AL-4"]);
+    expect(refused.map(({ task: key, details }) => [key, details])).toEqual([
+      ["alpha/AL-2", ["waits on open AL-1"]],
+      ["alpha/AL-3", ["waits on ZZ-9, which the running active-work daemon cannot check"]],
+    ]);
+  });
+
   it("an open dep refuses under the selected basis and without a rank block too", async () => {
     const { refused } = await wake({ tasks: [task(1, { tags: ["lane-b"] }), task(2, { dep: ["AL-1"] })], rules: { bets: { source: "selected" }, relax: ["bet-field"] } });
 

@@ -563,7 +563,8 @@ The tick needs the active-work daemon. Without it a lane cannot be read, so the 
 `signal-unreadable` and exits 69.
 
 A task with an open dep is refused as `open-dep`. active-work's `task.list --unblocked` decides it, so a dep in another
-initiative counts, and an id that names no task counts as open.
+initiative counts, and an id that names no task counts as open. A daemon too old for that filter lists every task; when the
+tick sees that, a dep on another initiative is refused as unchecked.
 
 ### Rank inputs and lane shares
 
