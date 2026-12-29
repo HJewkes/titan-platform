@@ -50,6 +50,11 @@ type RestoreResult = {
 /** The withdrawal of item `id`, or undefined when none is filed. Throws on a malformed marker. */
 declare function readWithdrawal(dir: string, id: string): Promise<Withdrawal | undefined>;
 /**
+ * When each restored deposit last came back, by item id, from `withdrawals.jsonl`; empty when no log is there. Throws on
+ * a line it cannot read, since that line may be the restore a caller's clock must start from.
+ */
+declare function readRestores(dir: string): Promise<Map<string, string>>;
+/**
  * Withdraws the deposit `ref` names, which `as` filed: its full id, or a hex prefix of at least 8
  * with or without `deposit:`. The result carries the full id. Throws WithdrawRefusedError on an
  * unknown id or a refusal.
@@ -60,7 +65,7 @@ declare function restoreDeposit(dir: string, ref: string, { as, actor, now }: Re
 /** Every open deposit `asker` filed with one of `keys`, each withdrawn with `reason` unless `dryRun`. */
 declare function withdrawMatching(dir: string, { asker, actor, keys, reason, now, dryRun }: MatchRequest): Promise<OwnerItem[]>;
 
-export { type MatchRequest, type RestoreRequest, type RestoreResult, WITHDRAW_LOG, WITHDRAW_REASON, WithdrawRefusedError, type WithdrawRequest, type WithdrawResult, type Withdrawal, readWithdrawal, restoreDeposit, withdrawDeposit, withdrawMatching, withdrawalSchema };
+export { type MatchRequest, type RestoreRequest, type RestoreResult, WITHDRAW_LOG, WITHDRAW_REASON, WithdrawRefusedError, type WithdrawRequest, type WithdrawResult, type Withdrawal, readRestores, readWithdrawal, restoreDeposit, withdrawDeposit, withdrawMatching, withdrawalSchema };
 
 // ./dist/schema.d.ts
 import { z } from 'zod';
@@ -73,6 +78,8 @@ declare const ROUTE_TARGETS: readonly ["owner-now", "owner-queue", "decider"];
 declare const AUDIENCES: readonly ["owner", "operator"];
 declare const ITEM_STATUSES: readonly ["open", "answered", "decided", "expired", "gone-elsewhere", "withdrawn"];
 declare const ON_SILENCE_ACTIONS: readonly ["wait", "apply-default", "expire"];
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+declare const BY_REC_TOPICS: readonly ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"];
 declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"wait">;
 }, z.core.$strict>, z.ZodObject<{
@@ -82,6 +89,26 @@ declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }>;
     afterHours: z.ZodNumber;
 }, z.core.$strict>], "action">;
+/**
+ * What the asker says answering the question touches. All three are stated, so a forgotten one is refused instead of
+ * reading as harmless. It lives here, not beside the by-rec facts, because those are built from this module.
+ */
+declare const byRecDeclarationSchema: z.ZodObject<{
+    topic: z.ZodEnum<{
+        authority: "authority";
+        content: "content";
+        design: "design";
+        money: "money";
+        ops: "ops";
+        other: "other";
+        planning: "planning";
+        publish: "publish";
+        security: "security";
+        wording: "wording";
+    }>;
+    spend: z.ZodBoolean;
+    guarded: z.ZodBoolean;
+}, z.core.$strict>;
 declare const sourceRefSchema: z.ZodObject<{
     system: z.ZodEnum<{
         "active-work": "active-work";
@@ -121,6 +148,11 @@ declare const answerSchema: z.ZodObject<{
     covers: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strip>;
 declare const STEP_OUTCOMES: readonly ["done", "skipped"];
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+declare const BY_REC_RESOLVER: Readonly<{
+    readonly class: "automation";
+    readonly id: "auto-by-rec";
+}>;
 /** A step as the inbox reads it: the deposit's step plus the outcome its asker recorded, if any. */
 declare const itemStepSchema: z.ZodObject<{
     title: z.ZodString;
@@ -279,6 +311,22 @@ declare const ownerItemSchema: z.ZodObject<{
         }>;
         afterHours: z.ZodNumber;
     }, z.core.$strict>], "action">>;
+    byRec: z.ZodOptional<z.ZodObject<{
+        topic: z.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: z.ZodBoolean;
+        guarded: z.ZodBoolean;
+    }, z.core.$strict>>;
     category: z.ZodOptional<z.ZodString>;
     summary: z.ZodString;
     context: z.ZodString;
@@ -615,4 +663,4 @@ type OnSilence = z.infer<typeof onSilenceSchema>;
 type SittingStep = z.infer<typeof itemStepSchema>;
 type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
-export { type Audience as A, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
+export { type Audience as A, BY_REC_RESOLVER as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, BY_REC_TOPICS as c, ITEM_KINDS as d, ITEM_STATUSES as e, type LocatorCite as f, ON_SILENCE_ACTIONS as g, type OnSilence as h, SOURCE_SYSTEMS as i, type SittingStep as j, type StepOutcome as k, byRecDeclarationSchema as l, locatorCiteSchema as m, ownerItemSchema as o, sourceRefSchema as s };

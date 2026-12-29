@@ -284,7 +284,8 @@ shape (`source: "queue"`, keyed `round:<round>:<question>:<submittedAt>`), appen
 `O_APPEND|O_NOFOLLOW` to a file kept at mode 0600. A one-way, A/B (a decide with two or more options
 and a pick) or policy (a D-row `class`, or category `policy`) answer also gets one bullet under
 `## Queue answers <date>` in `TITAN_CONSOLE_DECISIONS_FILE`, which must already exist. A Ship
-approval is two-way, so it reaches the ledger only. A personal item, an item of a human-only
+approval is two-way, so it reaches the ledger only. An answer by class `automation` is ledgered
+with `answered_by: "decider"`, never as the owner's, and its `by` names the automation. A personal item, an item of a human-only
 initiative, or any answer while active-work cannot say which initiatives are human-only writes
 nothing. A failed log write never undoes the submit: the result's `log` array says what was
 written per question, with a reason that names no path, and the daemon log has the error.
@@ -418,6 +419,13 @@ id alone. On a refusal it prints the console's reason and exits 1; it never echo
   under Planning, never Blocking, whatever its asker or op: an ask with nothing waiting on it
   is planning. Deposits filed before the field existed are planning too. The older `unblocks`
   array of task keys only ranks items and never makes one blocking.
+- **`byRec`.** Optional: `"byRec":{"topic":"wording","spend":false,"guarded":false}` is the asker's
+  own statement of what the question touches. `topic` is one of `design`, `wording`, `content`,
+  `planning`, `security`, `authority`, `publish`, `money`, `ops` or `other`; `spend` says some answer
+  spends money, and `guarded` that some answer changes a guard (a permission, a gate, a hook or a CI
+  policy). All three are required once `byRec` is given, and an unknown topic or field is refused. A
+  deposit without `byRec` files as before and waits for the owner. Nothing resolves by
+  recommendation yet.
 - **Trust limit.** `asker` comes from the body and is self-declared: loopback carries no
   identity, and a LAN credential names no agent. One agent can file under another's name, and
   can spread past the per-asker cap across invented names, up to the spool-wide 2000. A
@@ -795,6 +803,13 @@ A "rec" reply, or the tap, is `rounds.answer-rec`.
   refuses the whole sweep before anything is written.
 - **Idempotent.** The sweep runs the supersedes rule over every round each time, and a second run
   reports `already-withdrawn` and keeps the first `withdrawn.json`.
+
+### Declaring what a round touches
+
+A round may carry one `byRec: {topic, spend, guarded}` in its `round.json`, the same declaration a
+deposit makes (see "Owner inbox deposits"). It covers every question in the round, so state the
+strictest case. It is the console's own field, lifted off before review-schema's strict parse, and a
+malformed one refuses the round. A round without it waits for the owner.
 
 ## Theater
 

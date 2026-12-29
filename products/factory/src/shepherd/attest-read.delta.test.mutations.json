@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "only a <pr>.json file is a row file",
+      "file": "products/factory/src/shepherd/attest-read.ts",
+      "find": "/^(?:[1-9][0-9]*|[a-z0-9-]+-[0-9a-f]{12})\\.json$/",
+      "replace": "/^[1-9][0-9]*\\.json$/",
+      "kills": ["delta attestation files (TP-5732) a delta row is claimed and met by a token naming its first 12 hex"]
+    },
+    {
+      "name": "a row's extra fields are dropped",
+      "file": "products/factory/src/shepherd/attest-read.ts",
+      "find": "const DeltaRow = z.strictObject(",
+      "replace": "const DeltaRow = z.object(",
+      "kills": ["delta attestation files (TP-5732) a row naming both a closure and a delta reads unread"]
+    },
+    {
+      "name": "a delta of any length is a row",
+      "file": "products/factory/src/shepherd/attest-read.ts",
+      "find": ".regex(/^[0-9a-f]{64}$/)",
+      "replace": ".min(1)",
+      "kills": ["delta attestation files (TP-5732) a delta that is not a full sha256 reads unread"]
+    }
+  ]
+}

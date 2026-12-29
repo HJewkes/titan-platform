@@ -18,6 +18,25 @@
       "kills": [
         "spoolQueueItems lists a deposit its seat withdrew as withdrawn with who withdrew it, never as open or answered"
       ]
+    },
+    {
+      "name": "the round's by-recommendation declaration reaches review-schema's strict parse",
+      "file": "apps/console/server/round-schema.ts",
+      "find": "byRec: _byRec, ...manifest",
+      "replace": "...manifest",
+      "kills": [
+        "roundQueueItems with the console's own round fields asks an open round that supersedes others and binds plan approvals, with no gap",
+        "roundQueueItems with the console's own round fields records a sent feedback sheet that supersedes others and binds plan approvals as answered, with no gap"
+      ]
+    },
+    {
+      "name": "an automation's answer reads as the owner's",
+      "file": "apps/console/server/approval-items.ts",
+      "find": "answer.by.class === BY_REC_RESOLVER.class ? \"decided\" : \"answered\"",
+      "replace": "\"answered\"",
+      "kills": [
+        "spoolQueueItems lists a deposit an automation answered as decided, not answered"
+      ]
     }
   ]
 }

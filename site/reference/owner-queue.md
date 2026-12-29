@@ -66,6 +66,11 @@ none is the owner's. It selects a view and grants no authority. `forAudience(ite
 keeps the matching items in input order, and `audienceOf(item)` reads an absent audience as
 `"owner"`.
 
+`byRec` is optional: `{ topic, spend, guarded }`, the asker's own statement of what the question
+touches. `topic` is one of `BY_REC_TOPICS`, `spend` says some answer spends money and `guarded` that
+some answer changes a guard. All three are required once it is given (`byRecDeclarationSchema`). A
+deposit without it still files, and waits for the owner.
+
 The schema is strict at every level. The system alone sets `id`, `status`, `answer`, `route`,
 `authority`, `lint` and hidden picks, so a deposit carrying any of them is refused rather than
 stripped. Unknown fields are refused the same way.
@@ -474,6 +479,8 @@ const { open, dropped, flags } = recheck(asked, answered);
   written, case-insensitively: a short sha is a different head from its full form.
 - **Conflict.** Free text, a change request or a different pick against an item's
   recommendation is a conflict. An item with no recommendation reads as reasked.
+- **Not the owner's answer.** An answer by class `asker` (a sitting's closing tally) or
+  `automation` (`BY_REC_RESOLVER`) closes only its own item, so it never drops or flags another.
 - **Order.** `open` is sorted by id and `flags` by item, answer and kind, so the result is the
   same for any input order.
 
@@ -526,8 +533,9 @@ const flow = consolidate(openItems, {
 **Ship gate.** Each PR group carries `shipBlockedBy`, the open change requests on that PR at
 its live head, on any tab: `change-requested`, `free-text` (text or variant comments), or
 `other-choice` (a pick that is not the recommended, implemented one). An unanswered question
-never blocks. A newer answer to the same `ask:` replaces an older one, and an answer on an
-old head is withdrawn, so neither blocks. An empty list means Ship may go.
+never blocks. A newer owner answer to the same `ask:` replaces an older one, and an answer on an
+old head is withdrawn, so neither blocks. An `asker` or `automation` answer never blocks and
+never replaces the owner's. An empty list means Ship may go.
 
 **Order.** The Flow is the same for any order of `open` and `answered`. Flags keep the id of
 the item `recheck` saw, which may be a non-primary item that step 3 merged away.
@@ -551,7 +559,7 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
 - **One spelling.** Parsing trims and folds the facts: `D01` becomes `D1`, `./` path segments
   go, `refs/heads/` comes off, hold classes are lower case and times become milliseconds. A
   path with `..`, a backslash or a leading `/` is malformed.
-- **Declaration.** `declaration` is the asker's own `{ topic, spend, guarded }`, or `null` when
+- **Declaration.** `declaration` is the asker's own `byRec`, `{ topic, spend, guarded }`, or `null` when
   they made none. `BY_REC_TOPICS` lists the topics; being listed does not mean a topic can
   resolve.
 - **Policy file.** `mode` is `off` or `shadow` (the default), `afterHours` is 24 to 720 (24 by
@@ -559,6 +567,29 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
   tries to allow something, does not parse.
 - **Log row.** `byRecRowSchema` records the facts read and what shadow mode would have done,
   attributed to `BY_REC_RESOLVER` (`{ class: "automation", id: "auto-by-rec" }`).
+
+### Observed silence
+
+`observeSilence` says since when the owner has been silent on each question. Only observed time
+counts: the time between complete passes over the queue that are at most two intervals apart.
+
+```ts
+import { observeSilence } from "@titan-design/owner-queue";
+import { readRestores } from "@titan-design/owner-queue/withdraw";
+
+const restores = await readRestores(dir);
+const next = observeSilence(stored, { at: new Date(), shown: ids, restores, intervalMs: 3_600_000 });
+// { lastPass, since: { [id]: "2031-03-05T00:00:00.000Z" } }
+```
+
+- **Every wait restarts** when the stored record is absent or malformed, or when its `lastPass`
+  is in the future or over two intervals old. An outage is not silence.
+- **One wait restarts** when the last complete pass did not show the question, or when the
+  question was restored since its silence began.
+- **The caller skips the clock** on a pass that could not read the whole queue and while the
+  policy is `off`. Those hours then show up as a gap.
+- `readRestores(dir)` gives the latest restore of each deposit from `withdrawals.jsonl`. It is
+  empty with no log and throws on a line it cannot read, which makes that pass incomplete.
 
 ## What it deliberately does not do
 

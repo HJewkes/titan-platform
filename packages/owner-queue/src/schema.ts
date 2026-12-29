@@ -9,6 +9,8 @@ export const ROUTE_TARGETS = ["owner-now", "owner-queue", "decider"] as const;
 export const AUDIENCES = ["owner", "operator"] as const;
 export const ITEM_STATUSES = ["open", "answered", "decided", "expired", "gone-elsewhere", "withdrawn"] as const;
 export const ON_SILENCE_ACTIONS = ["wait", "apply-default", "expire"] as const;
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+export const BY_REC_TOPICS = ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"] as const;
 
 const timestamp = z.iso.datetime({ offset: true });
 const oneLine = z.string().min(1).max(280).regex(/^[^\n]*$/, "one line");
@@ -24,6 +26,18 @@ const onSilenceSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("wait") }),
   z.strictObject({ action: z.enum(["apply-default", "expire"]), afterHours: z.number().int().min(1).max(720) }),
 ]);
+
+/**
+ * What the asker says answering the question touches. All three are stated, so a forgotten one is refused instead of
+ * reading as harmless. It lives here, not beside the by-rec facts, because those are built from this module.
+ */
+export const byRecDeclarationSchema = z.strictObject({
+  topic: z.enum(BY_REC_TOPICS),
+  /** Some answer spends money. */
+  spend: z.boolean(),
+  /** Some answer changes a guard: a permission, a gate, a hook or a CI policy. */
+  guarded: z.boolean(),
+});
 
 export const sourceRefSchema = z.object({
   system: z.enum(SOURCE_SYSTEMS),
@@ -78,6 +92,15 @@ export const STEP_OUTCOMES = ["done", "skipped"] as const;
  * item only: the asker is self-declared, so the answer never settles or flags another item (`recheck`).
  */
 export const ASKER_ANSWER_CLASS = "asker";
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+export const BY_REC_RESOLVER = Object.freeze({ class: "automation", id: "auto-by-rec" } as const);
+const OWN_ITEM_ONLY_CLASSES: ReadonlySet<string> = new Set([ASKER_ANSWER_CLASS, BY_REC_RESOLVER.class]);
+
+/** True for an asker's or an automation's answer. It closes its own item, and never settles, flags or replaces another's. */
+export function closesOwnItemOnly(answer: Pick<OwnerAnswer, "by">): boolean {
+  return OWN_ITEM_ONLY_CLASSES.has(answer.by.class);
+}
+
 export const MAX_SITTING_STEPS = 20;
 
 /** One owner step in a sitting: the command to paste, an optional typed op the console can tap, and how to tell it worked. */
@@ -110,6 +133,8 @@ export const ownerItemSchema = z.object({
   /** The option id taken when nobody answers and onSilence says apply-default. */
   default: z.string().min(1).optional(),
   onSilence: onSilenceSchema.optional(),
+  /** The asker's by-recommendation declaration; absent means the question waits for the owner. */
+  byRec: byRecDeclarationSchema.optional(),
   category: z.string().min(1).optional(),
   summary: z.string().min(1).max(280).regex(/^[^\n]*$/, "summary is one line"),
   context: z.string(),

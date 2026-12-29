@@ -1,4 +1,4 @@
-import type { Bet, Task } from "@titan-design/pm";
+import { readEdges, type Bet, type Task } from "@titan-design/pm";
 import { z } from "zod";
 
 /*
@@ -28,7 +28,7 @@ export interface RankFacts {
   initiative: string;
   /** Today as `YYYY-MM-DD`. */
   today: string;
-  /** The open tasks whose `dep` lists count as waiting on a candidate. */
+  /** The open tasks whose deps count as waiting on a candidate: the whole initiative's, not only the lane's. */
   openTasks: readonly Task[];
   /** The latest date an owner-intent digest line quoted each task key. */
   intentDates?: ReadonlyMap<string, string>;
@@ -43,6 +43,8 @@ export interface RankWhy {
   direction: { d: 0 | 1 | 2 | 3; source: DirectionSource };
   value: { lane: number; severity: number; unblock: number; age: number };
   cost: { estimate: number; risk: number };
+  /** What the lane's open PRs added to the score, below zero; absent when they added nothing. */
+  openPrs?: number;
   score: number;
 }
 
@@ -71,7 +73,7 @@ function directionOf({ task, bet }: Candidate, facts: RankFacts, rules: RankRule
 }
 
 function unblockOf(task: Task, facts: RankFacts, rules: RankRules): number {
-  const dependents = facts.openTasks.filter((other) => other.dep?.includes(task.id)).length;
+  const dependents = facts.openTasks.filter((other) => readEdges(other).dep.includes(task.id)).length;
   const stalled = facts.stalledRuns?.get(`${facts.initiative}/${task.id}`) ?? 0;
   const tagged = hasTag(task, ["owner-unblock"]) ? rules.unblock.ownerUnblock : 0;
   return dependents * rules.unblock.perDependent + tagged + stalled * rules.unblock.perStalledRun;
@@ -102,21 +104,30 @@ export function rankTask(candidate: Candidate, facts: RankFacts, rules: RankRule
   return { direction: directionOf(candidate, facts, rules), value, cost, score };
 }
 
+/** The rank with the lane's back-pressure adjustment in its score; the direction tier still dominates. */
+export function adjustScore(why: RankWhy, adjustment: number): RankWhy {
+  return adjustment === 0 ? why : { ...why, openPrs: adjustment, score: round(why.score + adjustment, 2) };
+}
+
 const idNumber = (id: string): number => Number(id.slice(id.lastIndexOf("-") + 1));
 
 /** Oldest first; the id breaks any tie. */
 export const byAge = (a: Task, b: Task): number => a.created.localeCompare(b.created) || idNumber(a.id) - idNumber(b.id);
 
+/** Direction tier, then score. */
+export const byWhy = (a: RankWhy, b: RankWhy): number => b.direction.d - a.direction.d || b.score - a.score;
+
 /** Direction tier, then score, then oldest first. */
 export function rankOrder(a: { task: Task; why: RankWhy }, b: { task: Task; why: RankWhy }): number {
-  return b.why.direction.d - a.why.direction.d || b.why.score - a.why.score || byAge(a.task, b.task);
+  return byWhy(a.why, b.why) || byAge(a.task, b.task);
 }
 
 const factorText = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 
 /** One line such as `AL-1 1.14 = (1.0×3 + 2 + 0.7) / (5×1.0) · D0`. */
-export function explainRank(id: string, { direction, value, cost, score }: RankWhy): string {
-  return `${id} ${score} = (${factorText(value.lane)}×${value.severity} + ${value.unblock} + ${value.age}) / (${cost.estimate}×${factorText(cost.risk)}) · D${direction.d}`;
+export function explainRank(id: string, { direction, value, cost, openPrs, score }: RankWhy): string {
+  const lost = openPrs === undefined ? "" : ` - ${-openPrs}`;
+  return `${id} ${score} = (${factorText(value.lane)}×${value.severity} + ${value.unblock} + ${value.age}) / (${cost.estimate}×${factorText(cost.risk)})${lost} · D${direction.d}`;
 }
 
 interface LaneDemand {

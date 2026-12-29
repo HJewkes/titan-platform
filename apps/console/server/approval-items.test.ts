@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { RequestAuth } from "@titan-design/daemon";
-import { alarmKey, depositItemId, type OwnerItemDeposit } from "@titan-design/owner-queue";
+import { alarmKey, BY_REC_RESOLVER, depositItemId, type OwnerItemDeposit } from "@titan-design/owner-queue";
 import { answerFileName, depositFileName, withdrawnFileName, writeAnswer, writeDeposit } from "@titan-design/owner-queue/spool";
 import { withdrawDeposit } from "@titan-design/owner-queue/withdraw";
 import { invokeCommand } from "@titan-design/registry";
@@ -164,7 +164,7 @@ describe("roundQueueItems with the console's own round fields", () => {
     const [question] = round.manifest.questions;
     if (question?.kind !== "pick-one") throw new Error(`${round.id} opens with no pick-one question`);
     const planApprovals = [{ questionId: question.id, approve: question.options[0] ?? "", task: "example/TP-1", repo: "example-org/example-repo", gate: "skill" as const, scope: { paths: [".claude/skills/example/SKILL.md"] } }];
-    return { ...round, manifest: { ...round.manifest, supersedes: ["older-r1"], planApprovals } };
+    return { ...round, manifest: { ...round.manifest, supersedes: ["older-r1"], planApprovals, byRec: { topic: "design" as const, spend: false, guarded: false } } };
   };
 
   it("asks an open round that supersedes others and binds plan approvals, with no gap", async () => {
@@ -234,6 +234,17 @@ describe("spoolQueueItems", () => {
     expect(items.answered).toHaveLength(1);
     expect(items.answered[0]).toMatchObject({ id: answered, status: "answered", answer: { optionId: "yes", by: OWNER } });
     expect(items.gaps).toEqual([]);
+  });
+
+  it("lists a deposit an automation answered as decided, not answered", async () => {
+    await writeDeposit(spool, deposit("ask-1"));
+    const by = { ...BY_REC_RESOLVER, channel: "console-sweep" };
+    await writeAnswer(spool, depositItemId(ASKER, "ask-1"), { optionId: "yes", by, at: "2031-03-02T10:00:00.000Z" });
+
+    const items = await spoolQueueItems(spool);
+
+    expect(items.open).toEqual([]);
+    expect(items.answered).toEqual([expect.objectContaining({ status: "decided", answer: expect.objectContaining({ by }) })]);
   });
 
   it("keeps a deposit open and reports a gap when its answer file is malformed", async () => {

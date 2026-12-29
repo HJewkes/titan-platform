@@ -97,9 +97,7 @@ function boundaryEdges(fenced: string[]): string[] {
  * decouples the decision path; the list must reach empty. A new edge fails the test, and so does an entry that no longer
  * leads anywhere forbidden, so the list only shrinks.
  */
-const ALLOWED_BOUNDARY_EDGES: string[] = [
-  "eligibility/stop-signals.ts -> shepherd/wake.ts", // TP-6157
-];
+const ALLOWED_BOUNDARY_EDGES: string[] = [];
 
 describe("launchImports", () => {
   it("flags value imports of each launch path, dynamic and re-exports included, and ignores type-only ones", () => {

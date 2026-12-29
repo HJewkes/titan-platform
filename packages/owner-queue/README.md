@@ -37,6 +37,9 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   one-way item never acts on silence). `ownerCardSchema` is `ownerItemSchema` plus those rules,
   one issue per broken rule named by its id; `ownerItemSchema` itself still accepts an item
   with no card fields.
+- `byRec` (`byRecDeclarationSchema`, optional on an item and a deposit) is the asker's statement of
+  what the question touches: `{ topic, spend, guarded }`, all required, with `topic` one of
+  `BY_REC_TOPICS`. An item without it waits for the owner.
 - `@titan-design/owner-queue/spool` is the only part of the package that touches the
   filesystem; the root export stays I/O-free. `writeDeposit(dir, deposit)` files a deposit
   once as `<asker>-<depositId>.json` (0600, temp file then a no-clobber link, 64 KB cap),
@@ -92,6 +95,10 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   owner's policy file (`off` or `shadow`, `afterHours` 24 or more), `byRecRowSchema`
   (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution. Nothing in the
   package decides or answers by recommendation yet.
+- `observeSilence(record, pass)` is the clock for the owner's silence: pure, it takes the last
+  record and one complete pass and returns the next. Every wait restarts when the record is
+  unreadable or its last pass is in the future or over two intervals old, and one question's
+  wait restarts when a pass did not show it or it was restored.
 - `rank(items)` orders one-way items and blocking items routed `owner-now` first, then by how
   many keys an answer unblocks, then oldest first; ties group by initiative, then by id.
 - `promptLine(text, { lineBreak })` is the one cleaner for author- or agent-written text bound
@@ -107,6 +114,8 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   names; a PR key with no `@<sha>` on either side pins nothing. An older or other-head answer on the same `ask:` key flags `conflict` when it is not
   the item's recommendation (free text and change requests included) and `reasked` otherwise.
   Sharing only a `component:`, `token:` or `topic:` key flags `related-answer` and never drops.
+  An answer by class `asker` or `automation` closes only its own item: it never drops or flags
+  another, and in `consolidate` it neither blocks a ship nor replaces an owner answer.
 - `staleLabel(item, evidence)` returns `{ status: "gone-elsewhere", rule, reason }` or null for
   an open item, from a snapshot of source facts the caller read: `prs[<owner>/<repo>#<n>]`
   (state and head), `tasks[id].status`, `askers[name].retired` and `onNoAnswer[itemId]`. Rules,

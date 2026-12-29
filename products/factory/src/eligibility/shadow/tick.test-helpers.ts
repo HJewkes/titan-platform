@@ -24,6 +24,8 @@ export function task(n: number, fields: Body = {}): Body {
 interface FakeWorkspace {
   tasks: Body[];
   bets: Body[];
+  /** Tasks filed after the initiative-wide listing was read, so only a lane's tag listing shows them. */
+  late?: Body[];
   outcomes?: Body[];
   /** "unknown" answers every `plan.*` the way a daemon built before them does. */
   plan?: "served" | "unknown";
@@ -33,7 +35,14 @@ interface FakeWorkspace {
 
 function answer(ws: FakeWorkspace, command: string, body: Body): unknown {
   if (command === "inventory") return { initiatives: ws.inventory ?? [{ slug: "alpha", withheld_from_agents: false }] };
-  if (command === "task.list") return { tasks: ws.tasks.filter((row) => body.tag === undefined || (Array.isArray(row.tags) && row.tags.includes(body.tag))) };
+  if (command === "task.list") {
+    // `unblocked` is ignored, as a daemon without that filter does.
+    const ids = typeof body.id === "string" ? body.id.split(",") : undefined;
+    const rows = body.tag === undefined ? ws.tasks : [...ws.tasks, ...(ws.late ?? [])].filter((row) => Array.isArray(row.tags) && row.tags.includes(body.tag));
+    const inScope = rows.filter((row) => (body.all_initiatives === true || row.slug === body.slug) && (ids === undefined || ids.includes(String(row.id))));
+    const status = body.status === "closed" ? "done" : body.status;
+    return { tasks: inScope.filter((row) => status === "all" || row.status === status) };
+  }
   if (command === "plan.bet.list") return ws.bets.filter((bet) => bet.week === body.week);
   if (command === "plan.outcome.list") return ws.outcomes ?? [];
   if (command === "plan.freeze.list" || command === "plan.out-of-scope.list") return [];
@@ -52,7 +61,7 @@ export function fakeRpc(ws: FakeWorkspace): { fetch: typeof globalThis.fetch; co
   return { fetch, commands };
 }
 
-const calm: LaneSignals = { openPrs: 0, mergedNotDeployed: 0, ownerQueue: 0, reviewers: { accounts: 1, exhausted: 0 }, deployStall: [], redMain: [], unread: {} };
+export const calm: LaneSignals = { openPrs: 0, mergedNotDeployed: 0, ownerQueue: 0, reviewers: { accounts: 1, exhausted: 0 }, deployStall: [], redMain: [], unread: {} };
 
 /** What the CLI wires, for a test that calls `shadowTick` itself: a config file that sets nothing, and a calm lane. */
 export const wiredPorts: WiredPorts = { config: () => ({}), laneSignals: async () => calm };

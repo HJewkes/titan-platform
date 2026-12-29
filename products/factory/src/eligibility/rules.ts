@@ -1,6 +1,6 @@
 import type { Bet, Freeze, OutOfScope, Outcome, Task } from "@titan-design/pm";
 import { policyRefusals, type PolicyCode, type Relaxation, type SelectionPolicy } from "./intake.js";
-import { byAge, rankOrder, rankTask, type RankFacts, type RankRules, type RankWhy } from "./rank.js";
+import { adjustScore, byAge, rankOrder, rankTask, type RankFacts, type RankRules, type RankWhy } from "./rank.js";
 
 /*
  * The selection policy (operating model PROPOSAL 2.2, TP-5453 P4): which open tasks the dispatcher may take, and in
@@ -49,8 +49,11 @@ interface EligibleTask {
   why?: RankWhy;
 }
 
-/** A selection policy that may also carry the rule file's rank weights; without them the owner's bet order stands. */
-export type RankedPolicy = SelectionPolicy & { rank?: RankRules };
+/**
+ * A selection policy that may also carry the rule file's rank weights; without them the owner's bet order stands.
+ * `rankFacts` absent ranks against the candidates alone.
+ */
+export type RankedPolicy = SelectionPolicy & { rank?: RankRules; rankFacts?: Omit<RankFacts, "initiative" | "today"> };
 
 export interface RefusedTask {
   id: string;
@@ -164,6 +167,11 @@ export function rankEligible(eligible: readonly EligibleTask[], facts: RankFacts
   return eligible.map((entry) => ({ ...entry, why: rankTask(entry, facts, rules) })).sort(dispatchOrder);
 }
 
+/** The result with a lane's score adjustment in every rank v2 score. One lane shares one adjustment, so its order stands. */
+export function adjustRank(result: Eligibility, adjustment = 0): Eligibility {
+  return { ...result, eligible: result.eligible.map((entry) => (entry.why === undefined ? entry : { ...entry, why: adjustScore(entry.why, adjustment) })) };
+}
+
 /** Splits candidate tasks into the eligible ones, in dispatch order, and the refused ones with every reason; without a policy only the strict rules apply. */
 export function evaluateEligibility(tasks: readonly Task[], plan: PlanView, policy?: RankedPolicy): Eligibility {
   const eligible: EligibleTask[] = [];
@@ -175,5 +183,5 @@ export function evaluateEligibility(tasks: readonly Task[], plan: PlanView, poli
     else refused.push({ id: task.id, refusals: verdict.refusals });
   }
   if (policy?.rank === undefined) return { eligible: eligible.sort(dispatchOrder), refused };
-  return { eligible: rankEligible(eligible, { initiative: plan.initiative, today: policy.today, openTasks: tasks }, policy.rank), refused };
+  return { eligible: rankEligible(eligible, { openTasks: tasks, ...policy.rankFacts, initiative: plan.initiative, today: policy.today }, policy.rank), refused };
 }

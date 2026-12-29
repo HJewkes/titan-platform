@@ -154,11 +154,19 @@ stays out of the repo.
   last checkout's inodes, whichever is more. Each such deferral keeps the review's place in the
   queue.
 - `shepherd.repos` maps an `owner/name` repo to `path`, its main checkout, `advisory`,
-  `stackRestack` and `statusContexts`. All four keys are optional, and an unknown one fails the load. Keys match in any case. For a
+  `stackRestack`, `statusContexts` and `initiative`. All five keys are optional, and an unknown one fails the load. Keys match in any case. For a
   repo a seat lists, the reviewer starts in that seat's own path and `path` is never read. `path` applies only to a repo no
   seat lists, which only a run registered before registration required a seat can still be. Registering needs a seat
   that lists the repo, so with no `seatsDir` `shepherd register` refuses every PR. The map is re-read on every
   spawn, as the seat book is.
+- `initiative: "<slug>"` names the active-work initiative that lands through the repo. A red main
+  there then holds that initiative's lanes in `dispatch eligible` and the shadow tick, on top of any
+  repos the checked-in lane map lists for it. It adds nothing to a lane the map lists by tag. An
+  initiative with no repo in either place is held by any red main, and so is one whose checked-in
+  list leaves repos unnamed until that many more distinct repos are tagged. Like any `shepherd.repos`
+  key, a repo added only for this also becomes one where a console delete-branch answer may act,
+  within the configured branch prefixes. A build without this key fails to
+  load a config that sets it, so deploy before adding it.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge
   step, or at `update-branch` when the PR is behind on a strict repo. A wake still resumes or
@@ -191,7 +199,8 @@ stays out of the repo.
   its GitHub Actions check runs, for a repo whose CI posts a commit status instead of running
   Actions (TP-4645). Land's `ci-wait`, its no-required-checks rule and `sh-main-ci` read each
   context as a check run: `success` is green, `pending` holds, `failure` or `error` is red, and a
-  context with no status yet holds until the wait times out. A failed status read fails that poll,
+  context with no status yet holds until the wait times out, unless an Actions check run of the same
+  name exists at the head: that run is then judged alone (TP-7022). A failed status read fails that poll,
   so it is read again rather than judged. A repo without the key reads only its check runs, as
   before. The list is re-read on every check-run read. When GitHub refuses the repo's rules read
   with its free-plan 403 ("Upgrade to GitHub Pro"), these contexts stand in as the required

@@ -1,5 +1,7 @@
 export {
   AUDIENCES,
+  BY_REC_RESOLVER,
+  BY_REC_TOPICS,
   DOORS,
   ITEM_KINDS,
   ITEM_STATUSES,
@@ -7,6 +9,7 @@ export {
   ON_SILENCE_ACTIONS,
   ROUTE_TARGETS,
   SOURCE_SYSTEMS,
+  byRecDeclarationSchema,
   locatorCiteSchema,
   ownerItemSchema,
   sourceRefSchema,
@@ -19,9 +22,11 @@ export { DEPOSIT_LENS, depositItemId, fromDeposit, ownerItemDepositSchema } from
 export type { OwnerItemDeposit } from "./deposit.js";
 export { HOLD_CLASSES, MERGE_WAITS, opKeys, ownerOpSchema } from "./op.js";
 export type { HostCommand, OwnerOp, OwnerOpKind } from "./op.js";
-export { BY_REC_TOPICS, byRecFactsSchema } from "./by-rec-facts.js";
+export { byRecFactsSchema } from "./by-rec-facts.js";
 export type { ByRecFacts, ByRecFactsInput } from "./by-rec-facts.js";
-export { BY_REC_RESOLVER, byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
+export { observeSilence } from "./by-rec-clock.js";
+export type { SilencePass, SilenceRecord } from "./by-rec-clock.js";
+export { byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
 export type { ByRecPolicy, ByRecRow } from "./by-rec-schema.js";
 export { consolidate } from "./consolidate.js";
 export type { ConsolidateInput, Flow, FlowGroup, HeldItem, ShipBlock, ShipBlockReason } from "./consolidate.js";

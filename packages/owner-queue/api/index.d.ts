@@ -1,5 +1,5 @@
 import { O as OwnerItem, A as Audience, I as ItemStatus, S as SourceRef, a as OwnerAnswer } from './schema.js';
-export { b as AUDIENCES, D as DOORS, c as ITEM_KINDS, d as ITEM_STATUSES, L as LENSES, e as LocatorCite, f as ON_SILENCE_ACTIONS, g as OnSilence, R as ROUTE_TARGETS, h as SOURCE_SYSTEMS, i as SittingStep, j as StepOutcome, l as locatorCiteSchema, o as ownerItemSchema, s as sourceRefSchema } from './schema.js';
+export { b as AUDIENCES, B as BY_REC_RESOLVER, c as BY_REC_TOPICS, D as DOORS, d as ITEM_KINDS, e as ITEM_STATUSES, L as LENSES, f as LocatorCite, g as ON_SILENCE_ACTIONS, h as OnSilence, R as ROUTE_TARGETS, i as SOURCE_SYSTEMS, j as SittingStep, k as StepOutcome, l as byRecDeclarationSchema, m as locatorCiteSchema, o as ownerItemSchema, s as sourceRefSchema } from './schema.js';
 import * as zod_v4_core from 'zod/v4/core';
 import * as zod from 'zod';
 import { z } from 'zod';
@@ -52,6 +52,22 @@ declare const ownerCardSchema: zod.ZodObject<{
         }>;
         afterHours: zod.ZodNumber;
     }, zod_v4_core.$strict>], "action">>;
+    byRec: zod.ZodOptional<zod.ZodObject<{
+        topic: zod.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: zod.ZodBoolean;
+        guarded: zod.ZodBoolean;
+    }, zod_v4_core.$strict>>;
     category: zod.ZodOptional<zod.ZodString>;
     summary: zod.ZodString;
     context: zod.ZodString;
@@ -518,8 +534,6 @@ type OwnerOpKind = OwnerOp["kind"];
  */
 declare function opKeys(op: OwnerOp): string[];
 
-/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
-declare const BY_REC_TOPICS: readonly ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"];
 /**
  * Everything the by-rec policy reads about one owner question, in one spelling. Every fact is required and "none" is
  * stated as `null`, `[]` or `false`, so a fact its builder forgot is malformed instead of reading as harmless. Parsing
@@ -616,11 +630,35 @@ declare const byRecFactsSchema: z.ZodObject<{
 type ByRecFacts = z.output<typeof byRecFactsSchema>;
 type ByRecFactsInput = z.input<typeof byRecFactsSchema>;
 
-/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
-declare const BY_REC_RESOLVER: Readonly<{
-    readonly class: "automation";
-    readonly id: "auto-by-rec";
-}>;
+/**
+ * How long the owner has been silent on each question, counting only time that was observed. Silence is evidence only
+ * while something was looking: an outage, a run of incomplete passes or a spell switched off says nothing about the
+ * owner, so any of them starts every wait again.
+ */
+
+declare const silenceRecordSchema: z.ZodObject<{
+    lastPass: z.ZodISODateTime;
+    since: z.ZodRecord<z.ZodString, z.ZodISODateTime>;
+}, z.core.$strict>;
+/** `lastPass` is the last complete pass; `since` is when each question it showed began its unbroken silence. */
+type SilenceRecord = z.output<typeof silenceRecordSchema>;
+/** One complete pass over the owner's queue. A pass with a gap, or one in mode `off`, must not reach the clock. */
+interface SilencePass {
+    at: Date;
+    /** Every question in front of the owner in this pass, by item id. */
+    shown: readonly string[];
+    /** When each restored item last came back, from `readRestores`. */
+    restores: ReadonlyMap<string, string>;
+    /** The time between two scheduled passes. */
+    intervalMs: number;
+}
+/**
+ * The record after one complete pass. A question keeps its start only when the previous complete pass was recent and
+ * also showed it, and no restore came since that start; otherwise its silence begins at this pass. `record` is what the
+ * last call returned, as read back from storage: pass `undefined` when there is none or it could not be read.
+ */
+declare function observeSilence(record: unknown, pass: SilencePass): SilenceRecord;
+
 /**
  * The owner's policy file. It can turn the sweeps off, lengthen the wait, set a confidence floor and add exclusions.
  * Strict, so a file that tries to allow something fails to parse instead of being ignored. No mode answers anything:
@@ -739,9 +777,8 @@ interface Recheck {
  * other-head answer on the same `ask:` key flags `conflict` when it is not the item's
  * recommendation and `reasked` when it is or there is none. Sharing only a `component:`,
  * `token:` or `topic:` key flags `related-answer` and never drops. Answers are the items
- * carrying an `answer`; others are ignored. An answer the item's own asker wrote (`ASKER_ANSWER_CLASS`, a sitting's
- * closing tally) is no one's decision, so it neither drops nor flags anything. Output is sorted, so input order never
- * changes it.
+ * carrying an `answer`; others are ignored. An answer the owner did not give (`closesOwnItemOnly`: a sitting's closing
+ * tally, an auto-by-rec answer) neither drops nor flags anything. Output is sorted, so input order never changes it.
  */
 declare function recheck(open: readonly OwnerItem[], answered: readonly OwnerItem[]): Recheck;
 
@@ -1124,7 +1161,7 @@ interface StaleLabel {
  */
 declare function staleLabel(item: OwnerItem, evidence: StaleEvidence): StaleLabel | null;
 
-export { type AnsweredContext, Audience, BY_REC_RESOLVER, BY_REC_TOPICS, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
+export { type AnsweredContext, Audience, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SilencePass, type SilenceRecord, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, observeSilence, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
 
 // ./dist/deposit.d.ts
 import { z } from 'zod';
@@ -1162,6 +1199,22 @@ declare const ownerItemDepositSchema: z.ZodObject<{
         }>;
         afterHours: z.ZodNumber;
     }, z.core.$strict>], "action">>;
+    byRec: z.ZodOptional<z.ZodObject<{
+        topic: z.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: z.ZodBoolean;
+        guarded: z.ZodBoolean;
+    }, z.core.$strict>>;
     summary: z.ZodString;
     context: z.ZodString;
     options: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -1461,6 +1514,8 @@ declare const ROUTE_TARGETS: readonly ["owner-now", "owner-queue", "decider"];
 declare const AUDIENCES: readonly ["owner", "operator"];
 declare const ITEM_STATUSES: readonly ["open", "answered", "decided", "expired", "gone-elsewhere", "withdrawn"];
 declare const ON_SILENCE_ACTIONS: readonly ["wait", "apply-default", "expire"];
+/** What an asker may say a question is about. Listing a topic here does not make it one that can auto-resolve. */
+declare const BY_REC_TOPICS: readonly ["design", "wording", "content", "planning", "security", "authority", "publish", "money", "ops", "other"];
 declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"wait">;
 }, z.core.$strict>, z.ZodObject<{
@@ -1470,6 +1525,26 @@ declare const onSilenceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }>;
     afterHours: z.ZodNumber;
 }, z.core.$strict>], "action">;
+/**
+ * What the asker says answering the question touches. All three are stated, so a forgotten one is refused instead of
+ * reading as harmless. It lives here, not beside the by-rec facts, because those are built from this module.
+ */
+declare const byRecDeclarationSchema: z.ZodObject<{
+    topic: z.ZodEnum<{
+        authority: "authority";
+        content: "content";
+        design: "design";
+        money: "money";
+        ops: "ops";
+        other: "other";
+        planning: "planning";
+        publish: "publish";
+        security: "security";
+        wording: "wording";
+    }>;
+    spend: z.ZodBoolean;
+    guarded: z.ZodBoolean;
+}, z.core.$strict>;
 declare const sourceRefSchema: z.ZodObject<{
     system: z.ZodEnum<{
         "active-work": "active-work";
@@ -1509,6 +1584,11 @@ declare const answerSchema: z.ZodObject<{
     covers: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strip>;
 declare const STEP_OUTCOMES: readonly ["done", "skipped"];
+/** Who an auto-by-rec resolution is attributed to: never the owner, never a coordinator delegate. */
+declare const BY_REC_RESOLVER: Readonly<{
+    readonly class: "automation";
+    readonly id: "auto-by-rec";
+}>;
 /** A step as the inbox reads it: the deposit's step plus the outcome its asker recorded, if any. */
 declare const itemStepSchema: z.ZodObject<{
     title: z.ZodString;
@@ -1667,6 +1747,22 @@ declare const ownerItemSchema: z.ZodObject<{
         }>;
         afterHours: z.ZodNumber;
     }, z.core.$strict>], "action">>;
+    byRec: z.ZodOptional<z.ZodObject<{
+        topic: z.ZodEnum<{
+            authority: "authority";
+            content: "content";
+            design: "design";
+            money: "money";
+            ops: "ops";
+            other: "other";
+            planning: "planning";
+            publish: "publish";
+            security: "security";
+            wording: "wording";
+        }>;
+        spend: z.ZodBoolean;
+        guarded: z.ZodBoolean;
+    }, z.core.$strict>>;
     category: z.ZodOptional<z.ZodString>;
     summary: z.ZodString;
     context: z.ZodString;
@@ -2003,4 +2099,4 @@ type OnSilence = z.infer<typeof onSilenceSchema>;
 type SittingStep = z.infer<typeof itemStepSchema>;
 type StepOutcome = (typeof STEP_OUTCOMES)[number];
 
-export { type Audience as A, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, ITEM_KINDS as c, ITEM_STATUSES as d, type LocatorCite as e, ON_SILENCE_ACTIONS as f, type OnSilence as g, SOURCE_SYSTEMS as h, type SittingStep as i, type StepOutcome as j, locatorCiteSchema as l, ownerItemSchema as o, sourceRefSchema as s };
+export { type Audience as A, BY_REC_RESOLVER as B, DOORS as D, type ItemStatus as I, LENSES as L, type OwnerItem as O, ROUTE_TARGETS as R, type SourceRef as S, type OwnerAnswer as a, AUDIENCES as b, BY_REC_TOPICS as c, ITEM_KINDS as d, ITEM_STATUSES as e, type LocatorCite as f, ON_SILENCE_ACTIONS as g, type OnSilence as h, SOURCE_SYSTEMS as i, type SittingStep as j, type StepOutcome as k, byRecDeclarationSchema as l, locatorCiteSchema as m, ownerItemSchema as o, sourceRefSchema as s };
