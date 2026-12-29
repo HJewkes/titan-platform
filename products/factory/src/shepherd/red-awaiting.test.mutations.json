@@ -41,8 +41,8 @@
     {
       "name": "a held red is re-read only when a wait expires",
       "file": "products/factory/src/shepherd/main-ci-judge.ts",
-      "find": "if (watch.red !== undefined && (clock.expired() || watch.awaiting !== undefined)) {",
-      "replace": "if (watch.red !== undefined && clock.expired()) {",
+      "find": "if (!expired && watch.awaiting === undefined) return undefined;",
+      "replace": "if (!expired) return undefined;",
       "kills": [
         "readMainCi on a red whose fix merged after it with its run still in progress lets the red stand on the next poll once the awaited run goes red"
       ]

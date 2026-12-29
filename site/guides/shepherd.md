@@ -328,9 +328,19 @@ records `kept`. `shepherd stats --reviews` reports the counts per week, and coun
 
 ## After the merge {#after-the-merge}
 
-The `sh-main-ci` step reads main CI on the merge commit once, for up to 60 minutes. What
-happens next depends on the verdict (`products/factory/src/shepherd/post-merge.ts` and
-`main-red.ts`).
+The `sh-main-ci` step reads main CI on the merge commit once, for up to 60 minutes. While a
+run is still queued or in progress it waits again, at most three times. What happens next
+depends on the verdict (`products/factory/src/shepherd/post-merge.ts` and `main-red.ts`).
+
+`products/factory/src/shepherd/main-ci-judge.ts` reads the verdict, and a restart neither
+renews nor skips its waits:
+
+- The wait for a run counts from the step's first start.
+- A red is held for 60 minutes from when its failed runs finished, in case a later main
+  commit turns green. When GitHub gives no finish time, it counts from the first read.
+- An unread main is reported only after a completed read of the commit being followed. If the
+  last read at the limit failed, or only found a newer push, Shepherd polls up to ten more
+  times first.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that

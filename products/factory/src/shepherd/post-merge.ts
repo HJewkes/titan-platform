@@ -134,7 +134,7 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
   const timing = { now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? SH_MAIN_CI_POLL_MS, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
   const mainReads = new MainCiReads(deps.port, deps.now, timing.pollMs).over(deps.port);
   return [
-    codeRoute("sh-main-ci", deps.now, (input: MainCiInput, signal) => readMainCi(mainReads, input, timing, signal)),
+    codeRoute("sh-main-ci", deps.now, (input: MainCiInput, signal, clock) => readMainCi(mainReads, input, { ...timing, startedAt: clock.firstStartedAtMs }, signal)),
     ...mainRedRoutes(deps, mainRed),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
     ...stackLandRoutes(deps),
