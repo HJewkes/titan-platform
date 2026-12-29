@@ -34,7 +34,7 @@
       "find": "  await judgeUncovered(run, done.gating);\n",
       "replace": "",
       "kills": [
-        "an adversary MERGE that widens authority judges a g10-review hold the approve uncovers at once on the MERGE in hand, before any merge wait"
+        "an adversary MERGE that widens authority judges a g10-review hold the approve uncovers at once on the MERGE in hand"
       ]
     }
   ]

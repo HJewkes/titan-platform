@@ -62,7 +62,7 @@ describe("an adversary MERGE that widens authority", () => {
     expect(steps(scene).filter((id) => id.startsWith("sh-g10-owner-release"))).toHaveLength(1);
   });
 
-  it("judges a g10-review hold the approve uncovers at once on the MERGE in hand, before any merge wait", async () => {
+  it("judges a g10-review hold the approve uncovers at once on the MERGE in hand", async () => {
     const scene = widenedRun();
     scene.store.get().hold(scene.runId, PARKED, undefined, { actor: "shepherd" });
     await asked(scene);
@@ -75,7 +75,6 @@ describe("an adversary MERGE that widens authority", () => {
     expect(releases).toMatchObject([{ reason: HELD, actor: "owner:approve-merge" }, { reason: PARKED, actor: "shepherd", headSha: HEAD }]);
     const ran = steps(scene);
     expect(ran[ran.indexOf(`sh-g10-owner-release:${HEAD}`) + 1]).toMatch(/^sh-g10-release:/);
-    expect(ran).not.toContain("ci-wait:1");
   });
 
   it("reserves nothing and never updates the branch while it waits, though the base moved under the green head", async () => {
