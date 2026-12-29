@@ -631,6 +631,35 @@ type ByRecFacts = z.output<typeof byRecFactsSchema>;
 type ByRecFactsInput = z.input<typeof byRecFactsSchema>;
 
 /**
+ * How long the owner has been silent on each question, counting only time that was observed. Silence is evidence only
+ * while something was looking: an outage, a run of incomplete passes or a spell switched off says nothing about the
+ * owner, so any of them starts every wait again.
+ */
+
+declare const silenceRecordSchema: z.ZodObject<{
+    lastPass: z.ZodISODateTime;
+    since: z.ZodRecord<z.ZodString, z.ZodISODateTime>;
+}, z.core.$strict>;
+/** `lastPass` is the last complete pass; `since` is when each question it showed began its unbroken silence. */
+type SilenceRecord = z.output<typeof silenceRecordSchema>;
+/** One complete pass over the owner's queue. A pass with a gap, or one in mode `off`, must not reach the clock. */
+interface SilencePass {
+    at: Date;
+    /** Every question in front of the owner in this pass, by item id. */
+    shown: readonly string[];
+    /** When each restored item last came back, from `readRestores`. */
+    restores: ReadonlyMap<string, string>;
+    /** The time between two scheduled passes. */
+    intervalMs: number;
+}
+/**
+ * The record after one complete pass. A question keeps its start only when the previous complete pass was recent and
+ * also showed it, and no restore came since that start; otherwise its silence begins at this pass. `record` is what the
+ * last call returned, as read back from storage: pass `undefined` when there is none or it could not be read.
+ */
+declare function observeSilence(record: unknown, pass: SilencePass): SilenceRecord;
+
+/**
  * The owner's policy file. It can turn the sweeps off, lengthen the wait, set a confidence floor and add exclusions.
  * Strict, so a file that tries to allow something fails to parse instead of being ignored. No mode answers anything:
  * `shadow` only logs.
@@ -1132,7 +1161,7 @@ interface StaleLabel {
  */
 declare function staleLabel(item: OwnerItem, evidence: StaleEvidence): StaleLabel | null;
 
-export { type AnsweredContext, Audience, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
+export { type AnsweredContext, Audience, type ByRecFacts, type ByRecFactsInput, type ByRecPolicy, type ByRecRow, CARD_RULES, type CardRule, type CiPolicyPlanScope, type ClosedStatus, type ConsolidateInput, type FeedbackInput, type Flow, type FlowGroup, HOLD_CLASSES, type HeldItem, type HostCommand, INFLUENCE_RULES, type InfluenceContext, type InfluenceEdge, type InfluenceRule, ItemStatus, MERGE_WAITS, OwnerAnswer, OwnerItem, type OwnerOp, type OwnerOpKind, type OwnerRound, type OwnerRoundOptions, type OwnerRounds, PARKED, PROMPT_LINE_BREAK, type PathPlanScope, type PlanApproval, type PlanAsk, type PlanGate, type PlanGateScope, type PlanRound, type PlanRoundInput, type Principle, type PromptLineOptions, type QueueSource, RELATION_KEY_KINDS, ROUND_ANSWERER, type Recheck, type RecheckCite, type RecheckDrop, type RecheckFlag, type RecheckFlagKind, type RelationKeyKind, type ResolveResult, type RoundItemsContext, type RoundQuestionBinding, STALE_RULES, type ShipBlock, type ShipBlockReason, type SilencePass, type SilenceRecord, type SkipReason, type SourceEvent, SourceRef, type StackedItem, type StaleEvidence, type StaleLabel, type StaleRule, type Superseded, type TaskPlanScope, type WithdrawnItem, alarmKey, answeredFromFeedback, askKey, audienceOf, buildOwnerRounds, buildPlanRound, byRecFactsSchema, byRecPolicySchema, byRecRowSchema, cardLint, collapseRepeats, componentKey, consolidate, forAudience, fromRoundQuestions, influenceEdges, isMergeKey, mergeByKeys, observeSilence, opKeys, ownerCardSchema, ownerOpSchema, parsePrKey, prKey, promptLine, rank, recheck, relationKind, roundAskKey, roundItemId, sessionKey, stackContext, staleLabel, supersede, tokenKey, topicKey };
 
 // ./dist/deposit.d.ts
 import { z } from 'zod';
