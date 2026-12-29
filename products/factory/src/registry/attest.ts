@@ -1,13 +1,24 @@
 import type { ReviewerAgent } from "@titan-design/review-panel";
 
 /** One row of an `attestations/<pr>.json` file, the shape of the closure check's own: the PR claims `step`'s behaviour is unchanged at import closure `closure`. */
-export interface Attestation {
+interface ClosureAttestation {
   step: string;
   closure: string;
   pr: number;
 }
 
-/** A step and the first 12 hex of the closure a reviewer's `Attests:` line names. */
+/** One row of an `attestations/<step>-<delta12>.json` file: the claim names the PR's own change to the step's closure, which a move of main leaves as it was (TP-5732). */
+interface DeltaAttestation {
+  step: string;
+  delta: string;
+}
+
+export type Attestation = ClosureAttestation | DeltaAttestation;
+
+/** The hash a row claims its step at, which a reviewer's token names by its first 12 hex. */
+export const claimedHash = (row: Attestation): string => ("delta" in row ? row.delta : row.closure);
+
+/** A step and the first 12 hex of the closure or delta a reviewer's `Attests:` line names. */
 interface AttestToken {
   step: string;
   closure12: string;
@@ -38,6 +49,7 @@ type UnmetReason = "no-meeter" | "meeter-is-author" | "adversary-missing" | "adv
 
 interface Met {
   step: string;
+  /** The claimed hash: a closure, or a delta for a delta row. */
   closure: string;
   meeters: ReviewerAgent[];
 }
@@ -60,9 +72,15 @@ function parseAttestTokens(tokens: readonly string[]): AttestToken[] {
   return parsed;
 }
 
+function sameRow(a: Attestation, b: Attestation): boolean {
+  if (a.step !== b.step) return false;
+  if ("delta" in a || "delta" in b) return "delta" in a && "delta" in b && a.delta === b.delta;
+  return a.closure === b.closure && a.pr === b.pr;
+}
+
 /** The head rows with no identical row at base: a row carried over unchanged was attested before and is not claimed again. */
 export function claimedRows(base: readonly Attestation[], head: readonly Attestation[]): Attestation[] {
-  return head.filter((row) => !base.some((old) => old.step === row.step && old.closure === row.closure && old.pr === row.pr));
+  return head.filter((row) => !base.some((old) => sameRow(old, row)));
 }
 
 /** Why one verdict does not meet `row`, or undefined when it does. */
@@ -70,7 +88,7 @@ function verdictShortfall(row: Attestation, verdict: AttestingVerdict, input: Ju
   if (verdict.head !== input.head) return "carried";
   const token = parseAttestTokens(verdict.attests).find((named) => named.step === row.step);
   if (token === undefined) return "no-meeter";
-  if (!row.closure.startsWith(token.closure12)) return "closure-mismatch";
+  if (!claimedHash(row).startsWith(token.closure12)) return "closure-mismatch";
   if (verdict.reviewer === undefined || !input.independent(verdict.reviewer)) return "meeter-is-author";
   return undefined;
 }
@@ -88,7 +106,7 @@ function adversaryShortfall(row: Attestation, input: JudgeInput): UnmetReason | 
 
 /**
  * Each claimed row is met by an independent reviewer's MERGE at this exact head whose `Attests:` line names the row's
- * step and closure, and, where the class has an adversary, by the adversary's line too from a separate conversation.
+ * step and closure or delta, and, where the class has an adversary, by the adversary's line too from a separate conversation.
  * The implementer and every fixer fail `independent`, so they never meet a row. A carried verdict meets nothing in M1b.
  */
 export function judgeAttestations(input: JudgeInput): { met: Met[]; unmet: Unmet[] } {
@@ -96,10 +114,10 @@ export function judgeAttestations(input: JudgeInput): { met: Met[]; unmet: Unmet
   const unmet: Unmet[] = [];
   for (const row of input.claimed) {
     const why = input.correctness.carried ? "carried" : (verdictShortfall(row, input.correctness, input) ?? (input.adversaryRequired ? adversaryShortfall(row, input) : undefined));
-    if (why !== undefined) unmet.push({ step: row.step, closure: row.closure, why });
+    if (why !== undefined) unmet.push({ step: row.step, closure: claimedHash(row), why });
     if (why !== undefined) continue;
     const meeters = [input.correctness.reviewer, input.adversaryRequired ? input.adversary?.reviewer : undefined];
-    met.push({ step: row.step, closure: row.closure, meeters: meeters.filter((agent) => agent !== undefined) });
+    met.push({ step: row.step, closure: claimedHash(row), meeters: meeters.filter((agent) => agent !== undefined) });
   }
   return { met, unmet };
 }
