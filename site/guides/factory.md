@@ -154,11 +154,16 @@ stays out of the repo.
   last checkout's inodes, whichever is more. Each such deferral keeps the review's place in the
   queue.
 - `shepherd.repos` maps an `owner/name` repo to `path`, its main checkout, `advisory`,
-  `stackRestack` and `statusContexts`. All four keys are optional, and an unknown one fails the load. Keys match in any case. For a
+  `stackRestack`, `statusContexts` and `initiative`. All five keys are optional, and an unknown one fails the load. Keys match in any case. For a
   repo a seat lists, the reviewer starts in that seat's own path and `path` is never read. `path` applies only to a repo no
   seat lists, which only a run registered before registration required a seat can still be. Registering needs a seat
   that lists the repo, so with no `seatsDir` `shepherd register` refuses every PR. The map is re-read on every
   spawn, as the seat book is.
+- `initiative: "<slug>"` names the active-work initiative that lands through the repo. A red main
+  there then holds that initiative's lanes in `dispatch eligible` and the shadow tick, on top of any
+  repos the checked-in lane map lists for it. It adds nothing to a lane the map lists by tag. An
+  initiative with no repo in either place is held by any red main. A build without this key fails to
+  load a config that sets it, so deploy before adding it.
 - `advisory: true` makes Shepherd review, watch CI and notify on that repo, but never merge,
   update the branch, push to it or delete its head ref. The run waits held at its merge
   step, or at `update-branch` when the PR is behind on a strict repo. A wake still resumes or

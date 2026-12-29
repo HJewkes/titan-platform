@@ -42,8 +42,9 @@ const LANE_COMPONENTS: readonly LaneDependency[] = [
 ];
 
 /**
- * Every repo an initiative lands through, for its whole-initiative, catch-all and unlisted lanes. An initiative missing here
- * depends on everything, so any stall holds it.
+ * The repos an initiative lands through that may be named here, for its whole-initiative, catch-all and unlisted lanes;
+ * `shepherd.repos` entries tagged with the initiative add the rest. An initiative with neither depends on everything, so any
+ * stall holds it.
  */
 const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map<string, readonly Component[]>([
   ["titan-platform", ["main:hjewkes/titan-platform", "factory-deploy"]],
@@ -56,8 +57,22 @@ const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map
   ],
 ]);
 
-/** The components a lane depends on; undefined when neither it nor its initiative is listed, which means every component. */
-export function laneComponents(lane: { initiative: string; tag?: string }, table: readonly LaneDependency[] = LANE_COMPONENTS): readonly Component[] | undefined {
+/** The factory config's `shepherd.repos`, as far as this reads it. */
+type ConfiguredRepos = Readonly<Record<string, { initiative?: string | undefined }>>;
+
+function initiativeComponents(initiative: string, repos: ConfiguredRepos): Component[] {
+  const tagged = Object.entries(repos).flatMap(([repo, entry]) => (entry.initiative === initiative ? [`main:${repo.toLowerCase() as `${string}/${string}`}` as const] : []));
+  return [...new Set([...(INITIATIVE_COMPONENTS.get(initiative) ?? []), ...tagged])];
+}
+
+/** The components a lane depends on; undefined when nothing lists it or its initiative, which means every component. */
+export function laneComponents(
+  lane: { initiative: string; tag?: string },
+  table: readonly LaneDependency[] = LANE_COMPONENTS,
+  repos: ConfiguredRepos = {},
+): readonly Component[] | undefined {
   const entry = table.find((entry) => entry.initiative === lane.initiative && entry.tag === (lane.tag ?? null));
-  return entry?.components ?? INITIATIVE_COMPONENTS.get(lane.initiative);
+  if (entry) return entry.components;
+  const components = initiativeComponents(lane.initiative, repos);
+  return components.length > 0 ? components : undefined;
 }

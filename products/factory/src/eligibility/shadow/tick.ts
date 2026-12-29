@@ -82,9 +82,10 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: TickPorts, sh
   const [read, laneTasks, members] = await Promise.all([basisRead, readLaneTasks(source, scope), claims && laneMembers(source, scope, claims)]);
   const { planRead, basis } = read;
   const result = members === undefined ? read.result : narrowTo(read.result, members);
-  const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
+  const config = loadConfig(configPath(verbs.io.env));
+  const limits = limitsOf(config);
   const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
-  return { result, admission: admitLane(signals, limits, laneComponents(scope)), signals, limits, planRead, basis };
+  return { result, admission: admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos)), signals, limits, planRead, basis };
 }
 
 /** Slots left under the lane's PR limit; a held lane has none, and an unread count reads as none. */
