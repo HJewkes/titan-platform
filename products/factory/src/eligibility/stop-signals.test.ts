@@ -12,7 +12,7 @@ import { stackFrozen } from "../shepherd/stack-cascade.js";
 import type { LoadedRules } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./shadow/tick.test-helpers.js";
+import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import * as stopSignals from "./stop-signals.js";
 import { fixRoundsOf, readScorecardSpend, readStopMarks, stopProvider, type StopSignalRead } from "./stop-signals.js";
 
@@ -95,7 +95,7 @@ describe("readScorecardSpend", () => {
 });
 
 describe("stop rows in a shadow tick", () => {
-  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
+  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch } });
 
   /** A shadow dir under `root`, with `marks` written to `<root>/state/stops.json`. */
   function stopHome(marks: object): { loaded: LoadedRules; stopsFile: string } {

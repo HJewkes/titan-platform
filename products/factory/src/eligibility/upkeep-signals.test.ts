@@ -9,7 +9,7 @@ import { ghApiRead } from "./gh-api-read.js";
 import { loadRuleFile } from "./shadow/rule-file.js";
 import type { RefusedRow } from "./shadow/row.js";
 import { shadowTick } from "./shadow/tick.js";
-import { calm, enabledRules, fakeRpc, selectedBet, shadowHome, task, wiredPorts } from "./shadow/tick.test-helpers.js";
+import { enabledRules, fakeRpc, selectedBet, shadowHome, task, wiredPorts } from "./shadow/tick.test-helpers.js";
 import { readMergedPrFiles, upkeepProvider, type MergedLanePr } from "./upkeep-signals.js";
 
 const NOW = "2026-11-18T12:00:00Z";
@@ -79,7 +79,7 @@ async function tickWith(gh: { exec: Runner }, merged: () => Promise<MergedLanePr
   writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home)));
   const loaded = loadRuleFile(join(home.dir, "dispatcher.json"))!;
   const rpc = fakeRpc({ tasks: [task(1, { class: "upkeep" }), task(2, { class: "product", created: "2026-11-02" })], bets: [selectedBet(1, 1, ["alpha/AL-1", "alpha/AL-2"])] });
-  const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: rpc.fetch, laneSignals: async () => calm } });
+  const verbs = partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env: home.env }, deps: { workflows: [], routes: [], fetch: rpc.fetch } });
   const since: string[] = [];
   const mergedPrs = async (query: { since: string }) => (since.push(query.since), merged());
   const provider = upkeepProvider({ mergedPrs, exec: gh.exec, now: () => new Date(NOW) });

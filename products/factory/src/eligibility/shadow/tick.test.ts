@@ -10,7 +10,7 @@ import { resolveDbPath } from "../../config.js";
 import type { HoldProvider } from "./providers.js";
 import type { LoadedRules } from "./rule-file.js";
 import { shadowTick } from "./tick.js";
-import { calm, enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
+import { enabledRules, fakeRpc, readRows, selectedBet, shadowHome, shadowTickCli, task, wiredPorts } from "./tick.test-helpers.js";
 
 const NOW = "2026-11-18T12:00:00Z";
 
@@ -213,7 +213,7 @@ describe("shadowTick hold providers", () => {
   const stop = { taskFixRounds: 3, spendMultiple: 2, usdPerPoint: 8, betStoppedPrs: 3, betFollowupMultiple: 2, checkpointEvery: 5 };
   const upkeep = { capShare: 0.25, windowDays: 7, factoryOutcomes: [] };
   const loaded = (dir: string): LoadedRules => ({ rules: { schema: "titan-dispatcher/v1", mode: "shadow", shadow: { enabled: true, dir }, lanes: [{ initiative: "alpha", tag: "lane-a" }], relax: [], intake: { minSeverity: "medium", expireDays: 28 }, stop, upkeep }, hash: "sha256:0" });
-  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch, laneSignals: async () => calm } });
+  const verbs = (fetch: typeof globalThis.fetch, env: NodeJS.ProcessEnv) => partialFake<Verbs>({ io: { stdout: () => {}, stderr: () => {}, env }, deps: { workflows: [], routes: [], fetch } });
 
   it("a provider hold keeps its task back at the provider's stage, and a throwing provider holds every task", async () => {
     const home = shadowHome();

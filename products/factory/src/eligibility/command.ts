@@ -2,13 +2,13 @@ import type { Command } from "commander";
 import { TaskSchema, type Task } from "@titan-design/pm";
 import { createRpcClient, liveSource, type LiveSourceOptions } from "@titan-design/rpc-client";
 import type { Verbs } from "../cli-types.js";
-import { configPath, loadConfig, type FactoryConfig } from "../config.js";
+import { configPath, loadConfig } from "../config.js";
 import { EXIT } from "../exit-codes.js";
 import { errorMessage } from "../narrow.js";
 import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { isoWeek } from "../shepherd/stats.js";
 import { readEligibility, readLaneTasks, type EligibilityCommands } from "./active-work.js";
-import { admitLane, DEFAULT_LIMITS, filingFlow, holdsFor, type Admission, type BackPressureLimits, type Filing, type LaneSignals } from "./back-pressure.js";
+import { admitLane, filingFlow, holdsFor, limitsOf, type Admission, type BackPressureLimits, type Filing, type LaneSignalRead, type LaneSignals } from "./back-pressure.js";
 import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
 import { explainRank, RankSchema } from "./rank.js";
@@ -41,12 +41,6 @@ interface LaneReport {
 }
 
 const ISO_WEEK = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
-
-/** Each absent `shepherd.backPressure` key takes the owner's starting value. */
-export function limitsOf(config: FactoryConfig): BackPressureLimits {
-  const set = config.shepherd?.backPressure ?? {};
-  return { laneOpenPrs: set.laneOpenPrs ?? DEFAULT_LIMITS.laneOpenPrs, ownerQueue: set.ownerQueue ?? DEFAULT_LIMITS.ownerQueue, inflowWeeks: set.inflowWeeks ?? DEFAULT_LIMITS.inflowWeeks };
-}
 
 /** Counts only, never repo names or causes, so the line is safe to paste into a public pull request. */
 function signalCounts(signals: LaneSignals): LaneReport["signals"] {
@@ -132,12 +126,14 @@ async function readResult(source: LiveSourceOptions, lane: { initiative: string;
   return { ...result, eligible: rankEligible(result.eligible, { initiative: lane.initiative, today: query.today, openTasks }, RankSchema.parse({})) };
 }
 
+const laneSignalsOf = (verbs: Verbs): LaneSignalRead => verbs.deps.laneSignals ?? liveLaneSignals(verbs);
+
 async function judge(opts: EligibleOptions, verbs: Verbs, query: { week: string; today: string }, now: number): Promise<string> {
   const source = { origin: activeWorkOrigin(verbs.io.env), ...(verbs.deps.fetch && { fetch: verbs.deps.fetch }) };
   const lane = { initiative: opts.initiative, ...(opts.tag !== undefined && { tag: opts.tag }) };
   const [result, laneTasks] = await Promise.all([readResult(source, lane, query, opts.explain !== undefined), readLaneTasks(source, lane)]);
   const limits = limitsOf(loadConfig(configPath(verbs.io.env)));
-  const signals = await (verbs.deps.laneSignals ?? liveLaneSignals(verbs))({ inLane: (key) => laneTasks.keys.has(key) });
+  const signals = await laneSignalsOf(verbs)({ inLane: (key) => laneTasks.keys.has(key) });
   const components = laneComponents(lane);
   const admission = admitLane(signals, limits, components);
   const next = admission.decision === "admit" ? (result.eligible.find((entry) => heldCodes(admission, entry).length === 0)?.task.id ?? null) : null;
@@ -184,5 +180,5 @@ export function registerDispatch(program: Command, verbs: Verbs): void {
     .option("--explain [id]", "order by rank v2 (shadow) at its starting weights and print each task's score components, or only the named task")
     .option("--json", "print { admission, week, eligible, refused, counts } as JSON")
     .action(async (opts: EligibleOptions) => verbs.setExit(await run(opts, verbs)));
-  registerShadowVerbs(dispatch, verbs, { config: () => loadConfig(configPath(verbs.io.env)) });
+  registerShadowVerbs(dispatch, verbs, { config: () => loadConfig(configPath(verbs.io.env)), laneSignals: laneSignalsOf(verbs) });
 }
