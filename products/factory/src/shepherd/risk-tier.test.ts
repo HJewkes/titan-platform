@@ -51,6 +51,7 @@ const TABLE: Row[] = [
   { scene: "a publish file", paths: ["products/factory/src/shepherd/version-packages.ts"], tier: "high" },
   { scene: "a changeset config publish file", paths: [".changeset/config.json"], tier: "high" },
   { scene: "a settings file", paths: ["products/factory/src/config.ts"], tier: "high" },
+  { scene: "the config path file", paths: ["products/factory/src/config-path.ts"], tier: "high" },
   { scene: "an agent-chat settings file", paths: [".agent-chat/generated"], tier: "high" },
   { scene: "another .github path", paths: [".github/pull_request_template.md"], ciPolicy: { kind: "unchanged" }, tier: "medium" },
   { scene: "a reviewer saying CI policy is weakened", paths: ["packages/store/src/a.ts"], ciPolicy: { kind: "weakened", keys: ["required-check"] }, tier: "high" },
