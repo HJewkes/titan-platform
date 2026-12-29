@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { BUMPS_DIR, LOCK_PATH, runCheck } from "./step-closure-check.mjs";
 
-const LOCK = JSON.stringify({ "ci-wait": { closure: "closure-1", schemaHash: "schema-1", bump: 0 } });
+const LOCK = JSON.stringify({ "ci-wait": { body: "src/ci-wait.ts", schemaHash: "schema-1", declaredBump: 0 } });
 const passing = () => ({ failures: [], notices: [] });
 const bump = (step, pr) => ({ step, pr });
 

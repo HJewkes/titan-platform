@@ -22,8 +22,8 @@
     {
       "name": "a failed fetch accepts the rows",
       "file": "scripts/step-closure-check.mjs",
-      "find": "  } catch {\n    return false;\n  }\n}\n\n/** Rows the working tree",
-      "replace": "  } catch {\n    return true;\n  }\n}\n\n/** Rows the working tree",
+      "find": "  } catch {\n    return false;\n  }\n}\n\nconst rowKey",
+      "replace": "  } catch {\n    return true;\n  }\n}\n\nconst rowKey",
       "kills": [
         "a row for a PR the branch is not stacked on still fails"
       ]

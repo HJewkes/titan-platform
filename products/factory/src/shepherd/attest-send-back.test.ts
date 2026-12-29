@@ -60,7 +60,8 @@ describe("a reviewer's declined attestation", () => {
     const brief = await describeWake(githubPort(fake.wire), { kind: "review", repo: REPO, pr: 1, headSha: A, payload: wakes[0]!.payload }, fake.pr(1));
     expect(brief.reason).toContain("did not attest that ci-wait");
     expect(brief.reason).toContain("bump each step's version");
-    expect(brief.reason).toContain("attestations/1.json");
+    expect(brief.reason).toContain("attestations/<step>-<12 hex>.json");
+    expect(brief.reason).toContain("registry/bumps/1.json");
     expect(approveHead).toBe(B);
   });
 

@@ -2,11 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkClosures, closureOf, closureVerdict, type ClosureLock } from "./closure.js";
+import { checkClosures, closureOf, type ChangeFacts, type StepDelta } from "./closure.js";
 
-const row = (closure: string, bump = 0) => ({ closure, schemaHash: "schema-1", bump });
-const base: ClosureLock = { "ci-wait": row("closure-a") };
-const moved: ClosureLock = { "ci-wait": row("closure-b") };
+const ROW = { body: "src/ci-wait.ts", schemaHash: "schema-1", declaredBump: 3 };
+const LOCK = { "ci-wait": ROW };
+const MOVE: StepDelta = { step: "ci-wait", delta: "a".repeat(64) };
+const OTHER: StepDelta = { step: "ci-wait", delta: "b".repeat(64) };
+
+/** The check over a change that moves `ci-wait` and adds nothing, unless `facts` says otherwise. */
+function failuresOf(facts: Partial<ChangeFacts> = {}, moved: readonly StepDelta[] = [MOVE]): string[] {
+  const committed = facts.committed ?? LOCK;
+  return checkClosures({ base: LOCK, committed, computed: committed, added: [], landed: [], bumps: { base: [], head: [] }, ...facts }, moved).failures;
+}
 
 const repo = mkdtempSync(join(tmpdir(), "closure-"));
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
@@ -31,20 +38,61 @@ function seedWorkspace(): void {
 }
 
 describe("step closure lint", () => {
-  it("a closure that changed at an unchanged schema hash and bump fails", () => {
-    expect(closureVerdict(base, moved, [])).toEqual([expect.stringContaining("ci-wait")]);
+  it("a moved step with neither a new version nor a row fails, naming the delta and the command", () => {
+    expect(failuresOf()).toEqual([expect.stringContaining(MOVE.delta)]);
+    expect(failuresOf()[0]).toContain("--attest ci-wait");
   });
 
-  it("the same change passes with a bump", () => {
-    expect(closureVerdict(base, { "ci-wait": row("closure-b", 1) }, [])).toEqual([]);
+  it("a step the change does not move passes", () => {
+    expect(failuresOf({}, [])).toEqual([]);
   });
 
-  it("the same change passes when an attestation names the new closure", () => {
-    expect(closureVerdict(base, moved, [{ step: "ci-wait", closure: "closure-b", pr: 1 }])).toEqual([]);
+  it("a moved step passes with a new schema hash, a higher declared bump or an added bump row", () => {
+    expect(failuresOf({ committed: { "ci-wait": { ...ROW, schemaHash: "schema-2" } } })).toEqual([]);
+    expect(failuresOf({ committed: { "ci-wait": { ...ROW, declaredBump: 4 } } })).toEqual([]);
+    expect(failuresOf({ bumps: { base: [], head: [{ step: "ci-wait", pr: 8 }] } })).toEqual([]);
   });
 
-  it("an attestation for a different closure does not pass", () => {
-    expect(closureVerdict(base, moved, [{ step: "ci-wait", closure: "closure-a", pr: 1 }])).toHaveLength(1);
+  it("a bump row already on the base does not pass a moved step", () => {
+    const landed = [{ step: "ci-wait", pr: 7 }];
+
+    expect(failuresOf({ bumps: { base: landed, head: landed } })).toHaveLength(1);
+  });
+
+  it("a lower declared bump does not pass, even beside a bump row that keeps the sum", () => {
+    const committed = { "ci-wait": { ...ROW, declaredBump: 2 } };
+
+    expect(failuresOf({ committed })).toHaveLength(1);
+    expect(failuresOf({ committed, bumps: { base: [], head: [{ step: "ci-wait", pr: 8 }] } })).toHaveLength(1);
+  });
+
+  it("against a base from before lock v2, an unchanged summed bump is no new version", () => {
+    const rows = [{ step: "ci-wait", pr: 7 }];
+    const base = { "ci-wait": { schemaHash: "schema-1", bump: 4 } };
+
+    expect(failuresOf({ base, bumps: { base: rows, head: rows } })).toHaveLength(1);
+    expect(failuresOf({ base, bumps: { base: rows, head: [...rows, { step: "ci-wait", pr: 8 }] } })).toEqual([]);
+  });
+
+  it("an added row passes only at exactly the change's delta", () => {
+    expect(failuresOf({ added: [MOVE] })).toEqual([]);
+    expect(failuresOf({ added: [OTHER] })).toEqual([expect.stringContaining("moves the step's import closure"), expect.stringContaining("not this change's")]);
+  });
+
+  it("a landed row for the same delta fails and asks for a bump", () => {
+    expect(failuresOf({ landed: [MOVE] })).toEqual([expect.stringContaining("bump the step's version")]);
+  });
+
+  it("an added row for a step the change does not move fails", () => {
+    expect(failuresOf({ added: [MOVE] }, [])).toEqual([expect.stringContaining("does not move")]);
+  });
+
+  it("an added row attesting a step unchanged beside a new version of it fails", () => {
+    expect(failuresOf({ added: [MOVE], bumps: { base: [], head: [{ step: "ci-wait", pr: 8 }] } })).toEqual([expect.stringContaining("changes its version")]);
+  });
+
+  it("an added row naming no fact step fails", () => {
+    expect(failuresOf({ added: [{ ...MOVE, step: "no-such-step" }] }, [])).toEqual([expect.stringContaining("not a fact step")]);
   });
 
   it("a change in a transitively imported workspace file changes the closure", () => {
@@ -58,13 +106,11 @@ describe("step closure lint", () => {
   });
 
   it("a stale head lock fails", () => {
-    const result = checkClosures({ base, committed: base, computed: moved, attestations: [] });
-
-    expect(result.failures).toEqual([expect.stringContaining("stale")]);
+    expect(failuresOf({ computed: { "ci-wait": { ...ROW, declaredBump: 9 } } }, [])).toEqual([expect.stringContaining("stale")]);
   });
 
   it("a missing base lock passes with a notice", () => {
-    const result = checkClosures({ base: undefined, committed: moved, computed: moved, attestations: [] });
+    const result = checkClosures({ base: undefined, committed: LOCK, computed: LOCK, added: [], landed: [], bumps: { base: [], head: [] } }, [MOVE]);
 
     expect(result).toEqual({ failures: [], notices: [expect.stringContaining("no base")] });
   });

@@ -8,13 +8,14 @@ import { DRIVER, mergeLocks } from "./closure-lock-merge.mjs";
 import { ATTESTATIONS_DIR, LOCK_PATH, judgeAddedRows, readBaseAttestations, readTreeAttestations } from "./step-closure-check.mjs";
 
 const DRIVER_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "closure-lock-merge.mjs");
-const lockRow = (closure) => ({ closure, schemaHash: "schema-1", bump: 0 });
+const lockRow = (schemaHash) => ({ body: "src/step.ts", schemaHash, declaredBump: 0 });
+const deltaRow = (digit) => ({ step: "ci-wait", delta: digit.repeat(64) });
 const BASE_LOCK = { "ci-wait": lockRow("ci-wait-0"), merge: lockRow("merge-0") };
 
-/** Three PRs off one base: two each attest a new ci-wait closure in their own file, the third moves merge's closure. */
+/** Three PRs off one base: two each change ci-wait's schema and attest a delta, the third changes merge's schema. */
 const PRS = {
-  11: { lock: { "ci-wait": lockRow("ci-wait-11") }, rows: [{ step: "ci-wait", closure: "ci-wait-11", pr: 11 }] },
-  12: { lock: { "ci-wait": lockRow("ci-wait-12") }, rows: [{ step: "ci-wait", closure: "ci-wait-12", pr: 12 }] },
+  11: { lock: { "ci-wait": lockRow("ci-wait-11") }, rows: [deltaRow("1")] },
+  12: { lock: { "ci-wait": lockRow("ci-wait-12") }, rows: [deltaRow("2")] },
   13: { lock: { merge: lockRow("merge-13") }, rows: [] },
 };
 
@@ -46,17 +47,17 @@ function openPrs({ git, write }) {
   for (const [pr, { lock, rows }] of Object.entries(PRS)) {
     git(["checkout", "-q", "-b", `pr-${pr}`, "main"]);
     write(LOCK_PATH, { ...BASE_LOCK, ...lock });
-    if (rows.length > 0) write(`${ATTESTATIONS_DIR}/${pr}.json`, rows);
+    for (const row of rows) write(`${ATTESTATIONS_DIR}/${row.step}-${row.delta.slice(0, 12)}.json`, [row]);
     git(["add", "-A"]);
     git(["commit", "-q", "-m", `pr ${pr}`]);
   }
 }
 
 /** The rows the PR's merged-up tree adds over main, as the closure check judges them. */
-function claimedAt(repo, pr) {
+function claimedAt(repo) {
   const listDir = (dir) => readdirSync(join(repo.root, dir));
   const tree = readTreeAttestations(listDir, (path) => readFileSync(join(repo.root, path), "utf8"));
-  return judgeAddedRows(readBaseAttestations(repo.git, "main"), tree.rows, pr);
+  return judgeAddedRows(readBaseAttestations(repo.git, "main"), tree.rows);
 }
 
 /** Lands each PR in `order` the way a merge-main round does: main into the PR, then the PR into main. */
@@ -65,7 +66,7 @@ function landInOrder(repo, order) {
   for (const pr of order) {
     repo.git(["checkout", "-q", `pr-${pr}`]);
     repo.git(["merge", "-q", "--no-edit", "main"]);
-    claims[pr] = claimedAt(repo, Number(pr));
+    claims[pr] = claimedAt(repo);
     repo.git(["checkout", "-q", "main"]);
     repo.git(["merge", "-q", "--no-ff", "--no-edit", `pr-${pr}`]);
   }
@@ -81,18 +82,18 @@ const ORDERS = [
   ["13", "12", "11"],
 ];
 
-describe("three PRs that move closures land in any order", () => {
+describe("three PRs that change steps land in any order", () => {
   it.each(ORDERS.map((order) => [order.join(" then "), order]))("%s: no merge conflicts, and each PR claims exactly its own rows", (_label, order) => {
     const repo = baseRepo();
     openPrs(repo);
 
     const claims = landInOrder(repo, order);
 
-    for (const pr of order) expect(claims[pr]).toEqual({ failures: [], notices: PRS[pr].rows.map((row) => `attest required: ${row.step}@${row.closure.slice(0, 12)}`) });
+    for (const pr of order) expect(claims[pr]).toMatchObject({ failures: [], deltas: PRS[pr].rows });
     const landed = readBaseAttestations(repo.git, "main");
     expect(landed).toHaveLength(3);
     const lock = JSON.parse(readFileSync(join(repo.root, LOCK_PATH), "utf8"));
-    expect(lock.merge.closure).toBe("merge-13");
+    expect(lock.merge.schemaHash).toBe("merge-13");
   });
 });
 

@@ -14,7 +14,7 @@ const ISOLATION = {
   GIT_CONFIG_KEY_0: "core.hooksPath",
   GIT_CONFIG_VALUE_0: "/dev/null",
 };
-const lock = (closure) => ({ "ci-wait": { closure, schemaHash: "schema-1", bump: 0 } });
+const lock = (schemaHash) => ({ "ci-wait": { body: "src/ci-wait.ts", schemaHash, declaredBump: 0 } });
 const PR_ENV = { GITHUB_EVENT_NAME: "pull_request", GITHUB_BASE_REF: "main" };
 
 const roots = [];
@@ -22,7 +22,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** The lock `closure-old` on main; a PR branch is merged into main, then main moves on to `closure-new`. */
+/** The lock `schema-old` on main; a PR branch is merged into main, then main moves on to `schema-new`. */
 function movedMainRepo({ prLock }) {
   const root = mkdtempSync(join(tmpdir(), "closure-merge-"));
   roots.push(root);
@@ -35,21 +35,21 @@ function movedMainRepo({ prLock }) {
   };
   const write = (value) => `${JSON.stringify(value)}\n`;
   git(["init", "-q", "-b", "main"]);
-  commit(LOCK_PATH, write(lock("closure-old")), "base");
+  commit(LOCK_PATH, write(lock("schema-old")), "base");
   git(["checkout", "-q", "-b", "pr"]);
   commit("other.txt", "pr work\n", "pr");
-  if (prLock) commit(LOCK_PATH, write(prLock), "pr moves the closure");
+  if (prLock) commit(LOCK_PATH, write(prLock), "pr moves the row");
   git(["checkout", "-q", "main"]);
   git(["merge", "-q", "--no-ff", "-m", "merge ref", "pr"]);
   git(["branch", "merge-ref"]);
   git(["checkout", "-q", "-B", "origin/main", "merge-ref~1"]);
-  commit(LOCK_PATH, write(lock("closure-new")), "main moves after the merge ref was built");
+  commit(LOCK_PATH, write(lock("schema-new")), "main moves after the merge ref was built");
   git(["checkout", "-q", "--detach", "merge-ref"]);
   return git;
 }
 
-/** A check that fails when the tree's closure differs from the base's without a matching attestation. */
-const check = ({ base, committed }) => ({ failures: base["ci-wait"].closure === committed["ci-wait"].closure ? [] : [`ci-wait: its import closure changed`], notices: [] });
+/** A check that fails when the tree's row differs from the base's. */
+const check = ({ base, committed }) => ({ failures: base["ci-wait"].schemaHash === committed["ci-wait"].schemaHash ? [] : ["ci-wait: its row changed"], notices: [] });
 
 function run(git, root) {
   const readFile = (path) => readFileSync(join(root, path), "utf8");
@@ -62,13 +62,13 @@ it("closure check compares a pull request merge commit against its first parent"
   const root1 = untouched(["rev-parse", "--show-toplevel"]).trim();
   const clean = run(untouched, root1);
 
-  const changed = movedMainRepo({ prLock: lock("closure-pr") });
+  const changed = movedMainRepo({ prLock: lock("schema-pr") });
   const root2 = changed(["rev-parse", "--show-toplevel"]).trim();
   const dirty = run(changed, root2);
 
   expect(clean.base).toBe("HEAD^1");
   expect(clean.failures).toEqual([]);
-  expect(dirty.failures).toEqual(["ci-wait: its import closure changed"]);
+  expect(dirty.failures).toEqual(["ci-wait: its row changed"]);
 });
 
 it("an explicit base still wins over the merge commit's first parent", () => {

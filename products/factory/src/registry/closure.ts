@@ -2,19 +2,27 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
-import { isFactEntry } from "./entry.js";
-import { schemaHash, type createRegistry } from "./registry.js";
+import { recordedBumps, type BumpRow } from "./bumps.js";
+import { isFactEntry, type StepEntry } from "./entry.js";
+import { schemaHash } from "./registry.js";
 
+/** Three properties of the registry source, so a row changes only in a PR that edits its step, never when main moves (TP-5732). */
 interface LockRow {
-  closure: string;
+  body: string;
+  schemaHash: string;
+  declaredBump: number;
+}
+export type ClosureLock = Readonly<Record<string, LockRow>>;
+/** A row from before lock v2: it names no body, and its bump already counts the bump rows. */
+interface SummedRow {
   schemaHash: string;
   bump: number;
 }
-export type ClosureLock = Readonly<Record<string, LockRow>>;
-interface Attestation {
+export type BaseLock = Readonly<Record<string, LockRow | SummedRow>>;
+/** One change's edit to a step's closure: as a moved step it is computed, as an attestation row it is claimed. */
+export interface StepDelta {
   step: string;
-  closure: string;
-  pr: number;
+  delta: string;
 }
 
 const COMPILER_OPTIONS: ts.CompilerOptions = {
@@ -65,33 +73,64 @@ export function closureOf(repoRoot: string, bodyPath: string): { files: string[]
   return { files: lines.map((line) => line.split("\0")[0]!), hash: sha256(lines.join("\n")) };
 }
 
-/** The lock the registry implies now: one row per fact entry. */
-export function computeLock(root: string, registry: ReturnType<typeof createRegistry>): ClosureLock {
-  const rows = registry.entries.filter(isFactEntry).map((entry) => [entry.name, { closure: closureOf(root, entry.body).hash, schemaHash: schemaHash(entry), bump: entry.version.bump }] as const);
+/** The lock the registry implies now: one row per fact entry. `entries` carry their declared bumps, without the bump rows. */
+export function computeLock(entries: readonly StepEntry[]): ClosureLock {
+  const rows = entries.filter(isFactEntry).map((entry) => [entry.name, { body: entry.body, schemaHash: schemaHash(entry), declaredBump: entry.version.bump }] as const);
   return Object.fromEntries([...rows].sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-/** Steps whose closure moved from `base` with neither a new schema hash, a new bump, nor an attestation for the new closure. */
-export function closureVerdict(base: ClosureLock, head: ClosureLock, attestations: readonly Attestation[]): string[] {
-  return Object.entries(head).flatMap(([step, row]) => {
-    const before = base[step];
-    if (!before || before.closure === row.closure) return [];
-    if (before.schemaHash !== row.schemaHash || before.bump !== row.bump) return [];
-    if (attestations.some((a) => a.step === step && a.closure === row.closure)) return [];
-    return [`${step}: its import closure changed; bump its version or attest closure ${row.closure}`];
+export interface ChangeFacts {
+  /** The base's committed lock; undefined when the base has none. */
+  base: BaseLock | undefined;
+  committed: ClosureLock;
+  computed: ClosureLock;
+  /** Delta rows in the tree that the base lacks; `landed` are the base's own, which never pass a step. */
+  added: readonly StepDelta[];
+  landed: readonly StepDelta[];
+  bumps: { base: readonly BumpRow[]; head: readonly BumpRow[] };
+}
+
+interface VersionChange {
+  schema: boolean;
+  /** How far the step's whole bump, declared plus rows, rose over the base's. */
+  bump: number;
+}
+
+function versionChange({ base, committed, bumps }: ChangeFacts, step: string): VersionChange | undefined {
+  const [before, row] = [base?.[step], committed[step]];
+  if (!before || !row) return undefined;
+  const baseBump = "bump" in before ? before.bump : before.declaredBump + recordedBumps(bumps.base, step);
+  return { schema: before.schemaHash !== row.schemaHash, bump: row.declaredBump + recordedBumps(bumps.head, step) - baseBump };
+}
+
+const sameDelta = (a: StepDelta, b: StepDelta): boolean => a.step === b.step && a.delta === b.delta;
+const label = ({ step, delta }: StepDelta): string => `${step}@${delta.slice(0, 12)}`;
+
+/** Each step the change moves with neither a new schema hash, a higher bump, nor a row this change adds for exactly its delta. */
+function unversioned(facts: ChangeFacts, moved: readonly StepDelta[]): string[] {
+  return moved.flatMap((move) => {
+    const version = versionChange(facts, move.step);
+    if (!version || version.schema || version.bump > 0 || facts.added.some((row) => sameDelta(row, move))) return [];
+    if (facts.landed.some((row) => sameDelta(row, move))) return [`${label(move)}: the base already holds a row for this delta, and a landed row never passes a later change; bump the step's version`];
+    return [`${label(move)}: this change moves the step's import closure; bump its version, or attest delta ${move.delta} with \`pnpm registry:closure --attest ${move.step}\``];
   });
 }
 
-interface CheckInput {
-  base: ClosureLock | undefined;
-  committed: ClosureLock;
-  computed: ClosureLock;
-  attestations: readonly Attestation[];
+/** Added rows that claim something other than this change's own delta, or an unchanged step beside a new version (TP-6480). */
+function misclaimed(facts: ChangeFacts, moved: readonly StepDelta[]): string[] {
+  return facts.added.flatMap((row) => {
+    if (!facts.committed[row.step]) return [`${label(row)}: attests ${row.step}, which is not a fact step of closure.lock.json`];
+    const version = versionChange(facts, row.step);
+    if (version && (version.schema || version.bump !== 0)) return [`${label(row)}: attests ${row.step} unchanged, but this branch changes its version; drop the row`];
+    const move = moved.find(({ step }) => step === row.step);
+    if (!move) return [`${label(row)}: attests ${row.step}, whose closure this change does not move; drop the row`];
+    return sameDelta(row, move) ? [] : [`${label(row)}: attests a delta that is not this change's; ${row.step}'s is ${move.delta}, so drop the row and attest that`];
+  });
 }
 
-/** The whole check: the committed lock must equal the computed one, then pass the verdict against the base. */
-export function checkClosures(input: CheckInput): { failures: string[]; notices: string[] } {
-  const stale = JSON.stringify(input.committed) === JSON.stringify(input.computed) ? [] : ["closure.lock.json is stale; run `pnpm registry:closure --write`"];
-  if (!input.base) return { failures: stale, notices: ["no base closure lock; every step passes this once"] };
-  return { failures: [...stale, ...closureVerdict(input.base, input.committed, input.attestations)], notices: [] };
+/** The verdict: the committed lock equals the computed one, every moved step is versioned or attested, and every added row is true of this change. */
+export function checkClosures(facts: ChangeFacts, moved: readonly StepDelta[]): { failures: string[]; notices: string[] } {
+  const stale = JSON.stringify(facts.committed) === JSON.stringify(facts.computed) ? [] : ["closure.lock.json is stale; run `pnpm registry:closure --write`"];
+  if (!facts.base) return { failures: stale, notices: ["no base closure lock; every step passes this once"] };
+  return { failures: [...stale, ...unversioned(facts, moved), ...misclaimed(facts, moved)], notices: [] };
 }

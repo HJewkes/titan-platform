@@ -4,10 +4,19 @@
     {
       "name": "the check is not handed the base ref",
       "file": "scripts/step-closure-check.mjs",
-      "find": "baseRef: base, ",
-      "replace": "",
+      "find": "check({ baseRef: base, ",
+      "replace": "check({ ",
       "kills": [
-        "a pull request run prints one delta per moved step, the same after main moves the closure"
+        "an attestation committed before the PR opens passes on the first push"
+      ]
+    },
+    {
+      "name": "landed rows are handed on as added",
+      "file": "scripts/step-closure-check.mjs",
+      "find": "added: added.deltas, landed:",
+      "replace": "added: tree.rows.filter((row) => \"delta\" in row), landed:",
+      "kills": [
+        "a delta row already on the base does not pass a reapplied change"
       ]
     },
     {
@@ -16,7 +25,7 @@
       "find": "[...result.notices, ...added.notices]",
       "replace": "added.notices",
       "kills": [
-        "a pull request run prints one delta per moved step, the same after main moves the closure"
+        "a moved step with no bump and no delta row fails and names the delta to attest"
       ]
     }
   ]

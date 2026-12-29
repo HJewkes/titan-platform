@@ -1,21 +1,23 @@
 import { readFileSync } from "node:fs";
-import { deltaNotices } from "./closure-delta.js";
-import { checkClosures, computeLock } from "./closure.js";
+import { checkChange, closureDeltas } from "./closure-delta.js";
+import { computeLock } from "./closure.js";
 import { isFactEntry } from "./entry.js";
-import { factoryRegistry } from "./steps/index.js";
+import { declaredEntries } from "./steps/index.js";
 
 /**
  * What scripts/step-closure-check.mjs runs, built by tsup so the script needs no TypeScript loader. `--print` writes
- * the computed lock; otherwise stdin carries `{ base, baseRef, committed, attestations }` and stdout gets the check's
- * result, with each moved step's delta among its notices.
+ * the computed lock. The other two read `{ baseRef, base, ... }` from stdin: `--moved` answers each moved step's delta,
+ * and no mode answers the check's verdict.
  */
 const [root = process.cwd(), mode] = process.argv.slice(2);
-const computed = computeLock(root, factoryRegistry);
+const steps = declaredEntries.filter(isFactEntry);
+const readInput = () => JSON.parse(readFileSync(0, "utf8"));
 
-function check() {
-  const { baseRef, ...input } = JSON.parse(readFileSync(0, "utf8"));
-  const result = checkClosures({ ...input, computed });
-  return { ...result, notices: [...result.notices, ...deltaNotices(root, baseRef, factoryRegistry.entries.filter(isFactEntry), input.base)] };
+function answer(): unknown {
+  const computed = computeLock(declaredEntries);
+  if (mode === "--print") return computed;
+  const { baseRef, ...facts } = readInput();
+  return mode === "--moved" ? closureDeltas(root, baseRef, steps, facts.base) : checkChange(root, baseRef, steps, { ...facts, computed });
 }
 
-process.stdout.write(`${JSON.stringify(mode === "--print" ? computed : check(), null, 2)}\n`);
+process.stdout.write(`${JSON.stringify(answer(), null, 2)}\n`);

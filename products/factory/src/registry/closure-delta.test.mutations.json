@@ -21,30 +21,31 @@
       ]
     },
     {
-      "name": "a -diff attribute hides the change",
-      "file": "products/factory/src/registry/closure-delta.ts",
-      "find": "[\"--text\", \"--no-color\"",
-      "replace": "[\"--no-color\"",
-      "kills": [
-        "a member marked -diff in .gitattributes still changes the delta"
-      ]
-    },
-    {
-      "name": "the exports field is not a resolution input",
-      "file": "products/factory/src/registry/closure-delta.ts",
-      "find": "\"name\", \"exports\", \"main\"",
-      "replace": "\"name\", \"main\"",
-      "kills": [
-        "a changed package exports field moves every step"
-      ]
-    },
-    {
       "name": "closure membership is ignored",
       "file": "products/factory/src/registry/closure-delta.ts",
       "find": "everyStep.has(path) || memberPaths.has(path)",
       "replace": "everyStep.has(path) || SOURCE_FILE.test(path)",
       "kills": [
         "a changed file beside the members but imported by none of them moves no step"
+      ]
+    },
+    {
+      "name": "an uncomputed delta passes the check",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "if (read.failures.length > 0) return { failures: read.failures, notices: read.notices };",
+      "replace": "",
+      "kills": [
+        "a base that cannot be read fails the check rather than reading as nothing moved",
+        "a branch that conflicts with its base fails the check"
+      ]
+    },
+    {
+      "name": "a changed workspace link moves nothing",
+      "file": "products/factory/src/registry/closure-delta.ts",
+      "find": "const links = linkChanges(git, base, tree, changes);",
+      "replace": "const links: ChangedLink[] = [];",
+      "kills": [
+        "a workspace dependency that resolves to a published version moves the step that imports it"
       ]
     }
   ]
