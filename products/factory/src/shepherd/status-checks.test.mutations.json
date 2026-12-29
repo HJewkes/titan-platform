@@ -4,7 +4,7 @@
     {
       "name": "every repo's commit statuses count as CI, configured or not",
       "file": "products/factory/src/shepherd/status-checks.ts",
-      "find": "      if (contexts.length === 0) return port.checkRuns(repo, sha);\n      const [runs, statuses] = await Promise.all([port.checkRuns(repo, sha), port.commitStatuses(repo, sha)]);\n      return [...runs, ...statusCheckRuns(statuses, sha, contexts)];",
+      "find": "      if (contexts.length === 0) return port.checkRuns(repo, sha);\n      const [runs, statuses] = await Promise.all([port.checkRuns(repo, sha), port.commitStatuses(repo, sha)]);\n      return [...runs, ...statusCheckRuns(statuses, sha, contexts.filter((context) => !reportedByActions(context, sha, runs, statuses)))];",
       "replace": "      const [runs, statuses] = await Promise.all([port.checkRuns(repo, sha), port.commitStatuses(repo, sha)]);\n      return [...runs, ...statusCheckRuns(statuses, sha, statuses.map((status) => status.context))];",
       "kills": [
         "land ci-wait on a repo whose CI posts a configured commit status ignores the status on a repo with no configured contexts, which waits on Actions as before",

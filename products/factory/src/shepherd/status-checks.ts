@@ -1,4 +1,4 @@
-import { statusCheckRuns, type GitHubPort, type RepoSlug, type RequiredChecks } from "@titan-design/github";
+import { GITHUB_ACTIONS_APP_ID, statusCheckRuns, type CheckRun, type CommitStatus, type GitHubPort, type RepoSlug, type RequiredChecks } from "@titan-design/github";
 
 /** The commit-status contexts a repo's CI posts instead of Actions runs; empty for every repo that has none configured. */
 type StatusContexts = (repo: RepoSlug) => readonly string[];
@@ -29,9 +29,18 @@ export function withStatusChecks(port: GitHubPort, contextsFor: StatusContexts, 
       const contexts = contextsFor(repo);
       if (contexts.length === 0) return port.checkRuns(repo, sha);
       const [runs, statuses] = await Promise.all([port.checkRuns(repo, sha), port.commitStatuses(repo, sha)]);
-      return [...runs, ...statusCheckRuns(statuses, sha, contexts)];
+      return [...runs, ...statusCheckRuns(statuses, sha, contexts.filter((context) => !reportedByActions(context, sha, runs, statuses)))];
     },
   };
+}
+
+/**
+ * A repo on the free plan also lists its Actions jobs here, to stand in as its required contexts. Such a job posts no
+ * status, so the queued run that stands for an unposted one would hold a green head for good (TP-7022).
+ */
+function reportedByActions(context: string, sha: string, runs: readonly CheckRun[], statuses: readonly CommitStatus[]): boolean {
+  if (statuses.some((status) => status.context === context)) return false;
+  return runs.some((run) => run.name === context && run.headSha === sha && run.appId === GITHUB_ACTIONS_APP_ID);
 }
 
 /**
