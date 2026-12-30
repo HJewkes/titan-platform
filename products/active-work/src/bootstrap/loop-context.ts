@@ -115,22 +115,6 @@ function budgetDegradation(budgetMs: number): RelatedDegradation {
   };
 }
 
-/** Querying stops when the wall-clock budget is spent; the loops already queried are still served. */
-async function queryLoops(input: LoopContextInput, context: LoopContext): Promise<RelatedHit[][]> {
-  const now = input.now ?? Date.now;
-  const budgetMs = input.budgetMs ?? LOOP_RETRIEVAL_BUDGET_MS;
-  const startedAt = now();
-  const perLoop: RelatedHit[][] = [];
-  for (let i = 0; i < input.loops.length; i++) {
-    if (now() - startedAt >= budgetMs) {
-      addDegraded(context, [budgetDegradation(budgetMs)]);
-      break;
-    }
-    perLoop.push(await queryLoop(input, i, context));
-  }
-  return perLoop;
-}
-
 interface DealtHit {
   loop: OpenLoop;
   hit: RelatedHit;
@@ -154,6 +138,40 @@ function dealHits(loops: OpenLoop[], perLoop: RelatedHit[][]): DealtHit[] {
   return [...dealt.values()];
 }
 
+const seeLine = (hit: RelatedHit, slug: string) => `${renderSeeLine(hit, slug)}\n`;
+
+/** True once the queried loops' first lines leave no room for one as short as the shortest of them. */
+function tokensSpent(input: LoopContextInput, perLoop: RelatedHit[][]): boolean {
+  const counted = new Set<OpenLoop>();
+  let spent = 0;
+  let shortest = Number.POSITIVE_INFINITY;
+  for (const { loop, hit } of dealHits(input.loops, perLoop)) {
+    if (counted.has(loop)) continue;
+    counted.add(loop);
+    const cost = estimateTokens(seeLine(hit, input.slug));
+    shortest = Math.min(shortest, cost);
+    if (spent + cost <= LOOP_CONTEXT_TOKENS) spent += cost;
+  }
+  return counted.size > 0 && LOOP_CONTEXT_TOKENS - spent < shortest;
+}
+
+/** A query no line could come of is not sent; loops already queried are served either way. */
+async function queryLoops(input: LoopContextInput, context: LoopContext): Promise<RelatedHit[][]> {
+  const now = input.now ?? Date.now;
+  const budgetMs = input.budgetMs ?? LOOP_RETRIEVAL_BUDGET_MS;
+  const startedAt = now();
+  const perLoop: RelatedHit[][] = [];
+  for (let i = 0; i < input.loops.length; i++) {
+    if (now() - startedAt >= budgetMs) {
+      addDegraded(context, [budgetDegradation(budgetMs)]);
+      break;
+    }
+    perLoop.push(await queryLoop(input, i, context));
+    if (tokensSpent(input, perLoop)) break;
+  }
+  return perLoop;
+}
+
 /**
  * An equal share per loop, but never less than the loop's first line: past a
  * dozen loops a share is shorter than any line and every loop would be empty.
@@ -174,7 +192,7 @@ function planLines(input: LoopContextInput, dealt: DealtHit[]): DealtHit[] {
     id: hit.ref,
     category: loop.ref,
     score: -order,
-    tiers: [`${renderSeeLine(hit, input.slug)}\n`],
+    tiers: [seeLine(hit, input.slug)],
   }));
   const plan = planContext(candidates, {
     tokens: LOOP_CONTEXT_TOKENS,

@@ -82,7 +82,9 @@ describe('relatedForLoops', () => {
   it('fills loops in order with one line each when a share is smaller than a line', async () => {
     const loops = Array.from({ length: 24 }, (_, i) => loop(`s#${i}`));
     // 37 tokens a line against a 12.5 token share: eight lines fit the whole budget.
+    const queried: string[] = [];
     const perLoop: LoopRetriever = async (input) => {
+      queried.push(input.text);
       const name = input.text.replace('loop s#', '').padStart(2, '0');
       return {
         hits: [1, 2].map((n) => hit(`note:alpha/${name}-${n}.md`, 'alpha', 'x'.repeat(105))),
@@ -100,6 +102,8 @@ describe('relatedForLoops', () => {
     );
     expect([...context.hits.keys()]).toEqual(loops.slice(0, 8).map((l) => l.ref));
     expect([...context.hits.values()].every((hits) => hits.length === 1)).toBe(true);
+    // Launch waits on these queries, so none is sent once no line can fit.
+    expect(queried).toHaveLength(8);
   });
 
   it('keeps every rendered see line within the token budget', async () => {
