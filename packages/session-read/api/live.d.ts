@@ -19,6 +19,10 @@ interface LiveClaudeSession {
     status: string | null;
     /** Epoch milliseconds. */
     statusUpdatedAt: number | null;
+    /** Claude Code's own words for what a `waiting` session waits on, unchecked. */
+    waitingFor: string | null;
+    /** When the process started, in epoch milliseconds; a resumed session gets a new one. */
+    startedAt: number | null;
 }
 interface ReadLiveClaudeSessionsOptions {
     /**
@@ -42,4 +46,34 @@ declare class UnreadablePidFileError extends Error {
  */
 declare function readLiveClaudeSessions(configDirs: readonly string[], { onUnreadable, probes }?: ReadLiveClaudeSessionsOptions): Promise<LiveClaudeSession[]>;
 
-export { type LiveClaudeSession, type ProcessProbes, type ReadLiveClaudeSessionsOptions, UnreadablePidFileError, readLiveClaudeSessions };
+/** Work a session left running. */
+interface BackgroundWork {
+    agents: number;
+    /** Background commands and monitors. */
+    shells: number;
+    /** Recurring cron jobs, plus a pending self-scheduled wakeup. */
+    loops: number;
+}
+
+/**
+ * `done` is at rest after a finished turn, `error` at rest after a turn an API error ended, and
+ * `idle` at rest with no turn seen. `unknown` is a status nobody has captured from a real session.
+ */
+type LiveSessionState = "needs-you" | "working" | "done" | "error" | "idle" | "unknown";
+interface LiveSessionClass {
+    state: LiveSessionState;
+    background: BackgroundWork;
+}
+interface ClassifyLiveSessionOptions {
+    /**
+     * The session's raw transcript JSONL lines. The pid file says `idle` after a finished turn, an API
+     * error and no turn alike, so without these a session at rest reads `idle`.
+     */
+    transcript?: Iterable<string>;
+    /** Epoch milliseconds, to tell a pending wakeup from a past one. */
+    now?: number;
+}
+/** Classifies one live session from its pid file and, when given, its transcript. */
+declare function classifyLiveSession(session: Pick<LiveClaudeSession, "status" | "waitingFor" | "startedAt">, { transcript, now }?: ClassifyLiveSessionOptions): LiveSessionClass;
+
+export { type BackgroundWork, type ClassifyLiveSessionOptions, type LiveClaudeSession, type LiveSessionClass, type LiveSessionState, type ProcessProbes, type ReadLiveClaudeSessionsOptions, UnreadablePidFileError, classifyLiveSession, readLiveClaudeSessions };
