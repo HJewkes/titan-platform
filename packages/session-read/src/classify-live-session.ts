@@ -1,10 +1,11 @@
 import { BackgroundWorkTracker, type BackgroundWork } from "./background-work.js";
 import type { LiveClaudeSession } from "./live-claude-sessions.js";
-import { asObject, str, type Json } from "./text.js";
+import { asObject, blocks, str, type Json } from "./text.js";
 
 /**
  * `done` is at rest after a finished turn, `error` at rest after a turn an API error ended, and
- * `idle` at rest with no turn seen. `unknown` is a status nobody has captured from a real session.
+ * `idle` at rest after an interrupted turn or with no turn seen from this process.
+ * `unknown` is a status nobody has captured from a real session.
  */
 export type LiveSessionState = "needs-you" | "working" | "done" | "error" | "idle" | "unknown";
 
@@ -42,9 +43,12 @@ function stateOf(session: Pick<LiveClaudeSession, "status" | "waitingFor">, atRe
   }
 }
 
+const INTERRUPT = "[Request interrupted by user";
+
 /** Skips the parse for lines that cannot matter: transcripts run to many megabytes. */
 function parseRelevant(raw: string): Json | null {
-  if (!raw.includes('"assistant"') && !raw.includes('"toolUseResult"') && !raw.includes("<task-notification>")) return null;
+  const markers = ['"assistant"', '"toolUseResult"', "<task-notification>", INTERRUPT];
+  if (!markers.some((marker) => raw.includes(marker))) return null;
   try {
     return asObject(JSON.parse(raw));
   } catch {
@@ -53,7 +57,19 @@ function parseRelevant(raw: string): Json | null {
   }
 }
 
-/** Background work dies with its process, so a resumed session does not inherit any. */
+/** Only the record's own text counts: a tool result may quote the marker. */
+function isInterrupt(record: Json): boolean {
+  if (record.type !== "user") return false;
+  return str(blocks(asObject(record.message))[0] ?? null, "text")?.startsWith(INTERRUPT) === true;
+}
+
+function restStateAfter(record: Json, previous: RestState): RestState {
+  if (isInterrupt(record)) return "idle";
+  if (record.type !== "assistant") return previous;
+  return record.isApiErrorMessage === true ? "error" : "done";
+}
+
+/** A resumed session inherits neither the background work nor the last result of the process before it. */
 function isFromThisProcess(record: Json, startedAt: number | null): boolean {
   if (startedAt === null) return true;
   return !(Date.parse(str(record, "timestamp") ?? "") < startedAt);
@@ -68,9 +84,9 @@ export function classifyLiveSession(
   let atRest: RestState = "idle";
   for (const raw of transcript) {
     const record = parseRelevant(raw);
-    if (!record) continue;
-    if (record.type === "assistant") atRest = record.isApiErrorMessage === true ? "error" : "done";
-    if (isFromThisProcess(record, session.startedAt)) tracker.observe(record);
+    if (!record || !isFromThisProcess(record, session.startedAt)) continue;
+    atRest = restStateAfter(record, atRest);
+    tracker.observe(record);
   }
   const background = tracker.running(now);
   // `shell` is Claude Code's own report of a running one; the transcript may be absent or behind.

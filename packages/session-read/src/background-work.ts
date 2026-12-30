@@ -5,7 +5,7 @@ export interface BackgroundWork {
   agents: number;
   /** Background commands and monitors. */
   shells: number;
-  /** Recurring cron jobs, plus a pending self-scheduled wakeup. */
+  /** Cron jobs still to fire, plus a pending self-scheduled wakeup. */
   loops: number;
 }
 
@@ -20,7 +20,8 @@ const NOTIFICATION = /<task-notification>\s*<task-id>([^<]+)<\/task-id>([\s\S]*?
 /** Tracks which background work the transcript records of one process started and did not end. */
 export class BackgroundWorkTracker {
   private readonly tasks = new Map<string, RunningTask>();
-  private readonly crons = new Set<string>();
+  /** Job id to the epoch milliseconds it stops pending; Infinity for a recurring job. */
+  private readonly crons = new Map<string, number>();
   private wakeupAt = 0;
 
   observe(record: Json): void {
@@ -37,7 +38,7 @@ export class BackgroundWorkTracker {
     return {
       agents: kinds.filter((kind) => kind === "agents").length,
       shells: kinds.filter((kind) => kind === "shells").length,
-      loops: this.crons.size + (this.wakeupAt > now ? 1 : 0),
+      loops: [...this.crons.values()].filter((until) => until > now).length + (this.wakeupAt > now ? 1 : 0),
     };
   }
 
@@ -58,7 +59,11 @@ export class BackgroundWorkTracker {
     if (typeof result.scheduledFor === "number") this.wakeupAt = result.scheduledFor;
     const id = str(result, "id");
     if (!id) return;
-    if (result.recurring === true && "humanSchedule" in result) this.crons.add(id);
+    if ("humanSchedule" in result) {
+      if (result.recurring === true) this.crons.set(id, Infinity);
+      // A one-shot job's firing writes no result, so its scheduled time ends it.
+      else if (typeof result.nextFireAt === "number") this.crons.set(id, result.nextFireAt);
+    }
     // CronDelete's result is the id alone.
     else if (Object.keys(result).length === 1) this.crons.delete(id);
   }

@@ -342,13 +342,13 @@ session at rest reads `idle`, because the pid file does not separate a finished 
 | --- | --- | --- |
 | `needs-you` | `waiting`, on `permission prompt` or `input needed` | |
 | `working` | `busy` | |
-| `error` | `idle` or `shell` | the last assistant line is an API error |
-| `done` | `idle` or `shell` | the last assistant line is anything else |
-| `idle` | `idle` or `shell` | no assistant line |
+| `error` | `idle` or `shell` | the last assistant line from this process is an API error |
+| `done` | `idle` or `shell` | the last assistant line from this process is anything else |
+| `idle` | `idle` or `shell` | no assistant line from this process, or an interrupt after the last one |
 | `unknown` | anything else | |
 
 `background` counts `agents`, `shells` (background commands and monitors) and `loops` (recurring cron
-jobs and a pending wakeup) that this process started and has not finished. A monitor stops counting
+jobs, one-shot jobs not yet due and a pending wakeup) that this process started and has not finished. A monitor stops counting
 at its timeout, because its expiry notice looks like any other event. A durable cron job
 created before the process started is not counted.
 The statuses were captured from Claude Code 2.1.358. A headless `claude -p` differs from an

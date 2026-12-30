@@ -4,6 +4,7 @@ import {
   CAPTURED,
   CAPTURED_NOW,
   finishedTurn,
+  interrupted,
   MONITOR_EXPIRED_AT,
   MONITOR_EXPIRY,
   NOTIFICATIONS,
@@ -61,6 +62,38 @@ describe("classifyLiveSession state", () => {
   });
 });
 
+describe("classifyLiveSession turns that are not the current state", () => {
+  const beforeStart = (lines: string[]) =>
+    lines.map((raw) => raw.replace(/"timestamp":"[^"]*"/, `"timestamp":"${new Date(STARTED_AT - 1000).toISOString()}"`));
+  const stateAfter = (...transcript: string[]) => classify({ pidFile: CAPTURED.atRest.pidFile, transcript }).state;
+
+  it("a resumed session with no new turn reads idle", () => {
+    expect(stateAfter(...beforeStart(finishedTurn))).toBe("idle");
+  });
+
+  it("a resumed session whose last turn was an old API error reads idle", () => {
+    expect(stateAfter(...beforeStart(CAPTURED.apiError.transcript))).toBe("idle");
+  });
+
+  it.each(["", " for tool use"] as const)("Esc after a partial reply reads idle (interrupted%s)", (suffix) => {
+    expect(stateAfter(...finishedTurn, interrupted(suffix))).toBe("idle");
+  });
+
+  it("Esc before any reply to the prompt after an API error reads idle", () => {
+    expect(stateAfter(...CAPTURED.apiError.transcript, interrupted())).toBe("idle");
+  });
+
+  it("a turn finished after an interrupt reads done", () => {
+    expect(stateAfter(interrupted(), ...finishedTurn)).toBe("done");
+  });
+
+  it("a tool result that quotes the interrupt text does not end the turn", () => {
+    const quoted = toolResult({ stdout: "[Request interrupted by user]", stderr: "" });
+
+    expect(stateAfter(...finishedTurn, quoted)).toBe("done");
+  });
+});
+
 describe("classifyLiveSession background badge", () => {
   it.each(Object.entries(NOTIFICATIONS))("a task announced finished by a %s is no longer running", (_, notify) => {
     expect(backgroundAfter(toolResult(TASK_RESULTS.shell), toolResult(TASK_RESULTS.agent), notify("aagent001"))).toEqual({
@@ -105,6 +138,20 @@ describe("classifyLiveSession background badge", () => {
   it("a recurring job counts as a loop until it is deleted", () => {
     expect(backgroundAfter(toolResult(TASK_RESULTS.cronCreate)).loops).toBe(1);
     expect(backgroundAfter(toolResult(TASK_RESULTS.cronCreate), toolResult(TASK_RESULTS.cronDelete)).loops).toBe(0);
+  });
+
+  it("a one-shot job counts as a loop until it fires", () => {
+    const transcript = [toolResult(TASK_RESULTS.cronCreateOneShot)];
+    const loopsAt = (now: number) => classifyLiveSession(CAPTURED.atRest.pidFile, { transcript, now }).background.loops;
+
+    expect(loopsAt(CAPTURED_NOW)).toBe(1);
+    expect(loopsAt(TASK_RESULTS.cronCreateOneShot.nextFireAt)).toBe(0);
+  });
+
+  it("a deleted one-shot job is no longer pending", () => {
+    const deleted = toolResult({ id: TASK_RESULTS.cronCreateOneShot.id });
+
+    expect(backgroundAfter(toolResult(TASK_RESULTS.cronCreateOneShot), deleted).loops).toBe(0);
   });
 
   it("a wakeup counts as a loop until it fires or is stopped", () => {

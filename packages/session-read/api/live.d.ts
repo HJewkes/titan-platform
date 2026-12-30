@@ -51,13 +51,14 @@ interface BackgroundWork {
     agents: number;
     /** Background commands and monitors. */
     shells: number;
-    /** Recurring cron jobs, plus a pending self-scheduled wakeup. */
+    /** Cron jobs still to fire, plus a pending self-scheduled wakeup. */
     loops: number;
 }
 
 /**
  * `done` is at rest after a finished turn, `error` at rest after a turn an API error ended, and
- * `idle` at rest with no turn seen. `unknown` is a status nobody has captured from a real session.
+ * `idle` at rest after an interrupted turn or with no turn seen from this process.
+ * `unknown` is a status nobody has captured from a real session.
  */
 type LiveSessionState = "needs-you" | "working" | "done" | "error" | "idle" | "unknown";
 interface LiveSessionClass {
