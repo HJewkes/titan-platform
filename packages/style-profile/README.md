@@ -77,11 +77,21 @@ are mapped to typescript-eslint formats (`UPPER_SNAKE_CASE` and `SCREAMING_SNAKE
 `UPPER_CASE`), and a value with no typescript-eslint format, such as `kebab-case`, is left
 out of the rule and reported there with a reason instead of making ESLint reject the config.
 
+`buildEslintRuleSet(profile)` is the whole mapping: every builder above, plus each rule named
+in an `extensions.eslint` entry, which wins over a derived rule of the same name. The export
+and style-checker's `generateEslintConfig` both use it, so they enforce the same rules.
+
+The exported `eslint.config.js` loads on its own under ESLint 9 and covers TypeScript and
+JavaScript files. Its `Requires:` header line lists the packages to install. A rule from a
+plugin outside `@typescript-eslint`, `perfectionist`, `unicorn` and `jsdoc` is left out and
+named in a `Skipped` header line.
+
 ## Provenance
 
 Ported from codewatch's `@codewatch/profile`. Generated headers and the hooks command
-still name `codewatch`. Every artifact except the hooks fragment is byte-identical to the
-original's; the hooks export was rewritten to match Claude Code's settings schema.
+still name `codewatch`. Every artifact except two is byte-identical to the original's: the
+hooks export was rewritten to match Claude Code's settings schema, and the ESLint export so
+that ESLint can load it.
 
 The worked example and the gotchas live in the site's reference page,
 `site/reference/style-profile.md`.

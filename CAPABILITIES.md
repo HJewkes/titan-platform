@@ -147,7 +147,6 @@ under its task instead of inside a product. Edit the list in `scripts/capabiliti
 | TP-252 | `code-read` | No static dataset encoder, `./export` writer or static source |
 | TP-309 | `code-graph` | `computeLcomMetrics` and cognitive complexity are not exported from the root |
 | TP-166 | `code-parser` | `.tsx` files parse with the TypeScript grammar, and `.js` has no grammar |
-| TP-189 | `style-profile` | `generateEslintExport` emits a config without plugins, parser or files |
 | TP-235 | `style-profile` | Generated naming-convention config passes values typescript-eslint rejects |
 | TP-358 | `docs` | Some package.json descriptions are stale, and they feed this catalog |
 | TP-363 | `all` | Reimplementation audit: duplicated helpers and parallel implementations not yet mapped to one canonical unit |
