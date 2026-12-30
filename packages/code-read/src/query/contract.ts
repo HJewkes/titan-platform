@@ -7,9 +7,10 @@ import { OVERVIEW_GET } from "./contract-overview.js";
 import { CHANGES_GET } from "./contract-changes.js";
 import { PATHS_IMPACT } from "./contract-paths-impact.js";
 import { PACKAGES_STATS } from "./contract-packages.js";
+import { DEPS_MATRIX } from "./contract-deps-matrix.js";
 
 /** The read API's semver. Bump it whenever `CONTRACT` changes; `contract.lock.json` records the last one. */
-export const CODE_READ_API_VERSION = "0.1.8";
+export const CODE_READ_API_VERSION = "0.1.9";
 
 export interface CommandContract<Args extends ZodType = ZodType, Result extends ZodType = ZodType> {
   description: string;
@@ -60,6 +61,7 @@ export const CONTRACT = {
   "changes.get": CHANGES_GET,
   "paths.impact": PATHS_IMPACT,
   "packages.stats": PACKAGES_STATS,
+  "deps.matrix": DEPS_MATRIX,
 } as const satisfies Record<string, CommandContract>;
 
 export type CommandName = keyof typeof CONTRACT;

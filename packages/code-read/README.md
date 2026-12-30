@@ -21,7 +21,7 @@ Tier 2 of the titan-platform DAG (TP-184). Depends on `code-graph`, `registry`, 
 `.codewatch/check.json` (`code-read-query-*`) and `src/browser-safe.test.ts` enforce that.
 The test bundles the subpath with esbuild for `platform: "browser"` and expects no warnings.
 
-## Commands (contract 0.1.8)
+## Commands (contract 0.1.9)
 
 | Command | Args | Result |
 | --- | --- | --- |
@@ -38,6 +38,7 @@ The test bundles the subpath with esbuild for `platform: "browser"` and expects 
 | `changes.get` | `baseline` (required), `snapshot?`, `window` (`30d` default), `cutoff` (default 3000), `limit` (rows per list, 0 to 500, default 20) | `snapshotId`, `baselineSnapshotId`, `comparable`, `files` (`crossedCutoff`, `added`), `findings` (`new`, `worsened`, `improved`, `resolved`), `coupling` (`measured`, `added`), `regressions` (`node`, `before`, `after`, `delta`, `findings`), `counts` |
 | `paths.impact` | `paths` (up to 500), `snapshot?`, `baseline?`, `root?` (absolute checkout directory), `window` (`30d` default) | `snapshotId`, `baselineSnapshotId?`, `comparable?`, `rows` (by `status`: `indexed` with `node`, `complexity`, `hotspot` (`score`, `rank`), `findings`, `delta?`; `not-indexed` with `path`; `outside-repo`), `ranked`, `rollup` |
 | `packages.stats` | `snapshot?`, `packages?` (package roots, up to 500; default every package the tier config declares) | `snapshotId`, `packagesFrom` (`args`, `tiers`, `none`), `modularity`, `totalEdges`, `unassignedFiles`, `packages` (`id`, `name`, `fileCount`, `internalEdges`, `outgoingEdges`, `incomingEdges`, `cohesion`, `instability`, `abstractness`, `band`, `flags`, `layer`), `crossEdges` (`from`, `to`, `edges`, `intensity`, `flag`) |
+| `deps.matrix` | `snapshot?`, `scope` (a directory id or package root, default the repo), `baseline?`, `edge_kinds` (default `imports`, `re-exports`), `exclude_roles` | `snapshotId`, `baselineSnapshotId?`, `comparable?`, `scope`, `children`, `removedChildren?`, `edges` (`source`, `target`, `weight`, `delta?`) |
 
 Arguments are snake_case and results are camelCase. `snapshot` and `baseline` take an id, a
 digit string, or a ref name (that ref's newest snapshot). The rest of the design's 14
@@ -127,7 +128,7 @@ and `tool: "check"`. Stored findings, verdicts, and themes will arrive behind th
   `excerptMissing` says `changed-since-snapshot`. A static source serves the windows it
   exported and says `not-in-export` for the rest.
 - **Neighbours.** `node.neighbors` needs a stored node: a file, symbol, module, or
-  external. A synthesized directory is DATAERR. Each side is ranked by edge `weight`
+  external. A synthesized directory is DATAERR; `deps.matrix` has its edges. Each side is ranked by edge `weight`
   (code-graph's reference count), heaviest first, then by neighbour id and edge kind, and
   paged on its own. Empty `edge_kinds` means every kind except `references` for a
   non-symbol node, because `references` edges are the symbol layer.
@@ -240,6 +241,24 @@ numbers codewatch's `graph arch --health` prints:
   names it, 0 the lowest. A root no rule names has `layer: { status: "undeclared" }`.
 - **Cross edges** are the package-to-package counts with their intensity and flag, and
   `modularity` is the partition's Newman-Girvan Q.
+
+## Dependency matrix
+
+`deps.matrix` returns the edges between the direct children of a directory, a package, or the
+repo, so a report draws a matrix from one call. It is the only route to directory-level edges:
+`node.neighbors` takes stored nodes only.
+
+- **Children** are the ones `hierarchy.get` puts one level below the scope, directories first,
+  with or without edges. For a package whose files all sit in `src/`, pass `packages/cli/src/`;
+  `packages/cli` has `src/` as its one child.
+- **Weight** counts file-level edges, one per stored file-to-file edge of the chosen kinds, not
+  `node.neighbors`' reference count. Edges inside one child, or with an end outside the scope,
+  are not counted.
+- **Tests** count unless `exclude_roles` drops them, unlike `packages.stats`, which always does.
+- **Deltas** need a `baseline`. A pair whose edges are all gone stays with weight 0 and a
+  negative delta, and `removedChildren` lists the children only the baseline holds. Ids match as
+  they are, so a renamed directory reads as one removed and one new. Across index versions
+  `comparable` is false and the deltas may compare unlike measures.
 
 ## Serving the commands
 

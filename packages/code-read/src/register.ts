@@ -114,6 +114,15 @@ const CLI: Partial<Record<CommandName, CliMeta>> = {
       packages: { long: "--package", description: "Package root such as packages/cli; repeatable (default: every package the tier config declares)" },
     },
   },
+  "deps.matrix": {
+    positional: ["scope"],
+    options: {
+      snapshot: { long: "--snapshot", description: "Snapshot id or ref name (default: newest)" },
+      baseline: { long: "--baseline", description: "Snapshot id or ref to compute edge-count deltas against" },
+      edge_kinds: { long: "--edge-kind", description: "Edge kind to count; repeatable (default imports and re-exports)" },
+      exclude_roles: { long: "--exclude-role", description: "Leave out files with this role; repeatable" },
+    },
+  },
   "node.neighbors": {
     positional: ["id"],
     options: {
