@@ -1,9 +1,4 @@
 {
-  "products/active-work/src/bootstrap/loop-context.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "products/active-work/src/bootstrap/rank-notes.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
