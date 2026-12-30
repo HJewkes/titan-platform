@@ -325,7 +325,7 @@ of a session record.
 
 `readLiveClaudeSessions(configDirs, options?)`, from `@titan-design/session-read/live`, reads the
 pid file Claude Code keeps for each process (`<configDir>/sessions/<pid>.json`) and returns `sessionId`, `pid`, `cwd`, `configDir`,
-`name`, `nameSource`, `status` and `statusUpdatedAt` (epoch milliseconds). A field the file
+`name`, `nameSource`, `status`, `statusUpdatedAt`, `waitingFor` and `startedAt` (times are epoch milliseconds). A field the file
 lacks is null. A file whose process is dead, or whose pid now belongs to a program that is
 neither `claude` nor `node`, is left out; a live pid whose command cannot be read is kept.
 
@@ -333,6 +333,27 @@ By default an unreadable pid file or `sessions` directory rejects with
 `UnreadablePidFileError`, so a caller that acts on a session being dead fails closed. A listing
 can pass `onUnreadable: "skip"`. `status` is an undocumented Claude Code value passed through
 as written, so do not treat an unfamiliar one as idle.
+
+`classifyLiveSession(session, { transcript, now })`, from the same entry, folds one of those
+sessions into `{ state, background }`. `transcript` is the session's raw JSONL lines. Without it a
+session at rest reads `idle`, because the pid file does not separate a finished turn from an API error.
+
+| `state` | Pid file `status` | Transcript |
+| --- | --- | --- |
+| `needs-you` | `waiting`, on `permission prompt` or `input needed` | |
+| `working` | `busy` | |
+| `error` | `idle` or `shell` | the last assistant line is an API error |
+| `done` | `idle` or `shell` | the last assistant line is anything else |
+| `idle` | `idle` or `shell` | no assistant line |
+| `unknown` | anything else | |
+
+`background` counts `agents`, `shells` (background commands and monitors) and `loops` (recurring cron
+jobs and a pending wakeup) that this process started and has not finished. A monitor stops counting
+at its timeout, because its expiry notice looks like any other event. A durable cron job
+created before the process started is not counted.
+The statuses were captured from Claude Code 2.1.358. A headless `claude -p` differs from an
+interactive session: it reports `idle`, not `shell`, while a background command runs, and stays
+`busy` after its turn until a background agent finishes.
 
 ## Shared source contracts
 

@@ -43,6 +43,17 @@ which tab is `selected`, and each session's `uuid`, `tty`, `columns`, `rows`, `p
 or `"gone"`. Both answer `undefined` when iTerm2 cannot be asked, and neither starts it. How splits
 nest inside a tab is not reported. `AGENT_SURFACE_LIVE_ITERM=1` runs their live test on a Mac; it takes focus.
 
+`openItermLayout(layout, plans, launcher)` opens a saved layout in new windows and runs the launcher in
+each pane. `layout.windows[].tabs[].root` is a pane (`{ pane, profileName? }`) or a split
+(`{ split, children }`); `vertical` puts children side by side and `horizontal` stacks them. `plans` maps
+each saved pane UUID to a `LaunchPlan` the host has already written to disk. It returns `opened` (`{ from, to }`
+UUID pairs), `failed` and `unknown`. An `unknown` pane may be open, so do not simply retry it. It throws
+`SurfaceRefused` when iTerm2 cannot be asked, closes nothing, and selects the window that was current before.
+
+Limits: iTerm2 halves a pane on each split, so three equal columns come back as a half and two quarters,
+and saved columns and rows are not applied. A pane too small to split is reported as `failed`. So is a pane whose profile
+no longer exists. If another app was in front, iTerm2 may come forward and stay there.
+
 `AppleScriptRunner`, `SpawnFn` and `ProcessProbe` are injectable, so the suites run on Linux.
 
 ## Command line

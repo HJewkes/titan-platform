@@ -36,8 +36,10 @@ describe("readLiveClaudeSessions", () => {
       cwd: "/example/project",
       name: "example session",
       nameSource: "user",
-      status: "busy",
+      status: "waiting",
       statusUpdatedAt: 1_700_000_000_000,
+      waitingFor: "permission prompt",
+      startedAt: 1_600_000_000_000,
       version: "0.0.0",
     });
 
@@ -51,8 +53,10 @@ describe("readLiveClaudeSessions", () => {
         configDir,
         name: "example session",
         nameSource: "user",
-        status: "busy",
+        status: "waiting",
         statusUpdatedAt: 1_700_000_000_000,
+        waitingFor: "permission prompt",
+        startedAt: 1_600_000_000_000,
       },
     ]);
   });
@@ -62,7 +66,7 @@ describe("readLiveClaudeSessions", () => {
 
     const [session] = await readLiveClaudeSessions([configDir], { probes: running({ 101: "claude" }) });
 
-    expect(session).toMatchObject({ cwd: null, name: null, nameSource: null, status: null, statusUpdatedAt: null });
+    expect(session).toMatchObject({ cwd: null, name: null, nameSource: null, status: null, statusUpdatedAt: null, waitingFor: null, startedAt: null });
   });
 
   it("a recycled pid held by another program is not a live session", async () => {

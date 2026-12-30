@@ -19,6 +19,10 @@ export interface LiveClaudeSession {
   status: string | null;
   /** Epoch milliseconds. */
   statusUpdatedAt: number | null;
+  /** Claude Code's own words for what a `waiting` session waits on, unchecked. */
+  waitingFor: string | null;
+  /** When the process started, in epoch milliseconds; a resumed session gets a new one. */
+  startedAt: number | null;
 }
 
 export interface ReadLiveClaudeSessionsOptions {
@@ -54,7 +58,7 @@ function parsePidFile(file: string, configDir: string, raw: string): LiveClaudeS
   if (typeof pid !== "number" || typeof sessionId !== "string") {
     throw new UnreadablePidFileError(file, "has no numeric pid and string sessionId");
   }
-  const updatedAt = record?.statusUpdatedAt;
+  const { statusUpdatedAt, startedAt } = record ?? {};
   return {
     sessionId,
     pid,
@@ -63,7 +67,9 @@ function parsePidFile(file: string, configDir: string, raw: string): LiveClaudeS
     name: str(record, "name"),
     nameSource: str(record, "nameSource"),
     status: str(record, "status"),
-    statusUpdatedAt: typeof updatedAt === "number" ? updatedAt : null,
+    statusUpdatedAt: typeof statusUpdatedAt === "number" ? statusUpdatedAt : null,
+    waitingFor: str(record, "waitingFor"),
+    startedAt: typeof startedAt === "number" ? startedAt : null,
   };
 }
 
