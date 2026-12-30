@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { estimateTokens } from '@titan-design/retrieval';
+
 import {
+  LOOP_CONTEXT_TOKENS,
   relatedForLoops,
   renderSeeLine,
   type LoopRetriever,
@@ -11,7 +14,7 @@ import type { OpenLoop } from '../sessions/open-loops.js';
 /**
  * Per-loop retrieval without an index.
  *
- * The retriever is the seam, so the budget, dedupe and exclusion rules are
+ * The retriever is the seam, so the quota, budget, dedupe and exclusion rules are
  * asserted on their own. It honours `exclude` and `limit` the way the real one
  * does, so a test fails when the caller forgets to pass them.
  */
@@ -54,45 +57,81 @@ describe('relatedForLoops', () => {
     const context = await run(loops, retrieverOf(pool(10)));
 
     // Both loops rank the same pool, so a hit taken once is never repeated.
-    expect(context.hits.get('s#a')!.map((h) => h.ref)).toEqual([
-      'note:alpha/n0.md',
-      'note:alpha/n2.md',
-    ]);
-    expect(context.hits.get('s#b')!.map((h) => h.ref)).toEqual([
-      'note:alpha/n1.md',
-      'note:alpha/n3.md',
-    ]);
+    const firstTwo = (ref: string) => context.hits.get(ref)!.slice(0, 2).map((h) => h.ref);
+    expect(firstTwo('s#a')).toEqual(['note:alpha/n0.md', 'note:alpha/n2.md']);
+    expect(firstTwo('s#b')).toEqual(['note:alpha/n1.md', 'note:alpha/n3.md']);
   });
 
-  it('spreads six hits over six of seven loops rather than two each over three', async () => {
+  it('gives seven loops one line each rather than three loops two each', async () => {
     const loops = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => loop(`s#${id}`));
+    // 148 rendered characters, 37 tokens: one fits a seventh of the budget, two do not.
     const perLoop: LoopRetriever = async (input) => ({
-      hits: [hit(`note:alpha/${input.text}-1.md`), hit(`note:alpha/${input.text}-2.md`)],
+      hits: [1, 2].map((n) => hit(`note:alpha/${input.text}-${n}.md`, 'alpha', 'x'.repeat(100))),
       degraded: [],
       query: { terms: [], expression: '' },
     });
 
     const context = await run(loops, perLoop);
 
-    expect([...context.hits.keys()]).toEqual(['s#a', 's#b', 's#c', 's#d', 's#e', 's#f']);
-    expect([...context.hits.values()].every((hits) => hits.length === 1)).toBe(true);
-    expect(context.hits.get('s#a')?.at(0)?.ref).toBe('note:alpha/loop s#a-1.md');
+    expect([...context.hits.keys()]).toEqual(loops.map((l) => l.ref));
+    expect([...context.hits.values()].map((hits) => hits.map((h) => h.ref))).toEqual(
+      loops.map((l) => [`note:alpha/${l.text}-1.md`]),
+    );
   });
 
-  it('stops at 1,200 rendered characters across every loop', async () => {
-    const long = Array.from({ length: 20 }, (_, i) =>
-      hit(`note:alpha/long-${i}.md`, 'alpha', 'x'.repeat(250)),
-    );
-    const loops = ['a', 'b', 'c'].map((id) => loop(`s#${id}`));
+  it('fills loops in order with one line each when a share is smaller than a line', async () => {
+    const loops = Array.from({ length: 24 }, (_, i) => loop(`s#${i}`));
+    // 37 tokens a line against a 12.5 token share: eight lines fit the whole budget.
+    const perLoop: LoopRetriever = async (input) => {
+      const name = input.text.replace('loop s#', '').padStart(2, '0');
+      return {
+        hits: [1, 2].map((n) => hit(`note:alpha/${name}-${n}.md`, 'alpha', 'x'.repeat(105))),
+        degraded: [],
+        query: { terms: [], expression: '' },
+      };
+    };
 
-    const context = await run(loops, retrieverOf(long));
+    const context = await run(loops, perLoop);
 
     const lines = [...context.hits.values()].flat().map((h) => renderSeeLine(h, 'alpha') + '\n');
-    expect(lines.join('').length).toBeLessThanOrEqual(1200);
-    expect(lines.length).toBe(4);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.reduce((sum, line) => sum + estimateTokens(line), 0)).toBeLessThanOrEqual(
+      LOOP_CONTEXT_TOKENS,
+    );
+    expect([...context.hits.keys()]).toEqual(loops.slice(0, 8).map((l) => l.ref));
+    expect([...context.hits.values()].every((hits) => hits.length === 1)).toBe(true);
   });
 
-  it("excludes the loop's own session, its target task and whatever the prompt already shows", async () => {
+  it('keeps every rendered see line within the token budget', async () => {
+    const long = Array.from({ length: 30 }, (_, i) =>
+      hit(`note:alpha/long-${i}.md`, 'alpha', 'x'.repeat(150)),
+    );
+
+    const context = await run([loop('s#a')], retrieverOf(long));
+
+    const lines = [...context.hits.values()].flat().map((h) => renderSeeLine(h, 'alpha') + '\n');
+    const tokens = lines.reduce((sum, line) => sum + estimateTokens(line), 0);
+    expect(LOOP_CONTEXT_TOKENS).toBe(300);
+    expect(tokens).toBeLessThanOrEqual(LOOP_CONTEXT_TOKENS);
+    // More than the old two-per-loop cap, so the token budget is what stopped it.
+    expect(lines.length).toBeGreaterThan(2);
+    expect(context.hits.get('s#a')!.map((h) => h.rank)).toEqual(lines.map((_, i) => i + 1));
+  });
+
+  it('never shows a ref the prompt already shows, or the loop\'s own session or task', async () => {
+    const offered = ['note:alpha/shown.md', 'session:sess-1', 'task:TP-27', 'note:alpha/new.md'];
+    const target = loop('s#a', { kind: 'task', targetRef: 'tp-27', sessionId: 'sess-1' });
+
+    const context = await run(
+      [target],
+      retrieverOf(offered.map((ref) => hit(ref))),
+      ['note:alpha/shown.md'],
+    );
+
+    expect(context.hits.get('s#a')!.map((h) => h.ref)).toEqual(['note:alpha/new.md']);
+  });
+
+  it("asks for the loop's text with those refs excluded", async () => {
     const calls: RelatedInput[] = [];
     const target = loop('s#a', { kind: 'task', targetRef: 'tp-27', sessionId: 'sess-1' });
 
@@ -114,19 +153,6 @@ describe('relatedForLoops', () => {
     await run([loop('s#a', { kind: 'pr', targetRef: '57' })], retrieverOf([], calls));
 
     expect(calls.at(0)?.exclude).not.toContain('task:57');
-  });
-
-  it('queries only the loops the allocation reaches and keeps the eager hits', async () => {
-    const loops = Array.from({ length: 42 }, (_, i) => loop(`s#${i}`));
-    const calls: RelatedInput[] = [];
-
-    const context = await run(loops, retrieverOf(pool(100), calls));
-
-    // Eager evaluation hands the first six loops one pool hit each, in pool order.
-    expect(calls.length).toBeLessThanOrEqual(6 + 1);
-    expect([...context.hits.entries()].map(([ref, hits]) => [ref, hits.map((h) => h.ref)])).toEqual(
-      Array.from({ length: 6 }, (_, i) => [`s#${i}`, [`note:alpha/n${i}.md`]]),
-    );
   });
 
   it('keeps querying later loops while earlier ones come back empty', async () => {

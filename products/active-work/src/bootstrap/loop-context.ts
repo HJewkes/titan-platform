@@ -1,6 +1,8 @@
+import { estimateTokens, planContext, type ContextCandidate } from '@titan-design/retrieval';
 import { readIfSuffix } from '../notes/read-if.js';
 import type { OpenLoop } from '../sessions/open-loops.js';
 import {
+  RELATED_CONTEXT_CANDIDATES,
   RELATED_DEFAULT_CLASSES,
   relatedContext,
   type RelatedDegradation,
@@ -20,10 +22,8 @@ import {
 
 export type LoopRetriever = (input: RelatedInput) => Promise<RelatedResult>;
 
-/** Two per loop, six and 1,200 rendered characters across all of them (design §2). */
-const HITS_PER_LOOP = 2;
-const HITS_TOTAL = 6;
-const CHARS_TOTAL = 1200;
+/** Across all loops. */
+export const LOOP_CONTEXT_TOKENS = 300;
 
 /** Launch waits on these queries, so a slow index costs a bounded delay, not an unbounded one. */
 const LOOP_RETRIEVAL_BUDGET_MS = 1500;
@@ -71,12 +71,6 @@ function ownRefs(loop: OpenLoop): string[] {
   return refs;
 }
 
-/**
- * Candidates to ask each loop for. Other loops can take at most `HITS_TOTAL - 1`
- * of them first, so this many always leaves a loop its own two.
- */
-const CANDIDATES_PER_LOOP = HITS_TOTAL + HITS_PER_LOOP - 1;
-
 async function queryLoop(
   input: LoopContextInput,
   index: number,
@@ -88,12 +82,12 @@ async function queryLoop(
       text: input.labels[index]!,
       initiative: input.slug,
       classes: RELATED_DEFAULT_CLASSES,
-      limit: CANDIDATES_PER_LOOP,
+      limit: RELATED_CONTEXT_CANDIDATES,
       ...(input.graph ? { graph: input.graph } : {}),
       ...(input.visible ? { visible: input.visible } : {}),
-      budget: CHARS_TOTAL,
+      // The plan below is the only budget; a per-query cut would hide a loop's next hit.
+      budget: Number.POSITIVE_INFINITY,
       exclude: [...input.shown, ...ownRefs(input.loops[index]!)],
-      render: (hit) => renderSeeLine(hit, input.slug) + '\n',
     });
     addDegraded(context, result.degraded);
     return result.hits;
@@ -121,65 +115,85 @@ function budgetDegradation(budgetMs: number): RelatedDegradation {
   };
 }
 
-interface Allocation {
-  hits: number;
-  chars: number;
-  taken: Set<string>;
-}
-
-/** False once the budget is spent; a hit that would overflow ends allocation rather than being skipped. */
-function allocateOne(
-  loop: OpenLoop,
-  candidates: RelatedHit[],
-  context: LoopContext,
-  allocation: Allocation,
-  slug: string,
-): boolean {
-  const hit = candidates.find((candidate) => !allocation.taken.has(candidate.ref));
-  if (hit === undefined) return true;
-  const cost = renderSeeLine(hit, slug).length + 1;
-  if (allocation.hits === 0 || cost > allocation.chars) return false;
-  const lines = context.hits.get(loop.ref) ?? [];
-  context.hits.set(loop.ref, [...lines, { ...hit, rank: lines.length + 1 }]);
-  allocation.taken.add(hit.ref);
-  allocation.hits -= 1;
-  allocation.chars -= cost;
-  return true;
-}
-
-/**
- * Round-robin over the loops: every loop's best hit first, then second hits.
- *
- * Seven loops therefore get six one-line annotations rather than three loops
- * getting two each, and a loop whose best hit an earlier loop already took
- * still gets its next one in the first pass.
- *
- * A loop is queried only when the round-robin reaches it with budget left, so
- * the result matches querying every loop up front while skipping the queries
- * whose hits could never be rendered.
- */
-export async function relatedForLoops(input: LoopContextInput): Promise<LoopContext> {
-  const context: LoopContext = { hits: new Map(), degraded: [] };
-  const candidates = new Map<number, RelatedHit[]>();
-  const allocation: Allocation = { hits: HITS_TOTAL, chars: CHARS_TOTAL, taken: new Set() };
+/** Querying stops when the wall-clock budget is spent; the loops already queried are still served. */
+async function queryLoops(input: LoopContextInput, context: LoopContext): Promise<RelatedHit[][]> {
   const now = input.now ?? Date.now;
   const budgetMs = input.budgetMs ?? LOOP_RETRIEVAL_BUDGET_MS;
   const startedAt = now();
-  for (let pass = 0; pass < HITS_PER_LOOP; pass++) {
-    for (let i = 0; i < input.loops.length; i++) {
-      const loop = input.loops[i]!;
-      if ((context.hits.get(loop.ref)?.length ?? 0) !== pass) continue;
-      // Nothing more can be taken once either budget is gone, so later loops are never queried.
-      if (allocation.hits === 0 || allocation.chars <= 0) return context;
-      if (!candidates.has(i)) {
-        if (now() - startedAt >= budgetMs) {
-          addDegraded(context, [budgetDegradation(budgetMs)]);
-          return context;
-        }
-        candidates.set(i, await queryLoop(input, i, context));
-      }
-      if (!allocateOne(loop, candidates.get(i)!, context, allocation, input.slug)) return context;
+  const perLoop: RelatedHit[][] = [];
+  for (let i = 0; i < input.loops.length; i++) {
+    if (now() - startedAt >= budgetMs) {
+      addDegraded(context, [budgetDegradation(budgetMs)]);
+      break;
     }
+    perLoop.push(await queryLoop(input, i, context));
+  }
+  return perLoop;
+}
+
+interface DealtHit {
+  loop: OpenLoop;
+  hit: RelatedHit;
+}
+
+/**
+ * Gives each ref to one loop, every loop's next untaken hit per round. Ranking by
+ * that order alone would let one loop claim its second hit before a later loop,
+ * whose best was taken, is offered the same ref.
+ */
+function dealHits(loops: OpenLoop[], perLoop: RelatedHit[][]): DealtHit[] {
+  const dealt = new Map<string, DealtHit>();
+  let before: number;
+  do {
+    before = dealt.size;
+    perLoop.forEach((hits, i) => {
+      const hit = hits.find((candidate) => !dealt.has(candidate.ref));
+      if (hit !== undefined) dealt.set(hit.ref, { loop: loops[i]!, hit });
+    });
+  } while (dealt.size > before);
+  return [...dealt.values()];
+}
+
+/**
+ * An equal share per loop, but never less than the loop's first line: past a
+ * dozen loops a share is shorter than any line and every loop would be empty.
+ */
+function loopQuotas(candidates: ContextCandidate[], loopCount: number): Record<string, number> {
+  const quotas = new Map<string, number>();
+  for (const { category, tiers } of candidates) {
+    if (quotas.has(category)) continue;
+    // The half token absorbs float error in quota * budget; costs are whole tokens.
+    const firstLine = (estimateTokens(tiers[0]!) + 0.5) / LOOP_CONTEXT_TOKENS;
+    quotas.set(category, Math.max(1 / loopCount, firstLine));
+  }
+  return Object.fromEntries(quotas);
+}
+
+function planLines(input: LoopContextInput, dealt: DealtHit[]): DealtHit[] {
+  const candidates = dealt.map(({ loop, hit }, order) => ({
+    id: hit.ref,
+    category: loop.ref,
+    score: -order,
+    tiers: [`${renderSeeLine(hit, input.slug)}\n`],
+  }));
+  const plan = planContext(candidates, {
+    tokens: LOOP_CONTEXT_TOKENS,
+    quotas: loopQuotas(candidates, input.loops.length),
+  });
+  const placed = new Set(plan.entries.map((entry) => entry.id));
+  return dealt.filter(({ hit }) => placed.has(hit.ref));
+}
+
+/**
+ * One token budget across the loops, filled with every loop's best hit before
+ * any loop's second. A ref is shown once, under the first loop to reach it.
+ */
+export async function relatedForLoops(input: LoopContextInput): Promise<LoopContext> {
+  const context: LoopContext = { hits: new Map(), degraded: [] };
+  const perLoop = await queryLoops(input, context);
+  for (const { loop, hit } of planLines(input, dealHits(input.loops, perLoop))) {
+    const lines = context.hits.get(loop.ref) ?? [];
+    context.hits.set(loop.ref, [...lines, { ...hit, rank: lines.length + 1 }]);
   }
   return context;
 }
