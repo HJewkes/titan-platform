@@ -1,4 +1,10 @@
-import type { Profile, SeverityThresholds, Severity } from "../schema/profile.js";
+import { z } from "zod";
+import {
+  PROFILE_CATEGORIES,
+  type Profile,
+  type SeverityThresholds,
+  type Severity,
+} from "../schema/profile.js";
 import { severityForConfidence, toEslintLevel } from "../schema/severity.js";
 import type { StyleRule } from "../schema/style-rule.js";
 
@@ -29,14 +35,22 @@ const NAMING_MODIFIERS: Partial<Record<string, string[]>> = {
   constants: ["const", "global"],
 };
 
-function eslintExtensionOptions(rule: StyleRule): unknown[] | undefined {
-  const eslintExt = rule.extensions?.eslint;
-  if (!eslintExt || typeof eslintExt !== "object" || !("options" in eslintExt)) return undefined;
-  const { options } = eslintExt;
-  return Array.isArray(options) ? options : undefined;
+const NAMING_RULE = "@typescript-eslint/naming-convention";
+
+const EslintExtensionSchema = z.object({
+  rule: z.string().optional(),
+  options: z.array(z.unknown()).optional(),
+});
+
+function eslintExtension(rule: StyleRule): z.infer<typeof EslintExtensionSchema> {
+  const parsed = EslintExtensionSchema.safeParse(rule.extensions?.eslint);
+  return parsed.success ? parsed.data : {};
 }
 
-const NAMING_RULE = "@typescript-eslint/naming-convention";
+function namingExtensionOptions(rule: StyleRule): unknown[] | undefined {
+  const { rule: name = NAMING_RULE, options } = eslintExtension(rule);
+  return name === NAMING_RULE ? options : undefined;
+}
 
 // Keys are profile vocabulary (style-analyzer emits SCREAMING_SNAKE); values are typescript-eslint's format enum.
 const TS_ESLINT_FORMATS: Record<string, string> = {
@@ -64,6 +78,11 @@ export interface NamingConventionResult {
   skippedRules: EslintSkippedRule[];
 }
 
+export interface EslintRuleSet {
+  rules: Record<string, unknown>;
+  skippedRules: EslintSkippedRule[];
+}
+
 export function toTsEslintFormat(convention: string): string | null {
   return TS_ESLINT_FORMATS[convention] ?? null;
 }
@@ -83,7 +102,7 @@ function namingSelectors(
   selectorName: string,
   skipped: EslintSkippedRule[],
 ): unknown[] {
-  const eslintOptions = eslintExtensionOptions(rule);
+  const eslintOptions = namingExtensionOptions(rule);
   if (eslintOptions) return eslintOptions;
   const format = typeof rule.convention === "string" ? toTsEslintFormat(rule.convention) : null;
   if (!format) {
@@ -94,33 +113,79 @@ function namingSelectors(
   return [{ selector: selectorName, format: [format], ...(modifiers ? { modifiers } : {}) }];
 }
 
+// Profile keys with no selector of their own can still add selectors through a naming-convention extension.
+function extraNamingRules(profile: Profile): StyleRule[] {
+  return PROFILE_CATEGORIES.flatMap((category) =>
+    Object.entries(profile[category])
+      .filter(([key]) => category !== "naming" || !(key in NAMING_SELECTORS))
+      .map(([, rule]) => rule)
+      .filter((rule) => eslintExtension(rule).rule === NAMING_RULE),
+  );
+}
+
 export function buildNamingConvention(profile: Profile): NamingConventionResult {
-  const thresholds = profile.severityThresholds;
   const selectors: unknown[] = [];
+  const severities: EmittedEslintSeverity[] = [];
   const skippedRules: EslintSkippedRule[] = [];
-  let maxSeverity: EmittedEslintSeverity | null = null;
 
-  for (const key of Object.keys(NAMING_SELECTORS)) {
-    const rule = profile.naming[key];
-    if (!rule) continue;
-    const selectorName = NAMING_SELECTORS[key]!;
-    const severity = toEslintSeverity(rule.confidence, thresholds);
-    if (!severity) continue;
-
-    const ruleSelectors = namingSelectors(key, rule, selectorName, skippedRules);
-    if (ruleSelectors.length === 0) continue;
+  const add = (rule: StyleRule, toSelectors: () => unknown[]): void => {
+    const severity = toEslintSeverity(rule.confidence, profile.severityThresholds);
+    if (!severity) return;
+    const ruleSelectors = toSelectors();
+    if (ruleSelectors.length === 0) return;
     selectors.push(...ruleSelectors);
-    if (!maxSeverity || severityRank(severity) > severityRank(maxSeverity)) maxSeverity = severity;
-  }
+    severities.push(severity);
+  };
 
-  if (selectors.length === 0 || !maxSeverity) return { rule: null, skippedRules };
-  return { rule: [NAMING_RULE, [maxSeverity, ...selectors]], skippedRules };
+  for (const [key, selectorName] of Object.entries(NAMING_SELECTORS)) {
+    const rule = profile.naming[key];
+    if (rule) add(rule, () => namingSelectors(key, rule, selectorName, skippedRules));
+  }
+  for (const rule of extraNamingRules(profile)) add(rule, () => namingExtensionOptions(rule) ?? []);
+
+  if (selectors.length === 0) return { rule: null, skippedRules };
+  const severity = severities.includes("error") ? "error" : "warn";
+  return { rule: [NAMING_RULE, [severity, ...selectors]], skippedRules };
 }
 
 export function buildNamingConventionRule(
   profile: Profile,
 ): [string, unknown] | null {
   return buildNamingConvention(profile).rule;
+}
+
+const IMPORT_ORDER_RULE = "perfectionist/sort-imports";
+
+// Keys are profile vocabulary; values are perfectionist's groups. It throws on any other name, "relative" included.
+const IMPORT_GROUPS: Record<string, string | string[]> = {
+  builtin: "builtin",
+  external: "external",
+  internal: "internal",
+  relative: ["parent", "sibling", "index"],
+  parent: "parent",
+  sibling: "sibling",
+  index: "index",
+  type: "type",
+  "side-effect": "side-effect",
+  style: "style",
+};
+
+function importOrderGroups(profile: Profile): string[] {
+  const convention = profile.structure.importOrder?.convention;
+  return Array.isArray(convention) ? convention : ["builtin", "external", "internal", "relative"];
+}
+
+function skippedImportGroups(profile: Profile): EslintSkippedRule[] {
+  const importOrder = profile.structure.importOrder;
+  if (!importOrder || !toEslintSeverity(importOrder.confidence, profile.severityThresholds)) return [];
+  return importOrderGroups(profile)
+    .filter((group) => !Object.hasOwn(IMPORT_GROUPS, group))
+    .map((group) => ({
+      tool: "eslint",
+      rule: IMPORT_ORDER_RULE,
+      plugin: "perfectionist",
+      reason: `structure.importOrder group ${JSON.stringify(group)} has no perfectionist group`,
+    }));
 }
 
 export function buildImportOrderRule(
@@ -131,20 +196,12 @@ export function buildImportOrderRule(
   const severity = toEslintSeverity(importOrder.confidence, profile.severityThresholds);
   if (!severity) return null;
 
-  const convention = Array.isArray(importOrder.convention)
-    ? importOrder.convention
-    : ["builtin", "external", "internal", "relative"];
+  const groups = importOrderGroups(profile)
+    .filter((group) => Object.hasOwn(IMPORT_GROUPS, group))
+    .map((group) => IMPORT_GROUPS[group]);
+  if (groups.length === 0) return null;
 
-  return [
-    "perfectionist/sort-imports",
-    [
-      severity,
-      {
-        type: "natural",
-        groups: convention,
-      },
-    ],
-  ];
+  return [IMPORT_ORDER_RULE, [severity, { type: "natural", groups }]];
 }
 
 export function buildFunctionLengthRule(
@@ -177,7 +234,7 @@ export function buildFileNamingRule(
 
   return [
     "unicorn/filename-case",
-    [severity, { case: { [caseMap[files.convention] ?? "kebabCase"]: true } }],
+    [severity, { cases: { [caseMap[files.convention] ?? "kebabCase"]: true } }],
   ];
 }
 
@@ -200,4 +257,34 @@ export function buildJsdocRules(
   }
 
   return rules;
+}
+
+function extensionRules(profile: Profile): Array<[string, unknown]> {
+  const rules: Array<[string, unknown]> = [];
+  for (const category of PROFILE_CATEGORIES) {
+    for (const styleRule of Object.values(profile[category])) {
+      const { rule, options = [] } = eslintExtension(styleRule);
+      const severity = toEslintSeverity(styleRule.confidence, profile.severityThresholds);
+      // buildNamingConvention has already merged every naming-convention extension.
+      if (!rule || rule === NAMING_RULE || !severity) continue;
+      rules.push([rule, options.length > 0 ? [severity, ...options] : severity]);
+    }
+  }
+  return rules;
+}
+
+/** The one profile-to-ESLint mapping, shared by `generateEslintExport` and style-checker's `generateEslintConfig`. */
+export function buildEslintRuleSet(profile: Profile): EslintRuleSet {
+  const naming = buildNamingConvention(profile);
+  const derived = [
+    naming.rule,
+    buildImportOrderRule(profile),
+    buildFunctionLengthRule(profile),
+    buildFileNamingRule(profile),
+    ...buildJsdocRules(profile),
+  ].filter((rule) => rule !== null);
+  // Extensions come last: an explicit ESLint rule beats the one derived from a convention.
+  const rules = Object.fromEntries([...derived, ...extensionRules(profile)]);
+  const skippedRules = [...naming.skippedRules, ...skippedImportGroups(profile)];
+  return { rules, skippedRules };
 }

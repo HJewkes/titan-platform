@@ -73,7 +73,6 @@
     {"id": "TP-252", "package": "code-read", "title": "No static dataset encoder, `./export` writer or static source"},
     {"id": "TP-309", "package": "code-graph", "title": "`computeLcomMetrics` and cognitive complexity are not exported from the root"},
     {"id": "TP-166", "package": "code-parser", "title": "`.tsx` files parse with the TypeScript grammar, and `.js` has no grammar"},
-    {"id": "TP-189", "package": "style-profile", "title": "`generateEslintExport` emits a config without plugins, parser or files"},
     {"id": "TP-235", "package": "style-profile", "title": "Generated naming-convention config passes values typescript-eslint rejects"},
     {"id": "TP-358", "package": "docs", "title": "Some package.json descriptions are stale, and they feed this catalog"},
     {"id": "TP-363", "package": "all", "title": "Reimplementation audit: duplicated helpers and parallel implementations not yet mapped to one canonical unit"}

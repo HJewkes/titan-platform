@@ -1,6 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
+import { afterEach, describe, it, expect } from "vitest";
 import { generateEslintExport } from "./eslint.js";
 import type { Profile } from "../schema/profile.js";
+import type { StyleRule } from "../schema/style-rule.js";
 
 function makeProfile(overrides: Partial<Profile> = {}): Profile {
   return {
@@ -81,14 +87,14 @@ describe("generateEslintExport", () => {
           convention: "camelCase",
           confidence: 0.90,
           extensions: {
-            eslint: { rule: "some-plugin/high-rule" },
+            eslint: { rule: "high-rule" },
           },
         },
         medConf: {
           convention: "camelCase",
           confidence: 0.70,
           extensions: {
-            eslint: { rule: "some-plugin/med-rule" },
+            eslint: { rule: "med-rule" },
           },
         },
       },
@@ -105,7 +111,7 @@ describe("generateEslintExport", () => {
           convention: "camelCase",
           confidence: 0.20,
           extensions: {
-            eslint: { rule: "some-plugin/low-rule" },
+            eslint: { rule: "low-rule" },
           },
         },
       },
@@ -121,6 +127,110 @@ describe("generateEslintExport", () => {
       },
     });
     const file = generateEslintExport(profile);
-    expect(file.content).toContain('"perfectionist/sort-imports": [\n      "warn"');
+    expect(file.content).toContain('"perfectionist/sort-imports": [\n    "warn"');
   });
+});
+
+const packageModules = fileURLToPath(new URL("../../node_modules", import.meta.url));
+const projects: string[] = [];
+
+afterEach(() => {
+  for (const dir of projects.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** Lints a project whose own eslint.config.js is the export, and returns the rule ids reported per file. */
+async function lintProject(profile: Profile, files: Record<string, string>): Promise<Record<string, unknown[]>> {
+  const dir = mkdtempSync(join(tmpdir(), "style-profile-eslint-"));
+  projects.push(dir);
+  symlinkSync(packageModules, join(dir, "node_modules"));
+  const config = generateEslintExport(profile);
+  const all = { "package.json": `{ "type": "module" }`, [config.path]: config.content, ...files };
+  for (const [path, content] of Object.entries(all)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  const results = await new ESLint({ cwd: dir }).lintFiles(Object.keys(files));
+  return Object.fromEntries(
+    results.map((result) => [
+      relative(dir, result.filePath),
+      result.messages.map((m) => m.ruleId ?? m.message).sort(),
+    ]),
+  );
+}
+
+describe("generateEslintExport under real ESLint", () => {
+  const rule = (convention: StyleRule["convention"], extensions?: StyleRule["extensions"]): StyleRule => ({
+    convention,
+    confidence: 0.9,
+    extensions,
+  });
+
+  const fullProfile = makeProfile({
+    naming: { variables: rule("camelCase"), files: rule("kebab-case") },
+    structure: {
+      importOrder: rule(["builtin", "external", "internal", "relative"]),
+      functionMaxLines: rule(2),
+    },
+    documentation: { functionDocs: rule("jsdoc-selective") },
+    errorHandling: { noVar: rule(true, { eslint: { rule: "no-var" } }) },
+  });
+
+  const violations = [
+    `import { local } from "./local.js";`,
+    `import { join } from "node:path";`,
+    "",
+    "export function run() {",
+    "  var bad_name = join(local);",
+    "  return bad_name;",
+    "}",
+    "",
+  ].join("\n");
+
+  const everyRule = [
+    "@typescript-eslint/naming-convention",
+    "jsdoc/require-jsdoc",
+    "max-lines-per-function",
+    "no-var",
+    "perfectionist/sort-imports",
+    "unicorn/filename-case",
+  ];
+
+  it("reports every rule on both .ts and .js files", async () => {
+    const reported = await lintProject(fullProfile, { "src/badName.ts": violations, "src/badName.js": violations });
+
+    expect(reported).toEqual({ "src/badName.ts": everyRule, "src/badName.js": everyRule });
+  }, 60_000);
+
+  it("parses TypeScript and JSX syntax in every extension it covers", async () => {
+    const typed = "export const size: number = 1;\n";
+    const jsx = "export const view = <div />;\n";
+    const plain = "export const size = 1;\n";
+    const files = {
+      "a.ts": typed, "a.mts": typed, "a.cts": typed, "a.tsx": jsx,
+      "a.jsx": jsx, "a.js": plain, "a.mjs": plain, "a.cjs": "module.exports = 1;\n",
+    };
+
+    const reported = await lintProject(makeProfile(), files);
+
+    expect(reported).toEqual(Object.fromEntries(Object.keys(files).map((file) => [file, []])));
+  }, 60_000);
+
+  it("leaves out what ESLint would reject, names it in the header, and keeps the other rules", async () => {
+    const profile = makeProfile({
+      naming: { variables: rule("kebab-case") },
+      structure: { importOrder: rule(["builtin", "mystery"]) },
+      patterns: {
+        unknownPlugin: rule(true, { eslint: { rule: "some-plugin/some-rule" } }),
+        noVar: rule(true, { eslint: { rule: "no-var" } }),
+      },
+    });
+
+    const reported = await lintProject(profile, { "a.js": "var x = 1;\n" });
+
+    expect(reported).toEqual({ "a.js": ["no-var"] });
+    const { content } = generateEslintExport(profile);
+    expect(content).toContain(`// Skipped some-plugin/some-rule: no known package provides the ESLint plugin "some-plugin"`);
+    expect(content).toContain(`// Skipped perfectionist/sort-imports: structure.importOrder group "mystery"`);
+    expect(content).toContain(`// Skipped @typescript-eslint/naming-convention: naming.variables convention "kebab-case"`);
+  }, 60_000);
 });
