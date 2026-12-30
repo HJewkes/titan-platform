@@ -1100,6 +1100,9 @@ importers:
       '@titan-design/session-read':
         specifier: workspace:^
         version: link:../session-read
+      '@titan-design/store-sqlite':
+        specifier: workspace:^
+        version: link:../store-sqlite
     devDependencies:
       zod:
         specifier: ^4.4.3

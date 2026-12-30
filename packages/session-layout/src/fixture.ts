@@ -3,6 +3,7 @@ import type { SavedPane, SessionLayout } from "./schema.js";
 
 export const SESSION_A = "00000000-0000-4000-8000-00000000000a";
 export const SESSION_B = "00000000-0000-4000-8000-00000000000b";
+export const SESSION_C = "00000000-0000-4000-8000-00000000000c";
 export const DEFAULT_CONFIG_DIR = "/example/claude-default";
 
 export const itermPane = (uuid: string, columns = 60, rows = 40): ItermSessionLayout => ({
@@ -47,3 +48,7 @@ export function saveOf(...tabs: Record<string, SavedPane>[]): SessionLayout {
     marks: {},
   };
 }
+
+/** The record Claude Code 2.1.358 writes near the top of a transcript, in the shape a real /branch, /clear and fork gave it. */
+export const derivedFrom = (sessionId: string, ...sessions: [id: string, via: string][]): string =>
+  JSON.stringify({ type: "derived-from", v: 1, sessionId, sessions: sessions.map(([id, via]) => ({ type: "claude_code_session", id, via })) });

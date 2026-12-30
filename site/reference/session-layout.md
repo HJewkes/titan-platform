@@ -1,7 +1,8 @@
 # session-layout
 
 **Tier 2, private.** Uses types from [`agent-surface`](/reference/agent-surface) and
-[`session-read`](/reference/session-read). It is not on npm; add it inside this repo as
+[`session-read`](/reference/session-read), and [`store-sqlite`](/reference/store-sqlite) for the
+marks. It is not on npm; add it inside this repo as
 `"@titan-design/session-layout": "workspace:^"`.
 
 ## The problem it solves
@@ -9,11 +10,12 @@
 A set of Claude sessions spread over iTerm2 windows, tabs and splits is gone after a reboot. Each
 transcript survives, but not which sessions were open, where, or under which account. This package
 defines a file that records that, builds one from what is open, and decides what a restore may
-safely open again.
+safely open again. It also keeps the marks a user puts on a session: group, order, star, colour,
+note and tags.
 
 ## When to reach for it
 
-You write, read or restore a layout save. To ask iTerm2 what is open, or to jump to a pane, use
+You write, read or restore a layout save, mark sessions, or list the ones that closed. To ask iTerm2 what is open, or to jump to a pane, use
 [`agent-surface`](/reference/agent-surface). To list running sessions, use
 `@titan-design/session-read/live`.
 
@@ -45,6 +47,34 @@ plan.launches; // Map { "p1" => { kind: "resume", cwd, session, … } }
 plan.skipped;  // [{ pane: "p2", reason: "live", detail: "…" }]
 ```
 
+## Marks and closed sessions
+
+```ts
+import { openMarksStore, sessionPredecessors } from "@titan-design/session-layout";
+
+const store = openMarksStore(file);
+const readAt = new Date(); // before the read, so a late write cannot undo a newer one
+const live = await readLiveClaudeSessions(configDirs);
+
+for (const session of store.observe({ configDirs, live, readAt })) {
+  store.carry(session, sessionPredecessors(session.sessionId, readTranscript));
+}
+
+store.update({ configDir, sessionId }, { starred: true, addTags: ["demo"] });
+store.recentlyClosed(); // newest first
+```
+
+`/branch` and `/clear` give a running process a new session id, and a fork starts one. `observe`
+returns the live sessions that are not settled yet, and `carry` copies the nearest predecessor's
+marks onto each, once. The old session keeps its marks and is listed as closed when nothing runs it.
+
+- Claude Code names the old session in the new transcript's `derived-from` record. Only the
+  relations `branch`, `fork` and `clear` count. `subprocess` names the session that launched this
+  one, and `compact` and `resume` name the session itself.
+- That record can be written after the new id appears, so call `carry` again until it settles.
+- Call `observe` and `carry` before `update`. A session that already has marks receives none.
+- A closed session leaves the list after a week. Its marks stay.
+
 ## Skip reasons
 
 | Reason | Meaning |
@@ -60,9 +90,9 @@ A pane with several problems reports the first in that order, with `live` always
 
 ## What it deliberately does not do
 
-- It runs no AppleScript, reads no files and starts no process.
+- It runs no AppleScript and starts no process. The marks file is the only file it opens.
 - It does not match a pane to a session. The caller joins them, usually by tty.
-- It does not store marks. It copies the ones it is given into the save.
+- `buildSave` does not read the marks store. It copies the marks it is given into the save.
 
 ## Gotchas
 
@@ -70,8 +100,9 @@ A pane with several problems reports the first in that order, with `live` always
 - iTerm2 does not report how splits nest. `buildSave` rebuilds them from pane sizes and the
   window's shape, and marks every tab `approximate`.
 - A fact you leave out of `panes` counts as missing, so an unchecked session is skipped.
-- Read live sessions strictly (`onUnreadable: "throw"`) before planning. One left out of `live`
-  would be resumed a second time.
+- Read live sessions strictly (`onUnreadable: "throw"`) before planning or `observe`. One left out
+  of `live` would be resumed a second time, or listed as closed.
+- The marks file does not use WAL. Two processes creating it at once would fail on the switch.
 - `defaultConfigDir` is compared as text with each session's `configDir`.
 - `buildSave` throws a `ZodError` when its input cannot make a valid save.
 - A shell pane has no identity, so restoring twice plans its shell twice.

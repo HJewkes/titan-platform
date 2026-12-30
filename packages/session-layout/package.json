@@ -2,7 +2,7 @@
   "name": "@titan-design/session-layout",
   "version": "0.0.0",
   "private": true,
-  "description": "iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder and the restore planner",
+  "description": "iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder, the restore planner and the marks store",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -34,7 +34,8 @@
   },
   "dependencies": {
     "@titan-design/agent-surface": "workspace:^",
-    "@titan-design/session-read": "workspace:^"
+    "@titan-design/session-read": "workspace:^",
+    "@titan-design/store-sqlite": "workspace:^"
   },
   "peerDependencies": {
     "zod": "^4.0.0"

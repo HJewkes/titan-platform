@@ -1371,17 +1371,19 @@ Key exports:
 
 ### `session-layout`
 
-Tier 2, private, `packages/session-layout`. iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder and the restore planner
+Tier 2, private, `packages/session-layout`. iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder, the restore planner and the marks store
 
 **Use this when:**
 
-You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. To read the open layout or focus a pane use `agent-surface`; to list running sessions use `session-read/live`.
+You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. Or you keep a group, order, star, colour, note or tags on a session, or list recently closed ones: `openMarksStore`. To read the open layout or focus a pane use `agent-surface`; to list running sessions use `session-read/live`.
 
 Key exports:
 
 - `build-save`: `MarksBySession`, `PaneOccupant`, `PaneOccupants`, `SaveInput`, `buildSave`
-- `plan-restore`: `PaneFacts`, `PaneLaunch`, `PlannedTab`, `planRestore`
+- `marks-store`: `ClosedSession`, `openMarksStore`
+- `plan-restore`: `planRestore`
 - `schema`: `SESSION_LAYOUT_SCHEMA`, `sessionLayoutSchema`, `sessionMarksSchema`
+- `session-lineage`: `sessionPredecessors`
 - More in `packages/session-layout/src/index.ts`
 
 <a id="cap-session-read"></a>
