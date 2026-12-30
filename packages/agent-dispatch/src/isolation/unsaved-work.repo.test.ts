@@ -190,13 +190,6 @@ describe("a codewatch index (CC-1163)", () => {
     expect(await unsavedWork(tree, "release")).toBeUndefined();
   });
 
-  it.each(["co_change_window", "co_change_pair"])("lets go of a graph db with rows in %s", async (table) => {
-    const { tree } = treeIgnoring(".codewatch/");
-    graphDb(tree, `${INDEX} CREATE TABLE ${table}(value TEXT); INSERT INTO ${table} VALUES('rebuilt');`);
-
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
-  });
-
   it.each(["verdict", "blob_cache", "unfamiliar"])("keeps a graph db with rows in %s", async (table) => {
     const { tree } = treeIgnoring(".codewatch/");
     graphDb(tree, `${INDEX} CREATE TABLE ${table}(value TEXT); INSERT INTO ${table} VALUES('paid');`);

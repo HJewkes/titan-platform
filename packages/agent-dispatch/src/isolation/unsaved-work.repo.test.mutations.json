@@ -35,16 +35,6 @@
       "find": "  protectedEntries: ({ worktree, entries }) => protectedIgnored(worktree, entries),",
       "replace": "  protectedEntries: () => [],",
       "kills": ["a codewatch index (CC-1163) through park, paid rows at the proof boundary keeps a row written during the park, and the tree"]
-    },
-    {
-      "name": "the co-change tables count as paid output",
-      "file": "packages/agent-dispatch/src/isolation/unsaved-work.ts",
-      "find": "  \"co_change_window\",\n  \"co_change_pair\",\n",
-      "replace": "",
-      "kills": [
-        "a codewatch index (CC-1163) lets go of a graph db with rows in co_change_window",
-        "a codewatch index (CC-1163) lets go of a graph db with rows in co_change_pair"
-      ]
     }
   ]
 }

@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the co-change tables count as paid output",
+      "file": "packages/agent-dispatch/src/isolation/unsaved-work.ts",
+      "find": "  \"co_change_window\",\n  \"co_change_pair\",\n",
+      "replace": "",
+      "kills": [
+        "releases a tree whose code-graph index has rows in co_change_window",
+        "releases a tree whose code-graph index has rows in co_change_pair"
+      ]
+    }
+  ]
+}
