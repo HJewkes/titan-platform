@@ -9,7 +9,7 @@ export const SESSION_B = "b0000000-0000-4000-8000-000000000002";
 export const NOW = new Date("2026-01-01T12:00:00.000Z");
 const STARTED_AT = Date.parse("2026-01-01T10:00:00.000Z");
 
-export interface FakeSession {
+interface FakeSession {
   sessionId?: string;
   pid?: number;
   name?: string;
