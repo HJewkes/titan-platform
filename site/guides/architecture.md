@@ -87,6 +87,7 @@ graph TD
     reviewWorkflow["review-workflow"]
     sessionAnalytics["session-analytics"]
     sessionGraph["session-graph"]
+    sessionLayout["session-layout"]
     sessionRead["session-read"]
     speechVet["speech-vet"]
     styleAnalyzer["style-analyzer"]
@@ -201,6 +202,8 @@ graph TD
   sessionGraph --> locator
   sessionGraph --> sessionRead
   sessionGraph --> storeSqlite
+  sessionLayout --> agentSurface
+  sessionLayout --> sessionRead
   sessionRead --> agentProtocol
   sessionRead --> anthropicAccount
   sessionRead --> locator

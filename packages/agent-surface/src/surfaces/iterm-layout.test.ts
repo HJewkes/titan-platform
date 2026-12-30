@@ -28,11 +28,12 @@ describe('readItermLayout', () => {
   it('returns windows, tabs and sessions in the order iTerm2 lists them', async () => {
     const layout = await readItermLayout(
       mac(script =>
-        ['w|10|20|1210|820', 't', session('AAAA')(script), session('BBBB')(script), 't', session('CCCC')(script), 'w|-900|0|0|600', 't', session('DDDD')(script), END].join('\n'),
+        ['w|10|20|1210|820', 't|0', session('AAAA')(script), session('BBBB')(script), 't|1', session('CCCC')(script), 'w|-900|0|0|600', 't|1', session('DDDD')(script), END].join('\n'),
       ),
     )
 
     expect(layout?.windows.map(w => w.tabs.map(t => t.sessions.map(s => s.uuid)))).toEqual([[['AAAA', 'BBBB'], ['CCCC']], [['DDDD']]])
+    expect(layout?.windows.map(w => w.tabs.map(t => t.selected))).toEqual([[false, true], [true]])
     expect(layout?.windows.map(w => w.bounds)).toEqual([
       { x: 10, y: 20, width: 1200, height: 800 },
       { x: -900, y: 0, width: 900, height: 600 },
@@ -51,7 +52,7 @@ describe('readItermLayout', () => {
     const name = 'build | test\ns|FAKE %7C 100%\r'
     const profile = 'Work|Dark'
     const layout = await readItermLayout(
-      mac(script => ['w|0|0|100|100', 't', session('AAAA', name, profile)(script), session('BBBB')(script), END].join('\n')),
+      mac(script => ['w|0|0|100|100', 't|1', session('AAAA', name, profile)(script), session('BBBB')(script), END].join('\n')),
     )
 
     const sessions = layout?.windows[0]?.tabs[0]?.sessions
@@ -66,10 +67,11 @@ describe('readItermLayout', () => {
   })
 
   it.each([
-    ['is cut short', 'w|0|0|100|100\nt'],
+    ['is cut short', 'w|0|0|100|100\nt|1'],
     ['is empty', ''],
     ['has a session outside any tab', `s|AAAA|/dev/ttys001|120|40|Default|zsh\n${END}`],
-    ['has a size that is not a number', `w|0|0|100|100\nt\ns|AAAA|/dev/ttys001|wide|40|Default|zsh\n${END}`],
+    ['has a size that is not a number', `w|0|0|100|100\nt|1\ns|AAAA|/dev/ttys001|wide|40|Default|zsh\n${END}`],
+    ['has a tab with no selected flag', `w|0|0|100|100\nt\n${END}`],
     ['has a record with a field too many', `w|0|0|100|100|5\n${END}`],
   ])('returns undefined when the answer %s', async (_label, answer) => {
     expect(await readItermLayout(mac(() => answer))).toBeUndefined()

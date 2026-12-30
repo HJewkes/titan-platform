@@ -1,0 +1,15 @@
+# @titan-design/session-layout
+
+The save file for an iTerm2 layout of Claude sessions, and the two pure functions around it.
+
+- `sessionLayoutSchema` (zod) parses a `titan-session-layout/v1` file and refuses any other
+  `schema` value, a dangling or repeated pane id, and ids or names that are unsafe in a command.
+- `buildSave(input)` turns `readItermLayout()`'s answer, what runs in each pane, and the marks on
+  each session into a save.
+- `planRestore(save, facts)` says which panes to open and why each other pane is skipped.
+
+Private, tier 2. It never runs AppleScript, reads a file or starts a process: the caller gathers
+the facts and carries out the plan. Details are in `site/reference/session-layout.md`.
+
+The feature set of the session layer this belongs to is credited to
+[`graygt/iterm2-claude-tabs`](https://github.com/graygt/iterm2-claude-tabs). No code comes from it.

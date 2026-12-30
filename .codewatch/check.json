@@ -82,7 +82,8 @@
           "packages/speech-vet",
           "packages/autoresearch",
           "packages/review-workflow",
-          "packages/render-qa"
+          "packages/render-qa",
+          "packages/session-layout"
         ],
         "ui": [
           "packages/react-app"
@@ -179,7 +180,8 @@
           "packages/speech-vet",
           "packages/autoresearch",
           "packages/review-workflow",
-          "packages/render-qa"
+          "packages/render-qa",
+          "packages/session-layout"
         ],
         [
           "packages/react-app"

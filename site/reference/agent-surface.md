@@ -66,7 +66,7 @@ const { code } = await handle.exited!;
   written, so a host can attach its own handlers to the child; a throw aborts the launch. It also forwards
   SIGTERM, SIGINT and SIGHUP to the agent, logging one line per signal and one for the agent's exit.
 - It does not know what runs in a pane. `readItermLayout` reports each iTerm2 session's UUID,
-  tty, size, profile and name, and `focusItermSession` brings one to the front; matching a tty
+  tty, size, profile and name and which tab is `selected`, and `focusItermSession` brings one to the front; matching a tty
   to a process is the host's job. Both answer `undefined` when iTerm2 cannot be asked.
 - It does not restore exact pane sizes. `openItermLayout` opens a saved layout in new windows, one
   launch plan per pane, but iTerm2 halves a pane on each split. It returns old-to-new UUID pairs, lists

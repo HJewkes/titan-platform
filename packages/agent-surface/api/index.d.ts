@@ -325,6 +325,8 @@ interface ItermSessionLayout {
     name: string;
 }
 interface ItermTabLayout {
+    /** The tab its window is showing. */
+    selected: boolean;
     sessions: ItermSessionLayout[];
 }
 interface ItermWindowLayout {
