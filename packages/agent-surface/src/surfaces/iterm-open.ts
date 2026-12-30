@@ -1,9 +1,10 @@
+import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
 import type { LaunchPlan } from "../types.js";
 import { paneCommand, type Launcher } from "./command.js";
 import { unescapeField, type ItermAccess, type ItermBounds } from "./iterm-layout.js";
 import { FAILED, OPENED, OPEN_TAB, OPEN_WINDOW, SHOW_TAB, SPLIT_PANE } from "./iterm-open-scripts.js";
 import { FIELD_SEPARATOR } from "./iterm-scripts.js";
-import { osascript, requireIterm } from "./iterm.js";
+import { OSASCRIPT_TIMEOUT_MS, osascript, requireIterm } from "./iterm.js";
 import type { AppleScriptRunner } from "./options.js";
 
 export interface ItermPaneNode {
@@ -65,6 +66,14 @@ interface Job {
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Why a script got no answer. An `execFile` message is avoided because it quotes the whole script. */
+const rejectionReason = (err: unknown): string => {
+  if (!isObjectLike(err)) return String(err);
+  if (typeof err.stderr === "string" && err.stderr.trim() !== "") return err.stderr.trim();
+  if (err.killed === true) return `iTerm2 gave no answer within ${OSASCRIPT_TIMEOUT_MS / 1000}s`;
+  return "cmd" in err ? `osascript failed with exit code ${String(err.code)}` : messageOf(err);
+};
+
 const inNewWindow = ({ x, y, width, height }: ItermBounds): Placement => ({
   script: OPEN_WINDOW,
   args: [x, y, x + width, y + height].map(edge => String(Math.round(edge))),
@@ -93,8 +102,14 @@ async function openPane(job: Job, { pane, profileName }: ItermPaneNode, at: Plac
     result.failed.push({ pane, reason: messageOf(err) });
     return undefined;
   }
-  // A runner that throws was killed or cut off, which says nothing about whether iTerm2 acted.
-  const answer = await run(at.script, [command, profileName ?? "", ...at.args]).catch(messageOf);
+  let answer: string;
+  try {
+    answer = await run(at.script, [command, profileName ?? "", ...at.args]);
+  } catch (err) {
+    // A runner that throws was killed or cut off, which says nothing about whether iTerm2 acted.
+    result.unknown.push({ pane, reason: rejectionReason(err) });
+    return undefined;
+  }
   const [outcome, detail = "", windowId = ""] = answer.split(FIELD_SEPARATOR);
   if (outcome === OPENED && detail !== "") {
     result.opened.push({ from: pane, to: detail });

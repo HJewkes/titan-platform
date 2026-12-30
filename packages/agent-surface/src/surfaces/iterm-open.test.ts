@@ -157,6 +157,22 @@ describe('when a pane does not open', () => {
     expect(iterm.calls).toEqual([`window a@${FIRST_WINDOW}`, 'vertical b@new-a', 'vertical c@new-a'])
   })
 
+  it.each([
+    ['what osascript wrote to stderr', { stderr: 'Not authorised (-1743)\n', code: 1, killed: false }, 'Not authorised (-1743)'],
+    ['the timeout', { stderr: '', code: null, killed: true }, 'iTerm2 gave no answer within 10s'],
+    ['the exit code when there is nothing else', { stderr: '', code: 1, killed: false }, 'osascript failed with exit code 1'],
+  ])('gives %s as the reason when osascript fails, never the script', async (_label, details, reason) => {
+    const runAppleScript = async (script: string, args: readonly string[] = []): Promise<string> => {
+      if (script.includes('is running')) return 'true'
+      const cmd = ['osascript', '-e', script, ...args].join(' ')
+      throw Object.assign(new Error(`Command failed: ${cmd}\n${details.stderr}`), { ...details, cmd })
+    }
+
+    const result = await openItermLayout(oneTab(pane('a')), plansFor('a'), launcher, { platform: 'darwin', runAppleScript })
+
+    expect(result).toEqual({ opened: [], failed: [], unknown: [{ pane: 'a', reason }] })
+  })
+
   it('reports a pane with no plan, or an id iTerm2 cannot carry, without asking iTerm2', async () => {
     const iterm = fakeIterm()
     const plans = new Map([['b', plan('has"quote')], ['c', plan('c')]])
