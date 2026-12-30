@@ -18,7 +18,17 @@ node products/titan/dist/bin.js host services list [--json]
 node products/titan/dist/bin.js host services install [--dry-run]
 node products/titan/dist/bin.js config report [--json] [--to <https console origin> --token-file <path>]
 node products/titan/dist/bin.js heartbeat idle --idle 20m [--max 60m] [--lifetime 115m] --prompt <text> [--stop-cmd <command>] [--session <id>]
+node products/titan/dist/bin.js sessions ls [--filter <words>] [--json]
+node products/titan/dist/bin.js sessions jump <session>
+node products/titan/dist/bin.js sessions mark <session> [--group <name>] [--order <n>] [--star] [--colour <#rrggbb>] [--note <text>] [--tag <tag>] [--untag <tag>]
+node products/titan/dist/bin.js sessions closed
 ```
+
+`titan sessions` works on the Claude sessions running in iTerm2 on this Mac: `ls` lists them with
+status, background work, group and tags, `jump` brings one's pane to the front, `mark` edits what is
+attached to one, and `closed` lists those that ended in the last week. Marks live in
+`~/Library/Application Support/titan-sessions/marks.sqlite3`. On any other platform each command
+exits 2 and writes nothing.
 
 `titan heartbeat idle` waits until a Claude Code session has gone `--idle` without a turn, read
 from its transcript tail, then prints one wake line and exits; run it with Bash
@@ -92,3 +102,8 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/host/services/cli-services.ts` | `titan host services list` and `install [--dry-run]` |
 | `src/host/ports.ts` | the exec, readFile, stat, list and which ports, and the real ones |
 | `src/health/self-cost.ts` | the `self` row from `process.cpuUsage()` and `process.resourceUsage()` |
+| `src/sessions/cli-sessions.ts` | the `titan sessions` group: `ls`, `jump`, `mark` and `closed` |
+| `src/sessions/snapshot.ts` | the strict live read, and bringing the marks store up to date with it |
+| `src/sessions/rows.ts` | one row per session: status, marks, repo and pane; the order and the filter |
+| `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |
+| `src/sessions/text.ts` | control-character removal, ages and the column layout |

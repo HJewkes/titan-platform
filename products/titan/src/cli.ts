@@ -7,6 +7,8 @@ import { registerHeartbeat } from "./heartbeat/cli-heartbeat.js";
 import { registerHost } from "./host/cli-host.js";
 import { realHostPorts, type HostPorts } from "./host/ports.js";
 import type { UnitWriter } from "./host/services/install.js";
+import { registerSessions } from "./sessions/cli-sessions.js";
+import { realSessionsPorts, type SessionsPorts } from "./sessions/ports.js";
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -22,6 +24,8 @@ export interface CliIo {
   /** File access and the HTTP client for `titan config report`; tests inject fakes. */
   reportPorts?: ReportPorts;
   fetch?: typeof fetch;
+  /** iTerm2, process table and clock access for `titan sessions`; tests inject fakes. */
+  sessionsPorts?: SessionsPorts;
 }
 
 const defaultIo: CliIo = { stdout: (t) => process.stdout.write(t), stderr: (t) => process.stderr.write(t) };
@@ -47,6 +51,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   registerHost(program, { ...shared, stderr: io.stderr, titanBin, ports: io.hostPorts ?? realHostPorts(env), writeUnit: io.writeUnit });
   registerHeartbeat(program, { ...shared, stderr: io.stderr, titanBin });
   registerConfig(program, { ...shared, stderr: io.stderr, reportPorts: io.reportPorts, fetch: io.fetch });
+  registerSessions(program, { ...shared, stderr: io.stderr, ports: io.sessionsPorts ?? realSessionsPorts });
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {

@@ -1,7 +1,8 @@
 # titan
 
-**Product.** Private, never published. Depends on [`health`](/reference/health) and
-[`daemon`](/reference/daemon).
+**Product.** Private, never published. Depends on [`health`](/reference/health),
+[`daemon`](/reference/daemon), [`session-layout`](/reference/session-layout) and
+[`agent-surface`](/reference/agent-surface).
 
 ```sh
 pnpm build
@@ -174,6 +175,42 @@ One row per config surface of the TP-3579 inventory that lives on every host: ag
   shows it in `config.hosts`; nothing in a report is ever applied, and a report older than 25
   hours shows as not reported.
 - `--json` prints `{ schema: "titan-config-report/v1", host, platform, reportedAt, surfaces }`.
+
+## `titan sessions`
+
+```sh
+titan sessions ls [--filter <words>] [--json]
+titan sessions jump <session>
+titan sessions mark <session> [edits]
+titan sessions closed
+```
+
+The Claude sessions running in iTerm2 on this Mac. `<session>` is a session id, a session name, or the
+start of an id. One that matches several sessions is refused, with their ids.
+
+- `ls` prints status, background work, name (`★` when starred), group, tags, age, pane and session id.
+  - Status is `needs-you`, `working`, `done`, `error`, `idle` or `unknown`. `done` means the last
+    turn finished, not that you have not seen it.
+  - With no group set, the group column shows the git repo, and a worktree shows its main repo.
+  - Age is the time since the status last changed.
+  - Pane is `open`, `none` when no iTerm2 pane shows the session, or `unknown` when iTerm2 or `ps`
+    could not be asked. A session inside tmux reads `none`.
+  - `--filter` needs every word to match the name, group, folder, status, note or a tag. `#tag`
+    matches one whole tag. `--json` prints `{ sessions: [...] }`, notes included.
+- `jump` selects the pane and brings iTerm2 to the front. It exits 1 when there is no such pane or
+  iTerm2 cannot be asked.
+- `mark` takes `--group`, `--order`, `--star`, `--colour <#rrggbb>` and `--note`, each with a `--no-`
+  form that clears it, and `--tag` and `--untag`, which repeat. It also marks a recently closed session.
+  The colour is stored; it does not recolour the tab.
+- `closed` lists sessions that ended in the last week, newest first. Nothing runs in the background, so
+  a session is listed only if `ls`, `mark` or `closed` saw it running, and its time is when it was
+  first found gone.
+
+`ls`, `mark` and `closed` first record what is running and carry marks onto a session made by
+`/branch`, a fork or `/clear`. They stop with exit 70 on an unreadable pid file, because skipping it
+would record a running session as closed. Marks are in
+`~/Library/Application Support/titan-sessions/marks.sqlite3`, readable by you only. Off macOS every
+command exits 2 and writes nothing. Control characters in names, notes and paths are never printed.
 
 ## What it deliberately does not do
 
