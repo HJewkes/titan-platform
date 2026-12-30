@@ -125,8 +125,8 @@ function extraNamingRules(profile: Profile): StyleRule[] {
 
 export function buildNamingConvention(profile: Profile): NamingConventionResult {
   const selectors: unknown[] = [];
+  const severities: EmittedEslintSeverity[] = [];
   const skippedRules: EslintSkippedRule[] = [];
-  let maxSeverity: EmittedEslintSeverity | null = null;
 
   const add = (rule: StyleRule, toSelectors: () => unknown[]): void => {
     const severity = toEslintSeverity(rule.confidence, profile.severityThresholds);
@@ -134,7 +134,7 @@ export function buildNamingConvention(profile: Profile): NamingConventionResult 
     const ruleSelectors = toSelectors();
     if (ruleSelectors.length === 0) return;
     selectors.push(...ruleSelectors);
-    if (!maxSeverity || severityRank(severity) > severityRank(maxSeverity)) maxSeverity = severity;
+    severities.push(severity);
   };
 
   for (const [key, selectorName] of Object.entries(NAMING_SELECTORS)) {
@@ -143,8 +143,9 @@ export function buildNamingConvention(profile: Profile): NamingConventionResult 
   }
   for (const rule of extraNamingRules(profile)) add(rule, () => namingExtensionOptions(rule) ?? []);
 
-  if (selectors.length === 0 || !maxSeverity) return { rule: null, skippedRules };
-  return { rule: [NAMING_RULE, [maxSeverity, ...selectors]], skippedRules };
+  if (selectors.length === 0) return { rule: null, skippedRules };
+  const severity = severities.includes("error") ? "error" : "warn";
+  return { rule: [NAMING_RULE, [severity, ...selectors]], skippedRules };
 }
 
 export function buildNamingConventionRule(
