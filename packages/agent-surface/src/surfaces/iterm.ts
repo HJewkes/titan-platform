@@ -28,7 +28,7 @@ const execFileAsync = promisify(execFile);
 /** Past this, an Automation prompt or a wedged iTerm2 is not going to answer. */
 export const OSASCRIPT_TIMEOUT_MS = 10_000;
 
-const osascript: AppleScriptRunner = async script =>
+export const osascript: AppleScriptRunner = async script =>
   (
     await execFileAsync("osascript", ["-e", script], {
       encoding: "utf8",
@@ -84,7 +84,7 @@ const itermRunning = async (run: AppleScriptRunner): Promise<boolean | undefined
   }
 };
 
-async function requireIterm(options: SurfaceOptions, run: AppleScriptRunner): Promise<void> {
+export async function requireIterm(options: SurfaceOptions, run: AppleScriptRunner): Promise<void> {
   const platform = options.platform ?? process.platform;
   if (platform !== "darwin")
     throw new SurfaceRefused(`iTerm2 surfaces need macOS (this is ${platform}); use surface 'headless'`);

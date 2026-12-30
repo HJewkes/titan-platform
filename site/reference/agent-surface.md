@@ -65,6 +65,9 @@ const { code } = await handle.exited!;
   `runAgent` also takes `onSpawn(child)`, called once right after spawn and before the brief is
   written, so a host can attach its own handlers to the child; a throw aborts the launch. It also forwards
   SIGTERM, SIGINT and SIGHUP to the agent, logging one line per signal and one for the agent's exit.
+- It does not know what runs in a pane. `readItermLayout` reports each iTerm2 session's UUID,
+  tty, size, profile and name, and `focusItermSession` brings one to the front; matching a tty
+  to a process is the host's job. Both answer `undefined` when iTerm2 cannot be asked.
 - It does not track which agents are live. `columnAfter` is the host's answer to "which
   pane did the last agent in this column get".
 - It does not decide placement. The host passes `split`, `maxInTab` and `tabWindow`; the
