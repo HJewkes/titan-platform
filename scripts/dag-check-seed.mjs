@@ -3,10 +3,10 @@
 // There is one seed per database schema version: a tree cannot open a newer schema, so sharing one file made trees evict each other.
 // Readers and writers hold dag-check lock slots, possibly several at once; tmp+rename means a reader copies a whole seed, old or new,
 // and a killed refresh leaves no partial one. Concurrent refreshes race harmlessly: the last finished graph wins.
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOCK_DIR } from "./dag-check-lock.mjs";
 
 const SEED_DIR = path.dirname(DEFAULT_LOCK_DIR);
@@ -20,11 +20,17 @@ export function machineSeedPath(schemaVersion, dir = SEED_DIR) {
   return path.join(dir, `dag-check-seed.v${schemaVersion}.db`);
 }
 
-/** This tree's seed, keyed by the built code-graph that will open it; null before a build. */
+// Run in a child: loaded here, verify:changed's planner would hold the pre-build module for the LOC step that follows its build.
+const PRINT_SCHEMA_VERSION = "process.stdout.write(String((await import(process.argv[1])).SCHEMA_VERSION))";
+const SCHEMA_READ_TIMEOUT_MS = 60_000;
+
+/** This tree's seed, keyed by the built code-graph that will open it; null before a build or when that build does not load. */
 export function machineSeed(entry = CODE_GRAPH_ENTRY) {
   if (!existsSync(entry)) return null;
-  // require, not import(): verify:changed asks for the seed while planning, which is synchronous.
-  return machineSeedPath(createRequire(import.meta.url)(entry).SCHEMA_VERSION);
+  const args = ["--input-type=module", "-e", PRINT_SCHEMA_VERSION, pathToFileURL(entry).href];
+  const read = spawnSync(process.execPath, args, { encoding: "utf8", timeout: SCHEMA_READ_TIMEOUT_MS });
+  const version = Number(read.stdout);
+  return read.status === 0 && Number.isInteger(version) && version > 0 ? machineSeedPath(version) : null;
 }
 
 /**

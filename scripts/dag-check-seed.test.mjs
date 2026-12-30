@@ -69,6 +69,39 @@ describe.skipIf(!existsSync(ENTRY))("machineSeed (needs pnpm build for code-grap
   });
 });
 
+describe("asking for the seed while verify:changed plans, before the build", () => {
+  function fixtureDist(source) {
+    const entry = path.join(scratchDir(), "index.mjs");
+    writeFileSync(entry, source);
+    return entry;
+  }
+
+  it("answers no seed for a dist that cannot be loaded, so the plan still reaches the build step", () => {
+    const entry = fixtureDist('export * from "./missing-dependency.mjs";\n');
+    expect(machineSeed(entry)).toBeNull();
+  });
+
+  it("leaves the dist unloaded, so a later import sees what the build wrote", () => {
+    const entry = fixtureDist("export const SCHEMA_VERSION = 4;\n");
+    // A real node process: vitest's own module cache is not the one the planning process would poison.
+    const script = `
+      const [seedModule, entry] = process.argv.slice(1);
+      const { writeFileSync } = await import("node:fs");
+      const { pathToFileURL } = await import("node:url");
+      const { machineSeed } = await import(seedModule);
+      const planned = machineSeed(entry);
+      writeFileSync(entry, "export const SCHEMA_VERSION = 5;\\n");
+      const built = await import(pathToFileURL(entry).href);
+      console.log(planned.endsWith(".v4.db"), built.SCHEMA_VERSION);
+    `;
+    const seedModule = new URL("./dag-check-seed.mjs", import.meta.url).href;
+
+    const out = execFileSync(process.execPath, ["--input-type=module", "-e", script, seedModule, entry], { encoding: "utf8" });
+
+    expect(out.trim()).toBe("true 5");
+  });
+});
+
 describe("seeds of several schema versions", () => {
   function cache() {
     const dir = scratchDir();
