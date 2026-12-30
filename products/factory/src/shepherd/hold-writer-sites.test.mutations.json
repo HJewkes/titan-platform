@@ -27,6 +27,24 @@
       "kills": [
         "the writers of the fields g10-release reads are all in held files"
       ]
+    },
+    {
+      "name": "the table stops holding commands.ts, which places a seat's hold",
+      "file": "products/factory/src/shepherd/g10-class-rules.ts",
+      "find": "[\"commands.ts\", \"operator-hold.ts\"",
+      "replace": "[\"operator-hold.ts\"",
+      "kills": [
+        "the writers of the fields g10-release reads are all in held files"
+      ]
+    },
+    {
+      "name": "the store gains a hold writer the scan does not list",
+      "file": "products/factory/src/shepherd/store.ts",
+      "find": "  /** Records a probe's proof that a head",
+      "replace": "  forceHold(runId: string): void { this.placeHold(runId, { reason: \"x\", reviewer: null }, {}); }\n\n  /** Records a probe's proof that a head",
+      "kills": [
+        "the writers of the fields g10-release reads include every store method that reaches a row writer"
+      ]
     }
   ]
 }
