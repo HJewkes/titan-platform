@@ -39,6 +39,12 @@ describe("buildSave", () => {
     });
   });
 
+  it("keeps an agent whose name holds an underscore", () => {
+    const save = buildSave(input({ AAAA: { kind: "agent-chat", session: session(SESSION_A), agent: "my_agent" } }));
+
+    expect(save.panes.p1).toMatchObject({ agent: "my_agent" });
+  });
+
   it("keeps the config dir of a session that is not on the default account", () => {
     const save = buildSave(input({ AAAA: { kind: "claude", session: session(SESSION_A, "/example/claude-work") } }));
 

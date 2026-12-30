@@ -6,7 +6,7 @@ export const SESSION_LAYOUT_SCHEMA = "titan-session-layout/v1";
 const saveNameSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/, "must be a plain file name of at most 64 characters");
 
 /** Printed inside a command for the human to copy, so nothing a shell would interpret. */
-const agentNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be an agent-chat agent name");
+const agentNameSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "must be an agent-chat agent name");
 
 /** Reaches `claude --resume` as an argument, so a value that could read as a flag is refused. */
 const sessionIdSchema = z.guid();
