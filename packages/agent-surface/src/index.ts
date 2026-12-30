@@ -7,6 +7,14 @@ export { HEADLESS_STDIO, headlessSurface } from "./surfaces/headless.js";
 export type { ItermSurfaceName } from "./surfaces/iterm.js";
 export { itermSessionPresent, itermSurface } from "./surfaces/iterm.js";
 export { TMUX_SESSION, tmuxSurface, tmuxWindowPresent } from "./surfaces/tmux.js";
+export type {
+  ItermBounds,
+  ItermLayout,
+  ItermSessionLayout,
+  ItermTabLayout,
+  ItermWindowLayout,
+} from "./surfaces/iterm-layout.js";
+export { focusItermSession, readItermLayout } from "./surfaces/iterm-layout.js";
 export type { LaunchCheckTiming, LaunchMarker, PaneReader, ProcessProbe } from "./surfaces/launch-check.js";
 export { LAUNCH_CHECK_TIMING, psProbe, watchLaunch } from "./surfaces/launch-check.js";
 export type { AppleScriptRunner, SpawnedChild, SpawnFn, SurfaceOptions } from "./surfaces/options.js";

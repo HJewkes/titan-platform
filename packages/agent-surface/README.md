@@ -37,6 +37,12 @@ re-lists the server's windows before it reports `closed: true`. A failed `kill-w
 into a new window. The line runs through the tmux server's `default-shell`, which must be a
 POSIX shell, and tmux's own `remain-on-exit` must stay off.
 
+`readItermLayout()` lists iTerm2's windows, tabs and sessions in order: each window's bounds, and
+each session's `uuid`, `tty`, `columns`, `rows`, `profileName` and `name`.
+`focusItermSession(uuid)` selects one session, brings iTerm2 to the front and answers `"focused"`
+or `"gone"`. Both answer `undefined` when iTerm2 cannot be asked, and neither starts it. How splits
+nest inside a tab is not reported. `AGENT_SURFACE_LIVE_ITERM=1` runs their live test on a Mac; it takes focus.
+
 `AppleScriptRunner`, `SpawnFn` and `ProcessProbe` are injectable, so the suites run on Linux.
 
 ## Command line

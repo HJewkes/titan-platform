@@ -307,6 +307,45 @@ declare function tmuxWindowPresent(windowId: string, options?: SurfaceOptions): 
  */
 declare function tmuxSurface(launcher: Launcher, options?: SurfaceOptions): Surface;
 
+/** Screen points, with y measured down from the top of the main display. */
+interface ItermBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+interface ItermSessionLayout {
+    uuid: string;
+    /** The device path, such as `/dev/ttys001`; empty when iTerm2 names none. */
+    tty: string;
+    columns: number;
+    rows: number;
+    profileName: string;
+    name: string;
+}
+interface ItermTabLayout {
+    sessions: ItermSessionLayout[];
+}
+interface ItermWindowLayout {
+    bounds: ItermBounds;
+    tabs: ItermTabLayout[];
+}
+/** Windows, tabs and sessions, each in the order iTerm2 lists them. */
+interface ItermLayout {
+    windows: ItermWindowLayout[];
+}
+type ItermAccess = Pick<SurfaceOptions, "platform" | "runAppleScript">;
+/**
+ * What iTerm2 has open. Undefined means it could not be asked (not running, not
+ * a Mac, osascript failed or gave a partial answer), never "nothing is open".
+ */
+declare function readItermLayout(options?: ItermAccess): Promise<ItermLayout | undefined>;
+/**
+ * Select the session with this UUID and bring iTerm2 to the front. `gone` means
+ * iTerm2 answered and lists no such session; undefined means it could not be asked.
+ */
+declare function focusItermSession(uuid: string, options?: ItermAccess): Promise<"focused" | "gone" | undefined>;
+
 /**
  * What makes an interactive agent's pane recognisable at a glance. The name is
  * the title and the badge; the tab colour says which coordinator the agent
@@ -430,4 +469,4 @@ declare function readOutputTail(agentDir: string): string | undefined;
 /** The login diagnosis when `output` carries claude's not-logged-in signature, else undefined. */
 declare function loginGap(output: string | undefined, configDir: string | undefined): string | undefined;
 
-export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermSurfaceName, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, clearOutputTail, coordinatorOf, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };
+export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermBounds, type ItermLayout, type ItermSessionLayout, type ItermSurfaceName, type ItermTabLayout, type ItermWindowLayout, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, clearOutputTail, coordinatorOf, focusItermSession, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readItermLayout, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };
