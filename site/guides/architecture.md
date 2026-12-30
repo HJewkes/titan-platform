@@ -204,6 +204,7 @@ graph TD
   sessionGraph --> storeSqlite
   sessionLayout --> agentSurface
   sessionLayout --> sessionRead
+  sessionLayout --> storeSqlite
   sessionRead --> agentProtocol
   sessionRead --> anthropicAccount
   sessionRead --> locator
