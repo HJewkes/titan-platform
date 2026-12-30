@@ -77,8 +77,7 @@ describe("planRestore", () => {
   });
 
   it("reopens a remote pane as a shell that says what was there", () => {
-    const { cwd: _cwd, ...rest } = shellPane();
-    const save = saveOf({ p1: { ...rest, cwd: null, kind: "remote", title: "example-host" } });
+    const save = saveOf({ p1: { ...shellPane(null), kind: "remote", title: "example-host" } });
 
     expect(planRestore(save, { live: [], panes: new Map() }).launches.get("p1")).toMatchObject({ kind: "shell", cwd: null, was: "example-host" });
   });

@@ -43,7 +43,7 @@ export function saveOf(...tabs: Record<string, SavedPane>[]): SessionLayout {
         }),
       },
     ],
-    panes: Object.assign({}, ...tabs) as Record<string, SavedPane>,
+    panes: Object.fromEntries(tabs.flatMap((panes) => Object.entries(panes))),
     marks: {},
   };
 }
