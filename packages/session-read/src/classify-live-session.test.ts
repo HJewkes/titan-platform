@@ -4,6 +4,8 @@ import {
   CAPTURED,
   CAPTURED_NOW,
   finishedTurn,
+  MONITOR_EXPIRED_AT,
+  MONITOR_EXPIRY,
   NOTIFICATIONS,
   STARTED_AT,
   TASK_RESULTS,
@@ -71,6 +73,29 @@ describe("classifyLiveSession background badge", () => {
     const event = NOTIFICATIONS["queued message"]("bmonitor1").replace("<status>completed</status>", "<event>hi</event>");
 
     expect(backgroundAfter(toolResult(TASK_RESULTS.monitor), event).shells).toBe(1);
+  });
+
+  it("an expired monitor is no longer running, though its notice has no status", () => {
+    const shellsAt = (now: number, ...lines: string[]) =>
+      classifyLiveSession(CAPTURED.atRest.pidFile, { transcript: lines, now }).background.shells;
+    const started = toolResult(TASK_RESULTS.monitor);
+
+    expect(shellsAt(MONITOR_EXPIRED_AT - 1, started)).toBe(1);
+    expect(shellsAt(MONITOR_EXPIRED_AT, started, MONITOR_EXPIRY)).toBe(0);
+  });
+
+  it("a persistent monitor has no deadline", () => {
+    const transcript = [toolResult({ ...TASK_RESULTS.monitor, persistent: true })];
+
+    expect(classifyLiveSession(CAPTURED.atRest.pidFile, { transcript, now: MONITOR_EXPIRED_AT }).background.shells).toBe(1);
+  });
+
+  it.each([
+    ["shell", "bshell001"],
+    ["agent", "aagent001"],
+    ["monitor", "bmonitor1"],
+  ] as const)("a %s announced finished leaves nothing running", (kind, id) => {
+    expect(backgroundAfter(toolResult(TASK_RESULTS[kind]), NOTIFICATIONS["queued message"](id))).toEqual(NOTHING);
   });
 
   it("a stopped shell is no longer running", () => {

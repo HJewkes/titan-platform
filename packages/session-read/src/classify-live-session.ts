@@ -19,7 +19,7 @@ export interface ClassifyLiveSessionOptions {
    * error and no turn alike, so without these a session at rest reads `idle`.
    */
   transcript?: Iterable<string>;
-  /** Epoch milliseconds, to tell a pending wakeup from a past one. */
+  /** Epoch milliseconds, to tell a pending wakeup or monitor from a past one. */
   now?: number;
 }
 

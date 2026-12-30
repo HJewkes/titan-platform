@@ -348,7 +348,8 @@ session at rest reads `idle`, because the pid file does not separate a finished 
 | `unknown` | anything else | |
 
 `background` counts `agents`, `shells` (background commands and monitors) and `loops` (recurring cron
-jobs and a pending wakeup) that this process started and has not finished. A durable cron job
+jobs and a pending wakeup) that this process started and has not finished. A monitor stops counting
+at its timeout, because its expiry notice looks like any other event. A durable cron job
 created before the process started is not counted.
 The statuses were captured from Claude Code 2.1.358. A headless `claude -p` differs from an
 interactive session: it reports `idle`, not `shell`, while a background command runs, and stays

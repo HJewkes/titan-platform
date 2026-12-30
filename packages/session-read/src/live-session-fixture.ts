@@ -42,7 +42,7 @@ const pidFile = (status: string | null, waitingFor: string | null = null): Captu
 export const TASK_RESULTS = {
   shell: { stdout: "", stderr: "", interrupted: false, backgroundTaskId: "bshell001", backgroundOutputPath: "/example/tasks/bshell001.output" },
   agent: { isAsync: true, status: "async_launched", agentId: "aagent001", description: "Example agent", prompt: "Example prompt" },
-  monitor: { taskId: "bmonitor1", timeoutMs: 20_000, persistent: false },
+  monitor: { taskId: "bmonitor1", timeoutMs: 600_000, persistent: false },
   taskStop: { message: "Successfully stopped task: bshell001 (example)", task_id: "bshell001", task_type: "local_bash", command: "example" },
   cronCreate: { id: "c0000001", humanSchedule: "Every 30 minutes", recurring: true, durable: false, nextFireAt: CAPTURED_NOW + 60_000 },
   cronDelete: { id: "c0000001" },
@@ -53,6 +53,17 @@ export const TASK_RESULTS = {
 const notificationText = (taskId: string): string =>
   `<task-notification>\n<task-id>${taskId}</task-id>\n<tool-use-id>toolu_example</tool-use-id>\n` +
   `<output-file>/example/tasks/${taskId}.output</output-file>\n<status>completed</status>\n<summary>Example finished</summary>\n</task-notification>`;
+
+/** Queued when a monitor times out. It carries no status, unlike every other end of a task. */
+export const MONITOR_EXPIRY = line({
+  type: "queue-operation",
+  operation: "enqueue",
+  content:
+    "<task-notification>\n<task-id>bmonitor1</task-id>\n<summary>Example monitor</summary>\n" +
+    "<event>[Monitor expired after 10m with no events delivered. Re-arm it if you still need the watch.]</event>\n</task-notification>",
+  timestamp: "2026-01-01T10:11:00.000Z",
+});
+export const MONITOR_EXPIRED_AT = Date.parse("2026-01-01T10:11:00.000Z");
 
 /** The three places a finished task is announced in a transcript. */
 export const NOTIFICATIONS = {

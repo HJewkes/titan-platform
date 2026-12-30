@@ -9,27 +9,31 @@ export interface BackgroundWork {
   loops: number;
 }
 
-type TaskKind = "agents" | "shells";
+interface RunningTask {
+  kind: "agents" | "shells";
+  /** Epoch milliseconds; Infinity when only an announcement ends it. */
+  expiresAt: number;
+}
 
 const NOTIFICATION = /<task-notification>\s*<task-id>([^<]+)<\/task-id>([\s\S]*?)<\/task-notification>/g;
 
 /** Tracks which background work the transcript records of one process started and did not end. */
 export class BackgroundWorkTracker {
-  private readonly tasks = new Map<string, TaskKind>();
+  private readonly tasks = new Map<string, RunningTask>();
   private readonly crons = new Set<string>();
   private wakeupAt = 0;
 
   observe(record: Json): void {
     const result = asObject(record.toolUseResult);
     if (result) {
-      this.observeTask(result);
+      this.observeTask(result, Date.parse(str(record, "timestamp") ?? ""));
       this.observeLoop(result);
     }
     for (const id of endedTaskIds(record)) this.tasks.delete(id);
   }
 
   running(now: number): BackgroundWork {
-    const kinds = [...this.tasks.values()];
+    const kinds = [...this.tasks.values()].filter((task) => task.expiresAt > now).map((task) => task.kind);
     return {
       agents: kinds.filter((kind) => kind === "agents").length,
       shells: kinds.filter((kind) => kind === "shells").length,
@@ -37,12 +41,13 @@ export class BackgroundWorkTracker {
     };
   }
 
-  private observeTask(result: Json): void {
+  private observeTask(result: Json, at: number): void {
     const agent = result.isAsync === true ? str(result, "agentId") : null;
-    if (agent) this.tasks.set(agent, "agents");
+    if (agent) this.tasks.set(agent, { kind: "agents", expiresAt: Infinity });
+    const shell = str(result, "backgroundTaskId");
+    if (shell) this.tasks.set(shell, { kind: "shells", expiresAt: Infinity });
     const monitor = "timeoutMs" in result ? str(result, "taskId") : null;
-    const shell = str(result, "backgroundTaskId") ?? monitor;
-    if (shell) this.tasks.set(shell, "shells");
+    if (monitor) this.tasks.set(monitor, { kind: "shells", expiresAt: monitorExpiry(result, at) });
     // TaskStop's result. A stopped task gets no notification line.
     const stopped = str(result, "task_id");
     if (stopped && "task_type" in result) this.tasks.delete(stopped);
@@ -59,7 +64,13 @@ export class BackgroundWorkTracker {
   }
 }
 
-/** A monitor event is a notification without a status: its task is still running. */
+/** A monitor's expiry notice carries no status, just like its progress events, so only its deadline tells it has ended. */
+function monitorExpiry(result: Json, startedAt: number): number {
+  if (result.persistent === true || typeof result.timeoutMs !== "number" || Number.isNaN(startedAt)) return Infinity;
+  return startedAt + result.timeoutMs;
+}
+
+/** Tasks announced as ended. A notification without a status is a monitor's event or expiry: see `monitorExpiry`. */
 function endedTaskIds(record: Json): string[] {
   const text = injectedText(record);
   if (!text.startsWith("<task-notification>")) return [];
