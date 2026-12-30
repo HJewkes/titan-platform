@@ -122,8 +122,11 @@ open a daemon; `daemon` does.
   because edges carry no line numbers. A metric finding covers its whole file and has no
   `range`. Excerpts come from the working tree under `repoRoot` only when the file's hash
   matches the snapshot; otherwise `excerptMissing: "changed-since-snapshot"`.
-- `node.neighbors` takes a stored node. A directory id is DATAERR; use `hierarchy.get` for
-  directories until `deps.matrix` lands.
+- `node.neighbors` takes a stored node. A directory id is DATAERR; `deps.matrix` is the
+  only route to directory-level edges.
+- `deps.matrix` covers direct children only, and leaves out edges inside one child. Its `weight`
+  counts file-level edges, not references. For a package whose files all sit in `src/`, pass
+  `packages/cli/src/`, because `packages/cli` has a single child.
 - `hotspots.list` takes `window` as metric names spell it (`30d`, `lifetime`), not a bare
   number. A window the snapshot never measured has no churn, so it returns no rows rather
   than an error. A file younger than the window is discounted by its age, so a freshly

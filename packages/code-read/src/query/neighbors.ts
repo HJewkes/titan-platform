@@ -90,7 +90,7 @@ export function getNeighbors(source: ReadSource, args: CommandArgs<"node.neighbo
   const model = modelFor(source, args.snapshot);
   const tree = treeFor(model);
   const node = model.nodeById.get(args.id);
-  if (!node && tree.byId.has(args.id)) throw invalidArgs(`${args.id} is synthesized; node.neighbors needs a stored node`);
+  if (!node && tree.byId.has(args.id)) throw invalidArgs(`${args.id} is synthesized; node.neighbors needs a stored node; use deps.matrix for the edges between its children`);
   if (!node) throw nodeNotFound(args.id, model.snapshot.id);
   const { inbound, outbound } = adjacencyOf(model);
   const metrics = [...new Set(args.metrics)];

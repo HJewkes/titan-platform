@@ -1,5 +1,6 @@
 import { getChanges } from "./changes.js";
 import { CODE_READ_API_VERSION, type CommandArgs, type CommandName, type CommandResult } from "./contract.js";
+import { getDepsMatrix } from "./deps-matrix.js";
 import { getFinding } from "./finding-get.js";
 import { listFindings } from "./findings-list.js";
 import { getHierarchy } from "./hierarchy.js";
@@ -50,4 +51,5 @@ export const QUERIES: { [N in CommandName]: QueryFn<N> } = {
   "changes.get": getChanges,
   "paths.impact": pathsImpact,
   "packages.stats": packagesStats,
+  "deps.matrix": getDepsMatrix,
 };
