@@ -2,7 +2,7 @@ import {
   readLiveClaudeSessions,
   UnreadablePidFileError,
   type ProcessProbes,
-} from '@titan-design/session-read';
+} from '@titan-design/session-read/live';
 import { ValidationError } from '../errors.js';
 
 /** Which Claude session ids a running `claude` process holds right now. */

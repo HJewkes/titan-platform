@@ -332,8 +332,8 @@ quarantine, and scheduler stayed behind as storage concerns and became
 
 ## Which sessions are running
 
-`readLiveClaudeSessions(configDirs, options?)` reads the pid file Claude Code keeps for each
-process (`<configDir>/sessions/<pid>.json`) and returns `sessionId`, `pid`, `cwd`, `configDir`,
+`readLiveClaudeSessions(configDirs, options?)`, from `@titan-design/session-read/live`, reads the
+pid file Claude Code keeps for each process (`<configDir>/sessions/<pid>.json`) and returns `sessionId`, `pid`, `cwd`, `configDir`,
 `name`, `nameSource`, `status` and `statusUpdatedAt` (epoch milliseconds). A field the file
 lacks is null. A file whose process is dead, or whose pid now belongs to a program that is
 neither `claude` nor `node`, is left out; a live pid whose command cannot be read is kept.

@@ -103,6 +103,3 @@ export { bashSignals, toolUseSignals, type AuditSignal } from "./audit-signal.js
 export { ORIENTATION_HEADER, assignedTaskIds, orientationEnd, type Assignment, type AssignmentInput, type AssignmentSource } from "./spawn-assignment.js";
 export type { CacheBreakpoint, FirstRequest, FirstRequestUsage, RequestBlock, RequestSection } from "./first-request.js";
 export { readFirstRequest } from "./first-request.js";
-export type { ProcessProbes } from "./claude-process.js";
-export type { LiveClaudeSession, ReadLiveClaudeSessionsOptions } from "./live-claude-sessions.js";
-export { readLiveClaudeSessions, UnreadablePidFileError } from "./live-claude-sessions.js";
