@@ -10,6 +10,7 @@ describe.runIf(live)('a running iTerm2', () => {
     const sessions = layout?.windows.flatMap(w => w.tabs.flatMap(t => t.sessions)) ?? []
     const [first] = sessions
 
+    expect(layout?.windows.map(w => w.tabs.filter(t => t.selected).length)).toEqual(layout?.windows.map(() => 1))
     expect(first?.tty).toMatch(/^\/dev\/ttys\d+$/)
     expect(first?.columns).toBeGreaterThan(0)
     expect(first?.profileName).not.toBe('')

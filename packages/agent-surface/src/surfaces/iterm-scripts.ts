@@ -260,8 +260,9 @@ end escaped`;
 
 /**
  * Every window, tab and session, one record a line: `w|left|top|right|bottom`,
- * `t`, `s|uuid|tty|columns|rows|profile|name`. A record belongs to the nearest
- * `w` and `t` above it.
+ * `t|selected`, `s|uuid|tty|columns|rows|profile|name`. A record belongs to the
+ * nearest `w` and `t` above it. The selected tab is matched by index, because two
+ * references to one tab do not reliably compare equal.
  */
 export const readLayout = (): string => `${escapeHandlers}
 
@@ -270,8 +271,11 @@ tell application "iTerm2"
   repeat with w in windows
     set {leftEdge, topEdge, rightEdge, bottomEdge} to bounds of w
     set answer to answer & "w|" & leftEdge & "|" & topEdge & "|" & rightEdge & "|" & bottomEdge & linefeed
+    set selectedIndex to index of (current tab of w)
     repeat with t in tabs of w
-      set answer to answer & "t" & linefeed
+      set selectedFlag to "0"
+      if (index of t) is selectedIndex then set selectedFlag to "1"
+      set answer to answer & "t|" & selectedFlag & linefeed
       repeat with s in sessions of t
         set answer to answer & "s|" & (unique ID of s) & "|" & my escaped(tty of s) & "|" & (columns of s) & "|" & (rows of s) & "|" & my escaped(profile name of s) & "|" & my escaped(name of s) & linefeed
       end repeat

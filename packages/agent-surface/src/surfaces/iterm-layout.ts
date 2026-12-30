@@ -21,6 +21,8 @@ export interface ItermSessionLayout {
 }
 
 export interface ItermTabLayout {
+  /** The tab its window is showing. */
+  selected: boolean;
   sessions: ItermSessionLayout[];
 }
 
@@ -56,6 +58,9 @@ const parseSession = (fields: string[]): ItermSessionLayout | undefined => {
   return { uuid, tty: unescapeField(tty), columns, rows, profileName: unescapeField(profileName), name: unescapeField(name) };
 };
 
+const parseTab = ([selected, ...extra]: string[]): ItermTabLayout | undefined =>
+  (selected === "1" || selected === "0") && extra.length === 0 ? { selected: selected === "1", sessions: [] } : undefined;
+
 /** Adds one record to `windows`; false when it is malformed or has no parent. */
 const addRecord = (windows: ItermWindowLayout[], line: string): boolean => {
   const [kind, ...fields] = line.split(FIELD_SEPARATOR);
@@ -64,7 +69,10 @@ const addRecord = (windows: ItermWindowLayout[], line: string): boolean => {
     return window !== undefined && windows.push(window) > 0;
   }
   const tabs = windows.at(-1)?.tabs;
-  if (kind === "t") return tabs !== undefined && tabs.push({ sessions: [] }) > 0;
+  if (kind === "t") {
+    const tab = parseTab(fields);
+    return tab !== undefined && tabs !== undefined && tabs.push(tab) > 0;
+  }
   const session = kind === "s" ? parseSession(fields) : undefined;
   const sessions = tabs?.at(-1)?.sessions;
   return session !== undefined && sessions !== undefined && sessions.push(session) > 0;

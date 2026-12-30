@@ -80,6 +80,7 @@ Before adding code:
 | [`review-workflow`](#cap-review-workflow) | 2 | You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data. |
 | [`session-analytics`](#cap-session-analytics) | 2 | You need cost, session class, role, episodes or a spend report over mined sessions, or the timeline read model behind a session view (turns, minute buckets, token and cost series). |
 | [`session-graph`](#cap-session-graph) | 2 | You query a growing corpus of Claude Code and Codex sessions repeatedly and want it folded into an incrementally maintained SQLite graph. |
+| [`session-layout`](#cap-session-layout) | 2 | You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. |
 | [`session-read`](#cap-session-read) | 2 | You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage. |
 | [`speech-vet`](#cap-speech-vet) | 2 | You hold narration text and must say how its hard words are read before any audio exists: `[word](/phonemes/)` overrides and `[word](=reading)` declarations, a heteronym check of G2P tokens against those declarations, a `lexicon.v1` file of rewrites, respellings and phonemes, dotted-letter initialisms, and `normalize()`, composable steps that spell out numbers, decimals, currency, ordinals, clock times and per-unit rates. |
 | [`style-analyzer`](#cap-style-analyzer) | 2 | You measure how a codebase is actually written and build a style profile from real code. |
@@ -1365,6 +1366,23 @@ Key exports:
 - `drain`: `ingestDrain`, `listTemplates`
 - `rollup`: `reconcile`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-graph)
+
+<a id="cap-session-layout"></a>
+
+### `session-layout`
+
+Tier 2, private, `packages/session-layout`. iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder and the restore planner
+
+**Use this when:**
+
+You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. To read the open layout or focus a pane use `agent-surface`; to list running sessions use `session-read/live`.
+
+Key exports:
+
+- `build-save`: `MarksBySession`, `PaneOccupant`, `PaneOccupants`, `SaveInput`, `buildSave`
+- `plan-restore`: `PaneFacts`, `PaneLaunch`, `PlannedTab`, `planRestore`
+- `schema`: `SESSION_LAYOUT_SCHEMA`, `sessionLayoutSchema`, `sessionMarksSchema`
+- More in `packages/session-layout/src/index.ts`
 
 <a id="cap-session-read"></a>
 
