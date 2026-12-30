@@ -313,11 +313,6 @@
       "count": 4
     }
   },
-  "products/active-work/src/sessions/live-claude-sessions.ts": {
-    "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 4
-    }
-  },
   "products/active-work/src/sessions/loop-ledger.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

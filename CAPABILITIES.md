@@ -1374,7 +1374,7 @@ Tier 2, `@titan-design/session-read@0.17.0`. Claude Code and Codex transcript pa
 
 **Use this when:**
 
-You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage.
+You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage. Also when you need the Claude sessions running on this machine, with cwd, name and status (`readLiveClaudeSessions` from `./live`).
 
 Key exports:
 
