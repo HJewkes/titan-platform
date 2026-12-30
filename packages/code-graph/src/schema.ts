@@ -1,4 +1,4 @@
-import { kitMigration, type Migration } from "@titan-design/store-sqlite";
+import { kitMigration, sqlMigration, type Migration } from "@titan-design/store-sqlite";
 
 /**
  * Kit table names. The code graph is snapshot-scoped end to end: a whole repo is
@@ -106,6 +106,30 @@ export const FINDING_DDL = `
   );
 `;
 
+/**
+ * Files that changed together, per churn window. `co_change_window` has one row per measured window, so a
+ * window with no pairs reads apart from one never measured. WITHOUT ROWID because the key is nearly the whole
+ * row, and a rowid table would store both paths twice.
+ */
+export const CO_CHANGE_DDL = `
+  CREATE TABLE IF NOT EXISTS co_change_window (
+    snapshot_id  INTEGER NOT NULL,
+    churn_window TEXT NOT NULL,
+    min_count    INTEGER NOT NULL,
+    author_count INTEGER NOT NULL,
+    PRIMARY KEY (snapshot_id, churn_window)
+  ) WITHOUT ROWID;
+
+  CREATE TABLE IF NOT EXISTS co_change_pair (
+    snapshot_id  INTEGER NOT NULL,
+    churn_window TEXT NOT NULL,
+    file_a       TEXT NOT NULL,
+    file_b       TEXT NOT NULL,
+    count        INTEGER NOT NULL,
+    PRIMARY KEY (snapshot_id, churn_window, file_a, file_b)
+  ) WITHOUT ROWID;
+`;
+
 /** Every table keyed by `snapshot_id`. No DDL above declares a foreign key, so dropping a snapshot walks this list. */
 export const SNAPSHOT_SCOPED_TABLES = [
   "node",
@@ -115,6 +139,8 @@ export const SNAPSHOT_SCOPED_TABLES = [
   "file_fingerprint",
   "finding",
   "verdict",
+  "co_change_window",
+  "co_change_pair",
 ] as const;
 
 export const MIGRATIONS: Migration[] = [
@@ -122,6 +148,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 2, name: "code graph columns", up: (db) => db.exec(KIT_EXTENSIONS) },
   { version: 3, name: "code graph tables", up: (db) => db.exec(DOMAIN_DDL) },
   { version: 4, name: "findings and verdicts", up: (db) => db.exec(FINDING_DDL) },
+  sqlMigration({ version: 5, name: "co-change pairs", sql: CO_CHANGE_DDL }),
 ];
 
 /** The top of this package's schema. A code graph database is never shared, so this is the top of one. */
