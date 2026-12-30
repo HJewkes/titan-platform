@@ -28,9 +28,9 @@ const execFileAsync = promisify(execFile);
 /** Past this, an Automation prompt or a wedged iTerm2 is not going to answer. */
 export const OSASCRIPT_TIMEOUT_MS = 10_000;
 
-export const osascript: AppleScriptRunner = async script =>
+export const osascript: AppleScriptRunner = async (script, args = []) =>
   (
-    await execFileAsync("osascript", ["-e", script], {
+    await execFileAsync("osascript", ["-e", script, ...args], {
       encoding: "utf8",
       timeout: OSASCRIPT_TIMEOUT_MS,
       killSignal: "SIGKILL",

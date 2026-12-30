@@ -15,6 +15,17 @@ export type {
   ItermWindowLayout,
 } from "./surfaces/iterm-layout.js";
 export { focusItermSession, readItermLayout } from "./surfaces/iterm-layout.js";
+export type {
+  ItermLayoutNode,
+  ItermPaneNode,
+  ItermSplitNode,
+  OpenedItermLayout,
+  SavedItermLayout,
+  SavedItermTab,
+  SavedItermWindow,
+  UnopenedPane,
+} from "./surfaces/iterm-open.js";
+export { openItermLayout } from "./surfaces/iterm-open.js";
 export type { LaunchCheckTiming, LaunchMarker, PaneReader, ProcessProbe } from "./surfaces/launch-check.js";
 export { LAUNCH_CHECK_TIMING, psProbe, watchLaunch } from "./surfaces/launch-check.js";
 export type { AppleScriptRunner, SpawnedChild, SpawnFn, SurfaceOptions } from "./surfaces/options.js";

@@ -3,13 +3,14 @@ import type { LaunchCheckTiming, ProcessProbe } from "./launch-check.js";
 
 /**
  * Runs one AppleScript and resolves with its trimmed output. Injected so tests
- * need no macOS.
+ * need no macOS. `args` reach the script's `on run argv`; the first must not start
+ * with `-`, which osascript would take as an option.
  *
  * Async because a host serving many sessions is one event loop. A synchronous
  * `osascript` stopped it dead for as long as iTerm2 took to answer, measured at
  * five seconds during a burst of spawns.
  */
-export type AppleScriptRunner = (script: string) => Promise<string>;
+export type AppleScriptRunner = (script: string, args?: readonly string[]) => Promise<string>;
 
 /**
  * The slice of `child_process.spawn` a surface uses. Injected for the same reason.
