@@ -14,6 +14,7 @@ import {
   loadHistoryMetrics,
   type HistoryMetricsOptions,
 } from "./history-metrics.js";
+import type { CoChangeWindow } from "./co-change.js";
 import type { FileDigest } from "./file-digest.js";
 import type { GraphEdge, GraphMetric, GraphNode } from "./types.js";
 
@@ -71,6 +72,8 @@ export interface AssembledIndexerMetrics {
   metrics: GraphMetric[];
   /** Why git-history metrics are missing or partial; empty when history loaded or the root is not git. */
   warnings: readonly string[];
+  /** Co-change per churn window; empty when history is off or did not load. */
+  coChange: readonly CoChangeWindow[];
 }
 
 /** {@link buildIndexerMetrics} plus the history warnings it would otherwise drop. */
@@ -90,7 +93,7 @@ export function assembleIndexerMetrics(input: IndexerMetricsInput): AssembledInd
     ...computeTestCoverage(nodeList, history?.primaryEntries ?? null, input.history?.churnWindowDays),
     ...computeTestKindMetrics({ edges: edgeList, sourceMetrics, entryPoints: input.entryPoints }),
   ];
-  return { metrics, warnings: history?.warnings ?? [] };
+  return { metrics, warnings: history?.warnings ?? [], coChange: history?.coChange ?? [] };
 }
 
 interface FreshFileMetrics {

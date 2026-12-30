@@ -74,6 +74,8 @@ const REBUILT_GRAPH_TABLES = [
   "id_alias",
   "file_fingerprint",
   "finding",
+  "co_change_window",
+  "co_change_pair",
 ];
 
 const tableNames = (db: DatabaseSync): string[] =>
