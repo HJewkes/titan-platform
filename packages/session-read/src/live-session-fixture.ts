@@ -22,6 +22,14 @@ const assistant = (content: Record<string, unknown>, fields: Record<string, unkn
 
 const prompt = line({ type: "user", message: { role: "user", content: "Example prompt" }, turnOrigin: "sdk" });
 export const finishedTurn = [prompt, assistant({ type: "text", text: "ok" })];
+/** Written when Esc stops a turn, during a reply or during a tool call. */
+export const interrupted = (suffix: "" | " for tool use" = ""): string =>
+  line({
+    type: "user",
+    message: { role: "user", content: [{ type: "text", text: `[Request interrupted by user${suffix}]` }] },
+    interruptedMessageId: "msg_example",
+  });
+
 const toolCall = (name: string, input: Record<string, unknown>): string =>
   assistant({ type: "tool_use", id: "toolu_example", name, input });
 
@@ -45,6 +53,7 @@ export const TASK_RESULTS = {
   monitor: { taskId: "bmonitor1", timeoutMs: 600_000, persistent: false },
   taskStop: { message: "Successfully stopped task: bshell001 (example)", task_id: "bshell001", task_type: "local_bash", command: "example" },
   cronCreate: { id: "c0000001", humanSchedule: "Every 30 minutes", recurring: true, durable: false, nextFireAt: CAPTURED_NOW + 60_000 },
+  cronCreateOneShot: { id: "c0000002", humanSchedule: "Jan 1 at 10:06am", recurring: false, durable: false, nextFireAt: CAPTURED_NOW + 60_000 },
   cronDelete: { id: "c0000001" },
   wakeup: { scheduledFor: CAPTURED_NOW + 60_000, clampedDelaySeconds: 600, wasClamped: false, outsideLoop: true },
   wakeupStop: { scheduledFor: 0, clampedDelaySeconds: 0, wasClamped: false, stopped: true, cancelledWakeups: 1, outsideLoop: true },
