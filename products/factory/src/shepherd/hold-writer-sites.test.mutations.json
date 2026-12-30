@@ -11,7 +11,7 @@
       ]
     },
     {
-      "name": "the table stops holding no-reviewer-hold.ts, which places and releases its own hold",
+      "name": "the table stops holding no-reviewer-hold.ts, which writes its own hold",
       "file": "products/factory/src/shepherd/g10-class-rules.ts",
       "find": ", \"no-reviewer-hold.ts\"",
       "replace": "",
