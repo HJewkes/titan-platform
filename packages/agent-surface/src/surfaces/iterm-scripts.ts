@@ -33,7 +33,7 @@ export const GONE = "@@gone@@";
 /** Kill-line in zsh and bash, for a prompt that already holds stray keys. */
 const CTRL_U = 21;
 
-const asString = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+export const asString = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 /**
  * One pass for both sessions we might target. `columnUuid` is empty when there is
@@ -74,12 +74,12 @@ const findSessions = (uuid: string, columnUuid: string): string => `
  * window is `makeKeyAndOrderFront`, which does not activate iTerm2 when some
  * other app is in front.
  */
-const rememberFocus = `  set priorWindow to missing value
+export const rememberFocus = `  set priorWindow to missing value
   try
     set priorWindow to current window
   end try`;
 
-const restoreFocus = `  if priorWindow is not missing value then
+export const restoreFocus = `  if priorWindow is not missing value then
     try
       select priorWindow
     end try
@@ -242,7 +242,7 @@ export const FIELD_ESCAPES = [
 
 const asCharacter = (char: string): string => `(character id ${char.charCodeAt(0)})`;
 
-const escapeHandlers = `on swapText(raw, target, replacement)
+export const escapeHandlers = `on swapText(raw, target, replacement)
   set AppleScript's text item delimiters to target
   set parts to text items of raw
   set AppleScript's text item delimiters to replacement

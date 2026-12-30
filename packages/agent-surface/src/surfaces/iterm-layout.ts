@@ -34,9 +34,9 @@ export interface ItermLayout {
   windows: ItermWindowLayout[];
 }
 
-type ItermAccess = Pick<SurfaceOptions, "platform" | "runAppleScript">;
+export type ItermAccess = Pick<SurfaceOptions, "platform" | "runAppleScript">;
 
-const unescapeField = (field: string): string =>
+export const unescapeField = (field: string): string =>
   FIELD_ESCAPES.reduceRight((text, [char, code]) => text.replaceAll(code, char), field);
 
 const integers = (fields: string[]): number[] | undefined =>
