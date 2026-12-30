@@ -128,22 +128,18 @@ under its task instead of inside a product. Edit the list in `scripts/capabiliti
 | Task | Area | Gap |
 | --- | --- | --- |
 | TP-254 | `agent` | No auth-mode switch (oauth-token, cli-login, api-key) or `appendSystemPrompt` on agent runs |
-| TP-225 | `agent` | No config-dir auth source for headless Claude runs |
-| TP-226 | `agent` | No `claude -p` adapter with a pinned conversation id |
+| TP-225 | `agent` | No explicit config-dir auth source: `claude-print` relies on the CLI's own login, and the SDK harness still needs an OAuth token |
+| TP-226 | `agent` | `claude-print` runs `claude -p`, but with no pinned conversation id or resume |
 | TP-227 | `agent-thread` | No conversation control core (agent-thread package not built) |
-| TP-246 | `registry` | No byte-budget head and tail truncator for tool output |
 | TP-194 | `store-sqlite` | No driver-neutral SQLite seam; packages call better-sqlite3 directly |
 | TP-283 | `store-postgres` | No Postgres store package |
 | TP-285 | `scheduler` | No engine-neutral scheduler or outbox |
 | TP-240 | `md-chunk` | No byte-range markdown and JSON chunker for embeddings |
-| TP-241 | `retrieval` | No typo recovery when fused results are empty |
-| TP-109 | `retrieval` | No token-budgeted, tiered context assembly |
-| TP-147 | `messaging` | No channel-neutral inbound message type; Telegram and BlueBubbles inbound are still separate shapes |
+| TP-241 | `retrieval` | No built-in typo-recovery step or vocabulary table; `retrieval` has only the recovery hook and correction helpers |
+| TP-147 | `messaging` | No channel-neutral inbound message type or single liveness type across Telegram and BlueBubbles |
 | TP-150 | `messaging` | No Web Push backend |
-| TP-252 | `code-read` | No static dataset encoder, `./export` writer or static source |
-| TP-309 | `code-graph` | `computeLcomMetrics` and cognitive complexity are not exported from the root |
-| TP-366 | `proc` | No shared subprocess-with-deadline runner, git wrapper or repo-root resolver; each repo carries its own copies (package not built) |
-| TP-358 | `docs` | Some package.json descriptions are stale, and they feed this catalog |
+| TP-252 | `code-read` | No static dataset encoder or `./export` writer; codewatch carries its own dataset source |
+| TP-366 | `proc` | No shared `proc` package for a subprocess-with-deadline runner, git wrapper and repo-root resolver; packages keep their own |
 
 ## Tier 0 — primitives
 
