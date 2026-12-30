@@ -4,7 +4,8 @@ import { asObject, blocks, str, type Json } from "./text.js";
 
 /**
  * `done` is at rest after a finished turn, `error` at rest after a turn an API error ended, and
- * `idle` at rest after an interrupted turn or with no turn seen from this process. `unknown` is a status nobody has captured from a real session.
+ * `idle` at rest after an interrupted turn or with no turn seen from this process.
+ * `unknown` is a status nobody has captured from a real session.
  */
 export type LiveSessionState = "needs-you" | "working" | "done" | "error" | "idle" | "unknown";
 
