@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_LOCK_DIR } from "./dag-check-lock.mjs";
-import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, MACHINE_SEED, openSeededWorkGraph, refreshSeed, runWithColdRetry, seedArgs, seedKeep } from "./dag-check-seed.mjs";
+import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, machineSeed, machineSeedPath, openSeededWorkGraph, refreshSeed, runWithColdRetry, seedArgs, seedKeep } from "./dag-check-seed.mjs";
 import { seedDbPath } from "./dag-check-self.mjs";
 
 const ENTRY = new URL("../packages/code-graph/dist/index.js", import.meta.url);
@@ -20,26 +20,114 @@ function scratchDir() {
 describe("seedArgs", () => {
   const always = () => true;
 
-  it("seeds from the machine graph beside the lock when one exists", () => {
-    expect(path.dirname(MACHINE_SEED)).toBe(path.dirname(DEFAULT_LOCK_DIR));
-    expect(seedArgs(["--json"], {}, always)).toEqual(["--json", "--seed-db", MACHINE_SEED]);
+  it("seeds from the machine graph when one exists", () => {
+    expect(seedArgs(["--json"], {}, always, "/cache/seed.db")).toEqual(["--json", "--seed-db", "/cache/seed.db"]);
   });
 
   it("leaves an explicit --seed-db to win, as CI's cache does", () => {
     const argv = ["--seed-db", "/ci/graph.db"];
-    expect(seedArgs(argv, {}, always)).toEqual(argv);
+    expect(seedArgs(argv, {}, always, "/cache/seed.db")).toEqual(argv);
   });
 
   it("does not seed when DAG_CHECK_NO_SEED is set or no seed file exists yet", () => {
-    expect(seedArgs(["--json"], { DAG_CHECK_NO_SEED: "1" }, always)).toEqual(["--json"]);
-    expect(seedArgs(["--json"], {}, () => false)).toEqual(["--json"]);
+    expect(seedArgs(["--json"], { DAG_CHECK_NO_SEED: "1" }, always, "/cache/seed.db")).toEqual(["--json"]);
+    expect(seedArgs(["--json"], {}, () => false, "/cache/seed.db")).toEqual(["--json"]);
+  });
+
+  it("does not seed when the schema version is unknown for want of a build", () => {
+    expect(seedArgs(["--json"], {}, always, null)).toEqual(["--json"]);
   });
 });
 
 describe("seedKeep", () => {
   it("keeps several trees in the shared machine seed and one head with its baseline in any other", () => {
-    expect(seedKeep(MACHINE_SEED)).toBeGreaterThan(2);
+    expect(seedKeep(machineSeedPath(5))).toBeGreaterThan(2);
     expect(seedKeep(path.join(tmpdir(), "graph.db"))).toBe(2);
+  });
+});
+
+describe("machineSeedPath", () => {
+  it("names one seed per schema version, beside the lock by default", () => {
+    expect(machineSeedPath(4, "/cache")).toBe("/cache/dag-check-seed.v4.db");
+    expect(machineSeedPath(5, "/cache")).toBe("/cache/dag-check-seed.v5.db");
+    expect(path.dirname(machineSeedPath(5))).toBe(path.dirname(DEFAULT_LOCK_DIR));
+  });
+
+  it.each([undefined, 0, "5", 1.5])("refuses the schema version %s rather than share a seed", (version) => {
+    expect(() => machineSeedPath(version, "/cache")).toThrow(/schema version/);
+  });
+});
+
+describe.skipIf(!existsSync(ENTRY))("machineSeed (needs pnpm build for code-graph's dist)", () => {
+  it("is keyed by the schema version of the built code-graph", async () => {
+    const { SCHEMA_VERSION } = await import(ENTRY.href);
+    expect(machineSeed()).toBe(machineSeedPath(SCHEMA_VERSION));
+  });
+
+  it("is null in a tree with no build", () => {
+    expect(machineSeed(path.join(scratchDir(), "missing.js"))).toBeNull();
+  });
+});
+
+describe("seeds of several schema versions", () => {
+  function cache() {
+    const dir = scratchDir();
+    const workDb = path.join(scratchDir(), "graph.db");
+    const write = (version, text) => {
+      writeFileSync(workDb, text);
+      return refreshSeed({ workDb, seedPath: machineSeedPath(version, dir), code: 0 });
+    };
+    const read = (version) => readFileSync(machineSeedPath(version, dir), "utf8");
+    return { dir, write, read, files: () => readdirSync(dir).sort() };
+  }
+
+  it("keeps two versions side by side, neither rewriting the other", () => {
+    const { write, read } = cache();
+    write(4, "schema four");
+    write(5, "schema five");
+    expect(read(4)).toBe("schema four");
+    write(4, "schema four again");
+    expect(read(5)).toBe("schema five");
+    expect(read(4)).toBe("schema four again");
+  });
+
+  it("keeps the newest three versions, comparing them as numbers", () => {
+    const { write, files } = cache();
+    for (const version of [8, 9, 10, 11]) write(version, "g");
+    expect(files()).toEqual(["dag-check-seed.v10.db", "dag-check-seed.v11.db", "dag-check-seed.v9.db"]);
+  });
+
+  it("never evicts the version just written, even the oldest", () => {
+    const { write, files } = cache();
+    for (const version of [5, 6, 7, 4]) write(version, "g");
+    expect(files()).toEqual(["dag-check-seed.v4.db", "dag-check-seed.v6.db", "dag-check-seed.v7.db"]);
+  });
+
+  it("leaves files that are not seeds alone", () => {
+    const { dir, write, files } = cache();
+    writeFileSync(path.join(dir, "dag-check-seed.v1.db.tmp-9"), "another run's copy");
+    for (const version of [2, 3, 4, 5]) write(version, "g");
+    expect(files()).toContain("dag-check-seed.v1.db.tmp-9");
+  });
+
+  it("deletes the unversioned seed when the first versioned one is written, and ignores it afterwards", () => {
+    const { dir, write, files } = cache();
+    const legacy = path.join(dir, "dag-check-seed.db");
+    writeFileSync(legacy, "old");
+    write(5, "g");
+    expect(files()).toEqual(["dag-check-seed.v5.db"]);
+    writeFileSync(legacy, "rewritten by an older checkout");
+    write(5, "g2");
+    expect(readFileSync(legacy, "utf8")).toBe("rewritten by an older checkout");
+  });
+
+  it("evicts nothing after a run whose graph may be partial", () => {
+    const { dir, write, files } = cache();
+    writeFileSync(path.join(dir, "dag-check-seed.db"), "old");
+    expect(refreshSeed({ workDb: "/unused", seedPath: machineSeedPath(5, dir), code: 2 })).toBe(false);
+    expect(files()).toEqual(["dag-check-seed.db"]);
+    write(5, "g");
+    expect(files()).toEqual(["dag-check-seed.v5.db"]);
   });
 });
 

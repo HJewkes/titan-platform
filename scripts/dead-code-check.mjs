@@ -13,7 +13,7 @@
 // Seeding: a bare or --paths run copies the machine seed (the graph dag:check keeps) into its work graph when one
 // exists, and only dag:check refreshes it. --db runs and runs with DAG_CHECK_NO_SEED set stay cold. A seeded run that
 // hits the heap cap retries once cold; with DEAD_CHECK_DEFER_COLD set it exits 76 instead, leaving the cold index to
-// CI, and so does a seed that cannot be opened. --seed-db is not a flag of this script: it exits 2 as unknown.
+// CI, and so does a seed that cannot be opened or that does not exist for this schema version. --seed-db is not a flag of this script: it exits 2 as unknown.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { analyzeSource, identifierMentions } from "./dead-code-check-source.mjs";
-import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, DEFER_COLD_ENV, MACHINE_SEED, openSeededWorkGraph, runWithColdRetry, usesMachineSeed } from "./dag-check-seed.mjs";
+import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, DEFER_COLD_ENV, machineSeed, openSeededWorkGraph, runWithColdRetry, usesMachineSeed } from "./dag-check-seed.mjs";
 import { BUSY_EXIT_CODE, INDEXER_HEAP_CAP_MB, DEFAULT_LOCK_DIR, LockTimeoutError, acquire, lockSlots, lockWaitMs, cleanupOnSignal, release, runCappedWorker, runCleanups } from "./dag-check-lock.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -350,9 +350,9 @@ async function checkGraph(workDir, args) {
  * indexes nothing. The seed is only read here: this graph has metrics off and may be --paths scoped, so only
  * dag:check refreshes it.
  */
-export function workGraphSeed({ argv, env, exists, seedPath = MACHINE_SEED }) {
+export function workGraphSeed({ argv, env, exists, seedPath = machineSeed() }) {
   if (argv.some((a) => a === "--db" || a.startsWith("--db="))) return null;
-  return usesMachineSeed(argv, env) && exists(seedPath) ? seedPath : null;
+  return usesMachineSeed(argv, env) && seedPath && exists(seedPath) ? seedPath : null;
 }
 
 function seedWorkGraph(workDir, args, log) {
@@ -367,6 +367,12 @@ function seedWorkGraph(workDir, args, log) {
 /** Runs the worker on a copy of the machine seed when there is one, and once more cold if that seeded run runs out of heap. */
 function runSeededWorker({ workDir, args, cleanups, log }) {
   const seed = seedWorkGraph(workDir, args, log);
+  const deferCold = Boolean(process.env[DEFER_COLD_ENV]);
+  // verify:changed plans before it builds, so a build can move the schema version onto one with no seed yet.
+  if (!seed && deferCold && !args.some((a) => a.startsWith("--db"))) {
+    log("no seed for this schema version; cold index deferred to CI (run pnpm dag:check to build the seed)");
+    return COLD_DEFERRED_EXIT_CODE;
+  }
   const runWorker = async (argv) => {
     const outcome = {};
     const workerArgs = [WORKER_FLAG, workDir, ...argv];
@@ -377,7 +383,7 @@ function runSeededWorker({ workDir, args, cleanups, log }) {
     rmSync(workDir, { recursive: true, force: true });
     mkdirSync(workDir);
   };
-  return runWithColdRetry({ argv: args, seeded: Boolean(seed), runWorker, clearWork, log, deferCold: Boolean(process.env[DEFER_COLD_ENV]) });
+  return runWithColdRetry({ argv: args, seeded: Boolean(seed), runWorker, clearWork, log, deferCold });
 }
 
 /** Holds a dag-check lock slot for the whole check, so it counts against the same bound on graphs in memory as dag:check. */
