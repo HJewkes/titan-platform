@@ -47,6 +47,29 @@ describe("planRestore", () => {
     expect(plan.skipped).toMatchObject([{ pane: "p1", reason: "agent-chat", command: "agent-chat agent resume alice" }]);
   });
 
+  it.each<[string, Record<string, SavedPane>]>([
+    ["after", { p1: agentPane, p2: claudePane(SESSION_A.toUpperCase()) }],
+    ["before", { p1: claudePane(SESSION_A.toUpperCase()), p2: agentPane }],
+  ])("never resumes an agent's session from a claude pane listed %s the agent's", (_order, panes) => {
+    const save = saveOf(panes);
+    const plan = planRestore(save, factsFor(save));
+
+    expect(plan.launches.size).toBe(0);
+    const skipped = { reason: "agent-chat", command: "agent-chat agent resume alice" };
+    expect(plan.skipped).toMatchObject([{ pane: "p1", ...skipped }, { pane: "p2", ...skipped }]);
+  });
+
+  it.each<[string, Record<string, SavedPane>]>([
+    ["after", { p1: agentPane, p2: claudePane() }],
+    ["before", { p1: claudePane(), p2: agentPane }],
+  ])("resumes no pane of a live session when a claude pane is listed %s the agent's", (_order, panes) => {
+    const save = saveOf(panes);
+    const plan = planRestore(save, factsFor(save, {}, [SESSION_A]));
+
+    expect(plan.launches.size).toBe(0);
+    expect(plan.skipped.map(({ reason }) => reason)).toEqual(["live", "live"]);
+  });
+
   it.each<[string, SavedPane, PaneFacts]>([
     ["missing-transcript", claudePane(), { transcriptExists: false }],
     ["missing-cwd", claudePane(), { cwdExists: false }],

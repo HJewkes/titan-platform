@@ -63,18 +63,21 @@ const skip = (reason: SkipReason, detail: string, command?: string): Verdict => 
   skip: { reason, detail, ...(command === undefined ? {} : { command }) },
 });
 
+/** What already has a claim on a session, whichever pane of the save shows it. */
+type Holder = "live" | "planned" | { agent: string };
+
 type SessionPane = Extract<SavedPane, { session: SavedSession }>;
 
 const shapeOf = ({ profile, columns, rows }: SavedPane): PaneShape => ({ profile, columns, rows });
 
-function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<string, "live" | "planned">): Verdict {
+function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>): Verdict {
   const { session, cwd } = pane;
   const holder = taken.get(session.id.toLowerCase());
   if (holder === "live") return skip("live", `session ${session.id} is already running`);
-  if (pane.kind === "agent-chat") {
-    return skip("agent-chat", `${pane.agent} is an agent-chat agent, which only agent-chat can resume`, `agent-chat agent resume ${pane.agent}`);
-  }
   if (holder === "planned") return skip("repeated-session", `session ${session.id} is already planned for another pane`);
+  if (holder !== undefined) {
+    return skip("agent-chat", `${holder.agent} is an agent-chat agent, which only agent-chat can resume`, `agent-chat agent resume ${holder.agent}`);
+  }
   if (session.configDir !== null && !facts.configDirExists) return skip("missing-account", `account directory ${session.configDir} is gone`);
   if (!facts.transcriptExists) return skip("missing-transcript", `session ${session.id} has no transcript on disk`);
   if (cwd === null) return skip("missing-cwd", "the working directory was not known when this was saved");
@@ -82,7 +85,7 @@ function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<st
   return { launch: { kind: "resume", ...shapeOf(pane), cwd, session } };
 }
 
-function judge(pane: SavedPane, facts: PaneFacts, taken: ReadonlyMap<string, "live" | "planned">): Verdict {
+function judge(pane: SavedPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>): Verdict {
   if ("session" in pane) return judgeSession(pane, facts, taken);
   if (pane.cwd !== null && !facts.cwdExists) return skip("missing-cwd", `working directory ${pane.cwd} is gone`);
   return { launch: { kind: "shell", ...shapeOf(pane), cwd: pane.cwd, ...(pane.kind === "remote" ? { was: pane.title } : {}) } };
@@ -95,9 +98,17 @@ function prune(node: LayoutNode, opens: (pane: string) => boolean): LayoutNode |
   return children.length > 1 ? { split: node.split, children } : children[0];
 }
 
+/** Claims known before any pane is judged, so a rule about a session holds in every pane showing it. */
+function claims(save: SessionLayout, live: RestoreFacts["live"]): Map<string, Holder> {
+  const agents = Object.values(save.panes).flatMap((pane) =>
+    pane.kind === "agent-chat" ? [[pane.session.id.toLowerCase(), { agent: pane.agent }] as const] : [],
+  );
+  return new Map<string, Holder>([...agents, ...live.map(({ sessionId }) => [sessionId.toLowerCase(), "live"] as const)]);
+}
+
 /** Which panes of a save to open, and why each of the others is left out. Opens nothing itself. */
 export function planRestore(save: SessionLayout, facts: RestoreFacts): RestorePlan {
-  const taken = new Map<string, "live" | "planned">(facts.live.map(({ sessionId }) => [sessionId.toLowerCase(), "live"]));
+  const taken = claims(save, facts.live);
   const launches: RestorePlan["launches"] = new Map();
   const skipped: SkippedPane[] = [];
   for (const [id, pane] of Object.entries(save.panes)) {
