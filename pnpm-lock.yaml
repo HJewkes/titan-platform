@@ -2011,15 +2011,24 @@ importers:
 
   products/titan:
     dependencies:
+      '@titan-design/agent-surface':
+        specifier: workspace:^
+        version: link:../../packages/agent-surface
       '@titan-design/anthropic-account':
         specifier: workspace:^
         version: link:../../packages/anthropic-account
+      '@titan-design/app-paths':
+        specifier: workspace:^
+        version: link:../../packages/app-paths
       '@titan-design/daemon':
         specifier: workspace:^
         version: link:../../packages/daemon
       '@titan-design/health':
         specifier: workspace:^
         version: link:../../packages/health
+      '@titan-design/session-layout':
+        specifier: workspace:^
+        version: link:../../packages/session-layout
       '@titan-design/session-read':
         specifier: workspace:^
         version: link:../../packages/session-read
