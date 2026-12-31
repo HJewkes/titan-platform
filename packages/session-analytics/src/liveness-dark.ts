@@ -1,4 +1,4 @@
-import { minutesBetween, stringField, type BrokerEntry } from "./liveness-broker.js";
+import { roundedMinutesBetween, stringField, type BrokerEntry } from "./liveness-broker.js";
 import { countMisses, type RouteMiss } from "./liveness-routes.js";
 
 /** A seat off the broker for longer than this is dark; a teleport hand-off takes seconds. */
@@ -43,7 +43,7 @@ type ClosedGap = OpenGap & { seat: string; to: string | null; closeLine?: number
 /** Gaps longer than DARK_MIN, skipping a clean exit and later resume; one still open at asOf counts only if a route missed the seat in it. */
 export function darkGaps(entries: readonly BrokerEntry[], misses: readonly RouteMiss[], asOf: string): DarkGap[] {
   return gapsByLifecycle(entries, asOf)
-    .filter((gap) => minutesBetween(gap.from, gap.to ?? asOf) > DARK_MIN)
+    .filter((gap) => roundedMinutesBetween(gap.from, gap.to ?? asOf) > DARK_MIN)
     .map((gap) => toDarkGap(gap, misses, asOf))
     .filter((gap) => gap.to !== null || gap.failedRoutes + gap.partialRoutes + gap.queuedRoutes > 0)
     .sort((a, b) => a.from.localeCompare(b.from) || a.seat.localeCompare(b.seat));
@@ -96,7 +96,7 @@ function toDarkGap(gap: ClosedGap, misses: readonly RouteMiss[], asOf: string): 
     seat: gap.seat,
     from: gap.from,
     to: gap.to,
-    minutes: minutesBetween(gap.from, end),
+    minutes: roundedMinutesBetween(gap.from, end),
     teleport: gap.teleportLines.length > 0,
     failedRoutes: counts.failed,
     partialRoutes: counts.partial,

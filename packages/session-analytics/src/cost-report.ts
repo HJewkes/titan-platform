@@ -32,12 +32,12 @@ import {
   type ActionRule,
 } from "./turn-action.js";
 import {
-  DEFAULT_EPISODE_ROLES,
+  DEFAULT_WAKE_ROLES,
   DEFAULT_NO_ACTION_CLASSES,
   buildWakeEpisodes,
-  episodeNames,
   summarizeWakeEpisodes,
   wakeEpisodesSchema,
+  wakeNames,
   type WakeEpisodes,
 } from "./wake-episodes.js";
 
@@ -298,13 +298,13 @@ function wakeCauses(rows: readonly CostRow[]): WakeCauseBucket[] {
 }
 
 function wakeEpisodes(db: Db, window: ReportWindow, rows: readonly TaggedRow[], options: CostReportOptions): WakeEpisodes {
-  const roles = options.episodeRoles ?? DEFAULT_EPISODE_ROLES;
+  const roles = options.episodeRoles ?? DEFAULT_WAKE_ROLES;
   const noActionClasses = options.noActionClasses ?? DEFAULT_NO_ACTION_CLASSES;
   const members = rows.filter((row) => roles.includes(row.role));
   const sessionIds = [...new Set(members.map((row) => row.sessionId))];
   const eventOf = readRequestEvents(db, window, sessionIds);
   const requests = members.map((row) => ({ costUsd: row.costUsd, action: row.action, eventKey: eventOf.get(row.requestId) ?? null }));
-  const episodes = buildWakeEpisodes(readWakeEvents(db, window, sessionIds), requests, episodeNames(readAgentNames(db)), noActionClasses);
+  const episodes = buildWakeEpisodes(readWakeEvents(db, window, sessionIds), requests, wakeNames(readAgentNames(db)), noActionClasses);
   return summarizeWakeEpisodes(episodes, requests, roles, noActionClasses);
 }
 

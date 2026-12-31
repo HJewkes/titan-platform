@@ -122,13 +122,13 @@ function latencyRow(repo: string, outcomes: readonly MergeOutcome[], splitAt: st
   const row: LatencyRow = { repo, prs: outcomes.length, staleHead: status("stale-head"), closed: status("closed"), unknown: status("unknown"), all: latencyStats(outcomes) };
   if (!splitAt) return row;
   const timed = outcomes.filter((o) => o.verdict !== null);
-  return { ...row, before: latencyStats(timed.filter((o) => o.verdict!.at < splitAt)), after: latencyStats(timed.filter((o) => o.verdict!.at >= splitAt)) };
+  return { ...row, before: latencyStats(timed.filter((o) => o.verdict.at < splitAt)), after: latencyStats(timed.filter((o) => o.verdict.at >= splitAt)) };
 }
 
 function openRows(outcomes: readonly MergeOutcome[]): BlockedFlowReport["openHoldingMerge"]["rows"] {
   return outcomes
     .filter((o) => o.status === "open")
-    .map((o) => ({ repo: o.repo, pr: o.pr, head: o.verdict!.head, seat: o.verdict!.seat, verdictAt: o.verdict!.at, ageMin: round(o.minutes!), eventId: o.verdict!.eventId }))
+    .map((o) => ({ repo: o.repo, pr: o.pr, head: o.verdict.head, seat: o.verdict.seat, verdictAt: o.verdict.at, ageMin: round(o.minutes), eventId: o.verdict.eventId }))
     .sort((a, b) => b.ageMin - a.ageMin);
 }
 

@@ -12,16 +12,18 @@ export type { ReportWindow } from "./cost-report-queries.js";
 export type { ActionCall, ActionClass, ActionRule } from "./turn-action.js";
 export { ACTION_CLASSES, DEFAULT_ACTION_RULES, DEFAULT_MECHANICAL_CLASSES, classifyRequest } from "./turn-action.js";
 export { readRequestToolCalls } from "./request-owner.js";
-export type { EpisodeNames, EpisodeRequestRow, WakeCauseEpisodes, WakeEpisode, WakeEpisodes, WakeFromKind, WakePair } from "./wake-episodes.js";
+export type { EpisodeNames, EpisodeRequestRow, WakeCauseEpisodes, WakeEpisode, WakeEpisodes, WakeFromKind, WakeNames, WakePair, WakeRequestRow } from "./wake-episodes.js";
 export {
   AGENT_LIFECYCLE,
   DEFAULT_EPISODE_ROLES,
   DEFAULT_NO_ACTION_CLASSES,
+  DEFAULT_WAKE_ROLES,
   WAKE_FROM_KINDS,
   buildWakeEpisodes,
   episodeNames,
   summarizeWakeEpisodes,
   wakeEpisodesSchema,
+  wakeNames,
 } from "./wake-episodes.js";
 export type { AgentNameRow, WakeEventRow } from "./cost-report-queries.js";
 export type {
