@@ -62,7 +62,7 @@ mergeReadiness({
   requiredApps: [GITHUB_ACTIONS_APP_ID],
   approvedHead: pr.headSha,
 });
-// { ready: false, blockers: [{ reason: "check-pending", detail: "dag-check has no completed run from app 15368" }] }
+// { ready: false, blockers: [{ reason: "check-pending", detail: "dag-check has no completed run at <head sha> from app 15368" }] }
 
 await port.deleteRef("o/r", { branch: "main", repo: "o/r" });                  // { done: false, skipped: "default-branch" }
 await port.deleteRef("o/r", { branch: pr.headRef, repo: pr.headRepo });       // { done: true }
