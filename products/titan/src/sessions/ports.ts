@@ -18,6 +18,8 @@ export interface SessionsPorts {
   listTtys: (pids: readonly number[]) => Promise<string>;
   /** One `<pid> <tty> <state> <command>` line for every process. */
   listProcesses: () => Promise<string>;
+  /** One `<start> <command>` line for every process, the start in UTC as C-locale `ps -o lstart` prints it. */
+  listStartTimes: () => Promise<string>;
   /** The working directory of each of these pids, as `lsof -Fn` prints it. */
   listCwds: (pids: readonly number[]) => Promise<string>;
   /** agent-chat's agents; none when it is not installed. Rejects when it is installed and cannot be asked. */
@@ -46,8 +48,8 @@ async function listTtys(pids: readonly number[]): Promise<string> {
   }
 }
 
-const outputOf = async (command: string, args: readonly string[]): Promise<string> =>
-  (await execFileAsync(command, args, { timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })).stdout;
+const outputOf = async (command: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<string> =>
+  (await execFileAsync(command, args, { env, timeout: PS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
 /** lsof exits 1 when any pid has gone, and still prints the rest. */
 async function listCwds(pids: readonly number[]): Promise<string> {
@@ -77,6 +79,7 @@ const launcher = (): string[] => [process.execPath, fileURLToPath(new URL("./bin
 export const realSessionsPorts: SessionsPorts = {
   listTtys,
   listProcesses: () => outputOf("ps", ["-A", "-o", "pid=", "-o", "tty=", "-o", "stat=", "-o", "comm="]),
+  listStartTimes: () => outputOf("ps", ["-A", "-o", "lstart=", "-o", "comm="], { ...process.env, LC_ALL: "C", TZ: "UTC" }),
   listCwds,
   listAgents: listAgentChatAgents,
   readVersions,

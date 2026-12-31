@@ -32,6 +32,8 @@ export class FakeMac {
   readonly panes = new Map<string, string>();
   platform: NodeJS.Platform = "darwin";
   now = NOW;
+  /** As `ps` prints it; undefined leaves iTerm2 out of the listing. */
+  itermStart: string | undefined = "Thu Jan  1 09:00:00 2026";
   itermAnswers = true;
   psAnswers = true;
   focusAnswer = "@@focused@@";
@@ -100,6 +102,11 @@ export class FakeMac {
         const programs = [...this.programs].map(([tty, program], at) => `${800 + at} ${tty} S+ ${program}`);
         return [...idle, ...sessions, ...programs].join("\n");
       },
+      listStartTimes: async () =>
+        [
+          "Thu Jan  1 11:59:59 2026 /Applications/iTerm.app/Contents/MacOS/iTermServer",
+          ...(this.itermStart === undefined ? [] : [`${this.itermStart} /Applications/iTerm.app/Contents/MacOS/iTerm2`]),
+        ].join("\n"),
       listCwds: async (pids) => pids.map((pid) => `p${pid}\nfcwd\nn${this.home}\n`).join(""),
       listAgents: async () => {
         if (!this.agentChatAnswers) throw new Error("no broker");

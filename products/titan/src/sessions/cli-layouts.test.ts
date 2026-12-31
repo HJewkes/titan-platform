@@ -503,7 +503,7 @@ describe("titan sessions fork", () => {
 });
 
 describe("titan sessions layouts off macOS", () => {
-  it.each([["save", "example"], ["saves"], ["restore", "example"], ["resume", SESSION_A], ["fork", SESSION_A]])("%s exits 2 and writes nothing", async (...args) => {
+  it.each([["save", "example"], ["autosave"], ["saves"], ["restore", "example"], ["resume", SESSION_A], ["fork", SESSION_A]])("%s exits 2 and writes nothing", async (...args) => {
     mac.start();
     mac.platform = "linux";
     const before = readdirSync(mac.home).sort();

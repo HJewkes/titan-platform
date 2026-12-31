@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -32,6 +32,22 @@ describe("launcher", () => {
 describe("listProcesses", () => {
   it("gives a running pid with its terminal, state and command", async () => {
     expect(await realSessionsPorts.listProcesses()).toMatch(new RegExp(`^\\s*${process.pid}\\s+\\S+\\s+\\S+\\s+\\S`, "m"));
+  });
+});
+
+describe("listStartTimes", () => {
+  it("gives each start in English and UTC, whatever this shell uses", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    const child = spawn("sleep", ["30"]);
+    try {
+      const starts = [...(await realSessionsPorts.listStartTimes()).matchAll(/^\s*(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}) +(?:.*\/)?sleep$/gm)];
+
+      const newest = Math.max(...starts.map(([, start]) => Date.parse(`${start} UTC`)));
+      expect(Math.abs(Date.now() - newest)).toBeLessThan(60_000);
+    } finally {
+      child.kill();
+      vi.unstubAllEnvs();
+    }
   });
 });
 
