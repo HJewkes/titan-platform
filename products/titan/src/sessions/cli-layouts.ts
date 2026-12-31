@@ -1,17 +1,17 @@
 import type { Command } from "commander";
 import type { OpenedItermLayout } from "@titan-design/agent-surface";
-import { planRestore, sessionLayoutSchema, type SessionLayout } from "@titan-design/session-layout";
+import type { SessionLayout } from "@titan-design/session-layout";
+import { forkSession, openSolo, soloSave, type Reopened } from "./actions.js";
 import { agentsBySession, SKIP_AGENT_CHECK_HINT } from "./agents.js";
 import { autosave, refuseAutosaveName } from "./autosave.js";
 import { captureLayout, sessionCount } from "./capture.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { onMac, withStore, type SessionsIo } from "./on-mac.js";
 import { renderOpened, renderPlan, renderSaves } from "./render-layouts.js";
-import { defaultConfigDir, openPlan, planFor, restoreFacts } from "./restore.js";
+import { defaultConfigDir, openPlan, planFor } from "./restore.js";
 import { checkSaveName, listSaves, readSave, writeSave } from "./save-files.js";
-import { syncStore, type SessionsHost } from "./snapshot.js";
+import { syncStore } from "./snapshot.js";
 import { clean } from "./text.js";
-import type { TranscriptOwner } from "./transcripts.js";
 
 const SESSION_ARGUMENT = "session id, the start of one, or a session name";
 const SKIP_AGENT_CHECK = "--skip-agent-check";
@@ -107,34 +107,6 @@ async function restore(name: string, { dryRun = false, shells = false, skipAgent
   await applyMarks(saved, result, io);
 }
 
-type Reopened = TranscriptOwner & { name: string | null };
-
-/** A save of one window with one pane, so a single session goes through the same checks as a restore. */
-function soloSave({ sessionId, configDir, cwd, name }: Reopened, host: SessionsHost): SessionLayout {
-  const session = { id: sessionId, configDir: configDir === defaultConfigDir(host) ? null : configDir, name };
-  return sessionLayoutSchema.parse({
-    schema: "titan-session-layout/v1",
-    name: "one session",
-    savedAt: host.ports.now().toISOString(),
-    host: host.ports.hostName(),
-    versions: { claude: null, iterm2: null },
-    windows: [{ bounds: { x: 100, y: 100, width: 1100, height: 700 }, tabs: [{ selected: true, fidelity: "exact", root: { pane: "p1" } }] }],
-    panes: { p1: { kind: "claude", cwd, profile: "", columns: 80, rows: 24, session } },
-    marks: {},
-  });
-}
-
-async function openSolo(plan: ReturnType<typeof planRestore>, options: { fork: boolean }, io: SessionsIo): Promise<void> {
-  const [skipped] = plan.skipped;
-  if (skipped?.reason === "agents-unknown") throw new SessionsRefused(`${skipped.detail}; ${SKIP_AGENT_CHECK_HINT}`);
-  if (skipped !== undefined) throw new SessionsRefused([skipped.detail, ...(skipped.command ? [`use: ${skipped.command}`] : [])].join("; "));
-  const { failed, unknown } = await openPlan(plan, options, io);
-  const [failure] = failed;
-  if (failure !== undefined) throw new SessionsRefused(`iTerm2 did not open the window: ${failure.reason}`);
-  const [doubt] = unknown;
-  if (doubt !== undefined) throw new SessionsRefused(`the window may or may not have opened, so look before trying again: ${doubt.reason}`);
-}
-
 const labelOf = ({ name, sessionId }: Reopened): string => clean(name ?? sessionId);
 
 async function resume(wanted: string, { skipAgentCheck = false }: AgentCheckFlag, io: SessionsIo): Promise<void> {
@@ -154,8 +126,6 @@ async function fork(wanted: string, io: SessionsIo): Promise<void> {
     return (running ?? findSession(wanted, store.recentlyClosed(Number.MAX_SAFE_INTEGER)))?.[0];
   });
   if (session === undefined) throw new SessionsRefused(`no running or recently closed session matches "${wanted}"`);
-  const solo = soloSave(session, io);
-  // A fork gets its own id, so neither a running session nor an agent's identity is in its way.
-  await openSolo(planRestore(solo, { live: [], panes: restoreFacts(solo, io) }), { fork: true }, io);
+  await forkSession(session, io);
   io.stdout(`Forked ${labelOf(session)} into a new window\n`);
 }

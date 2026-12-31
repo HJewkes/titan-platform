@@ -204,15 +204,15 @@ start of an id. One that matches several sessions is refused, with their ids.
   - `--filter` needs every word to match the name, group, folder, status, note or a tag. `#tag`
     matches one whole tag. `--json` prints `{ sessions: [...] }`, notes included.
 - `jump` selects the pane and brings iTerm2 to the front. It exits 1 when there is no such pane or
-  iTerm2 cannot be asked.
+  iTerm2 cannot be asked. It also records that you have looked at the session.
 - `mark` takes `--group`, `--order`, `--star`, `--colour <#rrggbb>` and `--note`, each with a `--no-`
   form that clears it, and `--tag` and `--untag`, which repeat. It also marks a recently closed session.
   The colour is stored; it does not recolour the tab.
 - `closed` lists sessions that ended in the last week, newest first. Nothing runs in the background, so
-  a session is listed only if `ls`, `mark` or `closed` saw it running, and its time is when it was
+  a session is listed only if `ls`, `jump`, `mark` or `closed` saw it running, and its time is when it was
   first found gone.
 
-`ls`, `mark` and `closed` first record what is running and carry marks onto a session made by
+`ls`, `jump`, `mark` and `closed` first record what is running and carry marks onto a session made by
 `/branch`, a fork or `/clear`. They stop with exit 70 on an unreadable pid file, because skipping it
 would record a running session as closed. Marks are in
 `~/Library/Application Support/titan-sessions/marks.sqlite3`, readable by you only. Off macOS every

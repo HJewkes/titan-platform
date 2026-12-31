@@ -24,17 +24,30 @@ const configDirsOf = ({ env, home }: SessionsHost, extra: readonly string[] = []
 export const liveSessions = (host: SessionsHost, extraConfigDirs: readonly string[] = []): Promise<LiveClaudeSession[]> =>
   readLive(configDirsOf(host, extraConfigDirs), host);
 
-/** Copies marks from the session this one was branched, forked or cleared from, unless it has its own. */
+/** Copies marks from the session this one was branched, forked or cleared from, unless it has its own. Reads whole transcripts. */
 export function carryMarks(store: MarksStore, session: TranscriptOwner): void {
   const readTranscript = (sessionId: string): string[] | null => transcriptLines({ ...session, sessionId });
   store.carry(session, sessionPredecessors(session.sessionId, readTranscript));
 }
 
-/** Reads what is running and brings the store up to date with it. Every command that uses marks starts here. */
-export async function syncStore(store: MarksStore, host: SessionsHost): Promise<LiveClaudeSession[]> {
+interface ObservedSessions {
+  live: LiveClaudeSession[];
+  /** Those that `carry` has yet to settle. */
+  unsettled: LiveClaudeSession[];
+  readAt: Date;
+}
+
+/** Reads what is running and records it, which also records what has closed. Opens no transcript. */
+export async function observeLive(store: MarksStore, host: SessionsHost): Promise<ObservedSessions> {
   const configDirs = configDirsOf(host);
   const readAt = host.ports.now();
   const live = await readLive(configDirs, host);
-  for (const session of store.observe({ configDirs, live, readAt })) carryMarks(store, session);
+  return { live, unsettled: store.observe({ configDirs, live, readAt }), readAt };
+}
+
+/** Reads what is running and brings the store up to date with it. Every command that uses marks starts here. */
+export async function syncStore(store: MarksStore, host: SessionsHost): Promise<LiveClaudeSession[]> {
+  const { live, unsettled } = await observeLive(store, host);
+  for (const session of unsettled) carryMarks(store, session);
   return live;
 }
