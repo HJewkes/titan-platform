@@ -96,7 +96,8 @@ its own surfaces.
 
 `/rpc` and MCP `CallTool` both go through the registry's `invokeCommand`, so the envelope
 and exit codes are identical across surfaces. `ListTools` uses `commandToTool`, so tool
-names are `${toolPrefix}${command.replaceAll(".", "__")}`.
+names are `${toolPrefix}${command.replaceAll(".", "__")}`. A command declaring `mcp: false` is
+left out of `ListTools`, and `CallTool` answers it as an unknown tool; `/rpc` still serves it.
 
 `rpcBodyLimit` bounds one body, not how many are in flight. A `Content-Length` that is not a
 number gets 413 like one over the cap. N slow bodies on loopback can hold N times the cap
