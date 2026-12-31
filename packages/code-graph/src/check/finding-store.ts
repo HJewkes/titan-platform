@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { isRecord } from "@titan-design/rpc-protocol/narrow";
+import { hashText } from "../hash.js";
 import type { CodeGraphStore } from "../store.js";
 import type { Finding } from "./findings.js";
 
@@ -56,9 +56,7 @@ export function normalizeFlaggedText(text: string): string {
     .join("\n");
 }
 
-export function hashText(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
-}
+export { hashText };
 
 /**
  * A finding's identity across snapshots: no line number, so an inserted line above it
