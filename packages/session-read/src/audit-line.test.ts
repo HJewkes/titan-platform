@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionEvent } from "./events.js";
 import { FIXTURE_LINES, QUEUED_CHANNEL_TEXT, SESSION, offsetAfterLine, renderTranscript } from "./fixture.js";
+import { MARKER_SCAN_CHARS } from "./injected-markers.js";
 import { LineReader } from "./line-reader.js";
 import { extractTranscript } from "./read.js";
 
@@ -99,6 +100,16 @@ describe("audit emitters", () => {
     expect(dequeue?.contentHash).toBeNull();
     expect(QUEUED_CHANNEL_TEXT).toContain("plugin:demo:demo");
     expect(eventsFor([{ type: "queue-operation", operation: "invented", sessionId: SESSION }]).filter((e) => e.kind === "queue_op")).toHaveLength(0);
+  });
+
+  it("gives a queued message that quotes a channel tag no originServer, like its delivery", () => {
+    const content = `${"x".repeat(MARKER_SCAN_CHARS)} ${QUEUED_CHANNEL_TEXT}`;
+    const events = eventsFor([
+      { type: "queue-operation", operation: "enqueue", sessionId: SESSION, timestamp: "t", content },
+      { type: "attachment", sessionId: SESSION, timestamp: "t", attachment: { type: "queued_command", prompt: content } },
+    ]);
+    expect(events.find((e) => e.kind === "queue_op")).toMatchObject({ originServer: null });
+    expect(events.find((e) => e.kind === "inbound")).toMatchObject({ originServer: null });
   });
 
   it("emits cost_state with totalCostUSD", async () => {

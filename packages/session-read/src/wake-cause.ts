@@ -51,7 +51,7 @@ export function contentHash(text: string): string {
 }
 
 const SCHEDULED_WAKEUP = /^#\s*Autonomous loop check\b/;
-const TASK_ID = /<task-id>([^<]+)<\/task-id>/;
+const TASK_NOTIFICATION_ID = /<task-id>([^<]+)<\/task-id>/;
 const COMMAND_NAME = /<command-name>([^<]+)<\/command-name>/;
 
 interface Result {
@@ -103,7 +103,7 @@ function metaCause(text: string): WakeCause {
 }
 
 function detailOf(cause: WakeCause, text: string): string | null {
-  if (cause === "task_notification") return TASK_ID.exec(text)?.[1] ?? null;
+  if (cause === "task_notification") return TASK_NOTIFICATION_ID.exec(text)?.[1] ?? null;
   if (cause === "local_command") return COMMAND_NAME.exec(text)?.[1] ?? null;
   if (cause === "hook_or_reminder") return findInjectedMarker(text);
   return null;
