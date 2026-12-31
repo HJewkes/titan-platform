@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { lutimesSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PlannerRun } from "./inputs.js";
-import { ghWindow, roundAnswers } from "./window-ports.js";
+import { datedRounds, ghWindow, roundAnswers } from "./window-ports.js";
+import { probeWindow, type WindowSources } from "./window-probes.js";
 
 const SINCE = "2026-01-02T03:00:00.000Z";
 const AFTER = "2026-01-02T03:30:00.000Z";
@@ -114,5 +115,63 @@ describe("roundAnswers", () => {
     const root = roundsDir({ other: bad });
 
     expect(await roundAnswers(root)).toEqual([{ id: "other", submittedAt: undefined, why: "feedback.json has invalid field round" }]);
+  });
+});
+
+describe("owner-contact over an undatable round", () => {
+  const dirs: string[] = [];
+  afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+  const STALE = new Date("2026-01-01T00:00:00.000Z");
+
+  /** A temp rounds dir holding one round, `r1`; `plant` puts its feedback.json there. */
+  function roundsWith(plant: (path: string) => void): string {
+    const root = mkdtempSync(join(tmpdir(), "rounds-"));
+    dirs.push(root);
+    mkdirSync(join(root, "r1"));
+    writeFileSync(join(root, "r1", "round.json"), "{}");
+    plant(join(root, "r1", "feedback.json"));
+    return root;
+  }
+
+  const broken = (mtime: Date) => (path: string) => {
+    writeFileSync(path, "{not json");
+    utimesSync(path, mtime, mtime);
+  };
+
+  function ownerContact(root: string): Promise<string[]> {
+    const sources: WindowSources = {
+      github: { mergedPrs: async () => [], redMainRuns: async () => [] },
+      repos: [],
+      gates: () => [],
+      rounds: () => datedRounds(root),
+    };
+    return probeWindow("owner-contact", sources, SINCE);
+  }
+
+  it("leaves out a broken round whose feedback.json was last written before the window", async () => {
+    expect(await ownerContact(roundsWith(broken(STALE)))).toEqual([]);
+  });
+
+  it("reports a broken round whose feedback.json was written in the window", async () => {
+    expect(await ownerContact(roundsWith(broken(new Date(AFTER))))).toEqual(["round r1 answered at an unknown time: feedback.json is not valid JSON"]);
+  });
+
+  it("leaves out a symlinked feedback.json linked before the window", async () => {
+    const root = roundsWith((path) => {
+      symlinkSync(`${path}.real`, path);
+      lutimesSync(path, STALE, STALE);
+    });
+
+    expect(await ownerContact(root)).toEqual([]);
+  });
+
+  it("counts an answer by its submittedAt, however old the file is", async () => {
+    const root = roundsWith((path) => {
+      writeFileSync(path, feedbackAt(AFTER));
+      utimesSync(path, STALE, STALE);
+    });
+
+    expect(await ownerContact(root)).toEqual([`round r1 answered ${AFTER}`]);
   });
 });

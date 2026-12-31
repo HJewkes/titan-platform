@@ -1,3 +1,5 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { z } from "zod";
 import type { Verbs } from "../cli-types.js";
@@ -74,6 +76,17 @@ function answerOf(id: string, feedback: Uint8Array): RoundAnswer {
   return { id, submittedAt };
 }
 
+/** `roundAnswers`, with each undatable round's feedback.json mtime; lstat, so a symlink is timed as itself. */
+export async function datedRounds(roundsDir: string | undefined): Promise<RoundAnswer[]> {
+  if (roundsDir === undefined) return [];
+  const timed = async (answer: RoundAnswer): Promise<RoundAnswer> => {
+    if (answer.submittedAt !== undefined) return answer;
+    const stats = await lstat(join(roundsDir, answer.id, "feedback.json")).catch(() => undefined);
+    return { ...answer, feedbackMtimeMs: stats?.mtimeMs };
+  };
+  return Promise.all((await roundAnswers(roundsDir)).map(timed));
+}
+
 /** Read-only, so a running serve is never disturbed; a missing store throws, which the wake reads as "run the review". */
 function factoryGates(dbPath: string) {
   const db = openDatabase(dbPath, { readonly: true });
@@ -92,6 +105,6 @@ export function machineWindowSources(verbs: Verbs, run: PlannerRun, repos: reado
     github: ghWindow(run),
     repos: repos.length > 0 ? repos : seatRepos(),
     gates: () => factoryGates(verbs.dbPath()),
-    rounds: () => roundAnswers(shepherd.consoleAnswers?.roundsDir),
+    rounds: () => datedRounds(shepherd.consoleAnswers?.roundsDir),
   };
 }
