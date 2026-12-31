@@ -13,10 +13,11 @@ interface QueryViewProps<T> {
 }
 
 /** The loading, error, unavailable, and empty states every screen shares. */
-export function QueryView<T>({ result, label, isEmpty, empty, children }: QueryViewProps<T>): ReactNode {
+export function QueryView<T extends object>({ result, label, isEmpty, empty, children }: QueryViewProps<T>): ReactNode {
   if (result.status === "loading") return <Spinner size="sm" label={`Loading ${label}`} />;
-  if (result.status === "error" && result.data === undefined) return <QueryError label={label} code={result.error.code} message={result.error.message} />;
-  const data = result.data as T;
+  // Only a failed query has no data: `T` excludes undefined.
+  if (result.data === undefined) return result.error && <QueryError label={label} code={result.error.code} message={result.error.message} />;
+  const data = result.data;
   if (isEmpty?.(data)) return empty ?? <Note>No {label}.</Note>;
   return (
     <>

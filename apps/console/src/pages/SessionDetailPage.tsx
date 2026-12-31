@@ -22,7 +22,7 @@ const NOT_INDEXED = "This session is not in the session graph yet, so its agent,
 export function SessionDetailPage({ sessionId, query }: { sessionId: string; query: string | undefined }): ReactNode {
   const result = useQuery("sessions.timeline", { sessionId });
   if (result.status === "loading") return <Spinner size="sm" label="Loading session" />;
-  const body = result.data === undefined ? <LoadFailure sessionId={sessionId} code={result.error?.code} message={result.error?.message} onRetry={result.refetch} /> : <Loaded result={result.data} query={query} />;
+  const body = result.data === undefined ? <LoadFailure sessionId={sessionId} code={result.error.code} message={result.error.message} onRetry={result.refetch} /> : <Loaded result={result.data} query={query} />;
   return (
     <VStack gap={4}>
       <Trail sessionId={sessionId} />

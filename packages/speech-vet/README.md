@@ -26,7 +26,8 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   rates (`/week` to ` per week`), initialisms, clock times, then `NUMBER_STEPS` (ages,
   ordinals, currency with k/m/bn magnitudes, decimals, cardinals of 100 or more), then
   whitespace. Filter the list by `step.name` or splice in a product's own steps; `rateStep(units)`
-  and `initialismStep(opts)` take a domain's extra units and initialisms.
+  and `initialismStep(opts)` take a domain's extra units and initialisms. `yearStep` is
+  opt-in: splice it in before `cardinalStep` to read 1900-2099 as years.
 - `numberToWords(n)`, `numberToOrdinal(n)`, `spellDigits(digits)`: the number words the steps use.
 
 ## Phone check

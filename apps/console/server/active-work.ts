@@ -151,6 +151,9 @@ export type WireTask = z.infer<typeof task>;
 export type WireDeliverable = z.infer<typeof deliverable>;
 export type WireInventoryInitiative = z.infer<typeof inventoryInitiative>;
 
+/** `READS` under the type that lets a generic command name pick its own result. */
+const READ_SCHEMAS: { [K in ReadName]: z.ZodType<ReadResult<K>> } = READS;
+
 export interface ActiveWork {
   /** Rejects with an error that carries a sysexits `code` when the daemon is down, refuses, or answers another shape. */
   read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
@@ -181,11 +184,16 @@ export function activeWorkClient(port: number, timeoutMs: number = READ_TIMEOUT_
     if (!envelope.ok) throw failure(`active-work ${command}: ${envelope.error}`, envelope.code);
     return envelope.data;
   };
+  return activeWorkFrom(dataOf);
+}
+
+/** An `ActiveWork` over any transport: each answer is checked against the shape the console uses of it. */
+export function activeWorkFrom(dataOf: (command: string, args: Record<string, unknown>) => Promise<unknown>): ActiveWork {
   return {
     async read(command, args = {}) {
-      const parsed = READS[command].safeParse(await dataOf(command, args));
+      const parsed = READ_SCHEMAS[command].safeParse(await dataOf(command, args));
       if (!parsed.success) throw unexpectedShape(`active-work ${command}`);
-      return parsed.data as ReadResult<typeof command>;
+      return parsed.data;
     },
     write,
   };

@@ -8,6 +8,8 @@ import {
   rateStep,
   RATE_UNITS,
   timeStep,
+  yearStep,
+  cardinalStep,
   type NormalizeStep,
 } from "./normalize.js";
 import { numberToOrdinal, numberToWords } from "./number-words.js";
@@ -154,6 +156,37 @@ describe("ordinals, ages, times and cardinals", () => {
     ["a 5 amazing goals", "a 5 amazing goals"],
   ])("clock time: %s", (text, expected) => {
     expect(normalize(text, [timeStep])).toBe(expected);
+  });
+});
+
+describe("years", () => {
+  const years = (text: string): string => normalize(text, [yearStep, cardinalStep]);
+
+  // Catches: a year read as a cardinal, or a pair ending 00 or under 10 worded like any other pair.
+  it.each([
+    ["2026", "twenty twenty-six"],
+    ["1999", "nineteen ninety-nine"],
+    ["2000", "two thousand"],
+    ["2009", "two thousand nine"],
+    ["2010", "twenty ten"],
+    ["1900", "nineteen hundred"],
+    ["1905", "nineteen oh five"],
+    ["2099", "twenty ninety-nine"],
+  ])("reads %s as %s", (text, expected) => {
+    expect(years(text)).toBe(expected);
+  });
+
+  // Catches: the range widened to any four digits.
+  it.each([
+    ["1899", "one thousand eight hundred ninety-nine"],
+    ["2100", "two thousand one hundred"],
+  ])("leaves out-of-range %s to the cardinal step", (text, expected) => {
+    expect(years(text)).toBe(expected);
+  });
+
+  // Catches: the pattern unanchored, so digits inside a longer number are read as a year.
+  it("reads a year in a sentence and leaves longer numbers alone", () => {
+    expect(normalize("In 1999, 12026 and 2,048", [yearStep])).toBe("In nineteen ninety-nine, 12026 and 2,048");
   });
 });
 

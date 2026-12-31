@@ -123,14 +123,15 @@ export function graphCommands(source: GraphSource) {
   };
 }
 
-const GRAPH_STATE = { "graph-missing": "absent", "graph-not-migrated": "not_migrated" } as const;
+/** A reason with no entry reads as `unreadable`. */
+const GRAPH_STATE: Partial<Record<Degraded["reason"], "absent" | "not_migrated">> = { "graph-missing": "absent", "graph-not-migrated": "not_migrated" };
 
 async function readEgo(source: GraphSource, args: EgoArgs): Promise<EgoGraph> {
   if (kindOf(args.ref) === null) throw failure(`No node kind for ${args.ref}`, EXIT.DATAERR);
   const mentions = await readMentions(source.activeWork, args.ref, source.timers ?? realTimers);
   const read = await readGraph(source.sessions.graphPath, (graph) => walk(graphReads(graph), args, mentions.edges));
   if (read.ok) return { ...read.value, sources: { graph: "ok", mentions: mentions.status }, degraded: null };
-  const graph = GRAPH_STATE[read.degraded.reason as keyof typeof GRAPH_STATE] ?? "unreadable";
+  const graph = GRAPH_STATE[read.degraded.reason] ?? "unreadable";
   const fallback = walk(null, { ...args, depth: 1 }, mentions.edges);
   return { ...fallback, sources: { graph, mentions: mentions.status, fallback: "mentions" }, degraded: read.degraded };
 }
@@ -140,7 +141,7 @@ function kindOf(ref: string): NodeKind | null {
   if (!match) return null;
   const [, prefix = "", tail = ""] = match;
   if (prefix === "session") return UUID.test(tail) ? "session" : "wrap";
-  return (NODE_KINDS as readonly string[]).includes(prefix) ? (prefix as NodeKind) : null;
+  return NODE_KINDS.find((kind) => kind === prefix) ?? null;
 }
 
 const tailOf = (ref: string): string => ref.slice(ref.indexOf(":") + 1);
@@ -192,6 +193,10 @@ interface GraphReads {
 
 const placeholders = (values: readonly unknown[]): string => values.map(() => "?").join(", ");
 
+const countRow = z.object({ n: z.number() });
+const titleRow = z.object({ title: z.string().nullable() }).optional();
+const ranAsRows = z.array(z.object({ agent: z.string(), session: z.string(), at: z.string() }));
+
 function graphReads(graph: SessionGraph): GraphReads {
   const ranAs = ranAsReads(graph);
   const inboundKinds = STORED_KINDS.filter((kind) => kind !== WORKSPACE_RELATIONS.SHARES_TAG);
@@ -204,7 +209,7 @@ function graphReads(graph: SessionGraph): GraphReads {
     task: graph.db.prepare("SELECT title FROM task WHERE task_ref = ?"),
     pr: graph.db.prepare("SELECT title FROM pr WHERE pr_ref = ?"),
   };
-  const count = (statement: typeof outbound, ref: string, kinds: readonly string[]) => (statement.get(ref, ...kinds) as { n: number }).n;
+  const count = (statement: typeof outbound, ref: string, kinds: readonly string[]) => countRow.parse(statement.get(ref, ...kinds)).n;
   return {
     links: (ref) => [...storedLinks(graph, ref), ...ranAs.links(ref)],
     degree: (ref) => count(outbound, ref, STORED_KINDS) + count(inbound, ref, inboundKinds) + ranAs.links(ref).length,
@@ -212,7 +217,7 @@ function graphReads(graph: SessionGraph): GraphReads {
       const kind = kindOf(ref);
       if (kind !== "session" && kind !== "task" && kind !== "pr") return null;
       const key = kind === "session" ? tailOf(ref) : ref;
-      return (titles[kind].get(key) as { title: string | null } | undefined)?.title || null;
+      return titleRow.parse(titles[kind].get(key))?.title || null;
     },
   };
 }
@@ -221,18 +226,20 @@ type EdgeRow = ReturnType<SessionGraph["edges"]["from"]>[number];
 
 /** session-read's `agent:` refs are tool-use ids, not the agent names the console routes by, so no edge to one is passed through. */
 function storedLinks(graph: SessionGraph, ref: string): EgoEdge[] {
-  const ego = (row: EdgeRow) =>
-    (STORED_KINDS as readonly string[]).includes(row.relation) && !row.sourceRef.startsWith("agent:") && !row.targetRef.startsWith("agent:");
-  return [...graph.edges.from(ref), ...graph.edges.to(ref)].filter(ego).map(toEgoEdge);
+  return [...graph.edges.from(ref), ...graph.edges.to(ref)].flatMap((row) => {
+    const kind = STORED_KINDS.find((stored) => stored === row.relation);
+    const toAgent = row.sourceRef.startsWith("agent:") || row.targetRef.startsWith("agent:");
+    return kind && !toAgent ? [toEgoEdge(row, kind)] : [];
+  });
 }
 
-function toEgoEdge(row: EdgeRow): EgoEdge {
+function toEgoEdge(row: EdgeRow, kind: EdgeKind): EgoEdge {
   const swap = row.relation === WORKSPACE_RELATIONS.SHARES_TAG && row.targetRef < row.sourceRef;
   const via = [row.attrs?.via, row.attrs?.source].find((value): value is string => typeof value === "string");
   return {
     source: swap ? row.targetRef : row.sourceRef,
     target: swap ? row.sourceRef : row.targetRef,
-    kind: row.relation as EdgeKind,
+    kind,
     validFrom: row.tValid,
     ...(row.confidence < 1 ? { confidence: row.confidence } : {}),
     ...(via ? { via } : {}),
@@ -249,7 +256,7 @@ function ranAsReads(graph: SessionGraph): { links(ref: string): EgoEdge[] } {
     links(ref) {
       const kind = kindOf(ref);
       const statement = kind === "agent" ? byAgent : kind === "session" ? bySession : null;
-      return statement ? (statement.all(tailOf(ref)) as { agent: string; session: string; at: string }[]).map(edge) : [];
+      return statement ? ranAsRows.parse(statement.all(tailOf(ref))).map(edge) : [];
     },
   };
 }

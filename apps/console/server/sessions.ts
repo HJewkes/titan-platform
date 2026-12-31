@@ -169,20 +169,22 @@ const ROW_SELECT = `
   LEFT JOIN transcript t ON t.source_id = s.transcript_id
   LEFT JOIN session_origin o ON o.session_id = s.session_id`;
 
-interface RawRow {
-  session_id: string;
-  started_at: string | null;
-  ended_at: string | null;
-  ai_title: string | null;
-  cwd: string | null;
-  git_branch: string | null;
-  turn_count: number;
-  source_key: string | null;
-  status: string | null;
-  agent_name: string | null;
-  parent_session_id: string | null;
-  task_ids: string | null;
-}
+const rawRow = z.object({
+  session_id: z.string(),
+  started_at: z.string().nullable(),
+  ended_at: z.string().nullable(),
+  ai_title: z.string().nullable(),
+  cwd: z.string().nullable(),
+  git_branch: z.string().nullable(),
+  turn_count: z.number(),
+  source_key: z.string().nullable(),
+  status: z.string().nullable(),
+  agent_name: z.string().nullable(),
+  parent_session_id: z.string().nullable(),
+  task_ids: z.string().nullable(),
+});
+type RawRow = z.infer<typeof rawRow>;
+const rawRows = z.array(rawRow);
 
 /** The WHERE clause is built per call: an `(? IS NULL OR …)` form turns the started_at seek into a scan. */
 function pageOf(graph: SessionGraph, args: z.infer<typeof listArgs>, now: () => number): SessionRow[] {
@@ -198,7 +200,7 @@ function pageOf(graph: SessionGraph, args: z.infer<typeof listArgs>, now: () => 
   }
   const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
   const sql = `${ROW_SELECT} ${clause} ORDER BY s.started_at DESC LIMIT ?`;
-  const rows = graph.db.prepare(sql).all(...params, args.limit) as RawRow[];
+  const rows = rawRows.parse(graph.db.prepare(sql).all(...params, args.limit));
   return withDetail(graph, rows, now);
 }
 
@@ -214,34 +216,35 @@ export async function sessionsForTask(source: SessionsSource, taskId: string, li
     const sql = `${ROW_SELECT} WHERE (CASE WHEN json_valid(o.task_ids) THEN EXISTS (SELECT 1 FROM json_each(o.task_ids) WHERE value = ?) ELSE 0 END
                    OR EXISTS (SELECT 1 FROM edge e WHERE e.source_ref = 'session:' || s.session_id AND e.relation = ? AND e.target_ref = ? AND e.t_expired IS NULL))
                  ORDER BY s.started_at DESC LIMIT ?`;
-    const rows = graph.db.prepare(sql).all(taskId, RELATIONS.RAN, taskRef(taskId), limit) as RawRow[];
+    const rows = rawRows.parse(graph.db.prepare(sql).all(taskId, RELATIONS.RAN, taskRef(taskId), limit));
     return withDetail(graph, rows, source.now ?? Date.now);
   });
   return read.ok ? { sessions: read.value, degraded: null } : { sessions: [], degraded: read.degraded };
 }
 
 function lookupSession(graph: SessionGraph, sessionId: string, now: () => number): SessionRow | null {
-  const row = graph.db.prepare(`${ROW_SELECT} WHERE s.session_id = ?`).get(sessionId) as RawRow | undefined;
+  const row = rawRow.optional().parse(graph.db.prepare(`${ROW_SELECT} WHERE s.session_id = ?`).get(sessionId));
   return row ? (withDetail(graph, [row], now)[0] ?? null) : null;
 }
 
-interface RawUsage {
-  session_id: string;
-  model: string;
-  input_tokens: number;
-  cache_read_tokens: number;
-  cache_creation_tokens: number;
-  output_tokens: number;
-  request_count: number;
-}
+const rawUsage = z.object({
+  session_id: z.string(),
+  model: z.string(),
+  input_tokens: z.number(),
+  cache_read_tokens: z.number(),
+  cache_creation_tokens: z.number(),
+  output_tokens: z.number(),
+  request_count: z.number(),
+});
+type RawUsage = z.infer<typeof rawUsage>;
 
 function withDetail(graph: SessionGraph, rows: readonly RawRow[], now: () => number): SessionRow[] {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.session_id);
-  const usage = graph.db
+  const statement = graph.db
     .prepare(`SELECT session_id, model, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, request_count
-              FROM session_model_usage WHERE session_id IN (${ids.map(() => "?").join(", ")}) ORDER BY model`)
-    .all(...ids) as RawUsage[];
+              FROM session_model_usage WHERE session_id IN (${ids.map(() => "?").join(", ")}) ORDER BY model`);
+  const usage = z.array(rawUsage).parse(statement.all(...ids));
   const pricedAt = new Date(now()).toISOString();
   return rows.map((row) => {
     const models = usage.filter((u) => u.session_id === row.session_id).map((u) => priced(u, row.started_at ?? pricedAt));

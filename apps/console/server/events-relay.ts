@@ -1,5 +1,6 @@
 import type { EventHub, Logger, SseMessage } from "@titan-design/daemon";
 import { createSseParser } from "@titan-design/rpc-client";
+import { z } from "zod";
 import { TOKEN_HEADER, readToken } from "./broker.js";
 import type { ConsoleConfig } from "./config.js";
 
@@ -131,7 +132,7 @@ export function brokerIds(data: string): RelayedIds {
   const row = parseObject(data);
   if (!row) return {};
   const ids: RelayedIds = {};
-  if (Number.isSafeInteger(row.id)) ids.id = row.id as number;
+  if (typeof row.id === "number" && Number.isSafeInteger(row.id)) ids.id = row.id;
   if (typeof row.actor === "string" && AGENT_NAME.test(row.actor)) ids.actor = row.actor;
   if (typeof row.target === "string" && AGENT_NAME.test(row.target)) ids.target = row.target;
   return ids;
@@ -154,19 +155,21 @@ function factoryWorkflow(data: string): RelayedIds {
 
 function parseObject(data: string): Record<string, unknown> | null {
   try {
-    const value: unknown = JSON.parse(data);
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+    return z.record(z.string(), z.unknown()).safeParse(JSON.parse(data)).data ?? null;
   } catch {
     return null;
   }
 }
+
+/** A call, so the loop test does not narrow `signal.aborted` to false for the body, where an await can change it. */
+const isAborted = (signal: AbortSignal): boolean => signal.aborted;
 
 async function keepRelaying(upstream: RelayUpstream, context: RelayContext, signal: AbortSignal): Promise<void> {
   const { timing, logger } = context;
   let failures = 0;
   let everOpened = false;
   let down = false;
-  while (!signal.aborted) {
+  while (!isAborted(signal)) {
     const outcome = await relayOnce(upstream, context, signal, everOpened);
     if (signal.aborted) return;
     everOpened ||= outcome.opened;

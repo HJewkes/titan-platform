@@ -104,11 +104,12 @@ function assertNotOwnerWrite(command: { readonly name: string }, commandClass: C
 
 /** Fails startup on a command with no class, or one outside the known classes, rather than serving it as a read. */
 export function assertClassed(command: AnyCommand<ConsoleContext>): asserts command is ClassedCommand {
-  const commandClass: unknown = (command as Partial<ClassedCommand>).commandClass;
-  if (!COMMAND_CLASSES.includes(commandClass as CommandClass)) {
+  const declared: unknown = "commandClass" in command ? command.commandClass : undefined;
+  const commandClass = COMMAND_CLASSES.find((known) => known === declared);
+  if (commandClass === undefined) {
     throw new Error(`Console command ${command.name} has no class; define it with readCommand, depositCommand or ownerWriteCommand`);
   }
-  if (commandClass !== "owner-write") assertNotOwnerWrite(command, commandClass as CommandClass);
+  if (commandClass !== "owner-write") assertNotOwnerWrite(command, commandClass);
 }
 
 /** Keeps the command's own args and result types, so `CommandMapOf` still types the browser's hooks. */

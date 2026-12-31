@@ -84,7 +84,7 @@ export async function spoolNames(dir: string): Promise<string[]> {
   try {
     return await readdir(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
     throw error;
   }
 }
@@ -146,7 +146,7 @@ function assertNameable(deposit: OwnerItemDeposit): void {
   try {
     depositFileName(deposit.asker, deposit.depositId);
   } catch (error) {
-    throw new DepositRefusedError(`asker and depositId cannot name a spool file: ${(error as Error).message}`, EXIT.DATAERR);
+    throw new DepositRefusedError(`asker and depositId cannot name a spool file: ${error instanceof Error ? error.message : String(error)}`, EXIT.DATAERR);
   }
 }
 
@@ -207,6 +207,13 @@ export function inboxCommands({ dir, maxOpenDeposits = MAX_OPEN_DEPOSITS, capExe
   };
 }
 
+/** Each field falls back alone, so a reply with one bad field still reports what the others say. */
+const depositReply = z.object({
+  ok: z.boolean().catch(false),
+  data: depositResult.pick({ id: true }).optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
+});
+
 /**
  * Posts a deposit body to the console on this machine and returns the item id. The address is
  * always 127.0.0.1, and a redirect is refused, so the body never leaves loopback.
@@ -222,7 +229,7 @@ export async function fileDeposit(port: number, body: string, fetchImpl: typeof 
   }).catch(() => {
     throw new Error(`no console answered at ${origin}; start it with \`titan-console\` or set TITAN_CONSOLE_PORT`);
   });
-  const envelope = (await response.json().catch(() => null)) as { ok?: boolean; data?: DepositResult; error?: string } | null;
+  const envelope = depositReply.safeParse(await response.json().catch(() => null)).data;
   if (envelope?.ok === true && envelope.data) return envelope.data.id;
   throw new Error(`inbox.deposit refused (HTTP ${response.status}): ${envelope?.error ?? "no envelope in the reply"}`);
 }
