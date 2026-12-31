@@ -127,6 +127,7 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/sessions/panel/snapshot-service.ts` | the panel's state, read on demand, and its jump and fork |
 | `src/sessions/panel/pane-watch.ts` | which pane shows each session and which has the focus, asked of iTerm2 every 3 s at most |
 | `src/sessions/panel/view-model.ts` | what the panel draws: groups, fork tree, unseen-done and recently closed |
+| `src/sessions/panel/page/` | the panel's browser page, built to `dist/panel/` (`index.html`, `panel.css`, `panel.js`). Polls `state` and posts to `jump` and `fork`, all relative to its own URL. No command serves it yet |
 | `src/sessions/transcript-tail.ts` | one session's status from its transcript, reading only what was appended |
 | `src/sessions/live-transcripts.ts` | a tail per running session, and the sessions each one came from |
 | `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |

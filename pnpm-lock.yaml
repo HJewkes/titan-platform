@@ -2044,6 +2044,10 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.5.4
+    devDependencies:
+      jsdom:
+        specifier: ^30.1.0
+        version: 30.1.0
 
   products/yt-scout:
     dependencies:
