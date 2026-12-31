@@ -18,8 +18,8 @@
     {
       "name": "the tree directory stays out of the local exclude file",
       "file": "packages/agent-dispatch/src/isolation/worktree.ts",
-      "find": "        await excludeBasePath(gitRoot, basePath);",
-      "replace": "        void gitRoot;",
+      "find": "await excludeBasePath(allocation.ref.gitRoot, basePath);",
+      "replace": "void basePath;",
       "kills": ["worktree allocate keeps a repo that does not ignore its tree directory clean, with one exclude line (CC-916)"]
     },
     {

@@ -9,6 +9,15 @@
       "kills": [
         "the default setup runner kills a step that outlives its timeout"
       ]
+    },
+    {
+      "name": "an adopted branch is not flagged as reused",
+      "file": "packages/worktree/src/allocator.ts",
+      "find": "...(reused ? { reused } : {}),",
+      "replace": "",
+      "kills": [
+        "where the setup declaration is read from a reused branch with prior commits runs origin default, not its own declaration"
+      ]
     }
   ]
 }
