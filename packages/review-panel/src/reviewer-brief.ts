@@ -3,7 +3,7 @@ import { AUTHORITY_HEADING, PROBES_HEADING } from "./briefs/adversary.js";
 import { ATTESTS_HEADING, attestRule, type AttestClaim } from "./briefs/attest.js";
 import { quoteLines } from "./briefs/quotes.js";
 import { fixProofLines, unverifiedLines, waivedLines, workflowCiLines, type FixProofUnverified, type WorkflowCiInput } from "./briefs/tests.js";
-import type { VerdictBlockRefusal } from "@titan-design/session-read";
+import { CI_POLICY_KEYS, type VerdictBlockRefusal } from "@titan-design/session-read";
 import { ciTableLines, CI_REVIEWER_TEST_RULE, type CiCheckRow } from "./briefs/ci.js";
 import { OWNER_PICK_CONTRADICTED } from "./fix-first-findings.js";
 import { DEFECT_CLASS_HEADING, EARLIER_FINDINGS_HEADING, earlierFindingLines, type EarlierFinding } from "./briefs/earlier-findings.js";
@@ -33,7 +33,7 @@ export function reviewCheckoutName(pr: number, head: string): string {
 
 export const MAX_REVIEWER_QUESTIONS = 8;
 
-const CI_POLICY_KEYS_LINE = "required-check, permissions, pull_request_target, secrets, ruleset, other";
+const CI_POLICY_KEYS_LINE = CI_POLICY_KEYS.join(", ");
 
 /** A reviewer that explains on the line itself writes a line the merge guard cannot read (TP-2623). */
 export const CI_POLICY_EXACT = "The CI-policy line holds nothing else; put any reasoning above the Verdict line.";
