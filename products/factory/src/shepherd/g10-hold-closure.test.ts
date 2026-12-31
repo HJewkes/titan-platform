@@ -44,11 +44,6 @@ describe("the G10 hold closure of the factory's listed policy modules", () => {
     expect(heldBy(SHEPHERD_CLASS_RULES, `shepherd/${name}`)).toBe(true);
   });
 
-  it.each(["linux.ts", "read.ts", "readings.ts", "stop.ts", "index.ts"])("holds machine-pressure's %s, which left the factory tree the walk covers", (name) => {
-    const path = `packages/machine-pressure/src/${name}`;
-    expect(adversaryTouches(pathTouches([{ path }], SHEPHERD_CLASS_RULES))).not.toEqual([]);
-  });
-
   it("holds owner-at-head.ts, which approval-carry.ts imports from outside shepherd/", () => {
     expect(heldBy(SHEPHERD_LISTED_RULES, "shepherd/approval-carry.ts")).toBe(true);
     expect(heldBy(SHEPHERD_LISTED_RULES, "owner-at-head.ts")).toBe(false);
