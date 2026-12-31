@@ -5,7 +5,7 @@ import path from "node:path";
 import { fixtureEnv, seedRepo } from "@titan-design/test-kit/git";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWorktreeAllocator } from "./allocator.js";
-import type { WorktreeAllocation } from "./reattach.js";
+import type { WorktreeAllocation, WorktreeRef } from "./reattach.js";
 import { inspectForRelease } from "./release-safety.js";
 import { runGit } from "./git.js";
 
@@ -20,7 +20,7 @@ const ghTimeoutMs = 120_000;
 
 // Allocating a worktree and committing on both sides costs a dozen git processes; every case starts from the same
 // one, so it is built once and copied. Git records the worktree's absolute path in two files, which the copy rewrites.
-interface Template { root: string; cwd: string; branch: string; tip: string; ref: Record<string, string> }
+interface Template { root: string; cwd: string; branch: string; tip: string; ref: WorktreeRef }
 let template: Template;
 beforeAll(async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "merged-tip-template-")));
@@ -44,7 +44,8 @@ async function fixture(proof = "head", mode: "git" | "git-or-merged-pr-tip" = "g
   relocate(path.join(cwd, ".git"), template.root, root);
   relocate(path.join(repo, ".git/worktrees/alice/gitdir"), template.root, root);
   const allocator = createWorktreeAllocator({ releaseProof: mode, ghTimeoutMs });
-  const ref = Object.fromEntries(Object.entries(template.ref).map(([k, v]) => [k, v.replaceAll(template.root, root)]));
+  const { worktree, gitRoot } = template.ref;
+  const ref = { ...template.ref, worktree: worktree.replace(template.root, root), gitRoot: gitRoot.replace(template.root, root) };
   const allocation: WorktreeAllocation = { cwd, note: "", ref };
   const tip = template.tip;
   const pr = { state: "MERGED", headRefOid: proof === "head" ? tip : "f".repeat(40), commits: [{ oid: tip }] };
@@ -170,7 +171,7 @@ describe("explicit merged PR tip release proof", () => {
   it("preserves assigned exemption and grace without a proof subprocess", async () => {
     const f = await fixture();
     expect((await f.allocator.release({ exitedAt: Date.now() }, f.allocation)).released).toBe(false);
-    expect(await f.allocator.release({}, { ref: { ...f.allocation.ref, assigned: "true" } })).toEqual({ released: true });
+    expect(await f.allocator.release({}, { ref: { ...f.allocation.ref, assigned: true } })).toEqual({ released: true });
     expect(fs.existsSync(f.calls)).toBe(false); retained(f);
   });
 });

@@ -46,7 +46,6 @@ function makeRepo(): string {
 async function abandonedWorktree(repo: string, name = "scout"): Promise<string> {
   const { cwd, ref } = await worktreeStrategy.allocate({ agentName: name, baseCwd: repo });
   const { branch } = ref;
-  if (branch === undefined) throw new Error("allocation has no branch");
   held.push({ gitRoot: repo, branch, ...(ref.base ? { base: ref.base } : {}) });
   return cwd;
 }

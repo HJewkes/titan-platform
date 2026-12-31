@@ -45,7 +45,7 @@ const outcome = await allocator.release({ exitedAt: Date.now() - 300_000 }, allo
 if (!outcome.released) console.log(`kept: ${outcome.refusal}`);
 
 // Later, if the tree was removed but the branch kept:
-await recreateWorktree({ gitRoot: alloc.ref.gitRoot!, worktree: alloc.cwd, branch: alloc.ref.branch! });
+await recreateWorktree({ gitRoot: alloc.ref.gitRoot, worktree: alloc.cwd, branch: alloc.ref.branch });
 ```
 
 ## Optional allocation policy and requested bases
