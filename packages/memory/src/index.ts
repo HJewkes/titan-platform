@@ -32,6 +32,7 @@ export {
   maturityFor,
   nextMaturity,
 } from "./scoring.js";
+export { NEAR_DUP_THRESHOLD, findRestated, matchesBlockedPattern, restates } from "./restate.js";
 export { contentKey, jaccard, normalizeContent, tokenize } from "./text.js";
 export type { BlockedPattern, FeedbackInput, PlaybookStoreOptions } from "./store.js";
 export { BulletNotFound, PlaybookStore, bulletRef, newBulletId } from "./store.js";

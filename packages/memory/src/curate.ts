@@ -1,6 +1,7 @@
 import { applyMaturity, scorePlaybook, type MaturityChange } from "./playbook.js";
+import { NEAR_DUP_THRESHOLD, findRestated, matchesBlockedPattern } from "./restate.js";
 import type { BlockedPattern, PlaybookStore } from "./store.js";
-import { contentKey, isNegated, jaccard, normalizeContent } from "./text.js";
+import { contentKey, isNegated, jaccard } from "./text.js";
 import { PlaybookDeltaSchema, ProvenanceSchema, type AddDelta, type Bullet, type ParsedDelta, type PlaybookDelta, type Provenance, type ScoredBullet } from "./types.js";
 
 export interface InversionOptions {
@@ -72,7 +73,7 @@ function makeContext(store: PlaybookStore, options: CurateOptions): Ctx {
     report: { added: [], reinforced: [], penalized: [], deprecated: [], inverted: [], blocked: [], skipped: [], conflicts: [], maturityChanges: [] },
     now: options.now ?? (() => new Date()),
     provenance: options.provenance ? [ProvenanceSchema.parse(options.provenance)] : [],
-    nearDup: options.nearDupThreshold ?? 0.85,
+    nearDup: options.nearDupThreshold ?? NEAR_DUP_THRESHOLD,
     conflict: options.conflictThreshold ?? 0.5,
     inversion: { minHarmful: options.inversion?.minHarmful ?? 3, harmfulToHelpfulRatio: options.inversion?.harmfulToHelpfulRatio ?? 2 },
     blocked: store.blockedPatterns(),
@@ -115,12 +116,12 @@ function applyDelta(ctx: Ctx, delta: ParsedDelta): void {
 }
 
 function applyAdd(ctx: Ctx, delta: AddDelta): void {
-  if (isBlocked(ctx, delta.content)) {
+  if (matchesBlockedPattern(ctx.blocked, delta.content, ctx.nearDup)) {
     ctx.report.blocked.push(delta.content);
     return;
   }
   const live = ctx.store.list();
-  const duplicate = findDuplicate(live, delta.content, ctx.nearDup);
+  const duplicate = findRestated(live, delta.content, ctx.nearDup);
   if (duplicate) {
     if (claimVote(ctx, "helpful", duplicate.id)) reinforce(ctx, duplicate.id, "restated by a new add");
     else ctx.report.skipped.push({ delta, reason: "bullet already voted helpful in this batch" });
@@ -213,21 +214,6 @@ function inherit(bullet: Bullet): Pick<Bullet, "category" | "tags" | "scope" | "
 function reinforce(ctx: Ctx, id: string, reason: string): void {
   ctx.store.recordFeedback(id, "helpful", { sessionRef: feedbackSessionRef(ctx), reason });
   ctx.report.reinforced.push(id);
-}
-
-function isBlocked(ctx: Ctx, content: string): boolean {
-  const normalized = normalizeContent(content);
-  return ctx.blocked.some((b) => normalizeContent(b.pattern) === normalized || jaccard(b.pattern, content) >= ctx.nearDup);
-}
-
-/** A near-duplicate with flipped polarity is a contradiction, not a restatement, so it never folds. */
-function findDuplicate(live: readonly Bullet[], content: string, threshold: number): Bullet | undefined {
-  const key = contentKey(content);
-  const negated = isNegated(content);
-  return (
-    live.find((b) => contentKey(b.content) === key) ??
-    live.find((b) => isNegated(b.content) === negated && jaccard(b.content, content) >= threshold)
-  );
 }
 
 /** Heuristic only: similar wording where exactly one side is a prohibition. Warns, never blocks. */

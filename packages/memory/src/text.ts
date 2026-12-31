@@ -1,7 +1,9 @@
 import { contentHashOf } from "@titan-design/store-sqlite";
 
 const TOKEN = /[a-z0-9_]+/g;
-const NEGATION = /\b(never|don'?t|do not|avoid|not|no|stop|without)\b/i;
+const NEGATION = /\b(never|don['’]?t|do not|avoid|not|no|stop|without)\b/i;
+const PROHIBITION = /\b(never|don['’]?t|do not|avoid|not|no|stop)\b/gi;
+const QUALIFIERS = ["with", "without", "unless"];
 
 /** Lowercase alphanumeric tokens of two or more characters, as a set. */
 export function tokenize(text: string): Set<string> {
@@ -31,4 +33,14 @@ export function jaccard(a: string, b: string): number {
 /** Whether a rule is phrased as a prohibition; used only to flag likely conflicts, never to block. */
 export function isNegated(text: string): boolean {
   return NEGATION.test(text);
+}
+
+/**
+ * What two similar rules must share to mean the same thing: how many prohibitions they hold, whichever words
+ * those use, and which qualifiers. "Never X" and "avoid X" agree; "never X without Y" and "never X with Y" do not.
+ */
+export function ruleSense(text: string): string {
+  const prohibitions = [...text.matchAll(PROHIBITION)].length;
+  const tokens = tokenize(text);
+  return [prohibitions, ...QUALIFIERS.filter((word) => tokens.has(word))].join(" ");
 }

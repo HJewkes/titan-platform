@@ -57,12 +57,16 @@ Deterministic, no model involved. Deltas are `add` | `helpful` | `harmful` | `re
 1. drops duplicate deltas within the batch (one vote per bullet per batch);
 2. refuses any `add` near a human-blocked pattern (`store.block`);
 3. folds an exact or Jaccard >= 0.85 duplicate `add` into a `helpful` on the existing
-   bullet, unless the polarity differs, in which case it is added and flagged as a conflict;
+   bullet. A near-duplicate that adds or drops a prohibition, or a `with`, `without` or `unless`,
+   is added instead, and flagged as a conflict when exactly one side is a prohibition;
 4. applies replacements and merges by adding a successor and retiring the originals with
    `supersedes` edges;
 5. inverts a non-pinned rule whose decayed harm is at least 3 and more than twice its
    help into an `AVOID:` anti-pattern;
 6. runs the maturity pass.
+
+The rules in steps 2 and 3 are exported for other writers to a playbook: `restates`, `findRestated`,
+`matchesBlockedPattern` and the default `NEAR_DUP_THRESHOLD` (0.85).
 
 Provenance is an option on `curate`, never a field on a delta, so a model cannot claim a
 source it did not have.
