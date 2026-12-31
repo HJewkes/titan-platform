@@ -1,5 +1,5 @@
 import type { Db } from "@titan-design/store-sqlite";
-import type { ReportWindow } from "./cost-report-queries.js";
+import { inWindowSql, type ReportWindow } from "./cost-report-queries.js";
 import type { ActionCall } from "./turn-action.js";
 
 /** The signals session-read extracts per tool use that the action classifier reads. */
@@ -14,7 +14,7 @@ type CallSignal = keyof typeof CALL_SIGNALS;
 const OWNED_CALLS = `
   WITH scope AS (
     SELECT DISTINCT transcript_id FROM request_dedup
-    WHERE (@since IS NULL OR ts >= @since) AND (@until IS NULL OR ts < @until)
+    WHERE ${inWindowSql("ts")}
       AND (@ids IS NULL OR session_id IN (SELECT value FROM json_each(@ids)))
   ), stream AS (
     SELECT transcript_id, byte_offset, -1 AS lane, 0 AS block_index, request_id, NULL AS tool_use_id, NULL AS name
@@ -35,7 +35,7 @@ const OWNED_CALLS = `
   JOIN request_dedup d ON d.transcript_id = o.transcript_id AND d.request_id = o.request_id
   LEFT JOIN session_signal s ON s.transcript_id = o.transcript_id AND s.tool_use_id = o.tool_use_id
     AND s.signal IN ('command_heads', 'file_read', 'file_write')
-  WHERE (@since IS NULL OR d.ts >= @since) AND (@until IS NULL OR d.ts < @until)
+  WHERE ${inWindowSql("d.ts")}
     AND (@ids IS NULL OR d.session_id IN (SELECT value FROM json_each(@ids)))
   ORDER BY o.transcript_id, o.byte_offset, o.block_index
 `;

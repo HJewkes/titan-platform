@@ -1,7 +1,7 @@
 import type { Db } from "@titan-design/store-sqlite";
 import { z } from "zod";
 import { contextBand } from "./bands.js";
-import type { ReportWindow } from "./cost-report-queries.js";
+import { inWindowSql, type ReportWindow } from "./cost-report-queries.js";
 import { readToolUseOwner, type ToolUseOwner } from "./request-owner.js";
 
 const APPROVE = "approve";
@@ -10,7 +10,7 @@ const CHAT_KEY = /^chat:([^:]+):/;
 
 const VERDICTS = `
   SELECT source_key AS sourceKey, verdict, ts, pr_ref AS prRef, transcript_id AS transcriptId FROM pr_review
-  WHERE (@since IS NULL OR ts >= @since) AND (@until IS NULL OR ts < @until)
+  WHERE ${inWindowSql("ts")}
 `;
 const CHANGES = `SELECT pr_ref AS prRef, ts FROM pr_review WHERE verdict = '${CHANGES_REQUESTED}' AND pr_ref IS NOT NULL`;
 

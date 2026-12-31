@@ -13,6 +13,7 @@ import {
   readWakeEvents,
   type CompactionRow,
   type CostRow,
+  inWindow,
   type ReportWindow,
   type SessionContext,
 } from "./cost-report-queries.js";
@@ -308,8 +309,7 @@ function wakeEpisodes(db: Db, window: ReportWindow, rows: readonly TaggedRow[], 
 }
 
 function handoff(db: Db, window: ReportWindow, rows: readonly TaggedRow[], options: CostReportOptions): HandoffThreshold {
-  const inWindow = (ts: string) => (window.since === null || ts >= window.since) && (window.until === null || ts < window.until);
-  const teleports = parseTeleportEvents(options.brokerLogLines?.() ?? []).filter((event) => inWindow(event.ts));
+  const teleports = parseTeleportEvents(options.brokerLogLines?.() ?? []).filter((event) => inWindow(window, event.ts));
   const requests = rows
     .filter((row) => !row.isSidechain)
     .map((row) => ({
