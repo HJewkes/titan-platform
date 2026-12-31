@@ -24,6 +24,7 @@ import {
   type WorktreeAllocator,
   type WorktreeOptions,
   type WorktreeRecord,
+  type WorktreeRef,
   type WorktreeReleaseSafety,
 } from "@titan-design/worktree";
 import { clearRefusal, recordRefusal } from "./refusals.js";
@@ -110,9 +111,15 @@ function platformOptions(opts: WorktreeStrategyOptions): WorktreeOptions {
   };
 }
 
-function reattachNote(ref: WorktreeAllocation["ref"], dependency: string): string {
-  const { worktree, branch, assigned } = ref;
-  return assigned === "true"
+/** Journal row meta holds strings only, so a set flag is stored as 'true'. */
+function storedRef(ref: WorktreeRef): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(ref).flatMap(([key, value]) => (value === undefined || value === false ? [] : [[key, String(value)]])),
+  );
+}
+
+function reattachNote({ worktree, branch, assigned }: WorktreeRef, dependency: string): string {
+  return assigned
     ? `The worktree assigned to this task at ${worktree} had been removed and was re-created on branch ${branch}. ${dependency} You may be sharing it with other agents, so stay inside the paths you were given.`
     : `Your worktree at ${worktree} had been removed and was re-created on branch ${branch}. ${dependency} Commit your work there; nothing outside it is yours to change.`;
 }
@@ -125,15 +132,16 @@ async function decorateAllocation(
 ): Promise<Allocation> {
   const { setupTarget: selectedTarget, ...allocation } = rawAllocation;
   const { branch, worktree, gitRoot, base, base_ref: baseRefUsed, reattached, assigned } = allocation.ref;
-  if (!branch || !worktree || !gitRoot || !base || !baseRefUsed) return allocation;
+  const ref = storedRef(allocation.ref);
+  if (!branch || !worktree || !gitRoot || !base || !baseRefUsed) return { ...allocation, ref };
   const metadataWarnings =
-    reattached || assigned === "true" ? [] : await recordStackBase(gitRoot, branch, baseRef);
+    reattached || assigned ? [] : await recordStackBase(gitRoot, branch, baseRef);
   const setup = selectedTarget === undefined ? undefined : await setupWorktree(selectedTarget, opts.runSetup);
   const warnings = [...(allocation.warnings ?? []), ...metadataWarnings, ...(setup?.warnings ?? [])];
   return {
     ...allocation,
     note: reattached ? reattachNote(allocation.ref, dependencyNote(setup?.outcome)) : allocation.note,
-    ref: { ...allocation.ref, ...(reattached && setup !== undefined ? { setup: setup.outcome } : {}) },
+    ref: { ...ref, ...(reattached && setup !== undefined ? { setup: setup.outcome } : {}) },
     ...(warnings.length ? { warnings } : {}),
   };
 }
@@ -312,9 +320,7 @@ export function createWorktreeStrategy(opts: WorktreeStrategyOptions = {}): Isol
       const allocation = await allocator.allocate(ctx).catch(async (err: unknown) => {
         throw await productAllocationError(err, ctx, basePath, opts);
       });
-      const gitRoot = allocation.ref.gitRoot;
-      if (allocation.ref.assigned !== "true" && gitRoot !== undefined)
-        await excludeBasePath(gitRoot, basePath);
+      if (!allocation.ref.assigned) await excludeBasePath(allocation.ref.gitRoot, basePath);
       return decorateAllocation(allocation, opts, ctx.baseRef);
     },
 

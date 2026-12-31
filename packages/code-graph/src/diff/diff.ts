@@ -7,10 +7,6 @@ import type { GraphDiff, GraphDiffSummary, MetricDelta, NodeRename } from "./typ
 
 type AliasMap = Pick<AliasChain, "resolve" | "trace">;
 
-function resolveId(id: string, aliases: AliasMap): string {
-  return aliases.resolve(id);
-}
-
 function edgeKey(srcId: string, dstId: string, kind: string): string {
   return JSON.stringify([srcId, dstId, canonicalEdgeKind(kind)]);
 }
@@ -38,7 +34,7 @@ function diffNodes(fromNodes: readonly GraphNode[], toNodes: readonly GraphNode[
   const removed: GraphNode[] = [];
   const renamed: NodeRename[] = [];
   for (const fromNode of fromNodes) {
-    const newId = resolveId(fromNode.id, aliases);
+    const newId = aliases.resolve(fromNode.id);
     const toNode = toIndex.get(newId);
     if (!toNode) {
       removed.push(fromNode);
@@ -58,7 +54,7 @@ function diffEdges(
   toEdges: readonly GraphEdge[],
   aliases: AliasMap,
 ): { added: GraphEdge[]; removed: GraphEdge[] } {
-  const remappedKey = (e: GraphEdge) => edgeKey(resolveId(e.srcId, aliases), resolveId(e.dstId, aliases), e.kind);
+  const remappedKey = (e: GraphEdge) => edgeKey(aliases.resolve(e.srcId), aliases.resolve(e.dstId), e.kind);
   const fromKeys = new Set(fromEdges.map(remappedKey));
   const toIndex = indexEdges(toEdges);
   const added: GraphEdge[] = [];
@@ -77,7 +73,7 @@ interface IndexedMetric {
 function indexFromMetrics(metrics: readonly GraphMetric[], aliases: AliasMap): Map<string, IndexedMetric> {
   const fromIndex = new Map<string, IndexedMetric>();
   for (const m of metrics) {
-    const newId = resolveId(m.nodeId, aliases);
+    const newId = aliases.resolve(m.nodeId);
     fromIndex.set(metricKey(newId, m.name), { metric: m, nodeId: newId });
   }
   return fromIndex;

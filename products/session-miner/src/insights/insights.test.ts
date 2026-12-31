@@ -58,7 +58,7 @@ describe.each(GRAPH_QUESTIONS.map((q) => [q.id, q] as const))("insights question
   it("answers in a JSON envelope carrying the caveat, the filters and a schema-valid answer", async () => {
     const data = await ask(question.name);
 
-    expect(insightResultSchema(question.schema).safeParse(data).success).toBe(true);
+    expect(insightResultSchema(question.schema, question.caveat).safeParse(data).success).toBe(true);
     expect(data).toMatchObject({ question: question.id, caveat: LIST_PRICE_CAVEAT, filters: UTC_WINDOW });
     expect(data.answer.totals.sessions).toBe(3);
   });
@@ -164,7 +164,9 @@ describe("insights surfaces", () => {
       for (const question of INSIGHT_QUESTIONS) {
         expect(tools).toContain(`"${TOOL_PREFIX}insights__${question.name}"`);
         const res = await fetch(`http://127.0.0.1:${handle.port}/rpc/insights.${question.name}`, { method: "POST", headers, body: JSON.stringify(FIXTURE_WINDOW) });
-        expect(await res.json()).toMatchObject({ ok: true, data: { question: question.id, caveat: LIST_PRICE_CAVEAT } });
+        const body = z.object({ ok: z.literal(true), data: z.looseObject({ question: z.string() }) }).parse(await res.json());
+        expect(body.data.question).toBe(question.id);
+        expect(body.data.caveat).toBe(question === blockedFlow ? undefined : LIST_PRICE_CAVEAT);
       }
     } finally {
       await handle.close();

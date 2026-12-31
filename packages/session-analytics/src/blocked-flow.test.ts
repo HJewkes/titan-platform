@@ -89,8 +89,9 @@ describe("mergeOutcomes", () => {
 
 describe("latencyStats", () => {
   it("reports merged waits and keeps open ages apart as a lower bound", () => {
-    const outcomes = [1, 2, 3, 10].map((m, i) => ({ repo: "r", pr: i, status: "merged" as const, verdict: null, minutes: m }));
-    const open = { repo: "r", pr: 9, status: "open" as const, verdict: null, minutes: 100 };
+    const held = verdict("r", 0, "2026-09-10T09:00:00Z");
+    const outcomes = [1, 2, 3, 10].map((m, i) => ({ repo: "r", pr: i, status: "merged" as const, verdict: held, minutes: m }));
+    const open = { repo: "r", pr: 9, status: "open" as const, verdict: held, minutes: 100 };
 
     expect(latencyStats([...outcomes, open])).toEqual({
       merged: 4, medianMin: 2.5, meanMin: 4, p90Min: 10, maxMin: 10,
@@ -256,11 +257,11 @@ describe("blockedFlowReport", () => {
     ]);
   });
 
-  it("renders every table with the JSON field it cites, the sources and the caveat last", () => {
+  it("renders every table with the JSON field it cites and the sources, with no price caveat", () => {
     const text = renderBlockedFlowText(blockedFlowReport({ verdicts, pulls, denials: [], journals: [], asOf: AS_OF, splitAt: "2026-09-10T09:00:00Z" }));
 
     for (const field of ["verdictToMerge.rows[].all", "verdictToMerge.rows[].before", "openHoldingMerge.rows[].ageMin", "denials.rows[].count", "idleSlots.rows[].slotMinutes"]) expect(text).toContain(`[${field}]`);
     expect(text).toContain("gh api repos/<owner>/<repo>/pulls/<n>");
-    expect(text.trimEnd().endsWith(LIST_PRICE_CAVEAT)).toBe(true);
+    expect(text).not.toContain(LIST_PRICE_CAVEAT);
   });
 });

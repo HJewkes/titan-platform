@@ -51,7 +51,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   registerHost(program, { ...shared, stderr: io.stderr, titanBin, ports: io.hostPorts ?? realHostPorts(env), writeUnit: io.writeUnit });
   registerHeartbeat(program, { ...shared, stderr: io.stderr, titanBin });
   registerConfig(program, { ...shared, stderr: io.stderr, reportPorts: io.reportPorts, fetch: io.fetch });
-  registerSessions(program, { ...shared, stderr: io.stderr, ports: io.sessionsPorts ?? realSessionsPorts });
+  registerSessions(program, { ...shared, stderr: io.stderr, titanBin, ports: io.sessionsPorts ?? realSessionsPorts });
   try {
     await program.parseAsync(argv, { from: "user" });
   } catch (err) {

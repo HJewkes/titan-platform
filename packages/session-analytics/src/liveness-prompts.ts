@@ -1,4 +1,4 @@
-import { minutesBetween, stringField, type BrokerEntry } from "./liveness-broker.js";
+import { roundedMinutesBetween, stringField, type BrokerEntry } from "./liveness-broker.js";
 
 /** A prompt this old with nothing after it from the agent is a hang, not a pause for the owner. */
 export const PROMPT_STALE_MIN = 10;
@@ -31,7 +31,7 @@ export function stalePromptRows(lastEvents: readonly LastEventRecord[], broker: 
   const gone = goneSinceRestart(broker, asOf);
   return lastEvents
     .filter((e) => e.kind === "approval_request" && e.at < asOf && e.endEventId === null && !gone(e))
-    .map((e) => ({ agent: e.actor, at: e.at, ageMin: minutesBetween(e.at, asOf), tool: e.tool, eventId: e.eventId, resolutionEventId: e.resolutionEventId }))
+    .map((e) => ({ agent: e.actor, at: e.at, ageMin: roundedMinutesBetween(e.at, asOf), tool: e.tool, eventId: e.eventId, resolutionEventId: e.resolutionEventId }))
     .filter((row) => row.ageMin > PROMPT_STALE_MIN)
     .sort((a, b) => b.ageMin - a.ageMin || a.agent.localeCompare(b.agent));
 }

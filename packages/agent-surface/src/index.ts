@@ -31,7 +31,7 @@ export { LAUNCH_CHECK_TIMING, psProbe, watchLaunch } from "./surfaces/launch-che
 export type { AppleScriptRunner, SpawnedChild, SpawnFn, SurfaceOptions } from "./surfaces/options.js";
 export { SurfaceRefused } from "./surfaces/options.js";
 export type { RunAgentOptions } from "./run-agent.js";
-export { LAUNCHER_PID_ENV, LaunchBinUnresolved, launchEnv, readLaunchPlan, runAgent } from "./run-agent.js";
+export { LAUNCHER_PID_ENV, LaunchBinUnresolved, launchEnv, readLaunchPlan, runAgent, runLaunchPlan } from "./run-agent.js";
 export type { LaunchArgs } from "./launch-args.js";
 export { LAUNCH_USAGE, parseLaunchArgs } from "./launch-args.js";
 export {

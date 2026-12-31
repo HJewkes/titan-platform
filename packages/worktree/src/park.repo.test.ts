@@ -58,7 +58,6 @@ const treesUnder = (repo: string): number =>
 async function treeIn(repo: string, name = "worker-a", budget = 3): Promise<WorktreeRecord> {
   const { cwd, ref } = await createWorktreeAllocator({ budget }).allocate({ agentName: name, baseCwd: repo });
   const { branch } = ref;
-  if (branch === undefined) throw new Error("allocation has no branch");
   return { gitRoot: repo, worktree: cwd, branch };
 }
 

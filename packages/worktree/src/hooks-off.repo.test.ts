@@ -74,7 +74,7 @@ describe("worktree add runs no repository hook (CC-410)", () => {
 
     const second = await worktreeStrategy.allocate(ctx);
 
-    expect(second.ref.reused).toBe("true");
+    expect(second.ref.reused).toBe(true);
     expect(ran(marker)).toBe("");
   });
 

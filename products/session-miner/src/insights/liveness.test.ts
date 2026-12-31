@@ -136,6 +136,14 @@ describe("insights liveness", () => {
     expect(existsSync(`${eventsDb}-wal`) ? statSync(`${eventsDb}-wal`).size : 0).toBe(0);
   });
 
+  it("carries no price caveat in its JSON envelope or its text", async () => {
+    const json = await cli(["--json", "insights", "liveness", ...WINDOW]);
+    const text = await cli(["insights", "liveness", ...WINDOW]);
+
+    expect(z.object({ data: z.looseObject({ question: z.literal("Q8") }) }).parse(JSON.parse(json.stdout)).data).not.toHaveProperty("caveat");
+    expect(text.stdout).not.toContain("List prices");
+  });
+
   it("prints each table with the field and lines it cites", async () => {
     const { code, stdout } = await cli(["insights", "liveness", ...WINDOW]);
 

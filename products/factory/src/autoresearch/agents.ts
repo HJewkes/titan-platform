@@ -188,7 +188,7 @@ async function allocTree(host: Host, input: Parameters<ArPorts["allocTree"]>[0])
   const allocation = await host.allocator.allocate({ agentName: treeName(input.runId, input.ideaId), baseCwd: host.options.clone });
   const { worktree, branch } = allocation.ref;
   if (!worktree || !branch) throw new Error(`[alloc] the allocator returned no tree for ${input.ideaId}`);
-  if (allocation.ref.reused !== "true") await execGit(["reset", "--quiet", "--hard", input.base], worktree);
+  if (!allocation.ref.reused) await execGit(["reset", "--quiet", "--hard", input.base], worktree);
   return { tree: worktree, branch };
 }
 

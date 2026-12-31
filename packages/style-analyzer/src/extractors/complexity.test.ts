@@ -137,6 +137,61 @@ describe("ComplexityExtractor", () => {
     });
   });
 
+  async function metricOf(source: string, metric: string): Promise<Record<string, unknown>> {
+    const observations = extractor.extract(await parseFile(source, "sample.ts", "typescript"));
+    return Object.fromEntries(
+      observations
+        .filter((o) => o.type === `complexity.${metric}`)
+        .map((o) => [o.metadata?.functionName, o.value]),
+    );
+  }
+
+  it("measures bound and generator functions apart from the function around them", async () => {
+    const source = `
+      function outer(a) {
+        const arrow = (x) => { if (x) { return 1; } return 2; };
+        const expr = function (x) { while (x) { x--; } };
+        function* gen(x) { if (x) { yield x; } }
+        const short = (x) => x || 0;
+        return arrow(a);
+      }
+    `;
+
+    expect(await metricOf(source, "cyclomatic")).toEqual({
+      outer: 1, arrow: 2, expr: 2, gen: 2, short: 2,
+    });
+    expect(await metricOf(source, "nestingDepth")).toEqual({
+      outer: 0, arrow: 1, expr: 1, gen: 1, short: 0,
+    });
+    expect(await metricOf(source, "functionLength")).toEqual({
+      outer: 4, arrow: 2, expr: 1, gen: 1, short: 1,
+    });
+  });
+
+  it("keeps an unnamed callback's branches in the enclosing function", async () => {
+    const source = `
+      function outer(items) {
+        return items.map((x) => { if (x) { return 1; } return 2; });
+      }
+    `;
+
+    expect(await metricOf(source, "cyclomatic")).toEqual({ outer: 2 });
+    expect(await metricOf(source, "nestingDepth")).toEqual({ outer: 1 });
+  });
+
+  it("keeps an else-if chain at the depth of its first if", async () => {
+    const source = `
+      function pick(a) {
+        if (a === 1) { return 1; }
+        else if (a === 2) { return 2; }
+        else if (a === 3) { return 3; }
+        return 0;
+      }
+    `;
+
+    expect(await metricOf(source, "nestingDepth")).toEqual({ pick: 1 });
+  });
+
   describe("Python", () => {
     let observations: Observation[];
 

@@ -1,19 +1,11 @@
-import { contentKey, jaccard, tokenize, type Bullet, type PlaybookStore } from "@titan-design/memory";
+import { contentKey, findRestated, matchesBlockedPattern, type Bullet, type PlaybookStore } from "@titan-design/memory";
 import type { CiteDelta, IndexedDelta, ProposeDelta, RejectedCondenseDelta } from "./condense-deltas.js";
 import { principleBullet } from "./principles.js";
 
-/** Matches memory's curator, so a reworded restatement folds rather than becoming a second principle. */
-const NEAR_DUP = 0.85;
-const NEGATIONS = new Set(["never", "don", "dont", "not", "no", "avoid", "stop", "without"]);
-
-function negations(text: string): string {
-  return [...tokenize(text)].filter((t) => NEGATIONS.has(t)).sort().join(" ");
-}
-
-/** A restatement keeps polarity: a near-match that adds or drops a negation contradicts instead. */
-function restates(rule: string, isNegative: boolean, bullet: Bullet): boolean {
-  if (contentKey(rule) === contentKey(bullet.content)) return true;
-  return bullet.isNegative === isNegative && negations(rule) === negations(bullet.content) && jaccard(rule, bullet.content) >= NEAR_DUP;
+/** The live principle a rule restates. A reworded one must also share the rule's `isNegative`; equal text always counts. */
+function findTwin(playbook: PlaybookStore, rule: string, isNegative: boolean): Bullet | undefined {
+  const key = contentKey(rule);
+  return findRestated(playbook.list().filter((b) => b.isNegative === isNegative || contentKey(b.content) === key), rule);
 }
 
 interface Proposal {
@@ -44,10 +36,6 @@ function asAgreement(principleId: string, delta: ProposeDelta): CiteDelta[] {
   return delta.citedKeys.map((rowKey) => ({ type: "cite", rowKey, principleId, verdict: "agrees", reason: "restated by a proposal" }));
 }
 
-function isBlocked(playbook: PlaybookStore, rule: string): boolean {
-  return playbook.blockedPatterns().some((b) => contentKey(b.pattern) === contentKey(rule) || jaccard(b.pattern, rule) >= NEAR_DUP);
-}
-
 /**
  * Turn proposals into new candidates or agreement citations. Feedback never comes from here, so
  * every helpful event still goes through `applyFeedback`, once per principle and ledger key.
@@ -56,8 +44,8 @@ export function resolveProposals(playbook: PlaybookStore, domain: string, deltas
   const resolved: ResolvedProposals = { cites: [], added: [] };
   for (const { index, delta } of mergeRepeats(deltas)) {
     const isNegative = delta.isNegative ?? false;
-    const twin = playbook.list().find((b) => restates(delta.rule, isNegative, b));
-    if (isBlocked(playbook, delta.rule)) rejected.push({ domain, index, reason: "rule matches a blocked pattern" });
+    const twin = findTwin(playbook, delta.rule, isNegative);
+    if (matchesBlockedPattern(playbook.blockedPatterns(), delta.rule)) rejected.push({ domain, index, reason: "rule matches a blocked pattern" });
     else if (twin !== undefined && twin.category !== domain) {
       rejected.push({ domain, index, reason: `rule restates principle ${twin.id} in domain ${twin.category}` });
     } else if (twin !== undefined) resolved.cites.push(...asAgreement(twin.id, delta));

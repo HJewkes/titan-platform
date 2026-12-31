@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import path from "node:path";
 import { parseLaunchArgs } from "./launch-args.js";
-import { readLaunchPlan, runAgent } from "./run-agent.js";
+import { readLaunchPlan, runLaunchPlan } from "./run-agent.js";
 
 const parsed = parseLaunchArgs(process.argv.slice(2));
 if ("error" in parsed) {
@@ -11,7 +11,7 @@ if ("error" in parsed) {
 
 try {
   const plan = readLaunchPlan(parsed.planFile);
-  runAgent(plan, {
+  runLaunchPlan(plan, {
     agentDir: path.dirname(parsed.planFile),
     ...(parsed.launcherPidEnv === undefined ? {} : { launcherPidEnv: parsed.launcherPidEnv }),
   });

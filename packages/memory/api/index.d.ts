@@ -208,13 +208,6 @@ interface StalenessOptions {
 /** Staleness is about silence, not decay: a bullet nobody has confirmed or refuted lately. */
 declare function isStale(lastEvidenceAt: string, now: Date, { staleAfterDays }?: StalenessOptions): boolean;
 
-/** Lowercase alphanumeric tokens of two or more characters, as a set. */
-declare function tokenize(text: string): Set<string>;
-/** Case- and whitespace-insensitive form used for exact-duplicate detection. */
-declare function normalizeContent(text: string): string;
-declare function contentKey(text: string): string;
-declare function jaccard(a: string, b: string): number;
-
 declare const bulletRef: (id: string) => string;
 interface PlaybookStoreOptions {
     tables?: MemoryTables;
@@ -270,6 +263,25 @@ declare class PlaybookStore {
     private write;
 }
 declare function newBulletId(now?: Date): string;
+
+/** Jaccard similarity at which two rules count as the same rule reworded. */
+declare const NEAR_DUP_THRESHOLD = 0.85;
+/**
+ * Whether two rules say the same thing: equal text, or near-equal wording with the same sense. A near-match that
+ * adds or drops a prohibition or a `with`/`without`/`unless`/`before`/`after` can mean the opposite, so it is not a restatement.
+ */
+declare function restates(content: string, existing: string, threshold?: number): boolean;
+/** The bullet a rule restates, if any. Equal text wins over an earlier near-match. */
+declare function findRestated(bullets: readonly Bullet[], content: string, threshold?: number): Bullet | undefined;
+/** Whether a rule repeats a blocked pattern. Sense is ignored, so a reworded veto still blocks. */
+declare function matchesBlockedPattern(patterns: readonly BlockedPattern[], content: string, threshold?: number): boolean;
+
+/** Lowercase alphanumeric tokens of two or more characters, as a set. */
+declare function tokenize(text: string): Set<string>;
+/** Case- and whitespace-insensitive form used for exact-duplicate detection. */
+declare function normalizeContent(text: string): string;
+declare function contentKey(text: string): string;
+declare function jaccard(a: string, b: string): number;
 
 declare function scoreBullet(bullet: Bullet, events: readonly FeedbackEvent[], now: Date): ScoredBullet;
 interface ScoreOptions {
@@ -524,4 +536,4 @@ interface ProposeOptions {
 /** Proposes where a group of facts should live; the first matching rule wins, so the order is the policy. */
 declare function proposeDestination(group: FactGroup, skills: readonly SkillSummary[], options: ProposeOptions): DestinationProposal;
 
-export { type AddDelta, BULLET_KINDS, BULLET_SCOPES, BULLET_SOURCES, BULLET_STATES, BULLET_TYPES, type BlockedPattern, type Bullet, type BulletKind, BulletNotFound, type BulletScope, type BulletSource, type BulletState, type BulletType, type Conflict, type CurateOptions, type CurationReport, DEFAULT_GROUP_THRESHOLD, DEFAULT_HALF_LIFE_DAYS, DEFAULT_MEMORY_TABLES, type DecayedCounts, type DedupeOptions, type DedupedFact, type DestinationProposal, type FactGroup, type FeedbackEvent, type FeedbackInput, type FeedbackType, type GroupOptions, HARD_DEPRECATE_SCORE, HARMFUL_WEIGHT, type InversionOptions, MATURITIES, MATURITY_MULTIPLIER, MAX_GROUP_SIZE, MEMORY_FACT_TYPES, type Maturity, type MaturityChange, type MemoryDestination, type MemoryFactType, type MemoryIndexPointer, type MemorySourceRef, type MemoryTables, MemoryVectors, type MemoryVectorsOptions, type NewBullet, type ParseFailure, type ParsedDelta, type ParsedFact, type PlaybookDelta, PlaybookDeltaSchema, PlaybookStore, type PlaybookStoreOptions, type ProposeOptions, type Provenance, type RecallOptions, type RecallResult, type RecalledBullet, type ReflectDeps, type ReflectInput, type ReflectOptions, type ReflectSessionInput, type ReflectionResult, type Reflector, type RejectedDelta, SUPERSEDES, type ScoreOptions, type ScoredBullet, type SemanticOptions, type SkillSummary, type StalenessOptions, applyMaturity, bulletRef, contentKey, curate, decayedCounts, decayedValue, dedupeFacts, effectiveScore, feedbackTableDdl, groupFacts, isStale, jaccard, keywordScore, maturityFor, memoryDdl, memoryMigration, newBulletId, nextMaturity, normalizeContent, parseDeltas, parseMemoryFile, parseMemoryIndex, proposeDestination, recall, reflectSession, scoreBullet, scorePlaybook, staleBullets, tokenize, topicTokens };
+export { type AddDelta, BULLET_KINDS, BULLET_SCOPES, BULLET_SOURCES, BULLET_STATES, BULLET_TYPES, type BlockedPattern, type Bullet, type BulletKind, BulletNotFound, type BulletScope, type BulletSource, type BulletState, type BulletType, type Conflict, type CurateOptions, type CurationReport, DEFAULT_GROUP_THRESHOLD, DEFAULT_HALF_LIFE_DAYS, DEFAULT_MEMORY_TABLES, type DecayedCounts, type DedupeOptions, type DedupedFact, type DestinationProposal, type FactGroup, type FeedbackEvent, type FeedbackInput, type FeedbackType, type GroupOptions, HARD_DEPRECATE_SCORE, HARMFUL_WEIGHT, type InversionOptions, MATURITIES, MATURITY_MULTIPLIER, MAX_GROUP_SIZE, MEMORY_FACT_TYPES, type Maturity, type MaturityChange, type MemoryDestination, type MemoryFactType, type MemoryIndexPointer, type MemorySourceRef, type MemoryTables, MemoryVectors, type MemoryVectorsOptions, NEAR_DUP_THRESHOLD, type NewBullet, type ParseFailure, type ParsedDelta, type ParsedFact, type PlaybookDelta, PlaybookDeltaSchema, PlaybookStore, type PlaybookStoreOptions, type ProposeOptions, type Provenance, type RecallOptions, type RecallResult, type RecalledBullet, type ReflectDeps, type ReflectInput, type ReflectOptions, type ReflectSessionInput, type ReflectionResult, type Reflector, type RejectedDelta, SUPERSEDES, type ScoreOptions, type ScoredBullet, type SemanticOptions, type SkillSummary, type StalenessOptions, applyMaturity, bulletRef, contentKey, curate, decayedCounts, decayedValue, dedupeFacts, effectiveScore, feedbackTableDdl, findRestated, groupFacts, isStale, jaccard, keywordScore, matchesBlockedPattern, maturityFor, memoryDdl, memoryMigration, newBulletId, nextMaturity, normalizeContent, parseDeltas, parseMemoryFile, parseMemoryIndex, proposeDestination, recall, reflectSession, restates, scoreBullet, scorePlaybook, staleBullets, tokenize, topicTokens };

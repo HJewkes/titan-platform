@@ -2,7 +2,7 @@ import { runAgent, type AgentFailure, type AgentRunConfig, type AgentRunDeps, ty
 import type { DurableStepOutcome, LegacyStepRunner, RecoverableStepRunner, StepRunInput, StepRunOutcome, StepUsage } from "./types.js";
 
 /** Failure kinds where a fresh attempt could plausibly succeed. Budget, auth, and refusal would only repeat. */
-const RETRYABLE = new Set(["rate_limited", "runtime_error", "inactivity_timeout"]);
+const RETRYABLE: ReadonlySet<AgentFailure["kind"]> = new Set<AgentFailure["kind"]>(["rate_limited", "runtime_error", "inactivity_timeout"]);
 
 export interface AgentRunnerOptions {
   cwd: string;

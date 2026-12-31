@@ -1,5 +1,6 @@
 import { changedLineCount, classifyPr, DEFAULT_CLASS_RULES, type ChangedFile, type ClassRules, type PrTouch, type ReviewClass } from "@titan-design/review-panel";
 import type { Db } from "@titan-design/store-sqlite";
+import { sinceSql } from "./cost-report-queries.js";
 
 /** One merged PR's changed files as the gh backfill cached them; no diff text is kept. */
 export interface PrDiff {
@@ -60,7 +61,7 @@ export function prFeaturesFor(row: PrFeatureRow, kind: string | null | undefined
 /** Every merged PR ref in the miner index, sorted; `since` keeps those merged at or after it. */
 export function listMergedPrRefs(db: Db, since?: string): string[] {
   const rows = db
-    .prepare("SELECT pr_ref AS prRef FROM pr WHERE merged_at IS NOT NULL AND (@since IS NULL OR merged_at >= @since) ORDER BY pr_ref")
+    .prepare(`SELECT pr_ref AS prRef FROM pr WHERE merged_at IS NOT NULL AND ${sinceSql("merged_at")} ORDER BY pr_ref`)
     .all({ since: since ?? null });
   return rows.flatMap((row) => (typeof row === "object" && row !== null && "prRef" in row && typeof row.prRef === "string" ? [row.prRef] : []));
 }

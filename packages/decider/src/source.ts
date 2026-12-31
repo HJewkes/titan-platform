@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { LedgerRowWire } from "./ledger.js";
 
 /** Where a source stopped in one of its cursors: a byte offset bound to a hash of the bytes before it. */
@@ -8,6 +9,15 @@ export interface SourceWatermark {
 
 /** One source's watermarks, keyed by the source's own cursor name (a transcript path, an events table). */
 export type SourceWatermarks = ReadonlyMap<string, SourceWatermark>;
+
+/** The watermark of a file read whole, so any change to its bytes moves it. */
+export function watermarkOf(bytes: Buffer): SourceWatermark {
+  return { offset: bytes.length, prefixHash: createHash("sha256").update(bytes).digest("hex") };
+}
+
+export function sameWatermark(a: SourceWatermark, b: SourceWatermark | undefined): boolean {
+  return b !== undefined && a.offset === b.offset && a.prefixHash === b.prefixHash;
+}
 
 /** A row the source found, before exclusion. `cwd` and `mentionedInitiatives` feed the exclusion check and are never stored. */
 export interface SourceCandidate {

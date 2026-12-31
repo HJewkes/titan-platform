@@ -17,6 +17,8 @@ interface ServiceSpec {
     restartSec?: number;
     /** Omitted from the plist when unset. */
     launchdProcessType?: LaunchdProcessType;
+    /** Whole seconds between launchd's starts of a job that exits; pair it with restart "never". A systemd unit needs a timer instead, so it ignores this. */
+    launchdStartInterval?: number;
 }
 declare function renderSystemdUserService(spec: ServiceSpec): string;
 declare function renderLaunchAgentPlist(spec: ServiceSpec): string;

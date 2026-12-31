@@ -29,7 +29,7 @@ export function pruneDanglingReferences(
  * Resolve edges that land on a barrel (`role="barrel"` — a bare `index.*`
  * re-export file) onto the files the barrel actually re-exports from, so
  * downstream signals measure the real dependency surface instead of the
- * re-export plumbing. A cross-package `import … from "@codewatch/graph"`
+ * re-export plumbing. A cross-package `import … from "@titan-design/code-graph"`
  * resolves to the barrel; without this every such import piles onto the barrel
  * as an artificial hub while the module that truly does the work is
  * under-credited.

@@ -153,10 +153,9 @@ export class ControlFlowExtractor implements StyleExtractor {
       node.childForFieldName("body");
     if (!consequent) return;
 
-    const hasReturn = this.containsReturn(consequent);
     const hasElse = node.childForFieldName("alternative") !== null;
 
-    if (hasReturn && !hasElse) {
+    if (this.exitsFunction(consequent) && !hasElse) {
       this.emit(observations, "control-flow.guard-clause", true, file, node);
     }
   }
@@ -196,6 +195,13 @@ export class ControlFlowExtractor implements StyleExtractor {
         node,
       );
     }
+  }
+
+  private exitsFunction(node: Node): boolean {
+    if (this.containsReturn(node)) return true;
+    return [node, ...node.children].some(
+      (n) => n.type === "throw_statement" || n.type === "raise_statement",
+    );
   }
 
   private containsReturn(node: Node): boolean {

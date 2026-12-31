@@ -1,5 +1,6 @@
 import { conversationItemRef } from "@titan-design/agent-protocol";
 import type { ScopedConversationItemId, SessionSourceDescriptor } from "@titan-design/agent-protocol/harness";
+import { CLAUDE_TRANSCRIPT_FORMAT } from "./claude-source.js";
 import { sessionRef } from "./refs.js";
 
 export type {
@@ -46,7 +47,7 @@ export function scopedConversationItemRef(item: ScopedConversationItemId): strin
 export function legacyClaudeSessionRef(source: SessionSourceDescriptor): string | null {
   if (source.provenance.kind !== "claude-code-transcript") return null;
   if (source.harness !== "claude-code" || source.conversation.harness !== "claude-code") return null;
-  if (source.format !== "claude-code-jsonl") return null;
+  if (source.format !== CLAUDE_TRANSCRIPT_FORMAT) return null;
   if (source.namespace !== source.conversation.namespace) return null;
   if (source.provenance.legacySessionId !== source.conversation.nativeId) return null;
   return sessionRef(source.provenance.legacySessionId);

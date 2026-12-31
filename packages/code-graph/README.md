@@ -814,7 +814,9 @@ couplingFor(pairs, "packages/code-graph/src/indexer.ts"); // partners by co-edit
 `churn_{w}_authors` and `recency_{w}` for each window, `file_age_days`, and `bus_factor_{w}`
 plus `top_author_share_{w}` for the primary window. Windows default to 30, 90 and 180 days
 plus `churnWindowDays` (the primary, default 30); `churnWindows` replaces the defaults and
-`lifetime: true` adds an all-history window with its own ownership. `computeChurn: false`
+`lifetime: true` adds an all-history window with its own ownership. `loadHistoryMetrics` and
+`buildHistoryMetrics` take the same flag as `HistoryMetricsOptions.includeLifetime`; `indexPaths`
+maps `IndexOptions.lifetime` to it. Both names are public, so neither is renamed. `computeChurn: false`
 turns all of it off. Outside git, or without a git binary, the index simply has no history
 metrics. A git log that overflows its buffer (64 MiB for churn, 128 MiB for first-seen) or makes
 git fail is not "outside git": `loadChurnEntries` and `loadFileFirstSeen` throw a `GitHistoryError`,

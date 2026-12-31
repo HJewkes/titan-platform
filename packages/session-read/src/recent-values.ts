@@ -15,14 +15,16 @@ export function parseRecentRecord(line: RecentSourceLine, errors: RecentSessionR
   }
 }
 
-export function observed(value: string, line: RecentSourceLine): RecentObservedValue<string> {
-  return { status: "observed", value, evidence: line.evidence };
+export function updateObserved(
+  current: RecentObservedValue<string> | undefined,
+  value: string | null,
+  line: RecentSourceLine,
+): RecentObservedValue<string> | undefined {
+  return value ? observed(value, line) : current;
 }
 
-export function unknownValue(truncatedBefore: boolean, malformed: boolean): RecentObservedValue<string> {
-  if (truncatedBefore) return { status: "unknown", reason: "outside_window" };
-  if (malformed) return { status: "unknown", reason: "malformed_records" };
-  return { status: "unknown", reason: "not_reported" };
+function observed(value: string, line: RecentSourceLine): RecentObservedValue<string> {
+  return { status: "observed", value, evidence: line.evidence };
 }
 
 export function text(value: unknown): string | null {

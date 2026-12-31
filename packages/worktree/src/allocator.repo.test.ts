@@ -174,7 +174,7 @@ describe("worktree re-allocation after a crash", () => {
     const second = await worktreeStrategy.allocate(ctx);
     expect(git(["rev-parse", "agent-chat/scout"], repo)).toBe(sha);
     expect(git(["rev-parse", "HEAD"], second.cwd)).toBe(sha);
-    expect(second.ref.reused).toBe("true");
+    expect(second.ref.reused).toBe(true);
   });
 
   it("discards that branch only when the caller asks for it", async () => {
@@ -456,13 +456,24 @@ describe("concurrent worktree adds", () => {
   it("rejects an add that never resolves, naming the repo and timeout, and lets the next add run", async () => {
     const repo = makeRepo();
     let calls = 0;
-    const hangFirst: WorktreeAddRunner = (args, cwd) =>
-      calls++ === 0 ? new Promise<string>(() => {}) : realAdd(args, cwd);
+    let hungAddStarted!: () => void;
+    const hungAddHasStarted = new Promise<void>((resolve) => (hungAddStarted = resolve));
+    const hangFirst: WorktreeAddRunner = (args, cwd) => {
+      if (calls++ > 0) return realAdd(args, cwd);
+      hungAddStarted();
+      return new Promise<string>(() => {});
+    };
     const strategy = createWorktreeAllocator({ budget: 10, addTimeoutMs: 200, runWorktreeAdd: hangFirst });
+    // The bound also covers the real second add, which can outlast 200ms under load, so only the test moves the clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
 
     const first = strategy.allocate(ctxFor(repo, { agentName: "w1" }));
     const second = strategy.allocate(ctxFor(repo, { agentName: "w2" }));
-    const settled = await Promise.allSettled([first, second]);
+    const settling = Promise.allSettled([first, second]);
+    await hungAddHasStarted;
+    await vi.advanceTimersByTimeAsync(200);
+    const settled = await settling;
 
     // Either name may reach the add lock first, so only the outcome set is fixed.
     expect(settled.map((s) => s.status).sort()).toEqual(["fulfilled", "rejected"]);
@@ -475,13 +486,23 @@ describe("concurrent worktree adds", () => {
 
   it("removes the half-created directory and registration after a killed add", async () => {
     const repo = makeRepo();
+    let addFinished!: () => void;
+    const addHasFinished = new Promise<void>((resolve) => (addFinished = resolve));
     const halfWritten: WorktreeAddRunner = async (args, cwd) => {
       await realAdd(args, cwd);
+      addFinished();
       return new Promise<string>(() => {});
     };
     const strategy = createWorktreeAllocator({ addTimeoutMs: 300, runWorktreeAdd: halfWritten });
+    // The add must finish before its bound expires, and a real one can outlast 300ms under load, so the test moves the clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
 
-    await expect(strategy.allocate(ctxFor(repo, { agentName: "w1" }))).rejects.toThrow("timed out");
+    const allocating = expect(strategy.allocate(ctxFor(repo, { agentName: "w1" }))).rejects.toThrow("timed out");
+    await addHasFinished;
+    await vi.advanceTimersByTimeAsync(300);
+    await allocating;
+    vi.useRealTimers();
 
     const target = path.join(repo, ".worktrees", "w1");
     expect(fs.existsSync(target)).toBe(false);
@@ -818,7 +839,7 @@ describe("an assigned worktree", () => {
     const alloc = await strategy.allocate(ctxFor(repo, { assignedWorktree: at }));
 
     expect(alloc.cwd).toBe(at);
-    expect(alloc.ref.assigned).toBe("true");
+    expect(alloc.ref.assigned).toBe(true);
     expect(alloc.ref.branch).toBe("assigned-branch");
     expect(git(["branch", "--list"], repo)).toBe(before);
   });
@@ -856,6 +877,19 @@ describe("an assigned worktree", () => {
     // force is for discarding THIS agent's unmerged commits, not for seizing a
     // resource that was never ours. Both directions must leave the tree standing.
     expect((await worktreeStrategy.release(ctx, alloc, { force: true })).released).toBe(true);
+    expect(fs.existsSync(at)).toBe(true);
+    expect(git(["branch", "--list", "assigned-branch"], repo)).toContain("assigned-branch");
+  });
+
+  it.each([
+    ["a boolean", true],
+    ["the stored string", "true"],
+  ])("survives a forced release of a persisted ref whose flag is %s", async (_form, assigned) => {
+    const repo = makeRepo();
+    const at = assignedIn(repo);
+    const ref = JSON.parse(JSON.stringify({ branch: "assigned-branch", worktree: at, gitRoot: repo, assigned }));
+
+    expect(await worktreeStrategy.release({}, { ref }, { force: true })).toEqual({ released: true });
     expect(fs.existsSync(at)).toBe(true);
     expect(git(["branch", "--list", "assigned-branch"], repo)).toContain("assigned-branch");
   });

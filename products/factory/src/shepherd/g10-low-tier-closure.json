@@ -65,6 +65,7 @@
   "packages/agent/src/durable-result.ts",
   "packages/agent/src/durable-types.ts",
   "packages/agent/src/env.ts",
+  "packages/agent/src/failure-helpers.ts",
   "packages/agent/src/failures.ts",
   "packages/agent/src/harness-contracts.ts",
   "packages/agent/src/image-attachments.ts",

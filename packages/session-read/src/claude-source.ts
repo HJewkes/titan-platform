@@ -2,11 +2,55 @@ import { closeSync, openSync, readSync, readdirSync, realpathSync, statSync } fr
 import os from "node:os";
 import path from "node:path";
 import type { ConversationIdentity } from "@titan-design/agent-protocol";
+import type { AccountProfile } from "@titan-design/anthropic-account";
+import { CONFIG_DIRS_ENV, discoverProfiles } from "@titan-design/anthropic-account/node";
 import { isMissing, isNameTooLong, messageOf } from "./absent.js";
 import type { SessionSourceDescriptor } from "./normalized.js";
 import { asObject } from "./text.js";
 
 export const CLAUDE_TRANSCRIPT_FORMAT = "claude-code-jsonl";
+
+const CLAUDE_SIDECHAIN_PREFIX = "agent-";
+
+/** The `<id>` of an `agent-<id>.jsonl` path, possibly empty; null for any other filename. */
+export function claudeSidechainId(filePath: string): string | null {
+  const name = path.basename(filePath);
+  if (!name.startsWith(CLAUDE_SIDECHAIN_PREFIX) || !name.endsWith(".jsonl")) return null;
+  return name.slice(CLAUDE_SIDECHAIN_PREFIX.length, -".jsonl".length);
+}
+
+export function isClaudeSidechainPath(filePath: string, nativeId: string): boolean {
+  return claudeSidechainId(filePath) === nativeId;
+}
+
+export function hasProjectsDir(configDir: string): boolean {
+  try {
+    return statSync(path.join(configDir, "projects")).isDirectory();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+/**
+ * The Claude config dirs each lookup searches. The two read different variables:
+ * - `session` (one session by ID): `CLAUDE_CONFIG_DIR` (singular), else `~/.claude`.
+ *   `CLAUDE_CONFIG_DIRS` is ignored.
+ * - `transcripts` (every account): a non-empty `CLAUDE_CONFIG_DIRS` (plural) as given, else
+ *   `~/.claude` plus each profile with a projects dir. `CLAUDE_CONFIG_DIR` is ignored.
+ */
+export function claudeConfigDirs(env: NodeJS.ProcessEnv, lookup: "session"): [string];
+export function claudeConfigDirs(env: NodeJS.ProcessEnv, lookup: "transcripts"): AccountProfile[];
+export function claudeConfigDirs(env: NodeJS.ProcessEnv, lookup: "session" | "transcripts"): string[] | AccountProfile[] {
+  const defaultDir = path.join(os.homedir(), ".claude");
+  if (lookup === "session") return [env.CLAUDE_CONFIG_DIR ?? defaultDir];
+
+  const profiles = discoverProfiles({ env });
+  if (env[CONFIG_DIRS_ENV]) return profiles;
+  // The default dir is listed even when missing, so a fresh machine still has it.
+  const others = profiles.filter((profile) => profile.configDir !== defaultDir && hasProjectsDir(profile.configDir));
+  return [{ configDir: defaultDir, label: "default" }, ...others];
+}
 
 export interface FindClaudeSessionSourceInput {
   cwd: string;
@@ -54,7 +98,7 @@ export function findClaudeSessionSource(input: FindClaudeSessionSourceInput): Se
 }
 
 function projectsDir(configDir: string | undefined): string {
-  const root = path.resolve(configDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude"));
+  const root = path.resolve(configDir ?? claudeConfigDirs(process.env, "session")[0]);
   return path.join(root, "projects");
 }
 
@@ -99,8 +143,7 @@ function scanCandidate(candidate: string, nativeId: string): CandidateResult {
 
 /** Describe a transcript whose path is already known; the native ID comes from its filename. */
 export function claudeSourceFromPath(filePath: string, namespace: string): SessionSourceDescriptor {
-  const stem = path.basename(filePath, ".jsonl");
-  const nativeId = stem.startsWith("agent-") ? stem.slice("agent-".length) : stem;
+  const nativeId = claudeSidechainId(filePath) ?? path.basename(filePath, ".jsonl");
   const source = descriptor(filePath, { harness: "claude-code", namespace, nativeId });
   assertClaudeSessionSource(source);
   return source;
@@ -124,7 +167,7 @@ export function assertClaudeSessionSource(source: SessionSourceDescriptor): void
   if (!source.sourceId.trim() || !source.path.trim()) throw new TypeError("Claude source ID and path must be nonempty");
   if (path.extname(source.path) !== ".jsonl") throw new TypeError("Claude transcript path must have a .jsonl extension");
   const stem = path.basename(source.path, ".jsonl");
-  if (stem !== source.conversation.nativeId && stem !== `agent-${source.conversation.nativeId}`) {
+  if (stem !== source.conversation.nativeId && !isClaudeSidechainPath(source.path, source.conversation.nativeId)) {
     throw new TypeError("Claude transcript filename does not match its conversation");
   }
 }
@@ -162,7 +205,7 @@ function identityProblem(conversation: ConversationIdentity): string | null {
 export function claudeRecordBelongsToSource(source: SessionSourceDescriptor, record: Record<string, unknown>): boolean {
   const nativeId = typeof record.sessionId === "string" && record.sessionId.length > 0 ? record.sessionId : null;
   if (!nativeId || nativeId === source.conversation.nativeId) return true;
-  return path.basename(source.path) === `agent-${source.conversation.nativeId}.jsonl`;
+  return isClaudeSidechainPath(source.path, source.conversation.nativeId);
 }
 
 type FileState = { status: "file" } | { status: "missing" } | { status: "error"; reason: string };

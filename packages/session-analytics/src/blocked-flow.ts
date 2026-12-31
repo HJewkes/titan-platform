@@ -3,7 +3,7 @@ import { hasRefusedHead, latencyStats, latencyStatsSchema, mergeOutcomes, round,
 import { dedupeDenials, type DenialRecord } from "./blocked-flow-denials.js";
 import { TICK_HOLD_MAX_MIN, idleSlotMinutes, type SeatJournal } from "./blocked-flow-idle.js";
 import { VERDICTS_SQL, eventsDbCommand } from "./events-db.js";
-import { LIST_PRICE_CAVEAT, table } from "./render-text.js";
+import { table } from "./render-text.js";
 import { renderSources, scopeHeader, scopeTest } from "./report-helpers.js";
 
 /** Where each section's numbers come from: the command that re-reads them and the field it reads. */
@@ -122,13 +122,13 @@ function latencyRow(repo: string, outcomes: readonly MergeOutcome[], splitAt: st
   const row: LatencyRow = { repo, prs: outcomes.length, staleHead: status("stale-head"), closed: status("closed"), unknown: status("unknown"), all: latencyStats(outcomes) };
   if (!splitAt) return row;
   const timed = outcomes.filter((o) => o.verdict !== null);
-  return { ...row, before: latencyStats(timed.filter((o) => o.verdict!.at < splitAt)), after: latencyStats(timed.filter((o) => o.verdict!.at >= splitAt)) };
+  return { ...row, before: latencyStats(timed.filter((o) => o.verdict.at < splitAt)), after: latencyStats(timed.filter((o) => o.verdict.at >= splitAt)) };
 }
 
 function openRows(outcomes: readonly MergeOutcome[]): BlockedFlowReport["openHoldingMerge"]["rows"] {
   return outcomes
     .filter((o) => o.status === "open")
-    .map((o) => ({ repo: o.repo, pr: o.pr, head: o.verdict!.head, seat: o.verdict!.seat, verdictAt: o.verdict!.at, ageMin: round(o.minutes!), eventId: o.verdict!.eventId }))
+    .map((o) => ({ repo: o.repo, pr: o.pr, head: o.verdict.head, seat: o.verdict.seat, verdictAt: o.verdict.at, ageMin: round(o.minutes), eventId: o.verdict.eventId }))
     .sort((a, b) => b.ageMin - a.ageMin);
 }
 
@@ -148,7 +148,7 @@ export function renderBlockedFlowText(report: BlockedFlowReport): string {
   const scope = scopeHeader("Blocked flow", report.asOf, report.window);
   const latency = [latencyTable("Verdict to merge, minutes from the first MERGE at the final head [verdictToMerge.rows[].all]", report.verdictToMerge.rows, "all")];
   if (report.splitAt) latency.push(...(["before", "after"] as const).map((part) => latencyTable(`Verdict to merge, verdicts ${part} ${report.splitAt} [verdictToMerge.rows[].${part}]`, report.verdictToMerge.rows, part)));
-  return [scope, ...latency, openTable(report), refusedLine(report), denialTable(report), idleTable(report), renderSources(report.sources), LIST_PRICE_CAVEAT].join("\n\n") + "\n";
+  return [scope, ...latency, openTable(report), refusedLine(report), denialTable(report), idleTable(report), renderSources(report.sources)].join("\n\n") + "\n";
 }
 
 function latencyTable(title: string, rows: readonly LatencyRow[], part: "all" | "before" | "after"): string {

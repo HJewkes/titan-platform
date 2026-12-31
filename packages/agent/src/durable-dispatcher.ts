@@ -21,7 +21,6 @@ import type {
 } from "./durable-types.js";
 import {
   failureKind,
-  message,
   nonempty,
   ownsLiveFence,
   positive,
@@ -34,6 +33,7 @@ import {
   type TransitionFields,
   validateDispatchInput,
 } from "./durable-dispatcher-support.js";
+import { messageOf } from "./failure-helpers.js";
 import { claimForRecovery, closePrepared, reconcileLive, requireRecovery } from "./durable-reconcile.js";
 
 export function createDurableHarnessDispatcher<H extends Harness>(
@@ -116,8 +116,8 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
     let current: DurableHarnessRecord<H> | undefined;
     try { current = this.options.ledger.get(executionId); }
     catch (error) {
-      this.failLive(live, "ownership_lost", `cancellation ownership could not be verified: ${message(error)}`);
-      return { kind: "ownership_lost", evidence: message(error) };
+      this.failLive(live, "ownership_lost", `cancellation ownership could not be verified: ${messageOf(error)}`);
+      return { kind: "ownership_lost", evidence: messageOf(error) };
     }
     if (!current) return { kind: "ownership_lost", evidence: "execution record disappeared" };
     if (current.phase === "cancel_requested" && current.cancellation?.reason === reason) {
@@ -131,8 +131,8 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
     let result: ReturnType<DurableHarnessDispatcherOptions<H>["ledger"]["apply"]>;
     try { result = this.tryApply(current, { kind: "request_cancellation", fence: live.fence, reason }); }
     catch (error) {
-      this.failLive(live, "recovery_required", `cancellation intent was not durable: ${message(error)}`);
-      return { kind: "ownership_lost", record: current, evidence: message(error) };
+      this.failLive(live, "recovery_required", `cancellation intent was not durable: ${messageOf(error)}`);
+      return { kind: "ownership_lost", record: current, evidence: messageOf(error) };
     }
     if (!result.ok) {
       this.failLive(live, failureKind(result.kind), `cancellation intent was rejected: ${result.reason}`);
@@ -206,7 +206,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
     } catch (error) {
       return this.problemSettlement(input.executionId, live, {
         kind: "recovery_required",
-        evidence: `adapter threw after durable dispatch: ${message(error)}`,
+        evidence: `adapter threw after durable dispatch: ${messageOf(error)}`,
       }) as DurableSettlement<T, H>;
     } finally {
       this.stopLive(input.executionId, live);
@@ -239,7 +239,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
       });
       if (!result.ok) this.failLive(live, failureKind(result.kind), result.reason);
     } catch (error) {
-      this.failLive(live, "recovery_required", `could not persist running observation: ${message(error)}`);
+      this.failLive(live, "recovery_required", `could not persist running observation: ${messageOf(error)}`);
     }
   }
 
@@ -262,7 +262,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
       const result = this.tryApply(current, { kind: "identify_conversation", fence: live.fence, conversation: progress.conversation });
       if (!result.ok) this.failLive(live, failureKind(result.kind), result.reason);
     } catch (error) {
-      this.failLive(live, "recovery_required", `could not persist conversation identity: ${message(error)}`);
+      this.failLive(live, "recovery_required", `could not persist conversation identity: ${messageOf(error)}`);
     }
   }
 
@@ -299,7 +299,7 @@ class Dispatcher<H extends Harness> implements DurableHarnessDispatcher<H> {
       const result = this.tryApply(current, { kind: "renew_owner", fence: live.fence, leaseUntil: this.leaseUntil() });
       if (!result.ok) this.failLive(live, failureKind(result.kind), `lease renewal failed: ${result.reason}`);
     } catch (error) {
-      this.failLive(live, "ownership_lost", `lease renewal threw: ${message(error)}`);
+      this.failLive(live, "ownership_lost", `lease renewal threw: ${messageOf(error)}`);
     }
   }
 

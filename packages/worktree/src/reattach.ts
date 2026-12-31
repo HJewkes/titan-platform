@@ -18,12 +18,27 @@ export interface WorktreeRecord {
   adopted?: boolean;
 }
 
+/** The handle for release; serialisable. A caller that stores it as strings writes a set flag as 'true'. */
+export interface WorktreeRef {
+  branch: string;
+  worktree: string;
+  gitRoot: string;
+  /** The tip the branch was cut or checked against. Absent, with `base_ref`, on an assigned tree adopted in place. */
+  base?: string;
+  base_ref?: string;
+  /** The tree belongs to whoever assigned it, so release leaves it. */
+  assigned?: boolean;
+  /** The branch already held commits from an earlier run. */
+  reused?: boolean;
+  reattached?: BranchSource;
+}
+
 /** What an allocation hands back: where the agent works, one line for its brief, and a handle for release. */
 export interface WorktreeAllocation {
   cwd: string;
   note: string;
-  /** Branch, worktree, gitRoot and base; flags are the string 'true'. Persist it to release later. */
-  ref: Record<string, string>;
+  /** Persist it to release later. */
+  ref: WorktreeRef;
   /** Advisory lines for the requester. */
   warnings?: string[];
   /** Opt-in data selected by this operation, not an origin-authentication claim. Absent when no setup base was selected. */
@@ -173,7 +188,7 @@ export async function readoptWorktree(record: WorktreeRecord, opts: WorktreeOpti
   return {
     ...allocation,
     note: `The worktree assigned to this task at ${record.worktree} had been removed and was re-created on branch ${record.branch}. You may be sharing it with other agents, so stay inside the paths you were given.`,
-    ref: { ...allocation.ref, assigned: "true" },
+    ref: { ...allocation.ref, assigned: true },
   };
 }
 

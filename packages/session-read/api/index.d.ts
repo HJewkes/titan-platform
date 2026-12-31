@@ -5,6 +5,8 @@ import { TokenCounts, UsageMeasurement, ConversationIdentity } from '@titan-desi
 /**
  * Tool name to cost-audit family, ported from the long-horizon research
  * extractor (`cf_extract.py:24-47`) so its published numbers stay comparable.
+ * MultiEdit and NotebookEdit depart from it: both are writes, as the
+ * `file_write` signal already says.
  */
 type ToolFamily = "none" | "mcp_agentchat" | "mcp_other" | "fs_read" | "bash" | "fs_write" | "ask_user" | "subagent" | "web" | "scheduling" | "skill_toolsearch" | "other_tool";
 interface ToolFamilyResult {
@@ -66,7 +68,7 @@ declare function classifyInbound(record: Json): Inbound;
  * Bumped whenever a classification rule below changes, so a consumer can tell
  * rows extracted under an older rule set apart and re-index them.
  */
-declare const EXTRACT_VERSION = 9;
+declare const EXTRACT_VERSION = 10;
 /** Where the characters in one context block came from. */
 type ContextSource = "tool_result" | "human" | "channel" | "assistant_text" | "assistant_thinking" | "assistant_tool_input" | "attachment" | "skill_listing" | "system_reminder" | "compaction_summary" | "image";
 /** A recognisable act read from a single `tool_use` block. */
@@ -866,8 +868,8 @@ declare function discoverTranscripts(root?: string): Promise<DiscoveredTranscrip
  */
 declare function transcriptFromPath(absolutePath: string, roots: readonly TranscriptRoot[], home?: string): DiscoveredTranscript | null;
 /**
- * ~/.claude plus every ~/.claude-profiles/<name> that has a projects dir; CLAUDE_CONFIG_DIRS overrides.
- * Mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS` follow either way.
+ * A root per config dir `claudeConfigDirs` lists for transcripts (it documents the env rules),
+ * then the mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS`.
  */
 declare function claudeTranscriptRoots(env?: NodeJS.ProcessEnv): TranscriptRoot[];
 /**
@@ -1265,12 +1267,10 @@ declare class SessionIdentityError extends TypeError {
 type InjectedMarkerName = "channel" | "task_notification" | "system_reminder" | "local_command" | "compaction_summary" | "image_meta" | "loop_wakeup" | "spawn_brief";
 interface InjectedMarker {
     readonly name: InjectedMarkerName;
-    /** Matched against the head of the record text. */
+    /** Matched against the head of the record text; a leading `^` limits it to the very start. */
     readonly open: RegExp;
     /** Closing tag, when the marker opens a block that can be cut out whole. */
     readonly close: string | null;
-    /** True when the marker only counts at the very start of the text. */
-    readonly anchored: boolean;
 }
 /** cf_extract.py scans this far into a record for an injected tag; keep its window. */
 declare const MARKER_SCAN_CHARS = 400;

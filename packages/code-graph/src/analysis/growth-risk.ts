@@ -47,9 +47,11 @@ const SEARCH_METHODS = new Set([
  * - `loop_depth` — max *lexical* loop nesting (triple-nested → 3), emitted at
  *   depth ≥ 2 (depth-2 loops over two *different* collections are actually linear).
  * - `recursive_functions` — named functions that call themselves directly.
+ *   Matches TypeScript call nodes only.
  * - `search_in_loop` — linear-scan method calls (`.includes`/`.find`/…) inside a
- *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)).
- * All emitted sparsely (only when present). Non-TS/Python files are skipped.
+ *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)). Matches
+ *   TypeScript call nodes only.
+ * All emitted sparsely (only when present), so Python files get `loop_depth` alone.
  */
 export function computeGrowthRiskMetrics(
   files: readonly ParsedFile[],

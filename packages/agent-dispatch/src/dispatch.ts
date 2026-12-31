@@ -1,63 +1,51 @@
 /**
- * R-61: hand a claimed item to agent-chat's own agent machinery instead of
- * spawning Claude ourselves.
+ * Hands a unit of work to agent-chat's own agent machinery instead of spawning
+ * Claude from this package.
  *
  * ## Why this shells out instead of importing
  *
- * agent-chat exposes exactly one subpath (`./spawn-kernel`), and that file
- * states the rule this module has to live with: "Nothing that spawns.
- * `run-agent.ts` in particular must never be exported from here — it builds
- * `env: { ...process.env }`, which is precisely what relay's own threat model
- * (T7/M8) forbids." There is no library equivalent of the `agent_spawn` MCP
- * tool, and the broker serves no spawn route over HTTP. The supported
- * programmatic surface is the CLI, which forwards a `{t:'spawn'}` frame over
- * the broker's 0600 unix socket.
+ * agent-chat exposes no library entry that spawns: what it exports builds
+ * launch data only, and its launcher passes the whole process env on, which is
+ * what `minimalEnv` exists to prevent. The broker serves no spawn route over
+ * HTTP either. The supported programmatic surface is the CLI, which forwards a
+ * `{t:'spawn'}` frame over the broker's 0600 unix socket.
  *
  * So: `execSafeAsync` against an absolute `agent-chat` path, argv array, minimal
- * env, exactly like `initiative.ts` already shells out to `active-work`.
+ * env.
  *
- * ## M8, and why the brief is not in argv (R-68)
+ * ## Why the brief is not in argv
  *
- * M8 (sources/agent-runner-threat-model.md) says nothing from an item body ever
- * reaches argv, and it closes T7 STRUCTURALLY. R-61 briefly downgraded that to
- * "practically safe": agent-chat's CLI took the brief as variadic argv, so a
- * body was world-readable via `ps` to any local process — a disclosure surface,
- * never an injection one, since `execFile` with `shell: false` and an argv
- * ARRAY never lets body content become a token another program parses.
+ * A brief may carry text the caller did not author, and argv is world-readable
+ * via `ps` to any local process. `execFile` with `shell: false` and an argv
+ * array already stops that text becoming a token another program parses, so the
+ * risk is disclosure, not injection. The brief therefore goes to the child on
+ * stdin under `--brief-stdin`: `buildSpawnArgs` returns an argv that carries no
+ * brief, and `execSafeAsync`'s `input` carries it instead. The CLI sends it to
+ * the broker over the unix socket, and agent-chat gives a HEADLESS agent its
+ * brief on stdin rather than in `claude`'s argv.
  *
- * R-68 restored the structural version rather than leaving it a practice. The
- * brief goes to the child on stdin under `--brief-stdin`, added to agent-chat's
- * CLI following R-59's resume primitive; `buildSpawnArgs` returns an argv
- * carrying no item BODY, and `execSafeAsync`'s `input` carries it instead. The
- * remaining hops were already clean: the CLI sends the brief to the broker over
- * a 0600 unix socket, and `launch-plan.ts` gives a HEADLESS agent its brief on
- * stdin rather than in `claude`'s argv.
- *
- * Two things that are deliberately NOT claimed here, because a reviewer found
- * both overstated on 2026-08-10:
+ * Two things are deliberately NOT claimed here:
  *
  * - Headless is checked, not guaranteed. `assertInstalledHeadless` reads the
- *   installed profile just before the spawn (R-71 slice A), but the broker
- *   re-reads it afterwards, so a write in between still reaches
- *   `launch-plan.ts`'s interactive branch until agent-chat's surface lock lands.
- * - The initiative SLUG still travels in argv behind `--briefing`. It derives
- *   from an item tag, so it is item-derived text — bounded to a strict slug by
- *   `initiative.ts` before it gets here, but not nothing.
+ *   installed profile just before the spawn, but the broker re-reads it
+ *   afterwards, so a write in between can still give an interactive launch.
+ * - The `briefing` slug still travels in argv behind `--briefing`. A caller that
+ *   derives it from untrusted text must bound it to a strict slug first.
  *
- * This makes the daemon require an agent-chat new enough to know the flag. An
- * older one exits non-zero on the unknown option, which surfaces as a dispatch
- * refusal rather than a silent spawn with a missing brief.
+ * An agent-chat too old to know `--brief-stdin` exits non-zero on the unknown
+ * option, which surfaces as a dispatch refusal rather than a silent spawn with a
+ * missing brief.
  *
  * ## Privilege note
  *
- * The CLI reaches the broker as the HUMAN, and `supervisor.ts` exempts the
- * human from BOTH `checkSpawnCwd`'s location policy and the spawn-rate budget.
- * Those two controls do not apply to anything this module starts; the caller
- * must bound spawn volume itself (relay does it with a single-flight loop).
+ * The CLI reaches the broker as the HUMAN, and the broker exempts the human from
+ * BOTH its spawn-cwd location policy and its spawn-rate budget. Those two
+ * controls do not apply to anything this module starts; the caller must bound
+ * spawn volume itself, for example with a single-flight loop.
  *
- * ## What stayed in relay
+ * ## What the caller owns
  *
- * Profile names, peer-name derivation and profile installation are relay
+ * Profile names, peer-name derivation and profile installation are caller
  * policy, so the profile allowlist is the caller's `allowedProfiles` argument.
  */
 
@@ -204,13 +192,12 @@ export interface DispatchResult {
 
 /**
  * Built as an array and returned rather than run, so a test can assert the
- * exact argv without starting anything — the same seam R-59's `resumeWithMessage`
- * uses on agent-chat's side.
+ * exact argv without starting anything.
  *
  * The brief is deliberately ABSENT from what this returns. It travels on the
- * child's stdin under `--brief-stdin` instead (R-68), because argv is
- * world-readable via `ps` and the brief is an item body relay did not author.
- * That makes "no item text in argv" a property this function's return value
+ * child's stdin under `--brief-stdin` instead, because argv is
+ * world-readable via `ps` and the brief may hold text the caller did not author.
+ * That makes "no brief text in argv" a property this function's return value
  * demonstrates on its own, rather than one that depends on how carefully the
  * caller quotes — which is the whole difference between a structural guarantee
  * and a practice.
@@ -262,9 +249,8 @@ function placementArgs({ host, account, surface, remoteControl }: SpawnPlacement
  *
  * Fire-and-forget by construction: the CLI exits as soon as the broker has
  * accepted the spawn, so a zero exit means "the agent was started", NOT "the
- * work is done". That is why `executor.ts` reports a non-terminal
- * `run_progress` rather than a terminal event — the run stays open for R-62 to
- * close from agent-chat's own event stream.
+ * work is done". A caller should record progress, not completion, and close its
+ * run from agent-chat's own event stream.
  */
 export async function dispatchToAgentChat(
   req: DispatchRequest,
@@ -297,9 +283,9 @@ export async function runSpawn(
   timeoutMs: number,
 ): Promise<SafeExecResult> {
   // Resolution is INSIDE the try: a missing or non-executable `agent-chat`
-  // throws `ExecError` too, and letting that escape would crash `loop.ts`'s
-  // tick with the item still claimed and nothing reported — the exact
-  // orphaned-claim outcome P4's durable-refusal rule exists to prevent.
+  // throws `ExecError` too, and letting that escape would crash the caller's
+  // loop with its work still claimed and nothing reported: an orphaned claim,
+  // where a refusal must instead be recorded durably.
   let result;
   try {
     const bin = resolveBinaryPath(req.agentChatBinPath, "agent-chat");
@@ -319,12 +305,12 @@ function spawnRefusal(result: SafeExecResult): DispatchError {
   // The CLI splits its failures across both streams, so both are read. A
   // BROKER refusal prints on stdout — including the name collision ("the name
   // X is held by a live agent; retire it or choose another"), the expected
-  // outcome of re-dispatching an item whose previous agent has not retired.
+  // outcome of re-dispatching work whose previous agent has not retired.
   // A USAGE error goes through `fail()` on stderr, and that is the one an
   // agent-chat too old to know `--brief-stdin` produces; reading only stdout
   // reported it as an unexplained "exited 1".
   //
-  // Reported verbatim either way: relay cannot resolve it, and inventing a
+  // Reported verbatim either way: this package cannot resolve it, and inventing a
   // friendlier message would hide which of the supervisor's several preflight
   // gates actually refused.
   if (isBrokerUnavailable(result)) return brokerUnavailable("agent spawn", result);

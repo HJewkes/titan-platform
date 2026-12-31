@@ -68,7 +68,7 @@ Before adding code:
 | [`code-graph`](#cap-code-graph) | 2 | A tool reasons about code structure (layering checks, dead code, impact analysis, metrics, findings) over TypeScript, TSX or Python. |
 | [`code-read`](#cap-code-read) | 2 | A product serves code-graph snapshots to a UI, an agent or a workflow through a versioned read API, registered on a registry and hosted by daemon. |
 | [`coordinator`](#cap-coordinator) | 2 | You need to validate or type a seat's front matter (`autonomy-seat/v1`): name, prefix, pool, config dir, concurrency, spend, repos. |
-| [`decider`](#cap-decider) | 2 | You record owner answers to agent questions and need one ledger row shape (v2, still reading active-work's v1 precedent rows), the accept/amend/other/redirect outcome of an answer, the human-only and personal-data exclusion check before a row is written, or an append-only ledger store with watermarked sources (Claude Code `AskUserQuestion` answers and active-work decision notes included). |
+| [`decider`](#cap-decider) | 2 | You record, route or learn from owner answers to agent questions: a v2 ledger (still reading v1 precedent rows) with an outcome classifier, an exclusion check, an append-only store and transcript, decision-note and Morning (`morningSource`) sources. |
 | [`dispatch-ledger`](#cap-dispatch-ledger) | 2 | You need to validate, type or move the burndown claim ledger (`burndown.json`): `LedgerSchema` and `ClaimSchema` with their closed vocabularies (`PHASES`, `STALL_CODES`, `STALE_CLASSES`, `EXCEPTION_CLASSES`, `CONTRACT_OPS`), the claim-phase transition table (`PHASE_EDGES`, `illegalEdges`, `IllegalPhaseEdgeError`), and `parseLedgerJson`/`exportLedgerJson`/`writeLedgerExport`, which round-trip the file byte-equal; the pure ledger operations (`readySlices`, `heldClaims`, `laneClaims`, `isStalled`, `addClaim`, `applyActions` over a `LedgerAction`, `firstCode`, `parkUpdate`); and a `LedgerStore` (`SqliteLedgerStore` on `store-sqlite` tables from `dispatchLedgerDdl`, or `memoryLedgerStore`) whose writes check a revision and the phase edges. |
 | [`graph-layout`](#cap-graph-layout) | 2 | A product draws a code-graph snapshot as boxes and routed edges: collapse files to packages, directories or one focused package, then lay the result out with ELK layered (flat or nested), with the same coordinates for any input order. |
 | [`memory`](#cap-memory) | 2 | An agent must carry lessons between sessions in a rule playbook whose confidence decays with evidence and stays small without manual curation. |
@@ -687,10 +687,10 @@ You need deterministic PNG frames, or an MP4, of a web page that animates on a t
 
 Key exports:
 
-- `capture`: `captureFrame`, `FontLoadError`, `launch`, `openCapturePage`, `screenshotFrame`, `settleFonts`, `withBrowser`, `withCapturePage`
+- `capture`: `captureFrame`, `FontLoadError`, `launch`, `openCapturePage`, `retryScreenshot`, `screenshotFrame`, `settleFonts`, `withBrowser`, `withCapturePage`
 - `frames`: `captureFrames`
 - `stills`: `stills`
-- `encode`: `mixAudio`, `startEncoder`
+- `encode`: `mixAudio`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/frame-capture)
 
 <a id="cap-github"></a>
@@ -1131,7 +1131,7 @@ Tier 2, `@titan-design/decider@0.7.0`. Decision ledger: v2 row schema, outcome c
 
 **Use this when:**
 
-You record owner answers to agent questions and need one ledger row shape (v2, still reading active-work's v1 precedent rows), the accept/amend/other/redirect outcome of an answer, the human-only and personal-data exclusion check before a row is written, or an append-only ledger store with watermarked sources (Claude Code `AskUserQuestion` answers and active-work decision notes included). It also maps owner answers to helpful or harmful feedback on principles stored as `memory` bullets, renders one principle doc per domain, and holds the fixed always-ask list.
+You record, route or learn from owner answers to agent questions: a v2 ledger (still reading v1 precedent rows) with an outcome classifier, an exclusion check, an append-only store and transcript, decision-note and Morning (`morningSource`) sources. Reuse it for question routing and policy (`route`, `parseRoutingPolicy`), the shadow scorer (`score`), the decide contract that checks a model's reply (`validate`), condensing answers into principles (`condense`) and the unlock table (`checkUnlock`).
 
 Key exports:
 
@@ -1200,7 +1200,7 @@ Key exports:
 - `types`: `PlaybookDeltaSchema`
 - `schema`: `feedbackTableDdl`, `memoryDdl`, `memoryMigration`
 - `scoring`: `decayedCounts`, `decayedValue`, `effectiveScore`, `isStale`, `maturityFor`, `nextMaturity`
-- `text`: `contentKey`, `jaccard`
+- `restate`: `findRestated`, `matchesBlockedPattern`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/memory)
 
 <a id="cap-owner-queue"></a>
@@ -1898,7 +1898,7 @@ Tier product, private, `products/titan`. The titan host CLI: health sampling of 
 
 **Use this when:**
 
-You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. `titan heartbeat idle` wakes a Claude Code session once it has gone a set time without a turn, read from its own transcript tail, with an optional max interval and a stop command, instead of a fixed `CronCreate` heartbeat. `titan sessions ls`, `jump`, `mark` and `closed` list the Claude sessions running in iTerm2 on a Mac with live status, focus one's pane, and keep a group, order, star, colour, note and tags on each; `save`, `saves` and `restore` keep a named iTerm2 layout and reopen its sessions in new windows, `autosave` keeps a rolling set of the last 10, and `resume` and `fork` reopen or copy one session. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
+You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. `titan heartbeat idle` wakes a Claude Code session once it has gone a set time without a turn, read from its own transcript tail, with an optional max interval and a stop command, instead of a fixed `CronCreate` heartbeat. `titan sessions ls`, `jump`, `mark` and `closed` list the Claude sessions running in iTerm2 on a Mac with live status, focus one's pane, and keep a group, order, star, colour, note and tags on each; `save`, `saves` and `restore` keep a named iTerm2 layout and reopen its sessions in new windows, `autosave` keeps a rolling set of the last 10 (`--install` has launchd run it on an interval), and `resume` and `fork` reopen or copy one session. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
 
 Key exports:
 

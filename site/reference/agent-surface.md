@@ -61,8 +61,8 @@ const { code } = await handle.exited!;
 ## What it deliberately does not do
 
 - It does not build launch plans, choose a Claude account, or scrub secrets. The host does,
-  and passes `baseEnv` and `resolveBin` to `runAgent` when it runs the launcher in-process.
-  `runAgent` also takes `onSpawn(child)`, called once right after spawn and before the brief is
+  and passes `baseEnv` and `resolveBin` to `runLaunchPlan` when it runs the launcher in-process.
+  `runLaunchPlan` (formerly `runAgent`, kept as a deprecated alias) also takes `onSpawn(child)`, called once right after spawn and before the brief is
   written, so a host can attach its own handlers to the child; a throw aborts the launch. It also forwards
   SIGTERM, SIGINT and SIGHUP to the agent, logging one line per signal and one for the agent's exit.
 - It does not know what runs in a pane. `readItermLayout` reports each iTerm2 session's UUID,

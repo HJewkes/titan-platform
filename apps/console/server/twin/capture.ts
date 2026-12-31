@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { launch, settleFonts, type Viewport } from "@titan-design/frame-capture";
+import { launch, retryScreenshot, settleFonts, type Viewport } from "@titan-design/frame-capture";
 import type { Browser, Page } from "playwright-core";
 import { SECOND_SHOT_SKEW_MS, TWIN_NOW, frozenClockScript } from "./clock.js";
 import type { TwinRoute } from "./routes.js";
@@ -53,32 +53,46 @@ const SETTLE_TIMEOUT_MS = 15_000;
 const SNAPSHOT_MISS = "is not in this snapshot";
 
 /**
- * Resolves once the DOM has not changed for the quiet window and every image and video has loaded or failed; real
- * timers are left running. Plain source for the reason `frozenClockScript` gives.
+ * Resolves once every image and video has loaded or failed, a frame has been rendered, and the DOM has not changed for
+ * the quiet window since. The frame matters: ResizeObserver, and so react-native-web's `onLayout`, reports only when one
+ * is rendered, and a starved browser can sit quiet past the window with the top bar still drawn for its assumed width.
+ * Real timers are left running. Plain source for the reason `frozenClockScript` gives.
  */
 const SETTLE_SCRIPT = `new Promise((resolve, reject) => {
   const mediaDone = () =>
     Array.from(document.images).every((image) => image.complete) &&
     Array.from(document.querySelectorAll("video")).every((video) => video.error !== null || video.readyState >= 1);
   let timer;
-  const observer = new MutationObserver(() => {
+  let changes = 0;
+  let framedAt = -1;
+  const wait = () => {
     clearTimeout(timer);
     timer = setTimeout(check, ${SETTLE_QUIET_MS});
+  };
+  const observer = new MutationObserver(() => {
+    changes += 1;
+    wait();
   });
   const deadline = setTimeout(() => {
     observer.disconnect();
     reject(new Error("page did not settle within ${SETTLE_TIMEOUT_MS} ms"));
   }, ${SETTLE_TIMEOUT_MS});
   const check = () => {
-    if (!mediaDone()) {
-      timer = setTimeout(check, ${SETTLE_QUIET_MS});
+    if (!mediaDone()) return wait();
+    if (framedAt !== changes) {
+      const seen = changes;
+      // The first callback runs before its frame's observers report; the second runs after that frame.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        framedAt = seen;
+        wait();
+      }));
       return;
     }
     observer.disconnect();
     clearTimeout(deadline);
     resolve();
   };
-  timer = setTimeout(check, ${SETTLE_QUIET_MS});
+  wait();
   observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 })`;
 
@@ -112,9 +126,14 @@ async function onSettledPage<T>(browser: Browser, url: string, viewport: Viewpor
   }
 }
 
-/** One shot, animations stopped at capture. */
+/** The page's PNG, animations stopped at capture. */
+export function shootTwinPage(page: Page): Promise<Buffer> {
+  return retryScreenshot(() => page.screenshot({ type: "png", caret: "hide", animations: "disabled" }));
+}
+
+/** One shot of `url` in a context of its own. */
 function shoot(browser: Browser, url: string, viewport: Viewport, nowMs: number, where: string): Promise<Buffer> {
-  return onSettledPage(browser, url, viewport, nowMs, where, (page) => page.screenshot({ type: "png", caret: "hide", animations: "disabled" }));
+  return onSettledPage(browser, url, viewport, nowMs, where, shootTwinPage);
 }
 
 interface Job {

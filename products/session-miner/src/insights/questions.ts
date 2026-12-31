@@ -141,6 +141,7 @@ export const blockedFlow = defineInsight<BlockedFlowOptions, BlockedFlowReport>(
     pulls: { long: "--pulls", description: "PR state snapshot file" },
   },
   schema: blockedFlowSchema,
+  caveat: null,
   cliOnly: ["transcript", "journal", "pulls"],
   async answer(_db, report, options, config) {
     refuseSessionScope("blocked-flow", report.scope);
@@ -169,6 +170,7 @@ export const liveness = defineInsight<{ seat?: string[]; brokerLog?: string }, L
     brokerLog: { long: "--broker-log", description: "broker log path" },
   },
   schema: livenessSchema,
+  caveat: null,
   cliOnly: ["brokerLog"],
   answer(_db, report, options, config) {
     refuseSessionScope("liveness", report.scope);

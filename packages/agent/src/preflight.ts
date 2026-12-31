@@ -15,6 +15,7 @@ import type {
   LimitUnit,
 } from "./harness-contracts.js";
 import { CODEX_APPROVAL_POLICIES, CODEX_SANDBOXES } from "./harness-contracts.js";
+import { messageOf, record } from "./failure-helpers.js";
 
 export function preflightHarnessRun<H extends Harness, T>(
   request: HarnessRunRequestFor<H, T>,
@@ -219,20 +220,12 @@ function optionalNonempty(name: string, value: unknown): HarnessRunFailure | und
   return value === undefined || nonempty(value) ? undefined : invalid(`${name} must be a nonempty string`);
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function stringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function enumArray(value: unknown, allowed: readonly string[]): boolean {
   return stringArray(value) && value.every((item) => allowed.includes(item));
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function invalid(reason: string): HarnessRunFailure {

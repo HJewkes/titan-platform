@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { hostname } from "node:os";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { listAgents, type AgentRow } from "@titan-design/agent-dispatch";
 import type { AppleScriptRunner } from "@titan-design/agent-surface";
 import type { SessionLayout } from "@titan-design/session-layout";
 import type { ProcessProbes } from "@titan-design/session-read/live";
-import { realHostPorts } from "../host/ports.js";
+import { realHostPorts, type ExecResult } from "../host/ports.js";
 
 /** What `titan sessions` asks of the Mac beyond plain files; tests inject fakes. */
 export interface SessionsPorts {
@@ -26,6 +27,11 @@ export interface SessionsPorts {
   listAgents: () => Promise<Pick<AgentRow, "name" | "sessionId">[]>;
   /** Null for a program that would not say. */
   readVersions: () => Promise<SessionLayout["versions"]>;
+  /** Rejects only when launchctl cannot be started; a failure is an exit code. */
+  launchctl: (args: string[]) => Promise<ExecResult>;
+  sleep: (ms: number) => Promise<void>;
+  /** Resolves when the user or the system asks this process to stop. */
+  stopSignal: () => Promise<void>;
   hostName: () => string;
   /** The command that runs a launch plan, before the plan's path. */
   launcher: () => string[];
@@ -73,6 +79,12 @@ async function readVersions(): Promise<SessionLayout["versions"]> {
   return { claude, iterm2 };
 }
 
+/** Closing the terminal window sends SIGHUP. */
+const stopSignal = (): Promise<void> =>
+  new Promise((stop) => {
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => stop());
+  });
+
 /** `titan-agent-launch` is the bin beside agent-surface's entry point. */
 const launcher = (): string[] => [process.execPath, fileURLToPath(new URL("./bin.js", import.meta.resolve("@titan-design/agent-surface")))];
 
@@ -83,6 +95,9 @@ export const realSessionsPorts: SessionsPorts = {
   listCwds,
   listAgents: listAgentChatAgents,
   readVersions,
+  launchctl: (args) => realHostPorts(process.env).exec("launchctl", args),
+  sleep: async (ms) => void (await delay(ms)),
+  stopSignal,
   hostName: hostname,
   launcher,
   now: () => new Date(),

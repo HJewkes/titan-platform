@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PlaybookStore, memoryMigration } from "@titan-design/memory";
+import { PlaybookStore, curate, memoryMigration } from "@titan-design/memory";
 import { openDatabase, runMigrations, type Db } from "@titan-design/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { condense, condenseWatermarks, type CondenseStore, type Reflector, type ReflectorInput } from "./condense.js";
@@ -10,6 +10,7 @@ import { LedgerRowSchema, type LedgerRow, type LedgerRowWire } from "./ledger.js
 import { principleBullet } from "./principles.js";
 import { LedgerStore, type LedgerEntry } from "./store.js";
 
+const T = "merge a pull request into the main branch after review when required checks are green on the latest commit";
 const NOW = new Date("2026-03-01T00:00:00Z");
 
 let seq = 0;
@@ -152,6 +153,48 @@ describe("condense", () => {
 
     expect(result.added).toHaveLength(1);
     expect(store.playbook.feedbackFor(principle.id)).toEqual([]);
+  });
+
+  /** Condense one proposal against the seeded playbook. */
+  async function propose(rule: string, isNegative = false) {
+    const owner = row();
+    const result = await condense(store, ingest([owner]), scripted([{ type: "propose", rule, isNegative, citedKeys: [owner.key] }]), { now: NOW });
+    return { owner, result };
+  }
+
+  it.each([
+    ["a rule memory's curate folds as a duplicate", `Always ${T} today`, `Always ${T}`],
+    ["never T, which restates avoid T", `Never ${T}`, `Avoid ${T}`],
+  ])("cites rather than adds %s", async (_name, rule, existing) => {
+    const principle = seed(existing);
+
+    const { owner, result } = await propose(rule);
+
+    expect(result.added).toEqual([]);
+    expect(store.playbook.feedbackFor(principle.id).map((e) => [e.sessionRef, e.type])).toEqual([[`ledger:${owner.key}`, "helpful"]]);
+    expect(curate(store.playbook, [{ type: "add", content: rule }], { now: () => NOW }).reinforced).toEqual([principle.id]);
+  });
+
+  it.each([
+    ["never T without owner approval does not fold into never T with owner approval", `Never ${T} without owner approval`, `Never ${T} with owner approval`, false],
+    ["a rule whose isNegative differs is not folded in the decider", `Always ${T} today`, `Always ${T}`, true],
+  ])("%s", async (_name, rule, existing, isNegative) => {
+    const principle = seed(existing);
+
+    const { result } = await propose(rule, isNegative);
+
+    expect(result.added).toHaveLength(1);
+    expect(store.playbook.feedbackFor(principle.id)).toEqual([]);
+  });
+
+  it("cites the principle with equal text over an earlier near-match", async () => {
+    const near = seed(`Always ${T} today`);
+    const same = seed(`Always ${T}`);
+
+    await propose(`Always ${T}`);
+
+    expect(store.playbook.feedbackFor(near.id)).toEqual([]);
+    expect(store.playbook.feedbackFor(same.id)).toHaveLength(1);
   });
 
   it("never counts a decider answer as evidence, even when the reflector cites it", async () => {
