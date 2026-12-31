@@ -4,7 +4,8 @@ import type { ClosedSession } from "@titan-design/session-layout";
 
 export type TranscriptOwner = Pick<ClosedSession, "configDir" | "sessionId" | "cwd">;
 
-const lookUp = ({ configDir, sessionId, cwd }: TranscriptOwner): ReturnType<typeof findClaudeSessionSource> =>
+/** Reads the start of the file to check that it is this session's. */
+export const findTranscript = ({ configDir, sessionId, cwd }: TranscriptOwner): ReturnType<typeof findClaudeSessionSource> =>
   findClaudeSessionSource({
     // An unknown cwd names no project directory, which makes the lookup search them all.
     cwd: cwd ?? "/",
@@ -13,11 +14,11 @@ const lookUp = ({ configDir, sessionId, cwd }: TranscriptOwner): ReturnType<type
   });
 
 /** Whether there is a readable conversation to resume. */
-export const hasTranscript = (owner: TranscriptOwner): boolean => lookUp(owner).status === "found";
+export const hasTranscript = (owner: TranscriptOwner): boolean => findTranscript(owner).status === "found";
 
 /** The raw JSONL lines, `[]` before the first turn, or null when a transcript may exist but cannot be read. */
 export function transcriptLines(owner: TranscriptOwner): string[] | null {
-  const lookup = lookUp(owner);
+  const lookup = findTranscript(owner);
   if (lookup.status === "not_written") return [];
   if (lookup.status === "unavailable") return null;
   try {

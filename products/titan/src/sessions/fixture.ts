@@ -1,15 +1,20 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { readLaunchPlan, type LaunchPlan } from "@titan-design/agent-surface";
 import { runCli } from "../cli.js";
 import type { ExecResult } from "../host/ports.js";
 import type { SessionsPorts } from "./ports.js";
+import type { SessionsHost } from "./snapshot.js";
 
 export const SESSION_A = "a0000000-0000-4000-8000-000000000001";
 export const SESSION_B = "b0000000-0000-4000-8000-000000000002";
 export const NOW = new Date("2026-01-01T12:00:00.000Z");
 const STARTED_AT = Date.parse("2026-01-01T10:00:00.000Z");
+
+/** Whole JSONL lines, as Claude Code appends them. */
+export const transcriptText = (sessionId: string, records: readonly Record<string, unknown>[]): string =>
+  records.map((record) => `${JSON.stringify({ sessionId, timestamp: "2026-01-01T11:00:00.000Z", ...record })}\n`).join("");
 
 interface FakeSession {
   sessionId?: string;
@@ -18,6 +23,7 @@ interface FakeSession {
   cwd?: string;
   status?: string;
   waitingFor?: string;
+  startedAt?: number;
   configDir?: string;
 }
 
@@ -39,6 +45,8 @@ export class FakeMac {
   itermAnswers = true;
   psAnswers = true;
   focusAnswer = "@@focused@@";
+  /** The pane the user is looking at; undefined while another app is in front. */
+  focusedPane: string | undefined;
   /** What `ps` calls the foreground program of a pane that runs no session, by tty. */
   readonly programs = new Map<string, string>();
   readonly agents: { name: string; sessionId: string }[] = [];
@@ -82,19 +90,27 @@ export class FakeMac {
     return join(configDir, "sessions", `${pid}.json`);
   }
 
+  transcriptFile(sessionId: string, configDir = this.configDir): string {
+    return join(configDir, "projects", "-example-project", `${sessionId}.jsonl`);
+  }
+
   writeTranscript(sessionId: string, records: Record<string, unknown>[], configDir = this.configDir): void {
-    const project = join(configDir, "projects", "-example-project");
-    mkdirSync(project, { recursive: true });
-    const lines = records.map((record) => JSON.stringify({ sessionId, timestamp: "2026-01-01T11:00:00.000Z", ...record }));
-    writeFileSync(join(project, `${sessionId}.jsonl`), `${lines.join("\n")}\n`);
+    const file = this.transcriptFile(sessionId, configDir);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, transcriptText(sessionId, records));
   }
 
   async run(...args: string[]): Promise<{ code: number; out: string; err: string }> {
     let out = "";
     let err = "";
-    const io = { stdout: (t: string) => (out += t), stderr: (t: string) => (err += t), env: this.env, titanBin: this.titanBin, home: this.home, platform: this.platform };
-    const code = await runCli(["sessions", ...args], { ...io, sessionsPorts: this.ports() });
+    const { ports, ...host } = this.host();
+    const io = { stdout: (t: string) => (out += t), stderr: (t: string) => (err += t), titanBin: this.titanBin, ...host };
+    const code = await runCli(["sessions", ...args], { ...io, sessionsPorts: ports });
     return { code, out, err };
+  }
+
+  host(): SessionsHost {
+    return { env: this.env, home: this.home, platform: this.platform, ports: this.ports() };
   }
 
   private startTimes(): string {
@@ -183,6 +199,7 @@ export class FakeMac {
     if (!this.itermAnswers) throw new Error("osascript failed");
     if (script.includes("is running")) return "true";
     if (script.includes("@@focused@@")) return this.focusAnswer;
+    if (script.includes("@@unfocused@@")) return this.focusedPane ?? "@@unfocused@@";
     if (/create (window|tab)|split (vertically|horizontally)/.test(script)) return this.open(script, args);
     const sessions = [...this.panes].map(([uuid, tty]) => `s|${uuid}|/dev/${tty}|120|40|Default|zsh`);
     return ["w|0|0|1200|800", "t|1", ...sessions, "@@end@@"].join("\n");
