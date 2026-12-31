@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import noteAddCmd from './note-add.js';
+import { CROSS_INITIATIVE_LIMIT } from './_list-page.js';
 import noteListCmd from './note-list.js';
 import noteReadCmd from './note-read.js';
 import { NOTE_TITLE_MAX_LENGTH, NoteFrontmatterSchema } from '../schemas/note.js';
@@ -385,6 +386,29 @@ describe('note.list', () => {
         cursor = page.next_cursor;
       }
       expect(titles).toEqual(['E', 'D', 'C', 'B', 'A']);
+    });
+  });
+
+  it('caps a cross-initiative list by default, resumes by cursor, and leaves one initiative whole', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const count = CROSS_INITIATIVE_LIMIT + 5;
+      const files = Array.from({ length: count }, (_, i) => `2026-01-01-n${i}.md`);
+      for (const file of files) {
+        await writeNoteIn(root, 'alpha', file, noteFixture('fyi', file, '2026-01-01'));
+      }
+
+      const first = await noteListCmd.run({ all_initiatives: true }, ctx);
+      const last = await noteListCmd.run(
+        { all_initiatives: true, cursor: first.next_cursor ?? undefined },
+        ctx,
+      );
+      const single = await noteListCmd.run({ slug: 'alpha' }, ctx);
+
+      expect(first).toMatchObject({ total: count, truncated: true });
+      expect(first.notes).toHaveLength(CROSS_INITIATIVE_LIMIT);
+      expect(last).toMatchObject({ total: count, truncated: false, next_cursor: null });
+      expect([...first.notes, ...last.notes].map((n) => n.filename).sort()).toEqual([...files].sort());
+      expect(single.notes).toHaveLength(count);
     });
   });
 

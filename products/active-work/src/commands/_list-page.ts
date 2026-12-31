@@ -1,5 +1,8 @@
 import { UsageError } from '../errors.js';
 
+/** One MCP reply: a list row runs about 660 bytes, so a full page stays well under MAX_READ_BYTES. */
+export const CROSS_INITIATIVE_LIMIT = 100;
+
 interface PageRequest {
   limit?: number;
   cursor?: string;
@@ -24,6 +27,11 @@ function decodeCursor(cursor: string, total: number): number {
     throw new UsageError(`Invalid cursor: ${cursor}`);
   }
   return offset;
+}
+
+/** An explicit limit wins; without one only a cross-initiative list is capped, one initiative stays whole. */
+export function effectiveLimit(args: { limit?: number; all_initiatives?: boolean }): number | undefined {
+  return args.limit ?? (args.all_initiatives ? CROSS_INITIATIVE_LIMIT : undefined);
 }
 
 /** Slices an already-ordered list; with no limit the rest of the list is returned. */

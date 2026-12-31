@@ -155,7 +155,39 @@ describe("an initiative", () => {
   });
 });
 
+/** Answers the cross-initiative lists two rows at a time; each later page repeats the row before it, as when a file moves up between reads. */
+function pagedAnswer(command: string, args: Record<string, unknown>): unknown {
+  const answer = fixtureAnswer(command, args);
+  const key = command === "note.list" ? "notes" : "sources";
+  if (!args.all_initiatives || !["note.list", "source.list"].includes(command)) return answer;
+  const rows = z.record(z.string(), z.array(z.unknown())).parse(answer)[key]!;
+  const start = Number(args.cursor ?? 0);
+  const end = start + 2;
+  const truncated = end < rows.length;
+  return { [key]: rows.slice(Math.max(0, start - 1), end), total: rows.length, truncated, next_cursor: truncated ? String(end) : null };
+}
+
 describe("the knowledge reads", () => {
+  it("returns every note and source once when active-work answers in pages", async () => {
+    const whole = await readNotes(fixtureActiveWork());
+    daemon = await startFakeDaemon({ ok: true }, (command, args) => {
+      calls.push(command);
+      return pagedAnswer(command, args);
+    });
+    const { records } = await readNotes(activeWorkClient(daemon.port));
+    expect(records).toEqual(whole.records);
+    expect(calls.filter((command) => command === "note.list")).toHaveLength(2);
+    expect(calls.filter((command) => command === "source.list")).toHaveLength(2);
+  });
+
+  it("fails rather than showing part of the list when a cut answer has no cursor", async () => {
+    daemon = await startFakeDaemon({ ok: true }, (command, args) => {
+      const answer = fixtureAnswer(command, args);
+      return command === "source.list" ? Object.assign({ truncated: true }, answer) : answer;
+    });
+    await expect(readNotes(activeWorkClient(daemon.port))).rejects.toMatchObject({ code: EXIT.SOFTWARE });
+  });
+
   it("lists notes and top-level sources across initiatives, each by its ref, newest change first", async () => {
     const { records } = await readNotes(await fakeActiveWork());
     expect(records.map((row) => row.ref)).toEqual([
