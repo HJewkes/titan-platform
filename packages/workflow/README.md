@@ -5,7 +5,8 @@ function that calls `dispatch`, `seed`, and `assisted`. Completed calls are
 memoized, so replay starts at the function entry without repeating committed
 work. Human gates and in-flight execution identities survive process restarts.
 
-Tier 2 of the titan-platform DAG. Depends on `store-sqlite`, `agent`, `hitl`, and `authority`.
+Tier 2 of the titan-platform DAG. Depends on `store-sqlite`, `agent`, `agent-protocol`,
+`hitl`, `authority`, and `rpc-protocol`.
 
 ```ts
 import {
@@ -96,6 +97,13 @@ resolver afterwards. Gates resolved before it keep `resolvedBy` undefined.
   and `restarts`. Results stored before 0.14 lack them; read `firstStartedAt`
   as `startedAt` and `restarts` as 0. `projectRunTrace` places an attempt at
   its `startedAt`, and at `completedAt` for an older result.
+- `dispatch(stepId, template, { schema })` takes a zod schema for a typed step.
+  The runner receives it as `StepRunInput.outputSchema`. The runtime parses the
+  output as JSON, validates it, and stores it as `StepResult.data` beside the
+  raw `output`. Output that is not JSON, fails the schema, or serialises to more
+  than `maxStepDataBytes` (default 64 KiB) throws `StepOutputInvalidError`,
+  which is not retried. A replayed result whose output no longer fits the schema
+  fails the run with `WorkflowSchemaDriftError`.
 - `seed(stepId, fn)` runs deterministic work once per call and merges its data
   into the workflow parameters. Its result records `startedAt`.
 - `assisted(stepId, prompt)` opens a durable gate and waits for
@@ -109,6 +117,10 @@ resolver afterwards. Gates resolved before it keep `resolvedBy` undefined.
   checks the resolver first: an agent or automation class, or a refusal from
   the store's `authorize`, throws `GateResolverRefused` and the run stays paused. Replay returns the recorded answers in call order and opens no gate
   for them.
+  A gate cancelled while the call waits fails the run, unless the call passes
+  `{ recordCancel: true }`. The cancel is then recorded as the answer, with
+  signal `GATE_CANCELLED_SIGNAL` and the cancel's `reason` in its data, and the
+  next call opens a fresh gate.
 
 All three methods share one call counter per `stepId`, and each result records
 the method that wrote it as `StepResult.operation`. `seed("x")` followed by
@@ -123,6 +135,20 @@ the call count, and replay does not check the method. A run that such a release
 paused inside `assisted("x")` after a `dispatch("x")` is still waiting on
 `<runId>/x`, so `assisted` adopts a gate that is still pending there when the
 bare key holds no result.
+
+## Expiring stale gates
+
+`ctx.expireGates(reason, isStale)` cancels this run's pending gates that
+`isStale` picks and returns their ids. It only considers gates whose id starts
+with `<runId>/`, and skips one that was settled meanwhile. Use it when the run
+has moved past a question, such as an approval asked about an older draft, so
+that no one can still answer it. An `assisted` call waiting on a cancelled gate
+fails the run unless it passed `recordCancel`.
+
+It is a no-op, returning `[]`, during replay: when the most recent `dispatch`,
+`seed`, `assisted`, or `authorize` call was answered from the record. A sweep
+there could cancel gates the run still waits on. A sweep placed before the first
+of those calls is not covered, and runs again on every resume.
 
 ## Capabilities
 
