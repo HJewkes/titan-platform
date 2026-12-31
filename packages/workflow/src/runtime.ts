@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { GateResolver } from "@titan-design/hitl";
 import { parkOnDefinitionDrift, registration } from "./definition-version.js";
-import { cancelOwnPending } from "./gate-ids.js";
-import { RunContext, gateIdFor, gateIsPending, pendingGateId, type ContextDeps, type RecoveredStep } from "./context.js";
+import { cancelOwnPending, gateIdFor, gateIsPending, pendingGateId } from "./gate-ids.js";
+import { RunContext, type ContextDeps, type RecoveredStep } from "./context.js";
 import { announceDropped, settleUnfinished, type AbandonsOrphan, type WorkflowRegistration } from "./orphans.js";
 import { mustacheRenderer } from "./prompt.js";
 import { announceRecovery, HeldRuns, markStepRecovery, parkForRecovery, reconcileActiveSteps, removeAnswered } from "./recovery.js";
