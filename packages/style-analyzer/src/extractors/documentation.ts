@@ -28,6 +28,7 @@ export class DocumentationExtractor implements StyleExtractor {
       }
 
       if (
+        child.type === "decorated_definition" ||
         child.type === "class_declaration" ||
         child.type === "class_definition" ||
         child.type === "class_body" ||
@@ -203,8 +204,10 @@ export class DocumentationExtractor implements StyleExtractor {
   private isExported(node: Node, language: string): boolean {
     if (language === "python") {
       const nameNode = node.childForFieldName("name");
+      // A decorator wraps the definition, so the wrapper is what sits in the module.
+      const statement = node.parent?.type === "decorated_definition" ? node.parent : node;
       return (
-        node.parent?.type === "module" &&
+        statement.parent?.type === "module" &&
         !!nameNode &&
         !nameNode.text.startsWith("_")
       );
