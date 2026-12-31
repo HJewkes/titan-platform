@@ -1,7 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequestGuard } from "@titan-design/daemon";
 import { SessionsRefused } from "../find-session.js";
 import { clean } from "../text.js";
@@ -117,36 +116,41 @@ function send(request: IncomingMessage, response: ServerResponse, { status, type
   response.end(body);
 }
 
-/** Serves the panel to this machine only, at a random port under a random path. */
-export async function startPanelListener(options: PanelListenerOptions): Promise<PanelListener> {
-  const token = randomBytes(TOKEN_BYTES).toString("hex");
-  const expected = digest(token);
+function answerer(options: PanelListenerOptions, token: string, port: () => number): Route {
   const routes = routesFor(options);
-  let port = 0;
-  const check = requestCheck(() => port);
-
-  const answer = async (request: IncomingMessage): Promise<Reply> => {
+  const check = requestCheck(port);
+  const expected = digest(token);
+  return async (request) => {
     const refusal = check(request);
     if (refusal !== null) return refusal;
     const [, given = "", name = ""] = /^\/([^/]*)\/([^/]*)$/.exec(request.url ?? "") ?? [];
     const route = timingSafeEqual(digest(given), expected) ? routes.get(`${request.method} ${name}`) : undefined;
     return route === undefined ? failure(404, "Not found") : route(request);
   };
-  const server = createServer({ requestTimeout: REQUEST_TIMEOUT_MS, headersTimeout: REQUEST_TIMEOUT_MS }, (request, response) => {
-    void answer(request)
-      .catch((error: unknown) => {
-        // A client that hung up halfway is not an error of ours.
-        if (!request.destroyed || request.complete) options.onError(error);
-        return failure(500, "Something went wrong");
-      })
-      .then((reply) => send(request, response, reply));
-  });
+}
 
+function boundPort(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("the panel has no port");
+  return address.port;
+}
+
+/** Serves the panel to this machine only, at a random port under a random path. */
+export async function startPanelListener(options: PanelListenerOptions): Promise<PanelListener> {
+  const token = randomBytes(TOKEN_BYTES).toString("hex");
+  const answer = answerer(options, token, () => boundPort(server));
+  const server = createServer({ requestTimeout: REQUEST_TIMEOUT_MS, headersTimeout: REQUEST_TIMEOUT_MS }, (request, response) => {
+    const failed = (error: unknown): Reply => {
+      // A client that hung up halfway is not an error of ours.
+      if (!request.destroyed || request.complete) options.onError(error);
+      return failure(500, "Something went wrong");
+    };
+    void answer(request).catch(failed).then((reply) => send(request, response, reply));
+  });
   server.listen(0, LOOPBACK);
   await once(server, "listening");
-  port = (server.address() as AddressInfo).port;
   return {
-    url: `http://${LOOPBACK}:${port}/${token}/`,
+    url: `http://${LOOPBACK}:${boundPort(server)}/${token}/`,
     close: async () => {
       const closed = once(server, "close");
       server.close();

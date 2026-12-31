@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeMac, SESSION_A } from "../fixture.js";
+import { FakeMac, finishedTurn, SESSION_A } from "../fixture.js";
 import { startPanelListener } from "./listener.js";
 import type { SnapshotService } from "./snapshot-service.js";
 
@@ -86,7 +86,7 @@ describe("panel requests", () => {
   it("jumps and forks for the panel's own page", async () => {
     showSession();
     mac.start({ cwd: mac.home });
-    mac.writeTranscript(SESSION_A, []);
+    mac.writeTranscript(SESSION_A, finishedTurn);
     const { url, origin } = await openPanel();
 
     expect((await jump(url, { origin })).status).toBe(204);
