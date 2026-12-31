@@ -86,13 +86,25 @@ rather than demoting it.
 1. drops duplicate deltas within the batch (one vote per bullet per batch);
 2. refuses any `add` near a human-blocked pattern (`store.block`);
 3. folds an exact or Jaccard ≥ 0.85 duplicate `add` into a `helpful` on the existing bullet,
-   unless it adds or drops a prohibition, or a `with`, `without` or `unless`. Then it is added,
-   and flagged as a conflict when exactly one side is a prohibition;
+   unless it adds or drops a prohibition, or a `with`, `without`, `unless`, `before` or `after`.
+   Then it is added;
 4. applies replacements and merges by adding a successor and retiring the originals with
    `supersedes` edges;
 5. inverts a non-pinned rule whose decayed harm is at least 3 and more than twice its help
    into an `AVOID:` anti-pattern;
 6. runs the maturity pass.
+
+### Conflicts
+
+`curate` lists an added rule in the report's `conflicts`, next to the rule it may contradict.
+It is a warning and never blocks. A pair conflicts when either:
+
+- exactly one side is phrased as a prohibition and their Jaccard similarity is at least
+  `conflictThreshold` (0.5); or
+- both hold the same number of prohibitions, their `with`, `without`, `unless`, `before` or
+  `after` words differ, and the rest reaches `nearDupThreshold` (0.85) once those words and any
+  `unless` clause are set aside. An `unless` clause runs to the next comma, semicolon or full
+  stop.
 
 Code that writes to a playbook without `curate` can apply the same rules from steps 2 and 3:
 
@@ -103,8 +115,9 @@ Code that writes to a playbook without `curate` can apply the same rules from st
 | `findRestated(bullets, content, threshold?)` | The bullet a rule restates, equal text first. |
 | `matchesBlockedPattern(patterns, content, threshold?)` | Whether a rule repeats a pattern from `store.blockedPatterns()`. |
 
-The sense check counts words and does not parse the sentence, so other opposites, such as
-"before" and "after", can still fold in a long rule.
+Both checks count words and do not parse the sentence, so other opposites, such as "always"
+and "sometimes", can still fold in a long rule, and two rules that swap the things on either
+side of "before" still fold.
 
 ## Recall
 

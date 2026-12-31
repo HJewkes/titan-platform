@@ -1,7 +1,7 @@
 import { applyMaturity, scorePlaybook, type MaturityChange } from "./playbook.js";
 import { NEAR_DUP_THRESHOLD, findRestated, matchesBlockedPattern } from "./restate.js";
 import type { BlockedPattern, PlaybookStore } from "./store.js";
-import { contentKey, isNegated, jaccard } from "./text.js";
+import { contentKey, differsByQualifier, isNegated, jaccard } from "./text.js";
 import { PlaybookDeltaSchema, ProvenanceSchema, type AddDelta, type Bullet, type ParsedDelta, type PlaybookDelta, type Provenance, type ScoredBullet } from "./types.js";
 
 export interface InversionOptions {
@@ -216,13 +216,18 @@ function reinforce(ctx: Ctx, id: string, reason: string): void {
   ctx.report.reinforced.push(id);
 }
 
-/** Heuristic only: similar wording where exactly one side is a prohibition. Warns, never blocks. */
+/** Heuristic only: warns, never blocks. */
 function detectConflicts(ctx: Ctx, bullet: Bullet, others: readonly Bullet[]): void {
-  const negated = isNegated(bullet.content);
   for (const other of others) {
-    if (isNegated(other.content) === negated || jaccard(bullet.content, other.content) < ctx.conflict) continue;
-    ctx.report.conflicts.push({ bulletId: bullet.id, otherId: other.id, reason: "similar wording with opposite polarity" });
+    const reason = conflictReason(ctx, bullet.content, other.content);
+    if (reason) ctx.report.conflicts.push({ bulletId: bullet.id, otherId: other.id, reason });
   }
+}
+
+function conflictReason(ctx: Ctx, content: string, other: string): string | undefined {
+  if (isNegated(content) !== isNegated(other) && jaccard(content, other) >= ctx.conflict) return "similar wording with opposite polarity";
+  if (differsByQualifier(content, other, ctx.nearDup)) return "differs only by a with, without, unless, before or after qualifier";
+  return undefined;
 }
 
 function shouldInvert(ctx: Ctx, bullet: ScoredBullet): boolean {

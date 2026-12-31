@@ -3,7 +3,9 @@ import { contentHashOf } from "@titan-design/store-sqlite";
 const TOKEN = /[a-z0-9_]+/g;
 const NEGATION = /\b(never|don['’]?t|do not|avoid|not|no|stop|without)\b/i;
 const PROHIBITION = /\b(never|don['’]?t|do not|avoid|not|no|stop)\b/gi;
-const QUALIFIERS = ["with", "without", "unless"];
+const QUALIFIERS = ["with", "without", "unless", "before", "after"];
+const UNLESS_CLAUSE = /\bunless\b.*?(?=[,;.](?:\s|$)|$)/gis;
+const QUALIFIER_WORD = new RegExp(`\\b(${QUALIFIERS.join("|")})\\b`, "gi");
 
 /** Lowercase alphanumeric tokens of two or more characters, as a set. */
 export function tokenize(text: string): Set<string> {
@@ -37,10 +39,28 @@ export function isNegated(text: string): boolean {
 
 /**
  * What two similar rules must share to mean the same thing: how many prohibitions they hold, whichever words
- * those use, and which qualifiers. "Never X" and "avoid X" agree; "never X without Y" and "never X with Y" do not.
+ * those use, and which qualifiers. "Never X" and "avoid X" agree; "never X before Y" and "never X after Y" do not.
  */
 export function ruleSense(text: string): string {
-  const prohibitions = [...text.matchAll(PROHIBITION)].length;
+  return [prohibitionCount(text), ...qualifiers(text)].join(" ");
+}
+
+function prohibitionCount(text: string): number {
+  return [...text.matchAll(PROHIBITION)].length;
+}
+
+function qualifiers(text: string): string[] {
   const tokens = tokenize(text);
-  return [prohibitions, ...QUALIFIERS.filter((word) => tokens.has(word))].join(" ");
+  return QUALIFIERS.filter((word) => tokens.has(word));
+}
+
+/** What a rule says once its qualifiers, and any `unless` clause, are set aside. */
+function unqualified(text: string): string {
+  return text.replace(UNLESS_CLAUSE, " ").replace(QUALIFIER_WORD, " ");
+}
+
+/** Whether two rules hold the same prohibitions and wording, and part only on their qualifiers. */
+export function differsByQualifier(a: string, b: string, threshold: number): boolean {
+  if (prohibitionCount(a) !== prohibitionCount(b)) return false;
+  return qualifiers(a).join(" ") !== qualifiers(b).join(" ") && jaccard(unqualified(a), unqualified(b)) >= threshold;
 }
