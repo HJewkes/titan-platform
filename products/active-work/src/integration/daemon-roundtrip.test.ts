@@ -5,15 +5,18 @@
  *
  * Each request runs against a real network socket — this test catches
  * regressions in the hono routing, JSON envelope, MCP-over-HTTP transport,
- * and the dashboard placeholder route that the unit suite can't see.
+ * and the dashboard route that the unit suite can't see.
  */
 import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { waitForHealth } from '../test-support/child-startup.js';
 import { findDaemonPidFile, findFreePort, spawnDaemon, stopDaemon } from '../test-support/daemon-harness.js';
+
+const BUILT_DASHBOARD = fileURLToPath(new URL('../../dist/dashboard/index.html', import.meta.url));
 
 const jsonOk = <T extends z.ZodType>(data: T) => z.object({ ok: z.literal(true), data });
 
@@ -162,12 +165,13 @@ describe('integration: live daemon roundtrip on a random port', () => {
       expect(inner.ok).toBe(true);
       expect(inner.data.sections).toBeDefined();
 
-      // /ui/ — placeholder or built dashboard.
+      // /ui/ — the built dashboard, or 503 when it is unbuilt.
       const uiRes = await fetch(`http://127.0.0.1:${port}/ui/`);
-      expect(uiRes.status).toBe(200);
-      const html = await uiRes.text();
-      // Accept either the placeholder or a built index.
-      expect(html.toLowerCase()).toMatch(/<html|<!doctype/);
+      const built = existsSync(BUILT_DASHBOARD);
+      expect(uiRes.status).toBe(built ? 200 : 503);
+      expect((await uiRes.text()).toLowerCase()).toMatch(/<html|<!doctype/);
+      const missingRes = await fetch(`http://127.0.0.1:${port}/ui/missing.js`);
+      expect(missingRes.status).toBe(built ? 404 : 503);
     } finally {
       await stopDaemon(child, 10_000);
       // Poll briefly for PID file removal — handler runs after server close.
