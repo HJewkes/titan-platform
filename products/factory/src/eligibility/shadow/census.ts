@@ -1,6 +1,7 @@
 /*
  * The work-supply census's "dispatchable" rule (2026-11 supply study), so the ready-stock floor counts what the census
- * counts: an open task tagged brief:ready that no blocking class claims. Tags match by lowercase prefix, as the census does.
+ * counts: an open task tagged brief:ready that no blocking class claims. Blocking tags match by lowercase prefix, as the
+ * census does.
  */
 
 interface CensusTask {
@@ -27,10 +28,13 @@ const BLOCKING_CLASSES: readonly BlockingClass[] = [
 
 const hasTag = (tags: readonly string[], prefixes: readonly string[]): boolean => tags.some((tag) => prefixes.some((prefix) => tag.startsWith(prefix)));
 
+/** A `=value` suffix stamps the ready tag; any other suffix names a different tag. */
+const isReadyTag = (tag: string): boolean => tag === "brief:ready" || tag.startsWith("brief:ready=");
+
 /** Whether one open task counts toward its lane's ready stock. */
 export function censusDispatchable(task: CensusTask): boolean {
   const tags = (task.tags ?? []).map((tag) => tag.toLowerCase());
   const notes = task.notes ?? "";
-  if (!hasTag(tags, ["brief:ready"])) return false;
+  if (!tags.some(isReadyTag)) return false;
   return !BLOCKING_CLASSES.some((blocking) => hasTag(tags, blocking.tagPrefixes) || blocking.note?.test(notes) === true);
 }
