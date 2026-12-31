@@ -113,6 +113,7 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/health/self-cost.ts` | the `self` row from `process.cpuUsage()` and `process.resourceUsage()` |
 | `src/sessions/cli-sessions.ts` | the `titan sessions` group: `ls`, `jump`, `mark` and `closed` |
 | `src/sessions/cli-layouts.ts` | `save`, `autosave`, `saves`, `restore`, `resume` and `fork` |
+| `src/sessions/actions.ts` | jump to one session and fork one; shared by the CLI and the panel |
 | `src/sessions/capture.ts` | the save for what is open now, or a refusal when part of the answer is missing |
 | `src/sessions/autosave.ts` | when an autosave is written, and which old ones are removed |
 | `src/sessions/occupants.ts` | what runs in each pane: a session, an agent, a remote connection or a shell |
@@ -123,6 +124,10 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/sessions/rows.ts` | one row per session: status, marks, repo and pane, in display order |
 | `src/sessions/row-facts.ts` | group label, background badge, order and filter; browser-safe, shared with the panel |
 | `src/sessions/panel/contract.ts` | the panel's state response and its jump and fork request bodies |
+| `src/sessions/panel/snapshot-service.ts` | the panel's state, read on demand, and its jump and fork |
+| `src/sessions/panel/pane-watch.ts` | which pane shows each session and which has the focus, asked of iTerm2 every 3 s at most |
 | `src/sessions/panel/view-model.ts` | what the panel draws: groups, fork tree, unseen-done and recently closed |
+| `src/sessions/transcript-tail.ts` | one session's status from its transcript, reading only what was appended |
+| `src/sessions/live-transcripts.ts` | a tail per running session, and the sessions each one came from |
 | `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |
 | `src/sessions/text.ts` | control-character removal, ages and the column layout |

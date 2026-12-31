@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeMac, finishedTurn, NOW, SESSION_A, SESSION_B } from "./fixture.js";
+import { SnapshotService } from "./panel/snapshot-service.js";
 
 let mac: FakeMac;
 
@@ -151,6 +152,16 @@ describe("titan sessions jump", () => {
 
     expect({ code, out }).toEqual({ code: 1, out: "" });
     expect(err).toContain(message);
+  });
+
+  it("records the look, so the panel no longer shows the session as unseen", async () => {
+    mac.start();
+    mac.panes.set("PANE-A", "ttys101");
+
+    await mac.run("jump", SESSION_A);
+
+    const { sessions } = await new SnapshotService(mac.host()).read();
+    expect(sessions[0]?.lookedAt).toBe(NOW.getTime());
   });
 
   it("refuses a name that two sessions share, and lists both ids", async () => {

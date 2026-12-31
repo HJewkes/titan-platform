@@ -1,14 +1,13 @@
 import type { Command } from "commander";
-import { focusItermSession } from "@titan-design/agent-surface";
+import { jumpToSession } from "./actions.js";
 import { registerLayouts } from "./cli-layouts.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { marksPatch, withMarkOptions, type MarkOptions } from "./mark-options.js";
 import { onMac, withStore, type SessionsIo } from "./on-mac.js";
-import { itermAccess, locatePanes } from "./panes.js";
 import { renderClosed, renderMarks, renderRows } from "./render.js";
 import { matchesFilter } from "./row-facts.js";
 import { sessionRows } from "./rows.js";
-import { carryMarks, liveSessions, syncStore } from "./snapshot.js";
+import { carryMarks, syncStore } from "./snapshot.js";
 import { clean, cleanJson } from "./text.js";
 
 const EXIT_USAGE = 64;
@@ -52,17 +51,13 @@ const list = ({ filter = "", json }: ListOptions, io: SessionsIo): Promise<void>
   });
 
 async function jump(wanted: string, io: SessionsIo): Promise<void> {
-  const found = findSession(wanted, await liveSessions(io));
-  if (found === null) throw new SessionsRefused(`no running session matches "${wanted}"`);
-  const paneOf = await locatePanes(found, io);
-  const panes = found.map(paneOf);
-  if (panes.some(({ state }) => state === "unknown")) throw new SessionsRefused("could not ask iTerm2 which pane the session is in");
-  const open = panes.find((pane) => pane.state === "open");
-  if (open === undefined) throw new SessionsRefused("no iTerm2 pane shows that session");
-  const outcome = await focusItermSession(open.uuid, itermAccess(io));
-  if (outcome === "gone") throw new SessionsRefused("the session's pane has just closed");
-  if (outcome === undefined) throw new SessionsRefused("iTerm2 did not confirm the jump");
-  io.stdout(`Jumped to ${clean(found[0].name ?? found[0].sessionId)}\n`);
+  const { name, sessionId } = await withStore(io, async (store) => {
+    const found = findSession(wanted, await syncStore(store, io));
+    if (found === null) throw new SessionsRefused(`no running session matches "${wanted}"`);
+    await jumpToSession(found, store, io);
+    return found[0];
+  });
+  io.stdout(`Jumped to ${clean(name ?? sessionId)}\n`);
 }
 
 async function mark(wanted: string, opts: MarkOptions, io: SessionsIo): Promise<void> {
