@@ -34,6 +34,7 @@ export {
   rateStep,
   timeStep,
   whitespaceStep,
+  yearStep,
   type NormalizeStep,
 } from "./normalize.js";
 export { numberToOrdinal, numberToWords, spellDigits } from "./number-words.js";

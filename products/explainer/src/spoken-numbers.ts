@@ -1,4 +1,4 @@
-import { ageStep, currencyStep, decimalStep, cardinalStep, normalize, numberToWords, ordinalStep, type NormalizeStep } from "@titan-design/speech-vet";
+import { ageStep, currencyStep, decimalStep, cardinalStep, normalize, numberToWords, ordinalStep, yearStep, type NormalizeStep } from "@titan-design/speech-vet";
 import type { L0Check } from "./eval-l0.js";
 import { ruleRow } from "./lint-text.js";
 import type { ScriptBeat } from "./script-schema.js";
@@ -11,17 +11,6 @@ const CUE_KEYS = new Set(["atCue", "untilCue"]);
 const rangeStep: NormalizeStep = { name: "range", apply: (text) => text.replace(/(\d)–(?=[£$€]?\d)/g, "$1 to ") };
 
 const percentStep: NormalizeStep = { name: "percent", apply: (text) => text.replace(/(\d[\d,.]*)\s?%/g, "$1 percent") };
-
-// Product-side stand-in for a speech-vet year step; delete it when that ships. It reads every 1900-2099 number as a
-// year, so a count such as "2048 requests" is misread until the real step can use context.
-const YEAR = /\b(19|20)(\d{2})\b/g;
-const readYear = (head: string, tail: string): string => {
-  const pair = Number(tail);
-  if (head === "20" && pair < 10) return pair === 0 ? "two thousand" : `two thousand ${numberToWords(pair)}`;
-  if (pair === 0) return `${numberToWords(Number(head))} hundred`;
-  return `${numberToWords(Number(head))} ${pair < 10 ? `oh ${numberToWords(pair)}` : numberToWords(pair)}`;
-};
-const yearStep: NormalizeStep = { name: "years", apply: (text) => text.replace(YEAR, (_m, head: string, tail: string) => readYear(head, tail)) };
 
 const smallNumberStep: NormalizeStep = { name: "small-numbers", apply: (text) => text.replace(/\b\d{1,2}\b/g, (digits) => numberToWords(Number(digits))) };
 
