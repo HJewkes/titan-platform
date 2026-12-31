@@ -18,7 +18,26 @@ node products/titan/dist/bin.js host services list [--json]
 node products/titan/dist/bin.js host services install [--dry-run]
 node products/titan/dist/bin.js config report [--json] [--to <https console origin> --token-file <path>]
 node products/titan/dist/bin.js heartbeat idle --idle 20m [--max 60m] [--lifetime 115m] --prompt <text> [--stop-cmd <command>] [--session <id>]
+node products/titan/dist/bin.js sessions ls [--filter <words>] [--json]
+node products/titan/dist/bin.js sessions jump <session>
+node products/titan/dist/bin.js sessions mark <session> [--group <name>] [--order <n>] [--star] [--colour <#rrggbb>] [--note <text>] [--tag <tag>] [--untag <tag>]
+node products/titan/dist/bin.js sessions closed
+node products/titan/dist/bin.js sessions save <name> [--force] [--skip-agent-check]
+node products/titan/dist/bin.js sessions autosave
+node products/titan/dist/bin.js sessions saves
+node products/titan/dist/bin.js sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
+node products/titan/dist/bin.js sessions resume <session> [--skip-agent-check]
+node products/titan/dist/bin.js sessions fork <session>
 ```
+
+`titan sessions` works on the Claude sessions running in iTerm2 on this Mac: `ls` lists them with
+status, background work, group and tags, `jump` brings one's pane to the front, `mark` edits what is
+attached to one, and `closed` lists those that ended in the last week. `save` keeps the open windows under a name,
+`autosave` keeps the last 10 changed layouts,
+`restore` reopens their sessions in new windows, `resume` reopens one closed session and `fork` opens
+a copy of one. Marks live in
+`~/Library/Application Support/titan-sessions/marks.sqlite3`. On any other platform each command
+exits 2 and writes nothing.
 
 `titan heartbeat idle` waits until a Claude Code session has gone `--idle` without a turn, read
 from its transcript tail, then prints one wake line and exits; run it with Bash
@@ -92,3 +111,24 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/host/services/cli-services.ts` | `titan host services list` and `install [--dry-run]` |
 | `src/host/ports.ts` | the exec, readFile, stat, list and which ports, and the real ones |
 | `src/health/self-cost.ts` | the `self` row from `process.cpuUsage()` and `process.resourceUsage()` |
+| `src/sessions/cli-sessions.ts` | the `titan sessions` group: `ls`, `jump`, `mark` and `closed` |
+| `src/sessions/cli-layouts.ts` | `save`, `autosave`, `saves`, `restore`, `resume` and `fork` |
+| `src/sessions/actions.ts` | jump to one session and fork one; shared by the CLI and the panel |
+| `src/sessions/capture.ts` | the save for what is open now, or a refusal when part of the answer is missing |
+| `src/sessions/autosave.ts` | when an autosave is written, and which old ones are removed |
+| `src/sessions/occupants.ts` | what runs in each pane: a session, an agent, a remote connection or a shell |
+| `src/sessions/save-files.ts` | the save files: whole or not at all, owner-only, no silent replace |
+| `src/sessions/restore.ts` | the facts a restore needs, its plan, and opening it once |
+| `src/sessions/launch-files.ts` | the launch file each new pane reads, which also marks a session as just opened |
+| `src/sessions/snapshot.ts` | the strict live read, and bringing the marks store up to date with it |
+| `src/sessions/rows.ts` | one row per session: status, marks, repo and pane, in display order |
+| `src/sessions/row-facts.ts` | group label, background badge, order and filter; browser-safe, shared with the panel |
+| `src/sessions/panel/contract.ts` | the panel's state response and its jump and fork request bodies |
+| `src/sessions/panel/snapshot-service.ts` | the panel's state, read on demand, and its jump and fork |
+| `src/sessions/panel/pane-watch.ts` | which pane shows each session and which has the focus, asked of iTerm2 every 3 s at most |
+| `src/sessions/panel/view-model.ts` | what the panel draws: groups, fork tree, unseen-done and recently closed |
+| `src/sessions/panel/page/` | the panel's browser page, built to `dist/panel/` (`index.html`, `panel.css`, `panel.js`). Polls `state` and posts to `jump` and `fork`, all relative to its own URL. No command serves it yet |
+| `src/sessions/transcript-tail.ts` | one session's status from its transcript, reading only what was appended |
+| `src/sessions/live-transcripts.ts` | a tail per running session, and the sessions each one came from |
+| `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |
+| `src/sessions/text.ts` | control-character removal, ages and the column layout |

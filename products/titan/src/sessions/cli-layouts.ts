@@ -1,0 +1,131 @@
+import type { Command } from "commander";
+import type { OpenedItermLayout } from "@titan-design/agent-surface";
+import type { SessionLayout } from "@titan-design/session-layout";
+import { forkSession, openSolo, soloSave, type Reopened } from "./actions.js";
+import { agentsBySession, SKIP_AGENT_CHECK_HINT } from "./agents.js";
+import { autosave, refuseAutosaveName } from "./autosave.js";
+import { captureLayout, sessionCount } from "./capture.js";
+import { findSession, SessionsRefused } from "./find-session.js";
+import { onMac, withStore, type SessionsIo } from "./on-mac.js";
+import { renderOpened, renderPlan, renderSaves } from "./render-layouts.js";
+import { defaultConfigDir, openPlan, planFor } from "./restore.js";
+import { checkSaveName, listSaves, readSave, writeSave } from "./save-files.js";
+import { syncStore } from "./snapshot.js";
+import { clean } from "./text.js";
+
+const SESSION_ARGUMENT = "session id, the start of one, or a session name";
+const SKIP_AGENT_CHECK = "--skip-agent-check";
+const EXIT_INCOMPLETE = 1;
+
+export function registerLayouts(sessions: Command, io: SessionsIo): void {
+  sessions
+    .command("save")
+    .description("Save the open iTerm2 windows and the sessions in them under a name")
+    .argument("<name>", "name of the save")
+    .option("--force", "replace a save of the same name")
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
+    .action((name: string, opts: SaveFlags) => onMac(io, () => save(name, opts, io)));
+  sessions
+    .command("autosave")
+    .description("Save the open layout once if it changed, keeping the last 10 and the last one from before iTerm2 restarted")
+    .action(() => onMac(io, () => autosave(io)));
+  sessions
+    .command("saves")
+    .description("List the saves, newest first")
+    .action(() => onMac(io, async () => io.stdout(renderSaves(listSaves(io), io.ports.now()))));
+  sessions
+    .command("restore")
+    .description("Open a save in new windows, resuming each session that is not already running")
+    .argument("<name>", "name of the save")
+    .option("--dry-run", "print the plan and open nothing")
+    .option("--shells", "open plain shells and remote panes too; each restore opens them again")
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
+    .action((name: string, opts: RestoreFlags) => onMac(io, () => restore(name, opts, io)));
+  registerReopen(sessions, io);
+}
+
+/** The commands that open one session, without a save. */
+function registerReopen(sessions: Command, io: SessionsIo): void {
+  sessions
+    .command("resume")
+    .description("Reopen a recently closed session in a new window")
+    .argument("<session>", SESSION_ARGUMENT)
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
+    .action((wanted: string, opts: AgentCheckFlag) => onMac(io, () => resume(wanted, opts, io)));
+  sessions
+    .command("fork")
+    .description("Open a copy of a running or recently closed session in a new window")
+    .argument("<session>", SESSION_ARGUMENT)
+    .action((wanted: string) => onMac(io, () => fork(wanted, io)));
+}
+
+interface AgentCheckFlag {
+  skipAgentCheck?: boolean;
+}
+
+interface SaveFlags extends AgentCheckFlag {
+  force?: boolean;
+}
+
+interface RestoreFlags extends AgentCheckFlag {
+  dryRun?: boolean;
+  shells?: boolean;
+}
+
+async function save(wanted: string, { force = false, skipAgentCheck = false }: SaveFlags, io: SessionsIo): Promise<void> {
+  const name = checkSaveName(wanted);
+  refuseAutosaveName(name);
+  const built = await captureLayout(name, { skipAgentCheck, rosterHint: SKIP_AGENT_CHECK_HINT }, io);
+  writeSave(io, built, { force });
+  io.stdout(`Saved "${name}": ${Object.keys(built.panes).length} panes, ${sessionCount(built)} of them Claude sessions.\n`);
+}
+
+/** Marks changed since the save are newer, so only a session with none gets the saved ones. */
+async function applyMarks(saved: SessionLayout, { opened }: OpenedItermLayout, io: SessionsIo): Promise<void> {
+  await withStore(io, async (store) => {
+    const marked = new Set(store.list().map(({ configDir, sessionId }) => JSON.stringify([configDir, sessionId])));
+    for (const { from } of opened) {
+      const pane = saved.panes[from];
+      const marks = saved.marks[from];
+      if (marks === undefined || pane === undefined || !("session" in pane)) continue;
+      const key = { configDir: pane.session.configDir ?? defaultConfigDir(io), sessionId: pane.session.id };
+      const { tags, ...fields } = marks;
+      if (!marked.has(JSON.stringify([key.configDir, key.sessionId]))) store.update(key, { ...fields, addTags: tags });
+    }
+  });
+}
+
+async function restore(name: string, { dryRun = false, shells = false, skipAgentCheck = false }: RestoreFlags, io: SessionsIo): Promise<void> {
+  const saved = readSave(io, name);
+  const plan = await planFor(saved, await agentsBySession(io, skipAgentCheck), { shells }, io);
+  io.stdout(renderPlan(saved, plan));
+  if (dryRun) return;
+  if (plan.launches.size === 0) return io.stdout("Nothing to open.\n");
+  const result = await openPlan(plan, { fork: false }, io);
+  io.stdout(renderOpened(result, plan.skipped.length));
+  if (result.failed.length + result.unknown.length > 0) io.setExitCode(EXIT_INCOMPLETE);
+  await applyMarks(saved, result, io);
+}
+
+const labelOf = ({ name, sessionId }: Reopened): string => clean(name ?? sessionId);
+
+async function resume(wanted: string, { skipAgentCheck = false }: AgentCheckFlag, io: SessionsIo): Promise<void> {
+  const session = await withStore(io, async (store) => {
+    const running = findSession(wanted, await syncStore(store, io));
+    if (running !== null) throw new SessionsRefused(`${running[0].sessionId} is already running; use: titan sessions jump ${running[0].sessionId}`);
+    return findSession(wanted, store.recentlyClosed(Number.MAX_SAFE_INTEGER))?.[0];
+  });
+  if (session === undefined) throw new SessionsRefused(`no recently closed session matches "${wanted}"`);
+  await openSolo(await planFor(soloSave(session, io), await agentsBySession(io, skipAgentCheck), {}, io), { fork: false }, io);
+  io.stdout(`Resumed ${labelOf(session)} in a new window\n`);
+}
+
+async function fork(wanted: string, io: SessionsIo): Promise<void> {
+  const session = await withStore(io, async (store) => {
+    const running = findSession(wanted, await syncStore(store, io));
+    return (running ?? findSession(wanted, store.recentlyClosed(Number.MAX_SAFE_INTEGER)))?.[0];
+  });
+  if (session === undefined) throw new SessionsRefused(`no running or recently closed session matches "${wanted}"`);
+  await forkSession(session, io);
+  io.stdout(`Forked ${labelOf(session)} into a new window\n`);
+}

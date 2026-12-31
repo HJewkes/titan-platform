@@ -29,6 +29,7 @@ const CALLS: [CommandName, Record<string, unknown>][] = [
   ["finding.get", { id: "no-math|src/index.ts|src/math.ts" }],
   ["finding.get", { id: "max-loc|src/math.ts", context_lines: 0 }],
   ["node.neighbors", { id: "src/math.ts" }],
+  ["deps.matrix", { scope: "src/", baseline: "main" }],
   ["node.neighbors", { id: "src/math.ts#add", direction: "in", metrics: ["utilization"] }],
 ];
 

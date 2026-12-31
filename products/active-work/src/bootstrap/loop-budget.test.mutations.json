@@ -23,7 +23,7 @@
     {
       "name": "the budget degradation is not recorded",
       "file": "products/active-work/src/bootstrap/loop-context.ts",
-      "find": "          addDegraded(context, [budgetDegradation(budgetMs)]);\n",
+      "find": "      addDegraded(context, [budgetDegradation(budgetMs)]);\n",
       "replace": "",
       "kills": [
         "relatedForLoops wall-clock budget stops querying once the budget is spent and records a budget degradation",

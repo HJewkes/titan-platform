@@ -14,6 +14,8 @@ export interface EvidenceRow {
   usd: number;
   diff?: DiffSize;
   lesson?: string;
+  /** The micro line's `idea` numbers the target allow-lists in `digestMicro`; absent when none matched. */
+  micro?: Record<string, number>;
   source: "training" | "validator";
 }
 
@@ -35,12 +37,17 @@ export interface Digest {
 
 const MIN_TRIALS = 3;
 
-export function evidenceRow(round: number, outcome: Outcome): EvidenceRow {
+function allowedMicro(outcome: Outcome, keys: readonly string[]): Pick<EvidenceRow, "micro"> {
+  const allowed = Object.entries(outcome.micro?.idea ?? {}).filter(([key]) => keys.includes(key));
+  return allowed.length > 0 ? { micro: Object.fromEntries(allowed) } : {};
+}
+
+export function evidenceRow(round: number, outcome: Outcome, digestMicro: readonly string[] = []): EvidenceRow {
   const verdict = outcome.verdict === "kept" ? "positive" : (outcome.delta ?? 0) < 0 ? "negative" : "neutral";
   const deltaOverSigma = outcome.delta !== undefined && outcome.sigma ? outcome.delta / outcome.sigma : undefined;
   const usd = outcome.runs.reduce((sum, run) => sum + run.usd, 0);
   const { ideaId, cell, rungReached: rung, reason, delta, diff, lesson } = outcome;
-  return { round, ideaId, cell, rung, verdict, reason, delta, deltaOverSigma, usd, diff, lesson, source: "training" };
+  return { round, ideaId, cell, rung, verdict, reason, delta, deltaOverSigma, usd, diff, lesson, ...allowedMicro(outcome, digestMicro), source: "training" };
 }
 
 function cellRow(cell: string, rows: readonly EvidenceRow[]): CellRow {

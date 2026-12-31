@@ -80,6 +80,7 @@ Before adding code:
 | [`review-workflow`](#cap-review-workflow) | 2 | You review one PR head as a resumable workflow and want its vocabulary: the ports a host satisfies (`ReviewWorkflowPorts`), the injectable step ids (`ReviewStepIds`), the outcome union (`ReviewOutcome`), the member failure classes (`FailureClass`), and `DEFAULT_RETRY_POLICY`, the retry, heal and fixer rule for each class as data. |
 | [`session-analytics`](#cap-session-analytics) | 2 | You need cost, session class, role, episodes or a spend report over mined sessions, or the timeline read model behind a session view (turns, minute buckets, token and cost series). |
 | [`session-graph`](#cap-session-graph) | 2 | You query a growing corpus of Claude Code and Codex sessions repeatedly and want it folded into an incrementally maintained SQLite graph. |
+| [`session-layout`](#cap-session-layout) | 2 | You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. |
 | [`session-read`](#cap-session-read) | 2 | You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage. |
 | [`speech-vet`](#cap-speech-vet) | 2 | You hold narration text and must say how its hard words are read before any audio exists: `[word](/phonemes/)` overrides and `[word](=reading)` declarations, a heteronym check of G2P tokens against those declarations, a `lexicon.v1` file of rewrites, respellings and phonemes, dotted-letter initialisms, and `normalize()`, composable steps that spell out numbers, decimals, currency, ordinals, clock times and per-unit rates. |
 | [`style-analyzer`](#cap-style-analyzer) | 2 | You measure how a codebase is actually written and build a style profile from real code. |
@@ -128,29 +129,18 @@ under its task instead of inside a product. Edit the list in `scripts/capabiliti
 | Task | Area | Gap |
 | --- | --- | --- |
 | TP-254 | `agent` | No auth-mode switch (oauth-token, cli-login, api-key) or `appendSystemPrompt` on agent runs |
-| TP-225 | `agent` | No config-dir auth source for headless Claude runs |
-| TP-226 | `agent` | No `claude -p` adapter with a pinned conversation id |
-| TP-247 | `agent` | No weekly or window budget pace cap |
+| TP-225 | `agent` | No explicit config-dir auth source: `claude-print` relies on the CLI's own login, and the SDK harness still needs an OAuth token |
+| TP-226 | `agent` | `claude-print` runs `claude -p`, but with no pinned conversation id or resume |
 | TP-227 | `agent-thread` | No conversation control core (agent-thread package not built) |
-| TP-171 | `registry` | Six exports agent-chat needs: JSON Schema io and override, invalid-args formatter, CLI value names, variadic positionals, option defaults |
-| TP-246 | `registry` | No byte-budget head and tail truncator for tool output |
 | TP-194 | `store-sqlite` | No driver-neutral SQLite seam; packages call better-sqlite3 directly |
 | TP-283 | `store-postgres` | No Postgres store package |
 | TP-285 | `scheduler` | No engine-neutral scheduler or outbox |
 | TP-240 | `md-chunk` | No byte-range markdown and JSON chunker for embeddings |
-| TP-241 | `retrieval` | No typo recovery when fused results are empty |
-| TP-109 | `retrieval` | No token-budgeted, tiered context assembly |
-| TP-146 | `hitl` | The root entry is not runtime-neutral: `SqliteGateStore` still lives there |
-| TP-147 | `messaging` | No channel-neutral inbound, liveness or capabilities |
+| TP-241 | `retrieval` | No built-in typo-recovery step or vocabulary table; `retrieval` has only the recovery hook and correction helpers |
+| TP-147 | `messaging` | No channel-neutral inbound message type or single liveness type across Telegram and BlueBubbles |
 | TP-150 | `messaging` | No Web Push backend |
-| TP-118 | `session-read` | No storage-free `tailTranscript(path, turns)` read-back helper |
-| TP-252 | `code-read` | No static dataset encoder, `./export` writer or static source |
-| TP-309 | `code-graph` | `computeLcomMetrics` and cognitive complexity are not exported from the root |
-| TP-166 | `code-parser` | `.tsx` files parse with the TypeScript grammar, and `.js` has no grammar |
-| TP-189 | `style-profile` | `generateEslintExport` emits a config without plugins, parser or files |
-| TP-235 | `style-profile` | Generated naming-convention config passes values typescript-eslint rejects |
-| TP-358 | `docs` | Some package.json descriptions are stale, and they feed this catalog |
-| TP-363 | `all` | Reimplementation audit: duplicated helpers and parallel implementations not yet mapped to one canonical unit |
+| TP-252 | `code-read` | No static dataset encoder or `./export` writer; codewatch carries its own dataset source |
+| TP-366 | `proc` | No shared `proc` package for a subprocess-with-deadline runner, git wrapper and repo-root resolver; packages keep their own |
 
 ## Tier 0 — primitives
 
@@ -634,7 +624,7 @@ Tier 1, `@titan-design/agent-surface@0.4.0`. Where a spawned agent is presented 
 
 **Use this when:**
 
-A host must present a long-lived agent somewhere: detached and headless, or in an iTerm2 pane, tab or window it can later close and confirm closed. The host injects its launcher argv; `titan-agent-launch <plan.json>` is the launcher that execs a written plan with no shell, stamps its own pid, and keeps a stderr tail. For a bounded `claude -p` run that returns a result, use `runAgent` from `@titan-design/agent` with `harness: "claude-print"` instead.
+A host must present a long-lived agent somewhere: detached and headless, or in an iTerm2 pane, tab or window it can later close and confirm closed. The host injects its launcher argv; `titan-agent-launch <plan.json>` is the launcher that execs a written plan with no shell, stamps its own pid, and keeps a stderr tail. For a bounded `claude -p` run that returns a result, use `runAgent` from `@titan-design/agent` with `harness: "claude-print"` instead. To list the iTerm2 sessions already open, or jump to one by UUID, use `readItermLayout` and `focusItermSession`; to find which one the user is looking at, use `readFocusedItermSession`; to open a saved arrangement of windows, tabs and splits, use `openItermLayout`.
 
 Key exports:
 
@@ -1377,6 +1367,25 @@ Key exports:
 - `rollup`: `reconcile`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-graph)
 
+<a id="cap-session-layout"></a>
+
+### `session-layout`
+
+Tier 2, private, `packages/session-layout`. iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder, the restore planner and the marks store
+
+**Use this when:**
+
+You save which Claude sessions are open in which iTerm2 windows, tabs and splits, or decide what a restore of such a save may open: the `titan-session-layout/v1` schema, `buildSave` and `planRestore`, all without I/O. Or you keep a group, order, star, colour, note or tags on a session, record when it was last looked at, or list recently closed ones: `openMarksStore`. To read the open layout, focus a pane or find the focused one use `agent-surface`; to list running sessions use `session-read/live`.
+
+Key exports:
+
+- `build-save`: `MarksBySession`, `PaneOccupant`, `PaneOccupants`, `SaveInput`, `buildSave`
+- `marks-store`: `ClosedSession`, `openMarksStore`
+- `plan-restore`: `planRestore`
+- `schema`: `SESSION_LAYOUT_SCHEMA`, `sessionLayoutSchema`, `sessionMarksSchema`
+- `session-lineage`: `sessionPredecessors`
+- More in `packages/session-layout/src/index.ts`
+
 <a id="cap-session-read"></a>
 
 ### [`session-read`](https://hjewkes.github.io/titan-platform/reference/session-read)
@@ -1385,7 +1394,7 @@ Tier 2, `@titan-design/session-read@0.17.0`. Claude Code and Codex transcript pa
 
 **Use this when:**
 
-You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage.
+You parse Claude Code or Codex transcripts into typed events with locators and do not want session-graph's storage. Also when you need the Claude sessions running on this machine, with cwd, name and status (`readLiveClaudeSessions` from `./live`), or whether each needs you, is working, is done or hit an error, and what it left running (`classifyLiveSession`, or `LiveSessionClassifier` to poll from appended lines only).
 
 Key exports:
 
@@ -1889,7 +1898,7 @@ Tier product, private, `products/titan`. The titan host CLI: health sampling of 
 
 **Use this when:**
 
-You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. `titan heartbeat idle` wakes a Claude Code session once it has gone a set time without a turn, read from its own transcript tail, with an optional max interval and a stop command, instead of a fixed `CronCreate` heartbeat. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
+You want this host's services sampled on a schedule and kept: `titan health sample` probes each target (by default the factory's loopback `/health`, with its pid file as identity), copies serve's own restart counters into the row, and writes every result plus a `self` row of the sampler's own CPU, fs blocks, context switches, RSS and wall time in one transaction. `titan health install` puts it on a minutely systemd user timer. `titan health uptime` reports up, down, unknown and missing slots, both up shares, the gaps and serve's restart and unclean-start deltas (with `--min` as a gate); `titan health cost` reports the sampler's per-tick cost and the store size; `titan health import` loads the old stopgap JSONL idempotently. `titan host doctor [--json]` runs the active-work, agent-chat and titan-factory doctors and reports each product and tool CLI's presence and version, warning when a linked product CLI differs from its checkout's package.json, then stats (never reads) every coordination inventory path for the platform, secrets included. `titan config report [--json]` lists this host's config surfaces as file facts (present, mode, mtime, size and sha256 for non-secrets), never values, and `--to` deposits them in the console's `config.report` over the LAN bearer. `titan heartbeat idle` wakes a Claude Code session once it has gone a set time without a turn, read from its own transcript tail, with an optional max interval and a stop command, instead of a fixed `CronCreate` heartbeat. `titan sessions ls`, `jump`, `mark` and `closed` list the Claude sessions running in iTerm2 on a Mac with live status, focus one's pane, and keep a group, order, star, colour, note and tags on each; `save`, `saves` and `restore` keep a named iTerm2 layout and reopen its sessions in new windows, `autosave` keeps a rolling set of the last 10, and `resume` and `fork` reopen or copy one session. It makes no model or tool calls. The contract, probe, store and uptime fold live in the `health` package; to serve a health route, use daemon.
 
 Key exports:
 

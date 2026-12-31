@@ -166,13 +166,14 @@ declare function watchLaunch(pane: PaneReader, probe: ProcessProbe, marker: Laun
 
 /**
  * Runs one AppleScript and resolves with its trimmed output. Injected so tests
- * need no macOS.
+ * need no macOS. `args` reach the script's `on run argv`; the first must not start
+ * with `-`, which osascript would take as an option.
  *
  * Async because a host serving many sessions is one event loop. A synchronous
  * `osascript` stopped it dead for as long as iTerm2 took to answer, measured at
  * five seconds during a burst of spawns.
  */
-type AppleScriptRunner = (script: string) => Promise<string>;
+type AppleScriptRunner = (script: string, args?: readonly string[]) => Promise<string>;
 /**
  * The slice of `child_process.spawn` a surface uses. Injected for the same reason.
  *
@@ -307,6 +308,100 @@ declare function tmuxWindowPresent(windowId: string, options?: SurfaceOptions): 
  */
 declare function tmuxSurface(launcher: Launcher, options?: SurfaceOptions): Surface;
 
+/** Screen points, with y measured down from the top of the main display. */
+interface ItermBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+interface ItermSessionLayout {
+    uuid: string;
+    /** The device path, such as `/dev/ttys001`; empty when iTerm2 names none. */
+    tty: string;
+    columns: number;
+    rows: number;
+    profileName: string;
+    name: string;
+}
+interface ItermTabLayout {
+    /** The tab its window is showing. */
+    selected: boolean;
+    sessions: ItermSessionLayout[];
+}
+interface ItermWindowLayout {
+    bounds: ItermBounds;
+    tabs: ItermTabLayout[];
+}
+/** Windows, tabs and sessions, each in the order iTerm2 lists them. */
+interface ItermLayout {
+    windows: ItermWindowLayout[];
+}
+type ItermAccess = Pick<SurfaceOptions, "platform" | "runAppleScript">;
+/**
+ * What iTerm2 has open. Undefined means it could not be asked (not running, not
+ * a Mac, osascript failed or gave a partial answer), never "nothing is open".
+ */
+declare function readItermLayout(options?: ItermAccess): Promise<ItermLayout | undefined>;
+/**
+ * Select the session with this UUID and bring iTerm2 to the front. `gone` means
+ * iTerm2 answered and lists no such session; undefined means it could not be asked.
+ */
+declare function focusItermSession(uuid: string, options?: ItermAccess): Promise<"focused" | "gone" | undefined>;
+/**
+ * The UUID of the session the human is looking at. Null means none is: another
+ * app is in front, or iTerm2 has no window. Undefined means it could not be asked.
+ */
+declare function readFocusedItermSession(options?: ItermAccess): Promise<string | null | undefined>;
+
+interface ItermPaneNode {
+    /** The saved session's UUID, which also names its launch plan. */
+    pane: string;
+    /** Absent means iTerm2's default profile. */
+    profileName?: string;
+}
+/** `vertical` puts the children side by side, `horizontal` stacks them, as iTerm2 names its splits. */
+interface ItermSplitNode {
+    split: "vertical" | "horizontal";
+    children: ItermLayoutNode[];
+}
+type ItermLayoutNode = ItermPaneNode | ItermSplitNode;
+interface SavedItermTab {
+    root: ItermLayoutNode;
+    /** The tab its window shows once everything is open. */
+    selected?: boolean;
+}
+interface SavedItermWindow {
+    bounds: ItermBounds;
+    tabs: SavedItermTab[];
+}
+interface SavedItermLayout {
+    windows: SavedItermWindow[];
+}
+interface UnopenedPane {
+    pane: string;
+    reason: string;
+}
+interface OpenedItermLayout {
+    /** Saved UUID to new UUID, in the order the panes opened. */
+    opened: {
+        from: string;
+        to: string;
+    }[];
+    failed: UnopenedPane[];
+    /** iTerm2 gave no clear answer, so the pane may be open. Opening it again could start its plan twice. */
+    unknown: UnopenedPane[];
+}
+/**
+ * Opens a saved layout in new windows, running the launcher in each pane. The
+ * host writes every plan to disk first, as for any other surface.
+ *
+ * Nothing already open is closed, moved or typed into. Throws `SurfaceRefused`,
+ * with nothing opened, when iTerm2 cannot be asked; after that each pane's
+ * failure is in the result and the rest still open.
+ */
+declare function openItermLayout(layout: SavedItermLayout, plans: ReadonlyMap<string, LaunchPlan>, launcher: Launcher, options?: ItermAccess): Promise<OpenedItermLayout>;
+
 /**
  * What makes an interactive agent's pane recognisable at a glance. The name is
  * the title and the badge; the tab colour says which coordinator the agent
@@ -430,4 +525,4 @@ declare function readOutputTail(agentDir: string): string | undefined;
 /** The login diagnosis when `output` carries claude's not-logged-in signature, else undefined. */
 declare function loginGap(output: string | undefined, configDir: string | undefined): string | undefined;
 
-export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermSurfaceName, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, clearOutputTail, coordinatorOf, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };
+export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermBounds, type ItermLayout, type ItermLayoutNode, type ItermPaneNode, type ItermSessionLayout, type ItermSplitNode, type ItermSurfaceName, type ItermTabLayout, type ItermWindowLayout, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, type OpenedItermLayout, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SavedItermLayout, type SavedItermTab, type SavedItermWindow, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, type UnopenedPane, clearOutputTail, coordinatorOf, focusItermSession, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, openItermLayout, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readFocusedItermSession, readItermLayout, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };

@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a slug from the report's initiative keys is not matched",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": "...initiatives.map((row) => initiativeSlug(row.key))",
+      "replace": "",
+      "kills": [
+        "miner outcomes names from history for a non-owner folds a slug only the initiative keys name, in every kind of name, and keeps the totals"
+      ]
+    },
+    {
+      "name": "an archived slug is not matched",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": "...(await listArchivedSlugs(ctx.activeRoot)), ",
+      "replace": "",
+      "kills": [
+        "miner outcomes names from history for a non-owner folds a slug archived beside the root that no initiative key names"
+      ]
+    },
+    {
+      "name": "names are served when no initiative can be listed",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": "(name === NONE_KEY ? name : OWNER_ONLY_KEY);\n\n  const past",
+      "replace": "name;\n\n  const past",
+      "kills": [
+        "miner outcomes names from history for a non-owner folds every name when the root is not a directory",
+        "miner outcomes names from history for a non-owner folds every name when the root is missing"
+      ]
+    },
+    {
+      "name": "a non-initiative key becomes a withheld slug",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": "NON_INITIATIVE_KEYS.has(slug.toLowerCase()) ? null : slug",
+      "replace": "false ? null : slug",
+      "kills": [
+        "miner outcomes names from history for a non-owner matches no name against a key that names no initiative"
+      ]
+    },
+    {
+      "name": "a shown slug that extends a withheld one is folded",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": "hasSlugTokens(name, slug, live.filter((other) => hasSlugTokens(other, slug)))",
+      "replace": "hasSlugTokens(name, slug)",
+      "kills": [
+        "miner outcomes names from history for a non-owner keeps a name holding only a shown slug that extends one from history"
+      ]
+    }
+  ]
+}

@@ -321,6 +321,55 @@ the last assistant message, each capped at `RECOVERY_MESSAGE_CHARS`. Lists stop 
 outside the window. Argument text never reaches the result, so tokens and URL queries stay out
 of a session record.
 
+### Which sessions are running
+
+`readLiveClaudeSessions(configDirs, options?)`, from `@titan-design/session-read/live`, reads the
+pid file Claude Code keeps for each process (`<configDir>/sessions/<pid>.json`) and returns `sessionId`, `pid`, `cwd`, `configDir`,
+`name`, `nameSource`, `status`, `statusUpdatedAt`, `waitingFor` and `startedAt` (times are epoch milliseconds). A field the file
+lacks is null. A file whose process is dead, or whose pid now belongs to a program that is
+neither `claude` nor `node`, is left out; a live pid whose command cannot be read is kept.
+
+By default an unreadable pid file or `sessions` directory rejects with
+`UnreadablePidFileError`, so a caller that acts on a session being dead fails closed. A listing
+can pass `onUnreadable: "skip"`. `status` is an undocumented Claude Code value passed through
+as written, so do not treat an unfamiliar one as idle.
+
+`classifyLiveSession(session, { transcript, now })`, from the same entry, folds one of those
+sessions into `{ state, background }`. `transcript` is the session's raw JSONL lines. Without it a
+session at rest reads `idle`, because the pid file does not separate a finished turn from an API error.
+
+| `state` | Pid file `status` | Transcript |
+| --- | --- | --- |
+| `needs-you` | `waiting`, on `permission prompt` or `input needed` | |
+| `working` | `busy` | |
+| `error` | `idle` or `shell` | the last assistant line from this process is an API error |
+| `done` | `idle` or `shell` | the last assistant line from this process is anything else |
+| `idle` | `idle` or `shell` | no assistant line from this process, or an interrupt after the last one |
+| `unknown` | anything else | |
+
+`background` counts `agents`, `shells` (background commands and monitors) and `loops` (recurring cron
+jobs, one-shot jobs not yet due and a pending wakeup) that this process started and has not finished. A monitor stops counting
+at its timeout, because its expiry notice looks like any other event. A durable cron job
+created before the process started is not counted.
+
+To poll, keep one `LiveSessionClassifier` per running process instead of rereading the transcript:
+
+```ts
+const classifier = new LiveSessionClassifier(session.startedAt);
+classifier.observe(newLines); // only the lines appended since the last call
+const { state, background, restedAt } = classifier.read(session, Date.now());
+```
+
+It reads no files: the caller keeps the byte offset and holds back a partial last line, since a line
+that does not parse is dropped for good. `restedAt` is the epoch milliseconds of the record that put
+the session at rest, and null when it is not at rest or has had no turn. `statusUpdatedAt` also moves
+when a background command ends; `restedAt` does not. When the session's `startedAt` changes, make a
+new classifier and feed it the transcript from the top.
+
+The statuses were captured from Claude Code 2.1.358. A headless `claude -p` differs from an
+interactive session: it reports `idle`, not `shell`, while a background command runs, and stays
+`busy` after its turn until a background agent finishes.
+
 ## Shared source contracts
 
 The existing normalized source, observation, locator, decoder and continuation

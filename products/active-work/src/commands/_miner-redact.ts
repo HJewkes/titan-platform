@@ -1,6 +1,7 @@
 import type { CostBucket, CostReport, OutcomeBucket } from '@titan-design/session-analytics';
 import type { CommandContext } from '../registry/types.js';
-import { visibilityFor, withheldSlugs } from '../sessions/visibility.js';
+import { listArchivedSlugs } from '../sessions/archived-initiatives.js';
+import { listShownSlugs, visibilityFor, withheldSlugs } from '../sessions/visibility.js';
 
 /**
  * Miner spend reports key buckets by initiative name. A non-owner caller gets every initiative not
@@ -19,7 +20,8 @@ const OTHER_PREFIX = `${OTHER_KEY}:`;
 
 /** Keys that name no initiative and are served as they are: a repo, a temp fork, no cwd, no dispatch. */
 const UNKNOWN_KEY = 'unknown';
-const NON_INITIATIVE_KEYS = new Set([UNKNOWN_KEY, 'ac-fork(tmp)', '(none)', OTHER_KEY]);
+const NONE_KEY = '(none)';
+const NON_INITIATIVE_KEYS = new Set([UNKNOWN_KEY, 'ac-fork(tmp)', NONE_KEY, OTHER_KEY]);
 const REPO_PREFIX = 'repo:';
 
 /**
@@ -88,11 +90,17 @@ const sumOutcome = (a: OutcomeBucket, b: OutcomeBucket): OutcomeBucket =>
     requests: a.requests + b.requests,
   });
 
-type OutcomeNames = { bySeat: OutcomeBucket[]; seatCostUsd: { key: string; costUsd: number }[]; unmatchedAgents: string[] };
+type OutcomeNames = {
+  bySeat: OutcomeBucket[];
+  byKind: OutcomeBucket[];
+  byValue: OutcomeBucket[];
+  seatCostUsd: { key: string; costUsd: number }[];
+  unmatchedAgents: string[];
+};
 
 /**
- * Seat and agent names are free-form, so one can carry an owner-only initiative slug (`<slug>-coord`).
- * A name holding a withheld slug as a whole hyphen-delimited token run is served as the owner-only key.
+ * Seat and agent names, and a dispatch row's kind and value, are free-form, so one can carry an
+ * owner-only initiative slug (`<slug>-coord`). A name holding a withheld slug as a whole hyphen-delimited token run is served as the owner-only key.
  */
 export function redactOutcomeReport<T extends { byInitiative: OutcomeBucket[] } & OutcomeNames>(
   report: T,
@@ -105,6 +113,8 @@ export function redactOutcomeReport<T extends { byInitiative: OutcomeBucket[] } 
     ...report,
     byInitiative: fold(report.byInitiative, keyFor, sumOutcome),
     bySeat: fold(report.bySeat, nameFor, sumOutcome),
+    byKind: fold(report.byKind, nameFor, sumOutcome),
+    byValue: fold(report.byValue, nameFor, sumOutcome),
     seatCostUsd: fold(report.seatCostUsd, nameFor, (a, b) => ({ key: a.key, costUsd: a.costUsd + b.costUsd })),
     unmatchedAgents: withheld ? [...unmatched.filter((name) => name !== OWNER_ONLY_KEY), OWNER_ONLY_KEY] : unmatched,
   };
@@ -125,15 +135,45 @@ export async function minerKeys(ctx: Pick<CommandContext, 'activeRoot' | 'caller
   };
 }
 
-const hasSlugTokens = (name: string, slug: string): boolean =>
-  name.split(/[^A-Za-z0-9-]+/).some((word) => `-${word}-`.includes(`-${slug}-`));
+/**
+ * Case is ignored: a slug is lower case, but a seat or agent named after one need not be. A match that
+ * lies inside one of the `shownSlugs` does not count, since a shown slug may extend a withheld one.
+ */
+const hasSlugTokens = (name: string, slug: string, shownSlugs: readonly string[] = []): boolean =>
+  name.toLowerCase().split(/[^a-z0-9-]+/).some((word) =>
+    shownSlugs
+      .reduce((rest, shown) => rest.replaceAll(`-${shown.toLowerCase()}-`, '- -'), `-${word}-`)
+      .includes(`-${slug.toLowerCase()}-`),
+  );
+
+/** The slug a report's initiative key names, or null for a key that names no initiative. */
+function initiativeSlug(key: string): string | null {
+  if (key.startsWith(OTHER_PREFIX) || key.startsWith(REPO_PREFIX)) return null;
+  const slug = slugOf(key);
+  return slug === '' || NON_INITIATIVE_KEYS.has(slug.toLowerCase()) ? null : slug;
+}
 
 /**
- * The name a seat or agent is served under. `withheldSlugs` lists only initiatives on disk now, so a
- * slug that has left the root cannot be matched here; the owner, shown everything, has none withheld.
+ * The name a seat, agent, kind or value is served under. It is matched against the withheld slugs on
+ * disk, those archived beside the root, and those the report's own `initiatives` keys name, since a
+ * name from history can carry a slug from history (TP-5858). A slug that has left the disk and is in
+ * none of those keys cannot be known, so a name carrying it is served. When no initiative can be
+ * listed, no slug can be ruled out and every name is folded.
  */
-export async function minerNames(ctx: Pick<CommandContext, 'activeRoot' | 'caller' | 'warnings'>): Promise<MinerKey> {
+export async function minerNames(
+  ctx: Pick<CommandContext, 'activeRoot' | 'caller' | 'warnings'>,
+  initiatives: readonly { key: string }[],
+): Promise<MinerKey> {
   const shown = await visibilityFor(ctx);
-  const withheld = (await withheldSlugs(ctx.activeRoot)).filter((slug) => !shown(slug));
-  return (name) => (withheld.some((slug) => hasSlugTokens(name, slug)) ? OWNER_ONLY_KEY : name);
+  // Only the owner is served a row tied to no initiative.
+  if (shown(null)) return (name) => name;
+  const live = await listShownSlugs(ctx.activeRoot, shown).catch(() => []);
+  const hidden = await withheldSlugs(ctx.activeRoot);
+  if (live.length + hidden.length === 0) return (name) => (name === NONE_KEY ? name : OWNER_ONLY_KEY);
+
+  const past = [...(await listArchivedSlugs(ctx.activeRoot)), ...initiatives.map((row) => initiativeSlug(row.key))];
+  const withheld = [...new Set([...hidden, ...past])].filter((slug): slug is string => slug !== null && !shown(slug));
+  const carries = (name: string, slug: string): boolean =>
+    hasSlugTokens(name, slug, live.filter((other) => hasSlugTokens(other, slug)));
+  return (name) => (name !== NONE_KEY && withheld.some((slug) => carries(name, slug)) ? OWNER_ONLY_KEY : name);
 }

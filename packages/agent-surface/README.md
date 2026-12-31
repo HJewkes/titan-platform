@@ -37,6 +37,24 @@ re-lists the server's windows before it reports `closed: true`. A failed `kill-w
 into a new window. The line runs through the tmux server's `default-shell`, which must be a
 POSIX shell, and tmux's own `remain-on-exit` must stay off.
 
+`readItermLayout()` lists iTerm2's windows, tabs and sessions in order: each window's bounds,
+which tab is `selected`, and each session's `uuid`, `tty`, `columns`, `rows`, `profileName` and `name`.
+`focusItermSession(uuid)` selects one session, brings iTerm2 to the front and answers `"focused"`
+or `"gone"`. `readFocusedItermSession()` returns the UUID of the pane the user is looking at, or `null`
+when another app is in front. All three answer `undefined` when iTerm2 cannot be asked, and none starts it. How splits
+nest inside a tab is not reported. `AGENT_SURFACE_LIVE_ITERM=1` runs their live test on a Mac; it takes focus.
+
+`openItermLayout(layout, plans, launcher)` opens a saved layout in new windows and runs the launcher in
+each pane. `layout.windows[].tabs[].root` is a pane (`{ pane, profileName? }`) or a split
+(`{ split, children }`); `vertical` puts children side by side and `horizontal` stacks them. `plans` maps
+each saved pane UUID to a `LaunchPlan` the host has already written to disk. It returns `opened` (`{ from, to }`
+UUID pairs), `failed` and `unknown`. An `unknown` pane may be open, so do not simply retry it. It throws
+`SurfaceRefused` when iTerm2 cannot be asked, closes nothing, and selects the window that was current before.
+
+Limits: iTerm2 halves a pane on each split, so three equal columns come back as a half and two quarters,
+and saved columns and rows are not applied. A pane too small to split is reported as `failed`. So is a pane whose profile
+no longer exists. If another app was in front, iTerm2 may come forward and stay there.
+
 `AppleScriptRunner`, `SpawnFn` and `ProcessProbe` are injectable, so the suites run on Linux.
 
 ## Command line

@@ -1,152 +1,78 @@
-import { z } from "zod";
-import {
-  PROFILE_CATEGORIES,
-  type Profile,
-  type SeverityThresholds,
-} from "../schema/profile.js";
-import type { StyleRule } from "../schema/style-rule.js";
+import type { Profile } from "../schema/profile.js";
 import type { GeneratedFile } from "./types.js";
-import {
-  toEslintSeverity,
-  buildImportOrderRule,
-} from "./eslint-rules.js";
+import { buildEslintRuleSet, type EslintSkippedRule } from "./eslint-rules.js";
 
-const EslintExtensionSchema = z.object({
-  rule: z.string(),
-  options: z.array(z.unknown()).optional(),
-});
+const PLUGINS: Record<string, { id: string; specifier: string }> = {
+  "@typescript-eslint": { id: "tseslint", specifier: "@typescript-eslint/eslint-plugin" },
+  perfectionist: { id: "perfectionist", specifier: "eslint-plugin-perfectionist" },
+  unicorn: { id: "unicorn", specifier: "eslint-plugin-unicorn" },
+  jsdoc: { id: "jsdoc", specifier: "eslint-plugin-jsdoc" },
+};
 
-interface EslintRuleEntry {
-  plugin: string;
-  rule: string;
-  severity: "error" | "warn" | "off";
-  options?: unknown[];
+const PARSER = { id: "tsparser", specifier: "@typescript-eslint/parser" };
+
+const FILES = ["**/*.{ts,tsx,mts,cts}", "**/*.{js,jsx,mjs,cjs}"];
+
+function pluginNamespace(rule: string): string | null {
+  const slash = rule.lastIndexOf("/");
+  return slash === -1 ? null : rule.slice(0, slash);
 }
 
-function extensionEntry(
-  rule: StyleRule,
-  thresholds: SeverityThresholds,
-): EslintRuleEntry | null {
-  const parsed = EslintExtensionSchema.safeParse(rule.extensions?.eslint);
-  if (!parsed.success) return null;
-  const ext = parsed.data;
-
-  const sev = toEslintSeverity(rule.confidence, thresholds);
-  if (sev === null) return null;
-
-  const plugin = ext.rule.includes("/")
-    ? ext.rule.split("/").slice(0, -1).join("/")
-    : "";
-
-  return {
-    plugin,
-    rule: ext.rule,
-    severity: sev,
-    options: ext.options,
-  };
+interface LoadableRules {
+  rules: Record<string, unknown>;
+  namespaces: string[];
+  skippedRules: EslintSkippedRule[];
 }
 
-function collectEslintExtensions(profile: Profile): EslintRuleEntry[] {
-  const entries: EslintRuleEntry[] = [];
-
-  for (const category of PROFILE_CATEGORIES) {
-    for (const [, rule] of Object.entries(profile[category])) {
-      const entry = extensionEntry(rule, profile.severityThresholds);
-      if (entry) entries.push(entry);
-    }
-  }
-
-  return entries;
-}
-
-function addImportOrderRule(profile: Profile, entries: EslintRuleEntry[]): void {
-  const result = buildImportOrderRule(profile);
-  if (!result) return;
-
-  const [ruleName, ruleConfig] = result;
-  if (!Array.isArray(ruleConfig)) return;
-  const [severity, options] = ruleConfig;
-  if (severity !== "error" && severity !== "warn") return;
-
-  entries.push({
-    plugin: "perfectionist",
-    rule: ruleName,
-    severity,
-    options: [options],
-  });
-}
-
-function detectRequiredPlugins(entries: EslintRuleEntry[]): Set<string> {
-  const plugins = new Set<string>();
-  for (const entry of entries) {
-    if (entry.plugin.includes("@typescript-eslint")) {
-      plugins.add("@typescript-eslint");
-    }
-    if (entry.plugin === "perfectionist") {
-      plugins.add("perfectionist");
-    }
-    if (entry.plugin.includes("unicorn")) {
-      plugins.add("unicorn");
-    }
-    if (entry.plugin.includes("jsdoc")) {
-      plugins.add("jsdoc");
-    }
-  }
-  return plugins;
-}
-
-function generateImportStatements(plugins: Set<string>): string[] {
-  const imports: string[] = [];
-  if (plugins.has("@typescript-eslint")) {
-    imports.push(`import tseslint from "@typescript-eslint/eslint-plugin";`);
-    imports.push(`import tsparser from "@typescript-eslint/parser";`);
-  }
-  if (plugins.has("perfectionist")) {
-    imports.push(`import perfectionist from "eslint-plugin-perfectionist";`);
-  }
-  if (plugins.has("unicorn")) {
-    imports.push(`import unicorn from "eslint-plugin-unicorn";`);
-  }
-  if (plugins.has("jsdoc")) {
-    imports.push(`import jsdoc from "eslint-plugin-jsdoc";`);
-  }
-  return imports;
-}
-
-function buildRulesObject(
-  entries: EslintRuleEntry[],
-): Record<string, unknown> {
+// ESLint rejects the whole config over one rule whose plugin is not registered.
+function loadableRules(profile: Profile): LoadableRules {
+  const ruleSet = buildEslintRuleSet(profile);
   const rules: Record<string, unknown> = {};
-  for (const entry of entries) {
-    if (entry.options && entry.options.length > 0) {
-      rules[entry.rule] = [entry.severity, ...entry.options];
-    } else {
-      rules[entry.rule] = entry.severity;
+  const namespaces = new Set<string>();
+  const skippedRules = [...ruleSet.skippedRules];
+  for (const [rule, config] of Object.entries(ruleSet.rules)) {
+    const plugin = pluginNamespace(rule);
+    if (plugin !== null && !Object.hasOwn(PLUGINS, plugin)) {
+      const reason = `no known package provides the ESLint plugin "${plugin}"`;
+      skippedRules.push({ tool: "eslint", rule, plugin, reason });
+      continue;
     }
+    rules[rule] = config;
+    if (plugin !== null) namespaces.add(plugin);
   }
-  return rules;
+  return { rules, namespaces: [...namespaces], skippedRules };
+}
+
+function headerLines(profile: Profile, specifiers: string[], skippedRules: EslintSkippedRule[]): string[] {
+  return [
+    `Generated by codewatch for ${profile.author}`,
+    `Date: ${profile.generated}`,
+    "Do not edit manually - regenerate with: codewatch export --format eslint",
+    `Requires: eslint ${specifiers.join(" ")}`,
+    ...skippedRules.map(({ rule, reason }) => `Skipped ${rule}: ${reason}`),
+  ].map((line) => `// ${line.replace(/\s+/g, " ")}`);
 }
 
 export function generateEslintExport(profile: Profile): GeneratedFile {
-  const entries = collectEslintExtensions(profile);
-  addImportOrderRule(profile, entries);
-
-  const plugins = detectRequiredPlugins(entries);
-  const imports = generateImportStatements(plugins);
-  const rules = buildRulesObject(entries);
-
-  const header = [
-    `// Generated by codewatch for ${profile.author}`,
-    `// Date: ${profile.generated}`,
-    `// Do not edit manually - regenerate with: codewatch export --format eslint`,
-    "",
-  ].join("\n");
+  const { rules, namespaces, skippedRules } = loadableRules(profile);
+  const modules = [PARSER, ...namespaces.map((namespace) => PLUGINS[namespace]!)];
+  const plugins = namespaces.map((namespace) => `${JSON.stringify(namespace)}: ${PLUGINS[namespace]!.id}`);
 
   const content = [
-    header,
-    ...imports,
+    ...headerLines(profile, modules.map((m) => m.specifier), skippedRules),
     "",
-    `export default ${JSON.stringify({ rules }, null, 2)};`,
+    ...modules.map((m) => `import ${m.id} from ${JSON.stringify(m.specifier)};`),
+    "",
+    `const rules = ${JSON.stringify(rules, null, 2)};`,
+    "",
+    "export default [",
+    "  {",
+    `    files: ${JSON.stringify(FILES)},`,
+    `    languageOptions: { parser: ${PARSER.id} },`,
+    `    plugins: { ${plugins.join(", ")} },`,
+    "    rules,",
+    "  },",
+    "];",
     "",
   ].join("\n");
 

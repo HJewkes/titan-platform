@@ -87,6 +87,7 @@ graph TD
     reviewWorkflow["review-workflow"]
     sessionAnalytics["session-analytics"]
     sessionGraph["session-graph"]
+    sessionLayout["session-layout"]
     sessionRead["session-read"]
     speechVet["speech-vet"]
     styleAnalyzer["style-analyzer"]
@@ -201,6 +202,9 @@ graph TD
   sessionGraph --> locator
   sessionGraph --> sessionRead
   sessionGraph --> storeSqlite
+  sessionLayout --> agentSurface
+  sessionLayout --> sessionRead
+  sessionLayout --> storeSqlite
   sessionRead --> agentProtocol
   sessionRead --> anthropicAccount
   sessionRead --> locator
@@ -356,9 +360,14 @@ graph TD
   sessionMiner --> storeSqlite
   sessionMiner --> throughput
   sessionMiner --> workflow
+  titan --> agentDispatch
+  titan --> agentSurface
   titan --> anthropicAccount
+  titan --> appPaths
   titan --> daemon
   titan --> health
+  titan --> rpcProtocol
+  titan --> sessionLayout
   titan --> sessionRead
   ytScout --> agent
   ytScout --> appPaths

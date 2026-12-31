@@ -4,6 +4,7 @@ import { partialFake } from "@titan-design/test-kit";
 import tsParser from "@typescript-eslint/parser";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import {
+  buildEslintRuleSet,
   buildFileNamingRule,
   buildFunctionLengthRule,
   buildImportOrderRule,
@@ -192,5 +193,43 @@ describe("ESLint rule builders at the info tier", () => {
     for (const [, config] of rules) {
       expect(Array.isArray(config) ? config[0] : undefined).toBe("warn");
     }
+  });
+});
+
+describe("buildEslintRuleSet", () => {
+  const withEslint = (rule: StyleRule, eslint: unknown): StyleRule => ({ ...rule, extensions: { eslint } });
+
+  it("lets an explicit ESLint extension win over the rule derived from the convention", () => {
+    const options = [{ max: 30, skipComments: true }];
+    const functionMaxLines = withEslint(naming(30), { rule: "max-lines-per-function", options });
+
+    const { rules } = buildEslintRuleSet({ ...makeProfile({}), structure: { functionMaxLines } });
+
+    expect(rules).toEqual({ "max-lines-per-function": ["error", ...options] });
+  });
+
+  it("keeps another rule's options out of the naming-convention selectors", () => {
+    const variables = withEslint(naming("camelCase"), { rule: "camelcase", options: [{ properties: "never" }] });
+
+    const { rules } = buildEslintRuleSet(makeProfile({ variables }));
+
+    expect(rules).toEqual({
+      "@typescript-eslint/naming-convention": ["error", { selector: "variable", format: ["camelCase"] }],
+      camelcase: ["error", { properties: "never" }],
+    });
+  });
+
+  it("merges naming-convention extensions from other profile keys into the one rule", () => {
+    const selector = { selector: "enumMember", format: ["UPPER_CASE"] };
+    const enumMembers = withEslint(naming("UPPER_CASE", 0.95), {
+      rule: "@typescript-eslint/naming-convention",
+      options: [selector],
+    });
+
+    const { rules } = buildEslintRuleSet(makeProfile({ enumMembers, variables: naming("camelCase", 0.7) }));
+
+    expect(rules).toEqual({
+      "@typescript-eslint/naming-convention": ["error", { selector: "variable", format: ["camelCase"] }, selector],
+    });
   });
 });

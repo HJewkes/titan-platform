@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +22,7 @@ import {
   updatedBaseline,
   workGraphSeed,
 } from "./dead-code-check.mjs";
-import { MACHINE_SEED } from "./dag-check-seed.mjs";
+import { machineSeed } from "./dag-check-seed.mjs";
 import { maskSource } from "./dead-code-check-source.mjs";
 import { HEAP_CAP_MB as DAG_CHECK_HEAP_CAP_MB } from "./dag-check-self.mjs";
 import { release, tryAcquire } from "./dag-check-lock.mjs";
@@ -504,16 +504,29 @@ describe("seeding the work graph", () => {
   const absent = () => false;
 
   it("seeds a bare run from the machine seed when one exists", () => {
-    expect(workGraphSeed({ argv: [], env: {}, exists: present })).toBe(MACHINE_SEED);
+    expect(workGraphSeed({ argv: [], env: {}, exists: present })).toBe(machineSeed());
   });
 
   it("seeds a --paths run from the machine seed too", () => {
-    expect(workGraphSeed({ argv: ["--paths=packages/a,products/b"], env: {}, exists: present })).toBe(MACHINE_SEED);
+    expect(workGraphSeed({ argv: ["--paths=packages/a,products/b"], env: {}, exists: present })).toBe(machineSeed());
   });
 
   it("indexes cold when DAG_CHECK_NO_SEED is set", () => {
     expect(workGraphSeed({ argv: [], env: { DAG_CHECK_NO_SEED: "1" }, exists: present })).toBeNull();
   });
+
+  it("defers a run that may not index cold when its schema version has no seed", () => {
+    const home = scratchDir();
+    const env = { ...process.env, HOME: home, DEAD_CHECK_DEFER_COLD: "1" };
+    delete env.BASE_REF;
+    delete env.DAG_CHECK_NO_SEED;
+    const script = new URL("./dead-code-check.mjs", import.meta.url).pathname;
+
+    const run = spawnSync(process.execPath, [script, "--report-only", "--paths=packages/a"], { env, encoding: "utf8" });
+
+    expect(run.status).toBe(76);
+    expect(run.stderr).toContain("run pnpm dag:check");
+  }, 60_000);
 
   it("indexes cold when no machine seed exists", () => {
     expect(workGraphSeed({ argv: [], env: {}, exists: absent })).toBeNull();

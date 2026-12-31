@@ -109,4 +109,21 @@ describe("readInitiativeTasks", () => {
     expect(result.tasks[0]?.task.done_at).toBe("2026-01-04T11:30:00Z");
     expect(result.tasks[0]?.mtimeMs).toBeGreaterThan(0);
   });
+
+  it.each(["../x", "a/b", "a\\b", "..", ".", "a..b", ""])("throws on the slug %j, naming it, and reads nothing", async (slug) => {
+    const activeRoot = path.join(root, "active");
+    // A readable store at each place an unchecked join would land, so only the guard can refuse.
+    for (const dir of ["x", "active/a/b", "active/a\\b", "active", "active/a..b"]) writeTask(`${dir}/tasks/AL-1.yml`, taskYaml("AL-1"));
+    writeTask("tasks/AL-1.yml", taskYaml("AL-1"));
+
+    await expect(readInitiativeTasks(activeRoot, slug, { archive: true })).rejects.toThrow(`Invalid initiative slug ${JSON.stringify(slug)}`);
+  });
+
+  it("reads a slug holding a hyphen and a single dot", async () => {
+    writeTask("alpha-two.v1/tasks/AL-1.yml", taskYaml("AL-1"));
+
+    const result = await readInitiativeTasks(root, "alpha-two.v1");
+
+    expect(result.tasks.map((row) => row.initiative)).toEqual(["alpha-two.v1"]);
+  });
 });

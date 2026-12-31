@@ -1,12 +1,37 @@
 // A machine-wide warm graph for local dag:check runs, beside the lock (TP-2695 c). Code-graph file ids are repo-relative,
 // so a graph any worktree indexed lets the next holder re-parse only the files that differ.
+// There is one seed per database schema version: a tree cannot open a newer schema, so sharing one file made trees evict each other.
 // Readers and writers hold dag-check lock slots, possibly several at once; tmp+rename means a reader copies a whole seed, old or new,
 // and a killed refresh leaves no partial one. Concurrent refreshes race harmlessly: the last finished graph wins.
-import { copyFileSync, renameSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOCK_DIR } from "./dag-check-lock.mjs";
 
-export const MACHINE_SEED = path.join(path.dirname(DEFAULT_LOCK_DIR), "dag-check-seed.db");
+const SEED_DIR = path.dirname(DEFAULT_LOCK_DIR);
+const SEED_NAME = /^dag-check-seed\.v(\d+)\.db$/;
+const UNVERSIONED_SEED = "dag-check-seed.db";
+const SEED_VERSIONS_KEPT = 3;
+const CODE_GRAPH_ENTRY = fileURLToPath(new URL("../packages/code-graph/dist/index.js", import.meta.url));
+
+export function machineSeedPath(schemaVersion, dir = SEED_DIR) {
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1) throw new Error(`no code-graph schema version to key the seed by: ${schemaVersion}`);
+  return path.join(dir, `dag-check-seed.v${schemaVersion}.db`);
+}
+
+// Run in a child: loaded here, verify:changed's planner would hold the pre-build module for the LOC step that follows its build.
+const PRINT_SCHEMA_VERSION = "process.stdout.write(String((await import(process.argv[1])).SCHEMA_VERSION))";
+const SCHEMA_READ_TIMEOUT_MS = 60_000;
+
+/** This tree's seed, keyed by the built code-graph that will open it; null before a build or when that build does not load. */
+export function machineSeed(entry = CODE_GRAPH_ENTRY) {
+  if (!existsSync(entry)) return null;
+  const args = ["--input-type=module", "-e", PRINT_SCHEMA_VERSION, pathToFileURL(entry).href];
+  const read = spawnSync(process.execPath, args, { encoding: "utf8", timeout: SCHEMA_READ_TIMEOUT_MS });
+  const version = Number(read.stdout);
+  return read.status === 0 && Number.isInteger(version) && version > 0 ? machineSeedPath(version) : null;
+}
 
 /**
  * Snapshots a seeded graph keeps for the next run. CI's cache holds one tree's head and its baseline. The machine seed
@@ -14,7 +39,7 @@ export const MACHINE_SEED = path.join(path.dirname(DEFAULT_LOCK_DIR), "dag-check
  * indexer reuses whichever matches the tree best, and a worktree's own last run survives a few runs elsewhere (TP-4398).
  */
 export function seedKeep(seedPath) {
-  return seedPath === MACHINE_SEED ? 8 : 2;
+  return SEED_NAME.test(path.basename(seedPath)) ? 8 : 2;
 }
 
 /** verify:changed sets this on a dead:check run past its file budget: a cold index there is CI's job, not the local run's. */
@@ -28,17 +53,30 @@ export function usesMachineSeed(argv, env) {
 }
 
 /** argv with `--seed-db <seedPath>` appended when this run uses the machine seed and one exists. */
-export function seedArgs(argv, env, exists, seedPath = MACHINE_SEED) {
-  return usesMachineSeed(argv, env) && exists(seedPath) ? [...argv, "--seed-db", seedPath] : argv;
+export function seedArgs(argv, env, exists, seedPath) {
+  return usesMachineSeed(argv, env) && seedPath && exists(seedPath) ? [...argv, "--seed-db", seedPath] : argv;
+}
+
+/** Keeps the seed just written and the highest other versions; the unversioned seed goes with the first versioned one. */
+function evictSeeds(seedPath, isFirst) {
+  const dir = path.dirname(seedPath);
+  const version = (name) => Number(SEED_NAME.exec(name)[1]);
+  const others = readdirSync(dir).filter((name) => SEED_NAME.test(name) && name !== path.basename(seedPath));
+  const stale = others.sort((a, b) => version(b) - version(a)).slice(SEED_VERSIONS_KEPT - 1);
+  if (isFirst) stale.push(UNVERSIONED_SEED);
+  for (const name of stale) rmSync(path.join(dir, name), { force: true });
 }
 
 /** Replaces the seed with a finished graph; exit 2 (an OOM or a crash) may have left a partial graph and keeps the old seed. */
-export function refreshSeed({ workDb, seedPath = MACHINE_SEED, code }) {
-  if (code !== 0 && code !== 1) return false;
+export function refreshSeed({ workDb, seedPath, code }) {
+  if (!seedPath || (code !== 0 && code !== 1)) return false;
+  const isVersioned = SEED_NAME.test(path.basename(seedPath));
+  const isFirst = isVersioned && !readdirSync(path.dirname(seedPath)).some((name) => SEED_NAME.test(name));
   const tmp = `${seedPath}.tmp-${process.pid}`;
   try {
     copyFileSync(workDb, tmp);
     renameSync(tmp, seedPath);
+    if (isVersioned) evictSeeds(seedPath, isFirst);
     return true;
   } finally {
     rmSync(tmp, { force: true });

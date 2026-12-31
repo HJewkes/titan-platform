@@ -27,6 +27,24 @@
       "kills": [
         "opening a seeded work graph closes a store that opens but fails to list snapshots before removing the db files"
       ]
+    },
+    {
+      "name": "every schema version shares one seed",
+      "file": "scripts/dag-check-seed.mjs",
+      "find": "`dag-check-seed.v${schemaVersion}.db`",
+      "replace": "\"dag-check-seed.v1.db\"",
+      "kills": [
+        "machineSeedPath names one seed per schema version, beside the lock by default"
+      ]
+    },
+    {
+      "name": "eviction keeps every old version",
+      "file": "scripts/dag-check-seed.mjs",
+      "find": "slice(SEED_VERSIONS_KEPT - 1);",
+      "replace": "slice(others.length);",
+      "kills": [
+        "seeds of several schema versions keeps the newest three versions, comparing them as numbers"
+      ]
     }
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "each import takes its own lock",
+      "file": "products/active-work/src/plan/owner-messages.ts",
+      "find": "  return withFileLock(path.join(path.dirname(file), '.lock'), async () => {",
+      "replace": "  return withFileLock(path.join(path.dirname(file), `${Math.random()}.lock`), async () => {",
+      "kills": ["appendOwnerMessages writes each id once when concurrent imports overlap"]
+    }
+  ]
+}

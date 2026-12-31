@@ -1,7 +1,8 @@
 # titan
 
-**Product.** Private, never published. Depends on [`health`](/reference/health) and
-[`daemon`](/reference/daemon).
+**Product.** Private, never published. Depends on [`health`](/reference/health),
+[`daemon`](/reference/daemon), [`session-layout`](/reference/session-layout) and
+[`agent-surface`](/reference/agent-surface).
 
 ```sh
 pnpm build
@@ -174,6 +175,88 @@ One row per config surface of the TP-3579 inventory that lives on every host: ag
   shows it in `config.hosts`; nothing in a report is ever applied, and a report older than 25
   hours shows as not reported.
 - `--json` prints `{ schema: "titan-config-report/v1", host, platform, reportedAt, surfaces }`.
+
+## `titan sessions`
+
+```sh
+titan sessions ls [--filter <words>] [--json]
+titan sessions jump <session>
+titan sessions mark <session> [edits]
+titan sessions closed
+titan sessions save <name> [--force] [--skip-agent-check]
+titan sessions autosave
+titan sessions saves
+titan sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
+titan sessions resume <session> [--skip-agent-check]
+titan sessions fork <session>
+```
+
+The Claude sessions running in iTerm2 on this Mac. `<session>` is a session id, a session name, or the
+start of an id. One that matches several sessions is refused, with their ids.
+
+- `ls` prints status, background work, name (`★` when starred), group, tags, age, pane and session id.
+  - Status is `needs-you`, `working`, `done`, `error`, `idle` or `unknown`. `done` means the last
+    turn finished, not that you have not seen it.
+  - With no group set, the group column shows the git repo, and a worktree shows its main repo.
+  - Age is the time since the status last changed.
+  - Pane is `open`, `none` when no iTerm2 pane shows the session, or `unknown` when iTerm2 or `ps`
+    could not be asked. A session inside tmux reads `none`.
+  - `--filter` needs every word to match the name, group, folder, status, note or a tag. `#tag`
+    matches one whole tag. `--json` prints `{ sessions: [...] }`, notes included.
+- `jump` selects the pane and brings iTerm2 to the front. It exits 1 when there is no such pane or
+  iTerm2 cannot be asked. It also records that you have looked at the session.
+- `mark` takes `--group`, `--order`, `--star`, `--colour <#rrggbb>` and `--note`, each with a `--no-`
+  form that clears it, and `--tag` and `--untag`, which repeat. It also marks a recently closed session.
+  The colour is stored; it does not recolour the tab.
+- `closed` lists sessions that ended in the last week, newest first. Nothing runs in the background, so
+  a session is listed only if `ls`, `jump`, `mark` or `closed` saw it running, and its time is when it was
+  first found gone.
+
+`ls`, `jump`, `mark` and `closed` first record what is running and carry marks onto a session made by
+`/branch`, a fork or `/clear`. They stop with exit 70 on an unreadable pid file, because skipping it
+would record a running session as closed. Marks are in
+`~/Library/Application Support/titan-sessions/marks.sqlite3`, readable by you only. Off macOS every
+command exits 2 and writes nothing. Control characters in names, notes and paths are never printed.
+
+### Save and restore
+
+- `save` writes every open window, tab and pane to
+  `~/Library/Application Support/titan-sessions/saves/<name>.json`, readable by you only, with each
+  session's id, account, directory and marks. It exits 1 and writes nothing when the name is taken
+  (unless `--force`) or iTerm2 cannot be asked. A running session that no pane shows, such as one inside
+  tmux, is named on stderr and not saved.
+- `autosave` saves the open layout once, as `autosave-<time>`, which `saves` lists and `restore` opens.
+  Nothing schedules it: run it from your own timer or loop, such as
+  `while true; do titan sessions autosave; sleep 300; done` in a spare pane.
+  - It writes nothing when the layout is the same as in the newest autosave.
+  - It exits 1 and writes nothing when iTerm2 or the agent roster cannot be asked, no pane is open, or no
+    pane holds a Claude session. There is no `--skip-agent-check`.
+  - It keeps the newest 10, and also the last one from before iTerm2 last started, so small layouts after
+    a reboot cannot push out the good one. It never removes a named save or a file it cannot read, and
+    removes nothing when `ps` cannot say when iTerm2 started.
+  - `save` refuses names that start with `autosave-`.
+- `saves` lists the saves, newest first.
+- `restore` prints its plan, then opens new windows and runs `claude --resume` in each pane, in the saved
+  directory and account. `--dry-run` stops after the plan. It never touches an open pane.
+  - It skips, with the reason, a session that is already running or was opened in the last minute, and one
+    whose transcript, directory or account is gone. For an agent-chat agent it prints the
+    `agent-chat agent resume` line instead.
+  - Plain shells and remote panes open only with `--shells`, and then on every restore. A remote pane
+    becomes a shell that says what was there.
+  - `unknown` in the result means iTerm2 gave no clear answer, so the pane may be open. It is not tried
+    again. Any failed or unknown pane makes the exit code 1.
+  - Saved marks go only onto a session that has none now.
+- `resume` reopens one recently closed session in a new window, with the same checks.
+- `fork` opens a copy of a running or recently closed session with `--fork-session`.
+
+Limits: splits are rebuilt from pane sizes, so they are approximate. A new tab gets the launcher's own
+colour, not the session's mark.
+
+When agent-chat is installed but cannot be asked which sessions are its agents, resuming one as a plain
+session could run its conversation twice. So `restore` skips every session with "agent roster
+unavailable", and `resume`, `save` and `autosave` exit 1 (a save only when a pane holds a session, and it writes
+nothing). `--skip-agent-check`, which `autosave` does not take, warns and goes on instead. Without agent-chat installed there is nothing to
+check, and `fork` never needs to, because a fork gets its own id.
 
 ## What it deliberately does not do
 

@@ -296,7 +296,7 @@ async function runRound(run: Run, state: LoopState, round: number): Promise<Loop
   await summarize(run, round, rc, planned, moved);
   const outcomes = finalOutcomes(stops, { sigma, superseded: moved.superseded, reevals: moved.reevals });
   const registries = outcomes.reduce((acc, outcome) => recordOutcome(acc, ideas.get(outcome.ideaId)!, outcome, round), recordAnalysis(state.registries, ops.analysis, round));
-  const evidence = outcomes.map((outcome) => evidenceRow(round, outcome));
+  const evidence = outcomes.map((outcome) => evidenceRow(round, outcome, run.pinned.target.digestMicro));
   const archived = await archive(run, round, { outcomes, digest: rc.digest, ops, draws, registries, evidence, ...(planned.planner ? { planner: planned.planner } : {}) });
   return {
     best: moved.best,
