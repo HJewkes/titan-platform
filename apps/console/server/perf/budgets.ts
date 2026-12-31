@@ -95,7 +95,7 @@ export const RPC_BUDGETS: readonly RpcBudget[] = [
   row("work.task", { id: "AA-1" }, { maxMs: 50, maxBytes: 1 * KB, maxUpstreamCalls: 4, maxUpstreamBytes: 1862 * KB }),
   row("work.taskArtifacts", { id: "AA-1", slug: "amber-00" }, { maxBytes: 1 * KB, maxUpstreamCalls: 1, maxUpstreamBytes: 1 * KB }),
   row("work.taskMentions", { id: "AA-1" }, { maxBytes: 1 * KB, maxUpstreamCalls: 1, maxUpstreamBytes: 1 * KB }),
-  row("work.tasks", {}, { maxMs: 100, maxBytes: 12 * KB, maxUpstreamBytes: 1862 * KB }),
+  row("work.tasks", {}, { maxMs: 100, maxBytes: 12 * KB, maxUpstreamCalls: 3, maxUpstreamBytes: 1862 * KB }),
 ];
 
 export function budgetFor(rpc: string): RpcBudget | undefined {

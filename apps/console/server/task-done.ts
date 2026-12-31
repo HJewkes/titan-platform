@@ -5,7 +5,7 @@ import type { ConsoleContext } from "./owner-guard.js";
 
 const taskDoneArgs = z.object({ slug: z.string().min(1), id: z.string().min(1), undo: z.boolean().optional() });
 
-const taskDoneResult = z.object({ id: z.string(), status: z.enum(["open", "done", "wont-do", "icebox"]) });
+const taskDoneResult = z.object({ id: z.string(), status: z.string() });
 
 type TaskDoneArgs = z.infer<typeof taskDoneArgs>;
 

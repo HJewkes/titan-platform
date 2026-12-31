@@ -38,6 +38,7 @@ afterEach(async () => {
 function answer(command: string, args: Record<string, unknown>): unknown {
   if (command === "task.list") return { tasks: TASKS.filter((entry) => args.slug === undefined || entry.slug === args.slug) };
   if (command === "artifact.list") return { items: [] };
+  if (command === "category.list") return [];
   throw new Error(`No answer for ${command}`);
 }
 

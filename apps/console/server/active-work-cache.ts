@@ -18,6 +18,7 @@ const MAX_KEYS = 256;
 const CACHED: ReadonlySet<ReadName> = new Set<ReadName>([
   "list",
   "task.list",
+  "category.list",
   "inventory",
   "note.list",
   "source.list",
