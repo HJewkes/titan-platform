@@ -9,6 +9,20 @@ export interface ReportWindow {
   until: string | null;
 }
 
+export function inWindow(window: ReportWindow, ts: string): boolean {
+  return (window.since === null || ts >= window.since) && (window.until === null || ts < window.until);
+}
+
+/** SQL for the lower bound alone, binding `@since`. */
+export function sinceSql(column: string): string {
+  return `(@since IS NULL OR ${column} >= @since)`;
+}
+
+/** SQL form of `inWindow`, binding `@since` and `@until`. */
+export function inWindowSql(column: string): string {
+  return `${sinceSql(column)} AND (@until IS NULL OR ${column} < @until)`;
+}
+
 /** One deduplicated, priced request as the `request_cost` view returns it. */
 export interface CostRow {
   sessionId: string;
@@ -60,7 +74,7 @@ export interface CompactionRow {
   droppedTokens: number | null;
 }
 
-const IN_WINDOW = "(@since IS NULL OR ts >= @since) AND (@until IS NULL OR ts < @until)";
+const IN_WINDOW = inWindowSql("ts");
 const IN_SESSIONS = "session_id IN (SELECT value FROM json_each(@ids))";
 
 // The 5m write column mirrors the view: a split-less write is billed at the 5m rate.
@@ -150,7 +164,7 @@ const REQUEST_EVENTS = `
     SELECT MAX(i.byte_offset) FROM inbound i
     WHERE i.transcript_id = d.transcript_id AND i.session_id = d.session_id AND i.byte_offset < d.byte_offset
       AND i.delivery IN ${EPISODE_DELIVERIES}) AS eventKey
-  FROM request_dedup d WHERE d.${IN_SESSIONS} AND (@since IS NULL OR d.ts >= @since) AND (@until IS NULL OR d.ts < @until)`;
+  FROM request_dedup d WHERE d.${IN_SESSIONS} AND ${inWindowSql("d.ts")}`;
 
 export function readWakeEvents(db: Db, window: ReportWindow, sessionIds: readonly string[]): WakeEventRow[] {
   const rows = db.prepare<[object], (Omit<WakeEventRow, "broadcast"> & { broadcast: number })>(WAKE_EVENTS).all({ ...window, ids: JSON.stringify(sessionIds) });

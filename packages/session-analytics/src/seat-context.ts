@@ -1,6 +1,6 @@
 import type { Db } from "@titan-design/store-sqlite";
 import { z } from "zod";
-import { FIRST_COPY, type ReportWindow } from "./cost-report-queries.js";
+import { FIRST_COPY, inWindowSql, type ReportWindow } from "./cost-report-queries.js";
 
 /** A named seat and the top-level sessions it ran as; the caller identifies them, this module does not. */
 export interface SeatSessions {
@@ -34,7 +34,7 @@ export const seatContextSchema = z.array(
   }),
 );
 
-const IN_WINDOW = "(@since IS NULL OR r.ts >= @since) AND (@until IS NULL OR r.ts < @until)";
+const IN_WINDOW = inWindowSql("r.ts");
 const IN_SESSIONS = "r.session_id IN (SELECT value FROM json_each(@ids))";
 
 // Synthetic records carry zero usage and are not model calls, so they would drag the percentiles down.
