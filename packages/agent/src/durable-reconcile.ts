@@ -1,7 +1,6 @@
 import type { ExecutionLedger } from "@titan-design/agent-lifecycle";
 import { isTerminalExecutionPhase, type ExecutionOwnerFence, type ExecutionTerminal } from "@titan-design/agent-protocol";
 import {
-  message,
   ownsLiveFence,
   readLedgerRecord,
   recordFence,
@@ -9,6 +8,7 @@ import {
   type StoredSuccess,
   type TransitionFields,
 } from "./durable-dispatcher-support.js";
+import { messageOf } from "./failure-helpers.js";
 import type { DurableHarnessRecord, DurableReconcileOutcome, DurableSettlement } from "./durable-types.js";
 import type { Harness } from "./harness-contracts.js";
 
@@ -50,7 +50,7 @@ export function claimForRecovery<H extends Harness>(
     });
     return result.ok ? { ok: true, record: result.record } : { ok: false, evidence: result.reason };
   } catch (error) {
-    return { ok: false, evidence: `ownership claim failed: ${message(error)}` };
+    return { ok: false, evidence: `ownership claim failed: ${messageOf(error)}` };
   }
 }
 
@@ -69,7 +69,7 @@ export function closePrepared<H extends Harness>(
       ? { kind: "terminal", terminal, evidence: "prepared phase proves begin_dispatch was never committed" }
       : { kind: "ownership_lost", evidence: result.reason };
   } catch (error) {
-    return { kind: "ownership_lost", evidence: `prepared execution could not be closed: ${message(error)}` };
+    return { kind: "ownership_lost", evidence: `prepared execution could not be closed: ${messageOf(error)}` };
   }
 }
 
@@ -89,6 +89,6 @@ export function requireRecovery<H extends Harness>(
     const result = apply(record, { kind: "require_recovery", fence, evidence });
     return result.ok ? { kind: "recovery_required", record: result.record, evidence } : { kind: "ownership_lost", record, evidence: result.reason };
   } catch (error) {
-    return { kind: "ownership_lost", record, evidence: `recovery evidence was not durable: ${message(error)}` };
+    return { kind: "ownership_lost", record, evidence: `recovery evidence was not durable: ${messageOf(error)}` };
   }
 }

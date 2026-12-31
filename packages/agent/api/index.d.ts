@@ -426,7 +426,7 @@ declare function usageFromResult(result: SDKResultMessage | undefined, durationM
 declare function sumModelCost(modelUsage: Record<string, Partial<Pick<ModelUsage, "costUSD">>>): number;
 
 /**
- * The only module in this package that reads `process.env`. A stray
+ * The only module in this package that scrubs Claude credentials. A stray
  * `ANTHROPIC_API_KEY` silently outranks `CLAUDE_CODE_OAUTH_TOKEN` and routes a
  * headless run onto metered API billing; the invariants here exist because that
  * cost real money once.

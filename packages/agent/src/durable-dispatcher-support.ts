@@ -2,6 +2,7 @@ import type { ExecutionLedger } from "@titan-design/agent-lifecycle";
 import type { ExecutionOwnerFence, ExecutionRecord, ExecutionTransition } from "@titan-design/agent-protocol";
 import type { Harness, HarnessRunResult } from "./harness-contracts.js";
 import type { DurableDispatchInput, DurableHarnessSuccess, DurableSettlement } from "./durable-types.js";
+import { messageOf } from "./failure-helpers.js";
 
 export type StoredSuccess<H extends Harness> = DurableHarnessSuccess<unknown, H>;
 
@@ -99,7 +100,5 @@ export function readLedgerRecord<H extends Harness>(
   executionId: string,
 ): { ok: true; record: ExecutionRecord<StoredSuccess<H>> | undefined } | { ok: false; evidence: string } {
   try { return { ok: true, record: ledger.get(executionId) }; }
-  catch (error) { return { ok: false, evidence: `execution ledger read failed: ${message(error)}` }; }
+  catch (error) { return { ok: false, evidence: `execution ledger read failed: ${messageOf(error)}` }; }
 }
-
-export function message(error: unknown): string { return error instanceof Error ? error.message : String(error); }
