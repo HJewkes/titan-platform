@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Verbs } from "../cli-types.js";
 import { configPath, loadConfig } from "../config.js";
 import { RoundFeedbackSchema } from "../shepherd/round-merge.js";
-import { readRounds } from "../shepherd/round-ship-sweep.js";
+import { readRoundsWithSkipped } from "../shepherd/round-ship-sweep.js";
 import { readAllGates } from "../shepherd/owner-friction-read.js";
 import { loadSeatBook } from "../shepherd/seats.js";
 import type { PlannerRun } from "./inputs.js";
@@ -53,8 +53,9 @@ export function ghWindow(run: PlannerRun): WindowGitHub {
 /** A round that cannot be dated is kept with the reason, so the probe reports it rather than losing the owner's answer. */
 export async function roundAnswers(roundsDir: string | undefined): Promise<RoundAnswer[]> {
   if (roundsDir === undefined) return [];
-  const rounds = await readRounds(roundsDir);
-  return rounds.flatMap((round) => (round.feedback === undefined ? [] : [answerOf(round.id, round.feedback)]));
+  const { rounds, skipped } = await readRoundsWithSkipped(roundsDir);
+  const answered = rounds.flatMap((round) => (round.feedback === undefined ? [] : [answerOf(round.id, round.feedback)]));
+  return [...answered, ...skipped.map(({ id, why }) => ({ id, submittedAt: undefined, why }))];
 }
 
 function failingFields(error: z.ZodError): string {

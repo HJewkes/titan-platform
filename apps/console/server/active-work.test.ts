@@ -74,9 +74,11 @@ describe("task.list wire status", () => {
     expect(answer.tasks.map((entry) => entry.status)).toEqual(["open", "done", "wont-do", "icebox"]);
   });
 
-  it("still rejects a status the registry does not list", async () => {
-    daemon = await startFakeDaemon({ ok: true }, () => ({ tasks: [row("XY-5", "parked")] }));
+  it("parses a status a registry adds beyond the required ones", async () => {
+    daemon = await startFakeDaemon({ ok: true }, () => ({ tasks: [row("XY-5", "shelved")] }));
 
-    await expect(activeWorkClient(daemon.port).read("task.list", { slug: "synthetic-initiative" })).rejects.toThrow();
+    const answer = await activeWorkClient(daemon.port).read("task.list", { slug: "synthetic-initiative" });
+
+    expect(answer.tasks.map((entry) => entry.status)).toEqual(["shelved"]);
   });
 });

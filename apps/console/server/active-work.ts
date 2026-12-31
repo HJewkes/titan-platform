@@ -1,13 +1,9 @@
 import { z } from "zod";
-import { DELIVERABLE_STATUSES } from "@titan-design/pm";
+import { BUILT_IN_STATUSES, DELIVERABLE_STATUSES } from "@titan-design/pm";
 import { EXIT } from "@titan-design/registry";
 import { liveSource } from "@titan-design/rpc-client";
 import { loopBoard, loopTierWire } from "./loop-board.js";
 import { timedFetch, type UpstreamObserver } from "./perf/timed-fetch.js";
-
-/** The statuses the category registry must list (`@titan-design/pm` requires all four); `wont-do` is closed, the rest are live. */
-const TASK_STATUSES = ["open", "done", "wont-do", "icebox"] as const;
-export const CLOSED_TASK_STATUSES: ReadonlySet<string> = new Set(["done", "wont-do"]);
 
 const stat = z.object({ files: z.number(), bytes: z.number(), newest_mtime: z.string().nullable() });
 
@@ -34,7 +30,8 @@ const task = z.object({
   parent: z.string().optional(),
   dep: z.array(z.string()).optional(),
   deliverables: z.array(z.string()).optional(),
-  status: z.enum(TASK_STATUSES),
+  /** Any category id: the registry can add statuses, and `closedStatuses` reads what each one means. */
+  status: z.string(),
   notes: z.string().optional(),
   done_when: z.string().optional(),
   updated: z.string(),
@@ -105,6 +102,8 @@ const READS = {
   "task.list": z.object({ tasks: z.array(task) }),
   /** One task file read by id; a daemon older than active-work's task.show answers EXIT.USAGE. */
   "task.show": task.omit({ slug: true }),
+  /** The status axis of the category registry; empty when the root has no registry. */
+  "category.list": z.array(z.object({ id: z.string(), closed: z.boolean() })),
   inventory: z.object({ initiatives: z.array(inventoryInitiative), human_only_known: z.boolean() }),
   "session.list": z.object({ sessions: z.array(session) }),
   loops: z.object({ open: z.array(loop) }),
@@ -132,7 +131,7 @@ const READS = {
   }),
 };
 
-const taskWritten = z.object({ id: z.string(), status: z.enum(TASK_STATUSES) });
+const taskWritten = z.object({ id: z.string(), status: z.string() });
 
 /** The active-work writes the console may call, kept apart so `READS` stays write-free. Only owner-write commands call them. */
 const WRITES = {
@@ -171,6 +170,17 @@ export function failure(message: string, code: number): Error {
 /** Schema drift in an upstream answer: every upstream client reports it with this message shape and EXIT.SOFTWARE. */
 export function unexpectedShape(upstream: string): Error {
   return failure(`${upstream} answered an unexpected shape`, EXIT.SOFTWARE);
+}
+
+/** The statuses that close a task, from the registry or, as active-work does without one, from pm's built-in set. */
+export async function closedStatuses(activeWork: ActiveWork): Promise<ReadonlySet<string>> {
+  const listed = await activeWork.read("category.list", { axis: "status" }).catch((error: unknown) => {
+    // A daemon without category.list predates the registry, so it has none.
+    if (error instanceof Error && "code" in error && error.code === EXIT.USAGE) return [];
+    throw error;
+  });
+  const statuses = listed.length > 0 ? listed : BUILT_IN_STATUSES;
+  return new Set(statuses.filter((status) => status.closed).map((status) => status.id));
 }
 
 /** Calls the active-work daemon's `/rpc` on loopback. It never starts the daemon. */
