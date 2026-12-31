@@ -183,6 +183,11 @@ titan sessions ls [--filter <words>] [--json]
 titan sessions jump <session>
 titan sessions mark <session> [edits]
 titan sessions closed
+titan sessions save <name> [--force] [--skip-agent-check]
+titan sessions saves
+titan sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
+titan sessions resume <session> [--skip-agent-check]
+titan sessions fork <session>
 ```
 
 The Claude sessions running in iTerm2 on this Mac. `<session>` is a session id, a session name, or the
@@ -211,6 +216,36 @@ start of an id. One that matches several sessions is refused, with their ids.
 would record a running session as closed. Marks are in
 `~/Library/Application Support/titan-sessions/marks.sqlite3`, readable by you only. Off macOS every
 command exits 2 and writes nothing. Control characters in names, notes and paths are never printed.
+
+### Save and restore
+
+- `save` writes every open window, tab and pane to
+  `~/Library/Application Support/titan-sessions/saves/<name>.json`, readable by you only, with each
+  session's id, account, directory and marks. It exits 1 and writes nothing when the name is taken
+  (unless `--force`) or iTerm2 cannot be asked. A running session that no pane shows, such as one inside
+  tmux, is named on stderr and not saved.
+- `saves` lists the saves, newest first.
+- `restore` prints its plan, then opens new windows and runs `claude --resume` in each pane, in the saved
+  directory and account. `--dry-run` stops after the plan. It never touches an open pane.
+  - It skips, with the reason, a session that is already running or was opened in the last minute, and one
+    whose transcript, directory or account is gone. For an agent-chat agent it prints the
+    `agent-chat agent resume` line instead.
+  - Plain shells and remote panes open only with `--shells`, and then on every restore. A remote pane
+    becomes a shell that says what was there.
+  - `unknown` in the result means iTerm2 gave no clear answer, so the pane may be open. It is not tried
+    again. Any failed or unknown pane makes the exit code 1.
+  - Saved marks go only onto a session that has none now.
+- `resume` reopens one recently closed session in a new window, with the same checks.
+- `fork` opens a copy of a running or recently closed session with `--fork-session`.
+
+Limits: splits are rebuilt from pane sizes, so they are approximate. A new tab gets the launcher's own
+colour, not the session's mark.
+
+When agent-chat is installed but cannot be asked which sessions are its agents, resuming one as a plain
+session could run its conversation twice. So `restore` skips every session with "agent roster
+unavailable", and `resume` and `save` exit 1 (`save` only when a pane holds a session, and it writes
+nothing). `--skip-agent-check` warns and goes on instead. Without agent-chat installed there is nothing to
+check, and `fork` never needs to, because a fork gets its own id.
 
 ## What it deliberately does not do
 

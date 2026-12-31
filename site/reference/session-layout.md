@@ -81,10 +81,12 @@ marks onto each, once. The old session keeps its marks and is listed as closed w
 |---|---|
 | `live` | The session is already running |
 | `agent-chat` | The session belongs to an agent-chat agent, whichever pane shows it; `command` holds the `agent-chat agent resume` line |
+| `agents-unknown` | `planRestore` was given `{ agentsUnknown: true }`, so any session might be an agent's |
 | `repeated-session` | An earlier pane in the save already resumes this session |
 | `missing-account` | The session's config dir is gone |
 | `missing-transcript` | No transcript under the account it was saved with |
 | `missing-cwd` | The working directory is gone, or was never known for a session |
+| `shell` | A plain shell or remote pane, when `planRestore` was given `{ shells: false }` |
 
 A pane with several problems reports the first in that order, with `live` always ahead.
 
@@ -105,7 +107,8 @@ A pane with several problems reports the first in that order, with `live` always
 - The marks file does not use WAL. Two processes creating it at once would fail on the switch.
 - `defaultConfigDir` is compared as text with each session's `configDir`.
 - `buildSave` throws a `ZodError` when its input cannot make a valid save.
-- A shell pane has no identity, so restoring twice plans its shell twice.
+- A shell pane has no identity, so restoring twice plans its shell twice. Pass `{ shells: false }` as
+  the third argument to leave shells out.
 
 ## Where it came from
 

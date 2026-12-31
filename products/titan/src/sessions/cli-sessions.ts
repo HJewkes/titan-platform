@@ -1,29 +1,19 @@
-import { join } from "node:path";
 import type { Command } from "commander";
 import { focusItermSession } from "@titan-design/agent-surface";
-import { appDirs } from "@titan-design/app-paths";
-import { openMarksStore, type MarksStore } from "@titan-design/session-layout";
+import { registerLayouts } from "./cli-layouts.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { marksPatch, withMarkOptions, type MarkOptions } from "./mark-options.js";
-import { locatePanes } from "./panes.js";
+import { onMac, withStore, type SessionsIo } from "./on-mac.js";
+import { itermAccess, locatePanes } from "./panes.js";
 import { renderClosed, renderMarks, renderRows } from "./render.js";
 import { matchesFilter, sessionRows } from "./rows.js";
-import { carryMarks, liveSessions, syncStore, type SessionsHost } from "./snapshot.js";
+import { carryMarks, liveSessions, syncStore } from "./snapshot.js";
 import { clean, cleanJson } from "./text.js";
 
-interface SessionsIo extends SessionsHost {
-  stdout: (text: string) => void;
-  stderr: (text: string) => void;
-  setExitCode: (code: number) => void;
-}
-
-const EXIT_REFUSED = 1;
-const EXIT_NOT_A_MAC = 2;
 const EXIT_USAGE = 64;
-const EXIT_SOFTWARE = 70;
 
 export function registerSessions(program: Command, io: SessionsIo): void {
-  const sessions = program.command("sessions").description("List, find and mark the Claude sessions running in iTerm2 on this Mac");
+  const sessions = program.command("sessions").description("List, find, mark, save and restore the Claude sessions running in iTerm2 on this Mac");
   sessions
     .command("ls")
     .description("List the running sessions with their status, background work, group and tags")
@@ -43,34 +33,12 @@ export function registerSessions(program: Command, io: SessionsIo): void {
     .command("closed")
     .description("List the sessions that closed in the last week, newest first")
     .action(() => onMac(io, () => closed(io)));
+  registerLayouts(sessions, io);
 }
 
 interface ListOptions {
   filter?: string;
   json?: boolean;
-}
-
-/** The platform check comes before any file is opened. An error may quote a file, so it is cleaned too. */
-async function onMac(io: SessionsIo, run: () => Promise<void>): Promise<void> {
-  const fail = (code: number, message: string): void => {
-    io.stderr(`titan sessions: ${clean(message)}\n`);
-    io.setExitCode(code);
-  };
-  if (io.platform !== "darwin") return fail(EXIT_NOT_A_MAC, `needs iTerm2 on macOS (this is ${io.platform}); nothing was written`);
-  try {
-    await run();
-  } catch (error) {
-    fail(error instanceof SessionsRefused ? EXIT_REFUSED : EXIT_SOFTWARE, error instanceof Error ? error.message : String(error));
-  }
-}
-
-async function withStore(io: SessionsIo, use: (store: MarksStore) => Promise<void>): Promise<void> {
-  const store = openMarksStore(join(appDirs("titan-sessions", io).data, "marks.sqlite3"));
-  try {
-    await use(store);
-  } finally {
-    store.close();
-  }
 }
 
 const list = ({ filter = "", json }: ListOptions, io: SessionsIo): Promise<void> =>
@@ -90,8 +58,7 @@ async function jump(wanted: string, io: SessionsIo): Promise<void> {
   if (panes.some(({ state }) => state === "unknown")) throw new SessionsRefused("could not ask iTerm2 which pane the session is in");
   const open = panes.find((pane) => pane.state === "open");
   if (open === undefined) throw new SessionsRefused("no iTerm2 pane shows that session");
-  const { runAppleScript } = io.ports;
-  const outcome = await focusItermSession(open.uuid, { platform: io.platform, ...(runAppleScript ? { runAppleScript } : {}) });
+  const outcome = await focusItermSession(open.uuid, itermAccess(io));
   if (outcome === "gone") throw new SessionsRefused("the session's pane has just closed");
   if (outcome === undefined) throw new SessionsRefused("iTerm2 did not confirm the jump");
   io.stdout(`Jumped to ${clean(found[0].name ?? found[0].sessionId)}\n`);

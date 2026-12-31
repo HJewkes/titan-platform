@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readLaunchPlan, type LaunchPlan } from "@titan-design/agent-surface";
 import { runCli } from "../cli.js";
 import type { SessionsPorts } from "./ports.js";
 
@@ -16,6 +17,7 @@ interface FakeSession {
   cwd?: string;
   status?: string;
   waitingFor?: string;
+  configDir?: string;
 }
 
 /** A Mac in a temp dir: a home with one Claude account, a process table and an iTerm2 that answers. */
@@ -33,6 +35,16 @@ export class FakeMac {
   itermAnswers = true;
   psAnswers = true;
   focusAnswer = "@@focused@@";
+  /** What `ps` calls the foreground program of a pane that runs no session, by tty. */
+  readonly programs = new Map<string, string>();
+  readonly agents: { name: string; sessionId: string }[] = [];
+  agentChatAnswers = true;
+  /** Set to have iTerm2 answer an open this way instead of opening the pane. */
+  openAnswer: string | Error | undefined;
+  /** False leaves an opened session without a pid file, as in its first moments. */
+  opensAtOnce = true;
+  /** Each pane opened, with the command iTerm2 was given and the plan that command names. */
+  readonly opened: { command: string; script: string; plan: LaunchPlan }[] = [];
 
   constructor() {
     mkdirSync(join(this.configDir, "sessions"), { recursive: true });
@@ -42,23 +54,24 @@ export class FakeMac {
     rmSync(this.home, { recursive: true, force: true });
   }
 
-  start({ sessionId = SESSION_A, pid = 101, ...fields }: FakeSession = {}): void {
+  start({ sessionId = SESSION_A, pid = 101, configDir = this.configDir, ...fields }: FakeSession = {}): void {
     const record = { sessionId, pid, cwd: "/example/project", status: "idle", statusUpdatedAt: NOW.getTime() - 5 * 60_000, startedAt: STARTED_AT, ...fields };
-    writeFileSync(this.pidFile(pid), JSON.stringify(record));
+    mkdirSync(join(configDir, "sessions"), { recursive: true });
+    writeFileSync(this.pidFile(pid, configDir), JSON.stringify(record));
     this.ttys.set(pid, `ttys${pid}`);
   }
 
   exit(pid = 101): void {
-    rmSync(this.pidFile(pid));
+    rmSync(this.pidFile(pid), { force: true });
     this.ttys.delete(pid);
   }
 
-  pidFile(pid: number): string {
-    return join(this.configDir, "sessions", `${pid}.json`);
+  pidFile(pid: number, configDir = this.configDir): string {
+    return join(configDir, "sessions", `${pid}.json`);
   }
 
-  writeTranscript(sessionId: string, records: Record<string, unknown>[]): void {
-    const project = join(this.configDir, "projects", "-example-project");
+  writeTranscript(sessionId: string, records: Record<string, unknown>[], configDir = this.configDir): void {
+    const project = join(configDir, "projects", "-example-project");
     mkdirSync(project, { recursive: true });
     const lines = records.map((record) => JSON.stringify({ sessionId, timestamp: "2026-01-01T11:00:00.000Z", ...record }));
     writeFileSync(join(project, `${sessionId}.jsonl`), `${lines.join("\n")}\n`);
@@ -74,21 +87,61 @@ export class FakeMac {
 
   private ports(): SessionsPorts {
     return {
-      runAppleScript: async (script) => this.answer(script),
+      runAppleScript: async (script, args = []) => this.answer(script, args),
       probes: { isAlive: (pid) => this.ttys.has(pid), getCommand: () => "claude" },
       listTtys: async (pids) => {
         if (!this.psAnswers) throw new Error("ps failed");
         return pids.map((pid) => `  ${pid} ${this.ttys.get(pid) ?? "??"}\n`).join("");
       },
+      listProcesses: async () => {
+        if (!this.psAnswers) throw new Error("ps failed");
+        const sessions = [...this.ttys].map(([pid, tty]) => `${pid} ${tty} S+ /opt/example dir/claude`);
+        const idle = [...this.panes.values()].map((tty, at) => `${900 + at} ${tty} Ss -zsh`);
+        const programs = [...this.programs].map(([tty, program], at) => `${800 + at} ${tty} S+ ${program}`);
+        return [...idle, ...sessions, ...programs].join("\n");
+      },
+      listCwds: async (pids) => pids.map((pid) => `p${pid}\nfcwd\nn${this.home}\n`).join(""),
+      listAgents: async () => {
+        if (!this.agentChatAnswers) throw new Error("no broker");
+        return this.agents;
+      },
+      readVersions: async () => ({ claude: "0.0.0", iterm2: null }),
+      hostName: () => "example-mac",
+      launcher: () => ["/opt/example/node", "/opt/example/launch.js"],
       now: () => this.now,
     };
   }
 
-  private answer(script: string): string {
+  /** Does what iTerm2 and the launcher would: opens a pane and runs the plan its command names. */
+  private open(script: string, [command = ""]: readonly string[]): string {
+    const file = /'([^']+plan\.json)'/.exec(command)?.[1] ?? "";
+    const plan = readLaunchPlan(file);
+    this.opened.push({ command, script, plan });
+    if (this.openAnswer instanceof Error) throw this.openAnswer;
+    if (this.openAnswer !== undefined) return this.openAnswer;
+    const pid = 500 + this.opened.length;
+    const [flag, sessionId = ""] = plan.args;
+    if (plan.bin === "claude" && flag === "--resume" && !plan.args.includes("--fork-session") && this.opensAtOnce) {
+      this.start({ sessionId, pid, cwd: plan.cwd, ...(plan.env.CLAUDE_CONFIG_DIR ? { configDir: plan.env.CLAUDE_CONFIG_DIR } : {}) });
+    }
+    this.panes.set(`PANE-${pid}`, `ttys${pid}`);
+    return `@@opened@@|PANE-${pid}|${script.includes("create window") ? `win${pid}` : ""}`;
+  }
+
+  readSave(name: string): Record<string, unknown> {
+    return JSON.parse(readFileSync(this.saveFile(name), "utf8"));
+  }
+
+  saveFile(name: string): string {
+    return join(this.dataDir, "saves", `${name}.json`);
+  }
+
+  private answer(script: string, args: readonly string[]): string {
     this.scripts.push(script);
     if (!this.itermAnswers) throw new Error("osascript failed");
     if (script.includes("is running")) return "true";
     if (script.includes("@@focused@@")) return this.focusAnswer;
+    if (/create (window|tab)|split (vertically|horizontally)/.test(script)) return this.open(script, args);
     const sessions = [...this.panes].map(([uuid, tty]) => `s|${uuid}|/dev/${tty}|120|40|Default|zsh`);
     return ["w|0|0|1200|800", "t|1", ...sessions, "@@end@@"].join("\n");
   }

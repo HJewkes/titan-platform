@@ -32,11 +32,13 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@titan-design/agent-dispatch": "workspace:^",
     "@titan-design/agent-surface": "workspace:^",
     "@titan-design/anthropic-account": "workspace:^",
     "@titan-design/app-paths": "workspace:^",
     "@titan-design/daemon": "workspace:^",
     "@titan-design/health": "workspace:^",
+    "@titan-design/rpc-protocol": "workspace:^",
     "@titan-design/session-layout": "workspace:^",
     "@titan-design/session-read": "workspace:^",
     "commander": "^14.0.3",
