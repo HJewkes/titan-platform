@@ -456,13 +456,24 @@ describe("concurrent worktree adds", () => {
   it("rejects an add that never resolves, naming the repo and timeout, and lets the next add run", async () => {
     const repo = makeRepo();
     let calls = 0;
-    const hangFirst: WorktreeAddRunner = (args, cwd) =>
-      calls++ === 0 ? new Promise<string>(() => {}) : realAdd(args, cwd);
+    let hungAddStarted!: () => void;
+    const hungAddHasStarted = new Promise<void>((resolve) => (hungAddStarted = resolve));
+    const hangFirst: WorktreeAddRunner = (args, cwd) => {
+      if (calls++ > 0) return realAdd(args, cwd);
+      hungAddStarted();
+      return new Promise<string>(() => {});
+    };
     const strategy = createWorktreeAllocator({ budget: 10, addTimeoutMs: 200, runWorktreeAdd: hangFirst });
+    // The bound also covers the real second add, which can outlast 200ms under load, so only the test moves the clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
 
     const first = strategy.allocate(ctxFor(repo, { agentName: "w1" }));
     const second = strategy.allocate(ctxFor(repo, { agentName: "w2" }));
-    const settled = await Promise.allSettled([first, second]);
+    const settling = Promise.allSettled([first, second]);
+    await hungAddHasStarted;
+    await vi.advanceTimersByTimeAsync(200);
+    const settled = await settling;
 
     // Either name may reach the add lock first, so only the outcome set is fixed.
     expect(settled.map((s) => s.status).sort()).toEqual(["fulfilled", "rejected"]);
