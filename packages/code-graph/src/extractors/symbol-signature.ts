@@ -31,7 +31,7 @@ export interface SymbolText {
 const MAX_SIGNATURE = 200;
 const MAX_PURPOSE = 240;
 
-type Callable =
+export type Callable =
   | FunctionDeclaration
   | MethodDeclaration
   | ArrowFunction
@@ -189,7 +189,7 @@ function jsDocsFor(decl: Node) {
   return undefined;
 }
 
-function oneLine(s: string): string {
+export function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 

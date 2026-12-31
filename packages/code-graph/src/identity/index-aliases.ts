@@ -23,8 +23,10 @@ interface AliasBridge {
 const SYMBOLS_OF_FILE = `SELECT id FROM node
   WHERE snapshot_id = ? AND id >= ? AND id < ? AND kind = 'symbol'`;
 
+const AFTER_SYMBOL_ID_SEP = String.fromCharCode(SYMBOL_ID_SEP.charCodeAt(0) + 1);
+
 function symbolIdsOf(store: CodeGraphStore, snapshotId: number, fileId: string): string[] {
-  const rows = store.db.prepare<[number, string, string], { id: string }>(SYMBOLS_OF_FILE).all(snapshotId, `${fileId}#`, `${fileId}$`);
+  const rows = store.db.prepare<[number, string, string], { id: string }>(SYMBOLS_OF_FILE).all(snapshotId, fileId + SYMBOL_ID_SEP, fileId + AFTER_SYMBOL_ID_SEP);
   return rows.map((r) => r.id);
 }
 

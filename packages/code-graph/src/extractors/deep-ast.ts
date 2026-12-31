@@ -4,15 +4,17 @@ import {
   Node,
   Project,
   ScriptTarget,
-  type ArrowFunction,
   type ClassDeclaration,
-  type FunctionDeclaration,
-  type FunctionExpression,
   type InterfaceDeclaration,
-  type MethodDeclaration,
   type SourceFile,
 } from "ts-morph";
-import { declarationText, lookupDeclaration } from "./symbol-signature.js";
+import { symbolId } from "./ids.js";
+import {
+  declarationText,
+  lookupDeclaration,
+  oneLine,
+  type Callable,
+} from "./symbol-signature.js";
 
 /**
  * C-81 — **deep AST on-pull**. Structural facts too heavy to persist at index
@@ -60,18 +62,12 @@ export interface DeepAstInput {
   symbolName?: string;
 }
 
-type Callable =
-  | FunctionDeclaration
-  | MethodDeclaration
-  | ArrowFunction
-  | FunctionExpression;
-
 /** Deep structural facts for one target, or null when the source is unreadable. */
 export function computeDeepAst(input: DeepAstInput): DeepAst | null {
   const sf = loadSourceFile(input.absPath);
   if (!sf) return null;
   const target = input.symbolName
-    ? `${input.filePath}#${input.symbolName}`
+    ? symbolId(input.filePath, input.symbolName)
     : input.filePath;
   return input.symbolName
     ? symbolDeepAst(sf, input.symbolName, target)
@@ -213,8 +209,4 @@ function memberSignature(m: Node): string | null {
     return oneLine(`${memberName(m)}${type ? `: ${type}` : ""}`);
   }
   return null;
-}
-
-function oneLine(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
 }
