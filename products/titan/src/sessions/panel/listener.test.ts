@@ -220,7 +220,9 @@ describe("panel address file", () => {
     expect(statSync(urlFile()).mode & 0o777).toBe(0o600);
     await stop();
     expect(existsSync(urlFile())).toBe(false);
-    await expect(ask(url)).rejects.toThrow("ECONNREFUSED");
+    // Usually refused. Once the port is free another socket can take it and drop the connection, which reads as a
+    // reset. Either way nothing answered, and a listener still open would answer.
+    await expect(ask(url)).rejects.toThrow(/ECONNREFUSED|ECONNRESET/);
   });
 
   it("a second panel replaces the file, and the first leaves it there when it stops", async () => {
