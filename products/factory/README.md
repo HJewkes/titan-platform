@@ -49,6 +49,11 @@ titan-factory bot-token scan [--json]                         # A17: name every 
 config, database and port when `XDG_CONFIG_HOME` cannot be changed.
 Owner-specific bindings live in that config file, never in this repo.
 
+`serve` honours the factory host lease: when `$AGENT_CHAT_HOME/factory-host` (else
+`~/.agent-chat/factory-host`) exists and names another host, or is empty or unreadable, it refuses to
+start. The name is compared with this machine's hostname after trimming, ignoring case; a domain
+suffix such as `.local` counts as a different name.
+
 ### A host whose database is frozen: `remoteFactory`
 
 When the live factory moves to another host, set `remoteFactory` in the old host's config file to
