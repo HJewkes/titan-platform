@@ -90,8 +90,8 @@ open a daemon; `daemon` does.
   the first call after a new index costs a full snapshot read. Later calls hit the LRU.
 - `openStore` runs once, on first use, and the live source keeps the store for its
   lifetime. Close the store yourself when the product shuts down.
-- The daemon lists every registered command as an MCP tool. To expose only some, register
-  `defineCodeReadCommands(source)` selectively on a second registry.
+- The daemon lists every registered command as an MCP tool unless it declares `mcp: false`. To
+  expose only some, register `defineCodeReadCommands(source)` selectively on a second registry.
 - A directory's id ends in `/` and the repo's id is `""`. Pass those, not bare paths, as
   `root` or `id`; `node.resolve` turns a bare path into the id.
 - A directory gets no value for a metric whose catalogue rollup is `none`, which covers
