@@ -133,10 +133,7 @@ export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweep
   shutdownGraceMs?: number;
 }
 
-interface OwnerProofs {
-  keys: OwnerKeys;
-  aud: string;
-}
+type OwnerProofs = ReturnType<typeof ownerProofs>;
 
 export interface FactoryServer {
   readonly port: number;
@@ -248,7 +245,7 @@ async function startCountedDaemon(host: FactoryHost, options: FactoryServerOptio
 }
 
 /** Keys are read once at start, so /health and the route always agree; installing or rotating a key means a restart. */
-function ownerProofs(options: FactoryServerOptions): OwnerProofs {
+function ownerProofs(options: FactoryServerOptions): { keys: OwnerKeys; aud: string } {
   return { keys: loadOwnerKeys(), aud: options.aud ?? hostname() };
 }
 

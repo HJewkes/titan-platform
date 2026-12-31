@@ -21,7 +21,7 @@ function readLease(file: string): string | undefined {
   try {
     return readFileSync(file, "utf8").trim();
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") return undefined;
     throw new Error(`factory host lease ${file} is unreadable (${String(err)}); refusing to start`, { cause: err });
   }
 }
