@@ -38,13 +38,29 @@ export const SPAWN_REFUSAL_CODES = [
   "harness_unsupported",
   "account_exhausted",
 ] as const;
+/**
+ * What happens to an agent's pane when the agent itself ends (CC-95). A profile decision: the
+ * lifetime of the surface follows what kind of thing was launched. `keep` still closes on retire.
+ */
 export const SURFACE_LIFETIMES = ["close-on-exit", "keep"] as const;
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+/** CC-1553: the values Claude Code's `CLAUDE_CODE_PROMPT_CACHE_TTL` accepts. */
 export const CACHE_TTLS = ["5m", "1h"] as const;
+/**
+ * CC-1633: what the pre-push hook refuses; `no-rewrite` denies deletes, non-fast-forwards, mirrors and main or master.
+ * CC-1650: `scan-only` is the explicit opt-out to the leak scan alone; an absent field means `no-rewrite`.
+ */
 export const PUSH_POLICIES = ["no-rewrite", "scan-only"] as const;
+/**
+ * CC-163: what an agent may do with the bus beyond its own work. A coordinator may spawn agents
+ * and run with Remote Control; a worker may do neither and reports needs to its spawner instead.
+ */
 export const AGENT_ROLES = ["coordinator", "worker"] as const;
+/** CC-1516: the CLI a profile launches. Absent means `claude-code`, the only one with a launch plan today. */
 export const HARNESSES = ["claude-code", "codex"] as const;
+/** The settings files `--setting-sources` can name; `user` is the one holding the account's own allow rules. */
 export const SETTING_SOURCES = ["user", "project", "local"] as const;
+/** CC-286: the report rules a dispatcher appends to a spawned agent's brief. */
 export const RETURN_CONTRACTS = ["implementer", "reviewer"] as const;
 
 export const SurfaceNameSchema = z.enum(SURFACE_NAMES);
