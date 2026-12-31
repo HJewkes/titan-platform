@@ -62,5 +62,4 @@ export {
   getRulesForCategory,
   detectLanguages,
   type RuleEntry,
-  type ExtractedRule,
 } from "./exporters/template-helpers.js";
