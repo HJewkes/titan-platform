@@ -25,7 +25,10 @@ function artifactsPathFor(initiativeDir: string): string {
 
 const EMPTY: Artifacts = { branches: [], stashes: [], worktrees: [] };
 
-/** Missing file reads as empty; a malformed one still throws. */
+/**
+ * Missing `artifacts.yml` reads as empty; a malformed one still throws, so a
+ * later append can never silently overwrite content it failed to parse.
+ */
 export async function readArtifactsFile(initiativeDir: string): Promise<Artifacts> {
   const file = artifactsPathFor(initiativeDir);
   try {
