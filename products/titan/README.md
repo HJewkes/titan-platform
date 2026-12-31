@@ -124,5 +124,6 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/sessions/row-facts.ts` | group label, background badge, order and filter; browser-safe, shared with the panel |
 | `src/sessions/panel/contract.ts` | the panel's state response and its jump and fork request bodies |
 | `src/sessions/panel/view-model.ts` | what the panel draws: groups, fork tree, unseen-done and recently closed |
+| `src/sessions/panel/page/` | the panel's browser page, built to `dist/panel/` (`index.html`, `panel.css`, `panel.js`). Polls `state` and posts to `jump` and `fork`, all relative to its own URL. No command serves it yet |
 | `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |
 | `src/sessions/text.ts` | control-character removal, ages and the column layout |

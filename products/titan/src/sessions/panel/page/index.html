@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Claude sessions</title>
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Claude sessions</h1>
+      <form id="controls" role="search">
+        <input id="filter" type="search" aria-label="Filter sessions" placeholder="Filter, or #tag" autocomplete="off" spellcheck="false" />
+        <label>Group <select id="group-by"><option value="project" selected>project</option><option value="status">status</option></select></label>
+        <label>Sort <select id="sort"><option value="urgency" selected>urgency</option><option value="manual">my order</option></select></label>
+      </form>
+      <p id="freshness" role="status"></p>
+      <p id="notice" role="alert"></p>
+    </header>
+    <main id="sessions"></main>
+    <details id="closed">
+      <summary>Recently closed <span id="closed-count"></span></summary>
+      <div id="closed-list"></div>
+    </details>
+  </body>
+</html>
