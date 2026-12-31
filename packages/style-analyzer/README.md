@@ -31,7 +31,8 @@ features.get("formatting.quoteStyle"); // { convention: "double", confidence: 1,
 
 - `Observation` is `{ type, category, value, file, line, metadata? }`. `type` is the feature
   (`naming.variable`, `complexity.cyclomatic`), `value` is a string, number or boolean, and
-  `line` is 1-based.
+  `line` is 1-based, except that synthetic observations with no source line (review voice)
+  use `line: 0`.
 - `StyleExtractor` is `Extractor<Observation>` from code-parser. `Extractor` is its
   deprecated alias, kept for compatibility.
 - `createStyleExtractors()` returns the canonical nine, in a fixed order: `NamingExtractor`,

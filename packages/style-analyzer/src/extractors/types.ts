@@ -37,7 +37,7 @@ export interface Observation {
   value: string | number | boolean;
   /** Source file path */
   file: string;
-  /** Line number (1-based) */
+  /** Line number (1-based), or 0 for a synthetic observation with no source line (review voice) */
   line: number;
   /** Additional context for aggregation */
   metadata?: Record<string, unknown>;
