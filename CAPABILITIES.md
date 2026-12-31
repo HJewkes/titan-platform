@@ -687,10 +687,10 @@ You need deterministic PNG frames, or an MP4, of a web page that animates on a t
 
 Key exports:
 
-- `capture`: `captureFrame`, `FontLoadError`, `launch`, `openCapturePage`, `screenshotFrame`, `settleFonts`, `withBrowser`, `withCapturePage`
+- `capture`: `captureFrame`, `FontLoadError`, `launch`, `openCapturePage`, `retryScreenshot`, `screenshotFrame`, `settleFonts`, `withBrowser`, `withCapturePage`
 - `frames`: `captureFrames`
 - `stills`: `stills`
-- `encode`: `mixAudio`, `startEncoder`
+- `encode`: `mixAudio`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/frame-capture)
 
 <a id="cap-github"></a>
