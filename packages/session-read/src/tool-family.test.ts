@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toolUseSignals } from "./audit-signal.js";
 import { toolFamily } from "./tool-family.js";
 import { findInjectedMarker, hasMarker, parseChannelTag } from "./injected-markers.js";
 
@@ -16,6 +17,11 @@ describe("toolFamily", () => {
     ["SlashCommand", "other_tool"],
   ])("maps the built-in %s", (name, family) => {
     expect(toolFamily(name)).toEqual({ family, mcpServer: null });
+  });
+
+  it.each(["Write", "Edit", "MultiEdit", "NotebookEdit"])("agrees with the file_write signal that %s is a write", (name) => {
+    expect(toolFamily(name).family).toBe("fs_write");
+    expect(toolUseSignals(name, { file_path: "/repo/a.ts" }).map((s) => s.signal)).toEqual(["file_write"]);
   });
 
   it("splits an agent-chat MCP name into family and server", () => {

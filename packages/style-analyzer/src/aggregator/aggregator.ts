@@ -28,7 +28,7 @@ export type {
 export interface AggregatedFeature {
   type: string;
   category: ObservationCategory;
-  convention: string | number | boolean | string[];
+  convention: FrequencyDistribution["dominant"];
   distribution: FrequencyDistribution;
   confidence: number;
   stability: Stability;

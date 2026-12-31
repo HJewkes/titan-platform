@@ -1,6 +1,6 @@
 import type { StyleExtractor, Observation, ParsedFile } from "./types.js";
 
-interface ReviewComment {
+interface ReviewCommentText {
   body: string;
   file?: string;
 }
@@ -152,7 +152,7 @@ export class ReviewVoiceExtractor implements StyleExtractor {
     return [];
   }
 
-  extractFromComments(comments: ReviewComment[]): Observation[] {
+  extractFromComments(comments: ReviewCommentText[]): Observation[] {
     if (comments.length === 0) return [];
 
     const observations: Observation[] = [];
@@ -163,7 +163,7 @@ export class ReviewVoiceExtractor implements StyleExtractor {
     return observations;
   }
 
-  private categorizeTopics(comments: ReviewComment[]): Observation[] {
+  private categorizeTopics(comments: ReviewCommentText[]): Observation[] {
     const { topicCounts, topicExamples } = this.countTopics(comments);
 
     const observations: Observation[] = [];
@@ -189,7 +189,7 @@ export class ReviewVoiceExtractor implements StyleExtractor {
     return observations;
   }
 
-  private countTopics(comments: ReviewComment[]): {
+  private countTopics(comments: ReviewCommentText[]): {
     topicCounts: Map<ReviewTopic, number>;
     topicExamples: Map<ReviewTopic, string[]>;
   } {
@@ -226,7 +226,7 @@ export class ReviewVoiceExtractor implements StyleExtractor {
     return matchedTopics;
   }
 
-  private extractKeywords(comments: ReviewComment[]): Observation[] {
+  private extractKeywords(comments: ReviewCommentText[]): Observation[] {
     const keywordCounts = new Map<string, number>();
 
     for (const comment of comments) {

@@ -114,17 +114,23 @@ export class ErrorHandlingExtractor implements StyleExtractor {
       }
 
       if (child.type === "except_clause") {
-        const typeNode = child.children.find(
-          (c) => c.type === "identifier" || c.type === "attribute",
-        );
+        const typeName = this.exceptTypeName(child);
 
-        if (typeNode && !GENERIC_CATCH_TYPES.has(typeNode.text)) {
+        if (typeName !== null && !GENERIC_CATCH_TYPES.has(typeName)) {
           this.emit(observations, "error-handling.catch-specificity", "specific", file, child);
         } else {
           this.emit(observations, "error-handling.catch-specificity", "generic", file, child);
         }
       }
     }
+  }
+
+  // `except X as e` wraps the type in an `as_pattern`; a tuple of types names no single one.
+  private exceptTypeName(clause: Node): string | null {
+    const value = clause.childForFieldName("value");
+    const type = value?.type === "as_pattern" ? value.namedChild(0) : value;
+    if (type?.type !== "identifier" && type?.type !== "attribute") return null;
+    return type.text;
   }
 
   private hasInstanceofCheck(body: Node): boolean {

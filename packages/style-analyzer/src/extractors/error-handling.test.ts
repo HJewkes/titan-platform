@@ -162,6 +162,15 @@ describe("ErrorHandlingExtractor", () => {
       expect(ofType(observations, "error-handling.result-type")).toEqual([]);
     });
 
+    it("reads the exception type of a Python except clause that binds a name", async () => {
+      const observations = await observe(
+        "try:\n    run()\nexcept ValueError as e:\n    pass\nexcept Exception as e:\n    pass\n",
+        "python",
+      );
+      const clauses = ofType(observations, "error-handling.catch-specificity");
+      expect(clauses.map((o) => o.value)).toEqual(["specific", "generic"]);
+    });
+
     it("names the Result type nested in a return type", async () => {
       const observations = await observe(
         "function load(): Promise<Result<User, Error>> { return run(); }",

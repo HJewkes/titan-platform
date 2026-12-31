@@ -1722,7 +1722,7 @@ declare const livenessSchema: z.ZodObject<{
 type LivenessReport = z.infer<typeof livenessSchema>;
 /** Seats dark past DARK_MIN, routes that missed their recipient, unreported exits and agents stuck on a prompt. */
 declare function livenessReport(input: LivenessInput): LivenessReport;
-/** Each table's title names the JSON field its rows come from; the sources and the shared caveat close the report. */
+/** Each table's title names the JSON field its rows come from; the sources close the report. */
 declare function renderLivenessText(report: LivenessReport): string;
 
 /** agent-chat's events table as these readers expect it, from agent-chat's src/broker/event-log.ts; a fixture creates it with this. */

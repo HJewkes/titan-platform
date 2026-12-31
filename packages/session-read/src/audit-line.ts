@@ -1,10 +1,9 @@
 import type { QueueOperation } from "./audit-events.js";
+import { parseChannelTag } from "./injected-markers.js";
 import type { LineContext, LineReader } from "./line-reader.js";
 import { asObject, int, str, thinkingTokens, type Json } from "./text.js";
 import { toolFamily } from "./tool-family.js";
 import { contentHash } from "./wake-cause.js";
-
-const CHANNEL_SOURCE = /<channel\s+source="([^"]+)"/;
 
 function queueOperation(value: string | null): QueueOperation | null {
   return value === "enqueue" || value === "dequeue" || value === "remove" || value === "popAll" ? value : null;
@@ -78,7 +77,7 @@ export function emitQueueOp(reader: LineReader, ctx: LineContext): void {
     blockIndex: 0,
     operation,
     contentHash: content ? contentHash(content) : null,
-    originServer: content ? (CHANNEL_SOURCE.exec(content)?.[1] ?? null) : null,
+    originServer: content ? (parseChannelTag(content)?.source ?? null) : null,
   });
 }
 
@@ -87,7 +86,7 @@ export function emitCostState(reader: LineReader, ctx: LineContext): void {
     ...reader.base(ctx),
     kind: "cost_state",
     blockIndex: 0,
-    totalCostUsd: int(ctx.line, "totalCostUSD"),
+    totalCostUsd: numberOrNull(ctx.line, "totalCostUSD") ?? 0,
     modelUsageJson: JSON.stringify(asObject(ctx.line.modelUsage) ?? {}),
   });
 }

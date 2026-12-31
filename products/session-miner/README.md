@@ -113,6 +113,7 @@ works. MCP and HTTP refuse an unknown key, and refuse `brokerLog` and `published
 With `--json` the envelope's data is `{ question, caveat, filters, answer }`, where
 `answer` matches the question's zod schema. Without it the question prints its text
 renderer. Both carry `LIST_PRICE_CAVEAT`: the figures are list prices, not a bill.
+`liveness` and `blocked-flow` price nothing, so neither their envelope nor their text has it.
 
 Q12 runs first. The graph is stale when its newest request trails `--until` (or now) by more
 than `--max-lag` minutes. An `error` fault means the numbers it touches are wrong and no claim
@@ -225,8 +226,8 @@ no matching error, and a day a measure has no data for is NO-DATA. Q11 computes 
 its probes name and refuses `--session`, `--agent-prefix` and `--role`.
 
 To add a question, write its analysis in `session-analytics` first: a pure function over
-the graph, a zod schema, a text renderer that ends with `LIST_PRICE_CAVEAT`, and a
-synthetic-fixture test. Then add one `defineInsight({...})` to
+the graph, a zod schema, a text renderer that ends with `LIST_PRICE_CAVEAT` if it shows
+dollars, and a synthetic-fixture test. A question that prices nothing sets `caveat: null`. Then add one `defineInsight({...})` to
 `src/insights/questions.ts` with the plan's id, the subcommand name, the question's own
 options and flags, the schema, and an `answer` that calls the analysis and its renderer.
 Append it to `INSIGHT_QUESTIONS`. The shared tests then cover its envelope, its caveat,

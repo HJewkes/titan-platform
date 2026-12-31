@@ -3,6 +3,7 @@ import { parseBrokerLog } from "./liveness-broker.js";
 import type { SpawnRecord } from "./liveness-exits.js";
 import type { LastEventRecord } from "./liveness-prompts.js";
 import { livenessReport, livenessSchema, renderLivenessText } from "./liveness.js";
+import { LIST_PRICE_CAVEAT } from "./render-text.js";
 
 const at = (hhmmss: string) => `2026-09-10T${hhmmss}.000Z`;
 const log = (time: string, event: string, fields: Record<string, unknown> = {}) => JSON.stringify({ ts: at(time), event, ...fields });
@@ -180,5 +181,9 @@ describe("livenessReport", () => {
     for (const field of ["darkSeats.rows[]", "routeFailures.rows[]", "unreportedExits.rows[].exits[]", "stalePrompts.rows[]", "stalePrompts.resolvedRows[]"]) expect(text).toContain(`[${field}]`);
     expect(text).toContain("broker.log:4,broker.log:8,broker.log:5,broker.log:6 +3");
     expect(text).toContain("events#7");
+  });
+
+  it("renders no price caveat, since the report has no dollar figure", () => {
+    expect(renderLivenessText(report())).not.toContain(LIST_PRICE_CAVEAT);
   });
 });

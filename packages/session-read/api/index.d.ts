@@ -5,6 +5,8 @@ import { TokenCounts, UsageMeasurement, ConversationIdentity } from '@titan-desi
 /**
  * Tool name to cost-audit family, ported from the long-horizon research
  * extractor (`cf_extract.py:24-47`) so its published numbers stay comparable.
+ * MultiEdit and NotebookEdit depart from it: both are writes, as the
+ * `file_write` signal already says.
  */
 type ToolFamily = "none" | "mcp_agentchat" | "mcp_other" | "fs_read" | "bash" | "fs_write" | "ask_user" | "subagent" | "web" | "scheduling" | "skill_toolsearch" | "other_tool";
 interface ToolFamilyResult {
@@ -66,7 +68,7 @@ declare function classifyInbound(record: Json): Inbound;
  * Bumped whenever a classification rule below changes, so a consumer can tell
  * rows extracted under an older rule set apart and re-index them.
  */
-declare const EXTRACT_VERSION = 9;
+declare const EXTRACT_VERSION = 10;
 /** Where the characters in one context block came from. */
 type ContextSource = "tool_result" | "human" | "channel" | "assistant_text" | "assistant_thinking" | "assistant_tool_input" | "attachment" | "skill_listing" | "system_reminder" | "compaction_summary" | "image";
 /** A recognisable act read from a single `tool_use` block. */
