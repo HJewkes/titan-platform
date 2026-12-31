@@ -6,9 +6,12 @@ import { getActiveRoot, getInitiativeDir } from '../utils/paths.js';
 import { scanNestedSources, type InventoryFile } from '../workspace-index/inventory.js';
 import { itemId, mtimeOf } from '../workspace-index/wire.js';
 import { defineCommand } from '../registry/index.js';
+import { effectiveLimit, pageList } from './_list-page.js';
 import { humanOnlyPredicate, resolveListSlugs } from './_list-scope.js';
 
 const SourceTypeSchema = z.enum(['pr', 'deepdive', 'session', 'pointer']);
+
+const MAX_CROSS_DRIFT_CHARS = 500;
 
 const ArgsSchema = z.object({
   slug: z.string().min(1).optional(),
@@ -16,6 +19,7 @@ const ArgsSchema = z.object({
   type: SourceTypeSchema.optional(),
   nested: z.boolean().optional(),
   limit: z.number().int().positive().optional(),
+  cursor: z.string().min(1).optional(),
 });
 
 const SourceEntrySchema = z.object({
@@ -50,9 +54,12 @@ const ResultSchema = z.object({
   drift: z.array(DriftEntrySchema),
   // False when the charter is unreadable; every source is then flagged human_only.
   human_only_known: z.boolean(),
-  // Present only with `limit`: sources matching the filters before the cap, and whether it dropped any.
+  // Paging fields, absent when one initiative is listed with neither `limit` nor `cursor`.
+  // Sources matching the filters, before paging.
   total: z.number().int().optional(),
   truncated: z.boolean().optional(),
+  // Pass back as `cursor` for the next page; null on the last page.
+  next_cursor: z.string().nullable().optional(),
 });
 
 type Args = z.infer<typeof ArgsSchema>;
@@ -108,29 +115,36 @@ async function driftForSlug(slug: string, humanOnly: boolean): Promise<DriftEntr
   return findings.map((finding) => ({ path: finding.message, slug, human_only: humanOnly }));
 }
 
-/** Without a limit the order and shape are untouched; with one, newest first (null mtimes last). */
-function capNewest(
+/** Null mtimes last; ties break on id so a cursor resumes in the same order. */
+function newestFirst(a: Entry, b: Entry): number {
+  if (a.mtime === b.mtime) return a.id.localeCompare(b.id);
+  if (a.mtime === null) return 1;
+  if (b.mtime === null) return -1;
+  return a.mtime < b.mtime ? 1 : -1;
+}
+
+/** One initiative listed with neither limit nor cursor keeps its order and shape. */
+function pageSources(
   sources: Entry[],
-  limit: number | undefined,
-): Pick<Result, 'sources' | 'total' | 'truncated'> {
-  if (limit === undefined) return { sources };
-  const newestFirst = [...sources].sort((a, b) => {
-    if (a.mtime === b.mtime) return 0;
-    if (a.mtime === null) return 1;
-    if (b.mtime === null) return -1;
-    return a.mtime < b.mtime ? 1 : -1;
-  });
-  return {
-    sources: newestFirst.slice(0, limit),
-    total: sources.length,
-    truncated: sources.length > limit,
-  };
+  args: Args,
+): Pick<Result, 'sources' | 'total' | 'truncated' | 'next_cursor'> {
+  const limit = effectiveLimit(args);
+  if (limit === undefined && args.cursor === undefined) return { sources };
+  const { items, ...page } = pageList([...sources].sort(newestFirst), { limit, cursor: args.cursor });
+  return { sources: items, ...page };
+}
+
+/** One drift message names every unlisted file, so across initiatives a single row can outgrow the page. */
+function clipDrift(row: DriftEntry): DriftEntry {
+  if (row.path.length <= MAX_CROSS_DRIFT_CHARS) return row;
+  const rest = `… (cut; \`active-work source list ${row.slug}\` has the rest)`;
+  return { ...row, path: row.path.slice(0, MAX_CROSS_DRIFT_CHARS) + rest };
 }
 
 export default defineCommand<Args, Result>({
   name: 'source.list',
   description:
-    "List an initiative's sources, or every initiative's with all_initiatives, derived by reading sources/*.md — never a stored index. With nested, also list files under sources/<dir>/ by path.",
+    "List an initiative's sources, or every initiative's with all_initiatives, derived by reading sources/*.md — never a stored index. With nested, also list files under sources/<dir>/ by path. Across initiatives a page holds the 100 newest unless limit is set; pass next_cursor back as cursor for the rest.",
   args: ArgsSchema,
   result: ResultSchema,
   cli: {
@@ -150,11 +164,15 @@ export default defineCommand<Args, Result>({
       },
       limit: {
         long: '--limit',
-        description: 'Return only the N newest sources by mtime, with total and truncated',
+        description: 'Return at most this many sources, newest first (default 100 with --all-initiatives, else all); reports total, truncated and next_cursor',
+      },
+      cursor: {
+        long: '--cursor',
+        description: 'Resume after the page whose next_cursor this is',
       },
     },
     usage:
-      'active-work source list <slug>|--all-initiatives [--type pr|deepdive|session|pointer] [--nested] [--limit N]',
+      'active-work source list <slug>|--all-initiatives [--type pr|deepdive|session|pointer] [--nested] [--limit N] [--cursor C]',
   },
   async run(args, ctx) {
     const [slugs, humanOnly] = await Promise.all([
@@ -169,8 +187,8 @@ export default defineCommand<Args, Result>({
     const all = entries.flat();
     const matching = args.type ? all.filter((entry) => entry.type === args.type) : all;
     return {
-      ...capNewest(matching, args.limit),
-      drift: drift.flat(),
+      ...pageSources(matching, args),
+      drift: args.all_initiatives ? drift.flat().map(clipDrift) : drift.flat(),
       human_only_known: humanOnly.known,
     };
   },
