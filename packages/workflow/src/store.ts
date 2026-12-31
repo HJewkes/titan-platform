@@ -176,6 +176,10 @@ export class WorkflowRunStore {
     return result.changes === 1 ? this.get(id) : undefined;
   }
 
+  /**
+   * The lease only says when another runtime may claim the run; a claim advances the generation, which refuses this
+   * write. So an owner that stalled past its lease carries on when nobody claimed the run meanwhile.
+   */
   save(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void {
     const timestamps = leaseTimestamps(leaseUntil, at);
     const nextRevision = run.revision + 1;
@@ -186,7 +190,7 @@ export class WorkflowRunStore {
            active_steps = @activeSteps, completed_at = @completedAt, error = @error${classed ? ", error_class = @errorClass" : ""},
            revision = @nextRevision, owner_lease_until = @leaseUntil
        WHERE id = @id AND revision = @revision AND owner_runtime_id = @runtimeId
-         AND owner_generation = @generation AND owner_lease_until > @at`,
+         AND owner_generation = @generation`,
     ).run({ ...columns(run), ...fence, nextRevision, ...timestamps, ...(classed ? { errorClass: run.errorClass ?? null } : {}) });
     if (result.changes !== 1) throw new WorkflowOwnershipLostError(run.id);
     run.revision = nextRevision;
@@ -199,13 +203,14 @@ export class WorkflowRunStore {
     return this.classed;
   }
 
+  /** Fenced as `save` is: a lapsed lease nobody claimed is extended, not lost. */
   renew(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void {
     const timestamps = leaseTimestamps(leaseUntil, at);
     const nextRevision = run.revision + 1;
     const result = this.db.prepare(
       `UPDATE ${this.table} SET revision = ?, owner_lease_until = ?
-       WHERE id = ? AND revision = ? AND owner_runtime_id = ? AND owner_generation = ? AND owner_lease_until > ?`,
-    ).run(nextRevision, timestamps.leaseUntil, run.id, run.revision, fence.runtimeId, fence.generation, timestamps.at);
+       WHERE id = ? AND revision = ? AND owner_runtime_id = ? AND owner_generation = ?`,
+    ).run(nextRevision, timestamps.leaseUntil, run.id, run.revision, fence.runtimeId, fence.generation);
     if (result.changes !== 1) throw new WorkflowOwnershipLostError(run.id);
     run.revision = nextRevision;
     run.owner = { ...fence, leaseUntil: timestamps.leaseUntil };

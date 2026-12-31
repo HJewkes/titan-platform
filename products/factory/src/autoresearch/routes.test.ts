@@ -91,19 +91,26 @@ describe("autoresearch routes", () => {
     expect(seen).toEqual([{ stage: "implement", firstStartedAt: "2026-10-20T08:00:00.000Z" }]);
   });
 
-  it("marks a live tree retryable and a frozen-file drift or a missing pin not", async () => {
-    const failing = (message: string): ArPorts => ({ ...answeringPorts(), releaseTree: () => Promise.reject(new Error(message)) });
+  it("records a failed release as the step's answer, so the run goes on and a replay reads it", async () => {
+    const ports: ArPorts = { ...answeringPorts(), releaseTree: () => Promise.reject(new Error("[release] refused")) };
+
+    const { body } = await callRoute("release", { tree: "/trees/a" }, ports);
+
+    expect(body).toMatchObject({ result: { failed: "[release] refused" } });
+  });
+
+  it("marks an unreachable origin retryable and a frozen-file drift or a missing pin not", async () => {
+    const failing = (message: string): ArPorts => ({ ...answeringPorts(), pin: () => Promise.reject(new Error(message)) });
     const retryable = async (message: string) => {
-      const outcome = await routeOutcome("release", { tree: "/trees/a" }, failing(message));
+      const outcome = await routeOutcome("pin", { runId: "run-1", pin: "ppp" }, failing(message));
       return outcome.ok ? undefined : outcome.retryable;
     };
 
-    expect(await retryable("[tree-live] /trees/a is the cwd of live agent ar-x")).toBe(true);
     expect(await retryable("[pin-fetch] git fetch origin failed in /trees/clone: could not resolve host")).toBe(true);
     expect(await retryable("[pin-not-on-main] ppp is not on origin/main")).toBe(false);
     expect(await retryable("[frozen-drift] frozen files in /trees/e no longer match the pin")).toBe(false);
     expect(await retryable("[no-pin] run run-1 has no evaluator checkout")).toBe(false);
-    expect(await retryable("[release] [tree-live] quoted inside another code")).toBe(false);
+    expect(await retryable("[no-pin] [pin-fetch] quoted inside another code")).toBe(false);
   });
 });
 

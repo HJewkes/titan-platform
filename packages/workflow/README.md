@@ -432,7 +432,9 @@ existing table needs `workflowNameIndexMigration(n)` once.
 
 Each live runtime claims a workflow with a leased owner generation and advances
 the row revision on every write. Saves, renewals, and release use both values as
-a fence, so a stale callback cannot overwrite a newer owner. Configure
+a fence, so a stale callback cannot overwrite a newer owner. An expired lease lets
+another runtime claim the run; until one does, the owner's next save or renewal
+extends it, so a stalled process keeps a run nobody took. Configure
 `runtimeId`, `leaseMs`, and `reconcileTimeoutMs` when the defaults do not fit the
 host. Lease and timeout values must be positive safe integer milliseconds.
 

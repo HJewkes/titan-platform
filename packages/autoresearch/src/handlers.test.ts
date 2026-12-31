@@ -59,6 +59,15 @@ describe("step handlers", () => {
     expect(await handlerFor(portsWith({}), "sync").run(input, signal)).toEqual({ failed: "[no-sync] this host has no sync port" });
   });
 
+  it("answer a release port that throws with a recorded failure, but rethrow it once the run is cancelled", async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    const release = handlerFor(portsWith({ releaseTree: () => Promise.reject(new Error("[release-fixture] dirty")) }), "release");
+
+    expect(await release.run({ tree: "/trees/a" }, signal)).toEqual({ failed: "[release-fixture] dirty" });
+    await expect(release.run({ tree: "/trees/a" }, aborted.signal)).rejects.toThrow("[release-fixture] dirty");
+  });
+
   it("rethrow a failed sync once the run is cancelled", async () => {
     const aborted = new AbortController();
     aborted.abort();

@@ -9,6 +9,7 @@ import { dispatchToAgentChat, listAgents, resumeAgent } from "@titan-design/agen
 import { resolveLimits, type ParsedLimits } from "@titan-design/agent-dispatch/limits";
 import { createWorktreeAllocator, type WorktreeAllocator } from "@titan-design/worktree";
 import { z } from "zod";
+import { redactForEvidence } from "../redact.js";
 import { ANSWER_FENCE, awaitAgent, awaitTurn, finalOf, hasResponded, rosterRow, transcriptEnd, type AgentChat, type AgentResult } from "./agent-run.js";
 import { loadWaitPort, staggerLatch, type LoadWaitOptions } from "./load-wait.js";
 import { plannerResumeBrief, plannerSpawnBrief } from "./planner-brief.js";
@@ -31,7 +32,7 @@ export interface ArAgentsOptions {
   limits: { pool: string; read: () => ParsedLimits };
   load: LoadWaitOptions;
   now?: () => Date;
-  /** Told when an implementer cannot adopt its idea tree; defaults to `console.warn`. */
+  /** Told when an implementer cannot adopt its idea tree, and when a release fails or discards uncommitted files; defaults to `console.warn`. */
   warn?: (message: string) => void;
 }
 
@@ -71,10 +72,12 @@ function supportsWorktree(chat: AgentChat): Promise<boolean> {
   return probed;
 }
 
+const warn = (host: Host, message: string): void => (host.options.warn ?? console.warn)(message);
+
 async function adoptable(host: Host, name: string, worktree: string | undefined): Promise<{ worktree?: string }> {
   if (worktree === undefined) return {};
   if (await supportsWorktree(host.chat)) return { worktree };
-  (host.options.warn ?? console.warn)(`[no-adopt] ${host.chat.bin} has no agent spawn --worktree, so ${name} gets a fresh worktree, not ${worktree}`);
+  warn(host, `[no-adopt] ${host.chat.bin} has no agent spawn --worktree, so ${name} gets a fresh worktree, not ${worktree}`);
   return {};
 }
 
@@ -192,15 +195,43 @@ async function allocTree(host: Host, input: Parameters<ArPorts["allocTree"]>[0])
   return { tree: worktree, branch };
 }
 
-/** Parks the tree: never while a live agent works in it, and the branch is always kept. */
-async function releaseTree(host: Host, tree: string): Promise<void> {
-  const holder = (await listAgents(host.chat.bin, host.chat.timeoutMs)).find((row) => row.presence !== "exited" && inside(row.cwd, tree));
+const holderOf = async ({ chat }: Host, tree: string) =>
+  (await listAgents(chat.bin, chat.timeoutMs)).find((row) => row.presence !== "exited" && inside(row.cwd, tree));
+
+/** The roster can lag an agent that has just exited, so a held tree is read once more before it is refused. */
+async function assertUnheld(host: Host, tree: string, signal: AbortSignal): Promise<void> {
+  if ((await holderOf(host, tree)) === undefined) return;
+  await sleep(host.chat.pollMs, undefined, { signal });
+  const holder = await holderOf(host, tree);
   if (holder !== undefined) throw new Error(`[tree-live] ${tree} is the cwd of live agent ${holder.name}`);
+}
+
+/** Only committed work was judged, so files a blocked implementer left uncommitted go with the checkout. */
+async function removeCheckout(host: Host, tree: string): Promise<void> {
+  const dirty = (await execGit(["status", "--porcelain"], tree)).split("\n").filter(Boolean).length;
+  if (dirty > 0) warn(host, `[release] ${tree} is removed with ${dirty} uncommitted path(s) discarded`);
+  await execGit(["worktree", "remove", "--force", tree], host.options.clone);
+}
+
+/** Parks the tree: never while a live agent works in it, and the branch is always kept. */
+async function parkTree(host: Host, tree: string, signal: AbortSignal): Promise<void> {
+  await assertUnheld(host, tree, signal);
   const { clone } = host.options;
-  if (existsSync(tree)) await execGit(["worktree", "remove", tree], clone);
+  if (existsSync(tree)) await removeCheckout(host, tree);
   const ref = { branch: `${BRANCH_PREFIX}${basename(tree)}`, worktree: tree, gitRoot: await execGit(["rev-parse", "--show-toplevel"], clone) };
   const released = await host.allocator.release({}, { ref }, { keepBranch: true });
   if (!released.released) throw new Error(`[release] ${released.refusal}`);
+}
+
+/** The record keeps the message as an answer, not a step error the route would redact, so it is redacted here. */
+async function releaseTree(host: Host, tree: string, signal: AbortSignal): Promise<void> {
+  try {
+    await parkTree(host, tree, signal);
+  } catch (error) {
+    const message = redactForEvidence(error instanceof Error ? error.message : String(error));
+    warn(host, `[release] ${tree} was not released: ${message}`);
+    throw new Error(message, { cause: error });
+  }
 }
 
 function staggers(chat: AgentChat): Host["stagger"] {
@@ -219,7 +250,7 @@ export function arAgentPorts(options: ArAgentsOptions): AgentPorts {
   const host: Host = { options, chat: options.agentChat, allocator, stagger: staggers(options.agentChat) };
   return {
     allocTree: (input) => allocTree(host, input),
-    releaseTree: ({ tree }) => releaseTree(host, tree),
+    releaseTree: ({ tree }, signal) => releaseTree(host, tree, signal),
     implement: (input, signal) => implement(host, input, signal),
     plan: (input, signal) => plan(host, input, signal),
     loadWait: loadWaitPort(options.load),

@@ -54,6 +54,7 @@ in this process against the local database.
 | `status [runId] [--json]` | With no run, one line per run. With a run, one line per rung from `none` to `L3` naming the ideas that stopped there, then the ladders still running. `--json` prints the read model. |
 | `add-idea <runId> --file <proposal.json>` | Queues an owner proposal, in the planner's proposal shape, for an unfinished run. The run reads it at its next round. |
 | `milestone <runId>` | Starts one validator look at the run's best head. **It needs serve:** counting looks and starting one must happen in one process. |
+| `close <runId> --reason <text>` | Ends an unfinished run that nothing drives, such as one parked as `recovery_required`, so its target can start again. The run becomes `cancelled` with the error `closed: <text>`, and its recorded steps stay. Refused while a process holds the run's lease. It cannot be undone. |
 | `plan-dry-run <target> [--min-pool n]` | Runs only a round-1 planner turn, against an empty digest, and checks its ops the way the run would: parse, queue-ops schema, quotas. It prints a JSON report and exits 1 on any miss. Nothing is pinned, no baseline or implementer runs, and no run is recorded, so a brief or contract defect costs one planner turn. It always runs in this process. |
 
 Exit codes:
@@ -72,15 +73,31 @@ Refusals name their code first:
 | `[no-config]` | The factory has no `autoresearch` config section. |
 | `[no-target]` | The target is not under `autoresearch.targets`. |
 | `[target-busy] <runId>` | The target already has an unfinished run. |
-| `[run-finished]` | `add-idea` names a run that has ended. |
+| `[run-finished]` | `add-idea` or `close` names a run that has ended. |
+| `[run-live] <runId>` | `close` names a run whose lease is still held. Stop the process driving it, or wait for the lease to lapse. |
 | `[proposal]` | The proposal does not match the proposal shape. |
 | `[no-pin]` | The run has not recorded its pin yet. |
 | `[no-best]` | The run has not finished its baseline, so there is no head to look at. |
 | `[max-looks] n/max` | The run already has `validator.maxLooks` looks. Failed looks count. |
 | `[not_found]` | No autoresearch run has that id. |
 
-The commands behind the verbs are `autoresearch.start`, `autoresearch.add-idea` and
-`autoresearch.milestone`, and like every factory command they are also MCP tools on serve.
+The commands behind the verbs are `autoresearch.start`, `autoresearch.add-idea`,
+`autoresearch.milestone` and `autoresearch.close`, and like every factory command they are also MCP tools on serve.
+
+### When a run stops unfinished
+
+- **The driver lost its lease.** The process driving a run holds a 30-second lease and renews it
+  every 10 seconds from its own event loop, so a loaded host, or a long synchronous copy or
+  database write in that process, can renew late. A late renewal still succeeds unless another
+  process claimed the run after the lease lapsed. Only then does the driver stop, and the
+  claiming process drives the run.
+- **`recovery_required`.** The run is parked for a person. `resume` tries it again. When the error
+  starts with `replay diverged`, the records no longer match the workflow and a resume parks it
+  again: `close` it and start a new run.
+- **An idea tree that was not released.** A failed release is recorded on its `ar-release` step as
+  `failed` and logged by the process driving the run. The idea keeps its verdict. Files the
+  implementer left uncommitted are discarded with the checkout, with a warning that counts them;
+  the idea's branch is kept.
 
 ## Config
 

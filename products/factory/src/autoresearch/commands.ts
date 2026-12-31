@@ -14,7 +14,7 @@ import {
   type Proposal,
 } from "@titan-design/autoresearch";
 import { EXIT, defineCommand, type AnyCommand } from "@titan-design/registry";
-import type { WorkflowRun, WorkflowStatus } from "@titan-design/workflow";
+import { WorkflowNotOwnedError, type WorkflowRun, type WorkflowStatus } from "@titan-design/workflow";
 import { z } from "zod";
 import type { FactoryHost } from "../host.js";
 import type { FactoryContext } from "../context.js";
@@ -127,6 +127,32 @@ const addIdea = defineCommand<{ runId: string; proposal: unknown }, { runId: str
   },
 });
 
+interface ArClosed {
+  runId: string;
+  status: WorkflowStatus;
+}
+
+/** `cancel` claims the run, so a lease another process still holds refuses the close; this process's own live run is asked first. */
+const close = defineCommand<{ runId: string; reason: string }, ArClosed, FactoryContext>({
+  name: "autoresearch.close",
+  description: "End an unfinished run that nothing drives, such as one parked as recovery_required, with a reason; its records stay and its target is free. Refused while a process holds the run's lease",
+  args: z.object({ runId: id, reason: z.string().trim().min(1) }),
+  result: z.custom<ArClosed>(),
+  async run({ runId, reason }, ctx) {
+    const { runtime } = ctx.host;
+    const found = autoresearchRun(ctx.host, runId);
+    if (FINISHED.has(found.status)) throw refused(`[run-finished] ${runId} is ${found.status}`, EXIT.GENERIC);
+    const live = () => refused(`[run-live] ${runId} is still leased by the process driving it; stop that process, or wait for its lease to lapse`, EXIT.GENERIC);
+    if (runtime.isLive(runId)) throw live();
+    try {
+      runtime.cancel(runId, `closed: ${reason}`, { abandon: true });
+    } catch (error) {
+      throw error instanceof WorkflowNotOwnedError ? live() : error;
+    }
+    return { runId, status: runtime.status(runId)?.status ?? "cancelled" };
+  },
+});
+
 function pinnedOf(found: WorkflowRun): Pinned {
   const recorded = Object.values(found.stepResults).find((result) => result.stepId === arStepId("pin"));
   if (!recorded) throw refused(`[no-pin] ${found.id} has not recorded its pin`, EXIT.GENERIC);
@@ -162,4 +188,4 @@ const milestone = defineCommand<{ runId: string }, ArLookStarted, FactoryContext
 });
 
 /** Kept apart from the reads, which stay free of writes and spawns on every surface. */
-export const AR_WRITE_COMMANDS: readonly AnyCommand<FactoryContext>[] = [start, addIdea, milestone];
+export const AR_WRITE_COMMANDS: readonly AnyCommand<FactoryContext>[] = [start, addIdea, milestone, close];

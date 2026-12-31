@@ -125,6 +125,31 @@ describe("idea trees", () => {
     expect(existsSync(tree)).toBe(true);
   });
 
+  it("are released though the implementer left uncommitted files, with the discarded paths counted in a warning", async () => {
+    const warnings: string[] = [];
+    const p = ports({ warn: (message) => warnings.push(message) });
+    const { tree, branch } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[1]!, lane: 1 }, signal);
+    writeFileSync(join(tree, "file.txt"), "half an edit");
+    writeFileSync(join(tree, "scratch.txt"), "left behind");
+
+    await p.releaseTree({ tree }, signal);
+
+    expect(existsSync(tree)).toBe(false);
+    expect(git(clone, "rev-parse", "--verify", branch)).toBe(bases[1]);
+    expect(warnings).toEqual([expect.stringMatching(/^\[release\] .* 2 uncommitted/)]);
+  });
+
+  it("log why a release failed", async () => {
+    const warnings: string[] = [];
+    const p = ports({ warn: (message) => warnings.push(message) });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[0]!, lane: 1 }, signal);
+    setRoster([row("ar-other", tree, "live")]);
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("[tree-live]");
+
+    expect(warnings).toEqual([expect.stringContaining("[tree-live]")]);
+  });
+
   it("are released with their branch kept", async () => {
     const p = ports();
     const { tree, branch } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[1]!, lane: 1 }, signal);

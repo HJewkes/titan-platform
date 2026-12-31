@@ -44,7 +44,8 @@ export const LoadWaitSchema = z.object({ waitedMs: z.number().nonnegative(), loa
 /** Empty when the host keeps no round archive. */
 export const ArchivedSchema = z.object({ path: z.string(), sha256: z.string() }).partial();
 export const HeadSchema = z.object({ head: z.string() });
-export const ReleasedSchema = z.object({ released: z.string() });
+/** `failed` is why the tree is still there; it never changes the idea's outcome. */
+export const ReleasedSchema = z.union([z.object({ released: z.string() }), z.object({ failed: z.string() })]);
 
 /**
  * Which run's pin an evaluator step runs under. Recorded by the pin step, so a host that restarted after it rebuilds

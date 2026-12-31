@@ -156,6 +156,21 @@ describe("WorkflowRuntime", () => {
     expect(events.at(-1)).toMatchObject({ type: "workflow_failed" });
   });
 
+  it("finishes a run whose process stalled past its lease mid-step, when no other runtime claimed it", async () => {
+    const db = makeDb();
+    const clock = { now: Date.parse("2026-01-01T00:00:00Z") };
+    const stalled = inlineRunner(() => {
+      clock.now += 90_000;
+      return "done";
+    });
+    const rt = runtime(db, stalled, [], { now: () => clock.now, leaseMs: 30_000 });
+    rt.register("slow", async (ctx) => void (await ctx.dispatch("work", "x")));
+
+    const run = await rt.wait(rt.start("slow"));
+
+    expect(run).toMatchObject({ status: "completed", error: null });
+  });
+
   it("emits step_failed for a failing mapItems item while the run goes on", async () => {
     const db = makeDb();
     const runner: StepRunner = { run: async (input) => (input.prompt === "bad" ? { ok: false, error: "item broke", retryable: false } : { ok: true, output: "fine" }) };

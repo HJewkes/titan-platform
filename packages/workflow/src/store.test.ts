@@ -86,6 +86,33 @@ describe("WorkflowRunStore ownership", () => {
     expect(store.get("run-1")?.currentStep).toBe("current");
   });
 
+  it("lets an owner whose lease lapsed renew and save while no other runtime has claimed the run", () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, [workflowMigration(1), workflowOwnershipMigration(2)]);
+    const store = new WorkflowRunStore(db);
+    store.create(newRun("run-1", "demo", {}));
+    const fence = { runtimeId: "runtime-a", generation: 1 };
+    const run = store.claim("run-1", "runtime-a", iso(100), iso(0))!;
+
+    store.renew(run, fence, iso(600), iso(500));
+    run.currentStep = "after a second stall";
+    store.save(run, fence, iso(1_000), iso(900));
+
+    expect(store.get("run-1")).toMatchObject({ currentStep: "after a second stall", owner: { ...fence, leaseUntil: iso(1_000) } });
+    expect(store.claim("run-1", "runtime-b", iso(1_100), iso(950))).toBeUndefined();
+  });
+
+  it("refuses a lapsed owner's renewal once another runtime has claimed the run", () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, [workflowMigration(1), workflowOwnershipMigration(2)]);
+    const store = new WorkflowRunStore(db);
+    store.create(newRun("run-1", "demo", {}));
+    const stale = store.claim("run-1", "runtime-a", iso(100), iso(0))!;
+    store.claim("run-1", "runtime-b", iso(300), iso(150));
+
+    expect(() => store.renew(stale, { runtimeId: "runtime-a", generation: 1 }, iso(400), iso(200))).toThrow(WorkflowOwnershipLostError);
+  });
+
   it("loads active steps written by earlier versions as legacy attempts", () => {
     const db = openDatabase(":memory:");
     runMigrations(db, [workflowMigration(1)]);

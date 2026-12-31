@@ -80,8 +80,8 @@ async function validateLook(ports: ArPorts, input: z.infer<typeof Inputs.validat
 const at = (firstStartedAt: string | undefined) => (firstStartedAt === undefined ? {} : { at: firstStartedAt });
 
 /**
- * A snapshot or sync that fails answers `failed` rather than throwing, so the failure is recorded and a replay never
- * repeats the port call where the first drive went on without it. A cancelled run and a moved ratchet still throw.
+ * A snapshot, sync or release that fails answers `failed` rather than throwing, so the failure is recorded and a replay
+ * never repeats the port call where the first drive went on without it. A cancelled run and a moved ratchet still throw.
  */
 async function failedAnswer(call: () => Promise<object>, signal: AbortSignal): Promise<object> {
   try {
@@ -102,6 +102,10 @@ async function syncRatchet(ports: ArPorts, input: SyncRequest, signal: AbortSign
   if (!ports.sync) return { failed: "[no-sync] this host has no sync port" };
   return failedAnswer(() => ports.sync!(input, signal), signal);
 }
+
+/** A tree that could not be parked is left for a person to remove; the idea it held already has its verdict. */
+const releaseTree = (ports: ArPorts, input: { tree: string }, signal: AbortSignal) =>
+  failedAnswer(async () => (await ports.releaseTree(input, signal), { released: input.tree }), signal);
 
 /**
  * Every step but the ratchet only reads, writes inside its own idea tree or rewrites its own round archive, so a restart repeats it;
@@ -125,7 +129,7 @@ export function arStepHandlers(ports: ArPorts): ArStepHandler[] {
     ),
     handler("snapshot", "repeat", Inputs.snapshot, (input, signal, { firstStartedAt }) => cutSnapshot(ports, { ...input, ...at(firstStartedAt) }, signal)),
     handler("sync", "park", Inputs.sync, (input, signal, { firstStartedAt }) => syncRatchet(ports, { ...input, ...at(firstStartedAt) }, signal)),
-    handler("release", "repeat", Inputs.release, async (input, signal) => (await ports.releaseTree(input, signal), { released: input.tree })),
+    handler("release", "repeat", Inputs.release, (input, signal) => releaseTree(ports, input, signal)),
     handler("load-wait", "repeat", Inputs.loadWait, async (input, signal, { firstStartedAt }) =>
       ports.loadWait ? ports.loadWait({ ...input, ...(firstStartedAt === undefined ? {} : { firstStartedAt }) }, signal) : { waitedMs: 0 },
     ),

@@ -110,6 +110,22 @@ describe("autoresearch milestone and start", () => {
   });
 });
 
+describe("autoresearch close", () => {
+  it("needs a reason, creates no database, and fails on a run that does not exist", async () => {
+    const db = scratchDb();
+    const port = await deadPort();
+
+    const noReason = await cli(["--db", db, "autoresearch", "close", "run-1", "--port", port]);
+    const noDb = await cli(["--db", db, "autoresearch", "close", "run-1", "--reason", "stuck", "--port", port]);
+    const created = existsSync(db);
+    await cli(["--db", db, "resume"]);
+    const unknown = await cli(["--db", db, "autoresearch", "close", "run-1", "--reason", "stuck", "--port", port]);
+
+    expect([noReason.code, noDb.code, created]).toEqual([EXIT.USAGE, EXIT.UNAVAILABLE, false]);
+    expect(unknown).toMatchObject({ code: EXIT.FAILURE, err: expect.stringContaining("[not_found]") });
+  });
+});
+
 describe("autoresearch plan-dry-run", () => {
   it("fails without spawning when the factory has no autoresearch config", async () => {
     const { code, err, out } = await cli(["autoresearch", "plan-dry-run", "fixture"]);
