@@ -1,6 +1,8 @@
 /**
  * Tool name to cost-audit family, ported from the long-horizon research
  * extractor (`cf_extract.py:24-47`) so its published numbers stay comparable.
+ * MultiEdit and NotebookEdit depart from it: both are writes, as the
+ * `file_write` signal already says.
  */
 
 export type ToolFamily =
@@ -27,9 +29,10 @@ const BUILTIN_FAMILIES = new Map<string, ToolFamily>([
   ["Read", "fs_read"],
   ["Grep", "fs_read"],
   ["Glob", "fs_read"],
-  ["NotebookEdit", "fs_read"],
   ["Bash", "bash"],
   ["Edit", "fs_write"],
+  ["MultiEdit", "fs_write"],
+  ["NotebookEdit", "fs_write"],
   ["Write", "fs_write"],
   ["AskUserQuestion", "ask_user"],
   ["Task", "subagent"],
