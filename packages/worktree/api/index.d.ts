@@ -130,17 +130,33 @@ interface WorktreeRecord {
     /** An agent adopted this tree from the allocator the record came from, so it is not that agent's to remove. */
     adopted?: boolean;
 }
+/** The handle for release; serialisable. A caller that stores it as strings writes a set flag as 'true'. */
+interface WorktreeRef {
+    branch: string;
+    worktree: string;
+    gitRoot: string;
+    /** The tip the branch was cut or checked against. Absent, with `base_ref`, on an assigned tree adopted in place. */
+    base?: string;
+    base_ref?: string;
+    /** The tree belongs to whoever assigned it, so release leaves it. */
+    assigned?: boolean;
+    /** The branch already held commits from an earlier run. */
+    reused?: boolean;
+    reattached?: BranchSource;
+}
 /** What an allocation hands back: where the agent works, one line for its brief, and a handle for release. */
 interface WorktreeAllocation {
     cwd: string;
     note: string;
-    /** Branch, worktree, gitRoot and base; flags are the string 'true'. Persist it to release later. */
-    ref: Record<string, string>;
+    /** Persist it to release later. */
+    ref: WorktreeRef;
     /** Advisory lines for the requester. */
     warnings?: string[];
     /** Opt-in data selected by this operation, not an origin-authentication claim. Absent when no setup base was selected. */
     setupTarget?: SetupTarget;
 }
+/** How a re-attached worktree got its branch back. */
+type BranchSource = "local" | "origin" | "fresh";
 /**
  * Put a removed worktree back at its recorded path, under the allocator's budget.
  *
@@ -188,7 +204,7 @@ interface WorktreeAllocator {
     allocate(req: WorktreeRequest): Promise<WorktreeAllocation>;
     /** A refusal (dirty, unmerged, inside the grace window) leaves everything on disk. */
     release(req: Pick<WorktreeRequest, "exitedAt">, alloc: {
-        ref?: Record<string, string>;
+        ref?: WorktreeRef | Record<string, string>;
     }, opts?: {
         force?: boolean;
         keepBranch?: boolean;
@@ -488,4 +504,4 @@ declare function reclaimWorktree(entry: SweptWorktree, options?: {
     reason?: string;
 }>;
 
-export { BRANCH_PREFIX, type BranchBase, DEFAULT_BASE_PATH, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_GH_TIMEOUT_MS, DEFAULT_SETUP_TIMEOUT_MS, DEFAULT_STRIPPED_ENV_PREFIXES, DEFAULT_WORKTREE_BUDGET, type FoundWorktree, type GitLister, type GitPresence, type GitRunner, type HeldWorktree, type IgnoredFilesPolicy, MissingAssignedWorktreeRecordError, NPMRC_FILE, OriginUnreachableError, PNPM_WORKSPACE_FILE, type ParkIgnoredFilesObservation, type ParkIgnoredFilesPolicy, type ParkLocalBackingCandidate, type ParkLocalBackingObservation, type ParkLocalBackingReader, type ParkOptions, RECLAIM_GRACE_MS, type ReleaseCheck, type ReleaseProof, SAFE_GIT_PROTOCOLS, SETUP_FILE, SETUP_LOG, type SetupOutcome, type SetupReport, type SetupResult, type SetupRunner, type SetupStep, type SetupTarget, type SweepOptions, type SweepOwner, type SweepStatus, type SweptWorktree, WORKTREE_ADD_TIMEOUT_MS, type WorktreeAddRunner, type WorktreeAllocation, type WorktreeAllocator, WorktreeBudgetExhaustedError, type WorktreeCheck, WorktreeInUseError, type WorktreeOptions, type WorktreeRecord, type WorktreeReleaseOutcome, type WorktreeReleaseSafety, type WorktreeRequest, agentWorktreesIn, createWorktreeAllocator, describeRefusal, fetchDefaultTip, findGitRoot, gitChildEnv, gitRunnerWithDeadline, inspectForRelease, isLive, porcelain as listWorktreesPorcelain, observedPresence, parkWorktree, parseSetupStep, pinGitProtocols, pruneStaleWorktrees, reattachWorktree, reclaimWorktree, recreateWorktree, resolveBranchBase, resolveRequestedBase, runGit, runSetupCommand, runWorktreeSetup, setupEnv, setupWorktree, sweepWorktrees, withPinnedGitProtocols };
+export { BRANCH_PREFIX, type BranchBase, DEFAULT_BASE_PATH, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_GH_TIMEOUT_MS, DEFAULT_SETUP_TIMEOUT_MS, DEFAULT_STRIPPED_ENV_PREFIXES, DEFAULT_WORKTREE_BUDGET, type FoundWorktree, type GitLister, type GitPresence, type GitRunner, type HeldWorktree, type IgnoredFilesPolicy, MissingAssignedWorktreeRecordError, NPMRC_FILE, OriginUnreachableError, PNPM_WORKSPACE_FILE, type ParkIgnoredFilesObservation, type ParkIgnoredFilesPolicy, type ParkLocalBackingCandidate, type ParkLocalBackingObservation, type ParkLocalBackingReader, type ParkOptions, RECLAIM_GRACE_MS, type ReleaseCheck, type ReleaseProof, SAFE_GIT_PROTOCOLS, SETUP_FILE, SETUP_LOG, type SetupOutcome, type SetupReport, type SetupResult, type SetupRunner, type SetupStep, type SetupTarget, type SweepOptions, type SweepOwner, type SweepStatus, type SweptWorktree, WORKTREE_ADD_TIMEOUT_MS, type WorktreeAddRunner, type WorktreeAllocation, type WorktreeAllocator, WorktreeBudgetExhaustedError, type WorktreeCheck, WorktreeInUseError, type WorktreeOptions, type WorktreeRecord, type WorktreeRef, type WorktreeReleaseOutcome, type WorktreeReleaseSafety, type WorktreeRequest, agentWorktreesIn, createWorktreeAllocator, describeRefusal, fetchDefaultTip, findGitRoot, gitChildEnv, gitRunnerWithDeadline, inspectForRelease, isLive, porcelain as listWorktreesPorcelain, observedPresence, parkWorktree, parseSetupStep, pinGitProtocols, pruneStaleWorktrees, reattachWorktree, reclaimWorktree, recreateWorktree, resolveBranchBase, resolveRequestedBase, runGit, runSetupCommand, runWorktreeSetup, setupEnv, setupWorktree, sweepWorktrees, withPinnedGitProtocols };

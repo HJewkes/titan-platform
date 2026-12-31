@@ -15,7 +15,7 @@ import {
   slug,
   type WorktreeOptions,
 } from "./options.js";
-import { readoptWorktree, setupTarget, type WorktreeAllocation, type WorktreeRecord } from "./reattach.js";
+import { readoptWorktree, setupTarget, type WorktreeAllocation, type WorktreeRecord, type WorktreeRef } from "./reattach.js";
 import { describeRefusal, inspectForRelease, inspectReleaseDetails } from "./release-safety.js";
 import { runWorktreeSetup, type SetupTarget } from "./setup.js";
 
@@ -53,7 +53,7 @@ export interface WorktreeAllocator {
   /** A refusal (dirty, unmerged, inside the grace window) leaves everything on disk. */
   release(
     req: Pick<WorktreeRequest, "exitedAt">,
-    alloc: { ref?: Record<string, string> },
+    alloc: { ref?: WorktreeRef | Record<string, string> },
     opts?: { force?: boolean; keepBranch?: boolean }
   ): Promise<WorktreeReleaseOutcome>;
 }
@@ -135,7 +135,7 @@ async function adoptAssigned(
   return {
     cwd: assigned,
     note: `You are in a worktree assigned to this task at ${assigned}, on branch ${branch}. You may be sharing it with other agents, so stay inside the paths you were given.`,
-    ref: { branch, worktree: assigned, gitRoot, assigned: "true" },
+    ref: { branch, worktree: assigned, gitRoot, assigned: true },
   };
 }
 
@@ -215,7 +215,7 @@ async function allocate(req: WorktreeRequest, opts: WorktreeOptions): Promise<Wo
       gitRoot,
       base: base.sha,
       base_ref: base.ref,
-      ...(reused ? { reused: "true" } : {}),
+      ...(reused ? { reused } : {}),
     },
     ...(warnings.length === 0 ? {} : { warnings }),
     ...(opts.includeSetupTarget === true && target !== undefined ? { setupTarget: target } : {}),
@@ -235,7 +235,7 @@ async function allocationSetupTarget(
 
 async function release(
   req: Pick<WorktreeRequest, "exitedAt">,
-  alloc: { ref?: Record<string, string> },
+  alloc: { ref?: WorktreeRef | Record<string, string> },
   opts: { force?: boolean; keepBranch?: boolean } = {},
   proof: Pick<WorktreeOptions, "releaseProof" | "ghTimeoutMs"> = {}
 ): Promise<WorktreeReleaseOutcome> {
@@ -246,7 +246,8 @@ async function release(
 
   // An assigned tree belongs to whoever assigned it and may be shared, so even
   // `force` leaves it: force discards THIS agent's commits, not someone else's tree.
-  if (ref.assigned === "true") return { released: true };
+  // A ref stored as strings carries the flag as 'true'.
+  if (ref.assigned === true || ref.assigned === "true") return { released: true };
   if (opts.keepBranch) {
     if (existsSync(worktree)) return { released: false, refusal: `${worktree} is still on disk; a branch-keeping release takes only a parked tree` };
     await pruneStaleWorktrees(gitRoot);

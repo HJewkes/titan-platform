@@ -77,7 +77,7 @@ describe("optional consumer allocation contracts", () => {
     expect(fs.existsSync(allocation.cwd)).toBe(true);
     git(root, "worktree", "remove", allocation.cwd);
     expect(await allocator.release({}, allocation, { keepBranch: true })).toEqual({ released: true });
-    expect(git(root, "rev-parse", (allocation.ref.branch ?? "missing"))).toBe(git(root, "rev-parse", "HEAD"));
+    expect(git(root, "rev-parse", allocation.ref.branch)).toBe(git(root, "rev-parse", "HEAD"));
   });
   it("keeps the assigned exemption before branch-keeping checks", async () => {
     const root = repo(); const assigned = tree(root, "assigned"); const allocator = createWorktreeAllocator();
@@ -129,7 +129,7 @@ describe("requested checkout base with unchanged setup authority", () => {
     expect(fs.existsSync(allocation.cwd)).toBe(true);
     expect(runSetup).not.toHaveBeenCalled();
     git(root, "worktree", "remove", allocation.cwd);
-    await reattachWorktree({ gitRoot: root, worktree: allocation.cwd, branch: allocation.ref.branch ?? "missing" }, { skipSetup: true, runSetup });
+    await reattachWorktree({ gitRoot: root, worktree: allocation.cwd, branch: allocation.ref.branch }, { skipSetup: true, runSetup });
     expect(runSetup).not.toHaveBeenCalled();
   });
 });

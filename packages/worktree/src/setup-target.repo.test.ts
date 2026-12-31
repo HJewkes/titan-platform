@@ -83,7 +83,7 @@ describe("opt-in actual setup target metadata", () => {
     });
     expect(Object.hasOwn(allocation, "setupTarget")).toBe(false);
     expect(Object.keys(allocation).sort()).toEqual(["cwd", "note", "ref"]);
-    expect(allocation.ref.assigned).toBe("true");
+    expect(allocation.ref.assigned).toBe(true);
     expect(run).not.toHaveBeenCalled();
   });
   it.each([undefined, false, true])("preserves recreation behavior and opt-in target with flag %s", async flag => {
@@ -93,7 +93,7 @@ describe("opt-in actual setup target metadata", () => {
     git(["worktree", "remove", "--force", first.cwd], root);
     run.mockClear();
     const allocation = await reattachWorktree({
-      gitRoot: root, worktree: first.cwd, branch: first.ref.branch ?? "",
+      gitRoot: root, worktree: first.cwd, branch: first.ref.branch,
     }, { includeSetupTarget: flag, runSetup: run });
     expect(Object.hasOwn(allocation, "setupTarget")).toBe(flag === true);
     if (flag === true) expect(allocation.setupTarget).toEqual({

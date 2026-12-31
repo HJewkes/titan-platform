@@ -174,7 +174,7 @@ describe("worktree re-allocation after a crash", () => {
     const second = await worktreeStrategy.allocate(ctx);
     expect(git(["rev-parse", "agent-chat/scout"], repo)).toBe(sha);
     expect(git(["rev-parse", "HEAD"], second.cwd)).toBe(sha);
-    expect(second.ref.reused).toBe("true");
+    expect(second.ref.reused).toBe(true);
   });
 
   it("discards that branch only when the caller asks for it", async () => {
@@ -839,7 +839,7 @@ describe("an assigned worktree", () => {
     const alloc = await strategy.allocate(ctxFor(repo, { assignedWorktree: at }));
 
     expect(alloc.cwd).toBe(at);
-    expect(alloc.ref.assigned).toBe("true");
+    expect(alloc.ref.assigned).toBe(true);
     expect(alloc.ref.branch).toBe("assigned-branch");
     expect(git(["branch", "--list"], repo)).toBe(before);
   });
@@ -877,6 +877,19 @@ describe("an assigned worktree", () => {
     // force is for discarding THIS agent's unmerged commits, not for seizing a
     // resource that was never ours. Both directions must leave the tree standing.
     expect((await worktreeStrategy.release(ctx, alloc, { force: true })).released).toBe(true);
+    expect(fs.existsSync(at)).toBe(true);
+    expect(git(["branch", "--list", "assigned-branch"], repo)).toContain("assigned-branch");
+  });
+
+  it.each([
+    ["a boolean", true],
+    ["the stored string", "true"],
+  ])("survives a forced release of a persisted ref whose flag is %s", async (_form, assigned) => {
+    const repo = makeRepo();
+    const at = assignedIn(repo);
+    const ref = JSON.parse(JSON.stringify({ branch: "assigned-branch", worktree: at, gitRoot: repo, assigned }));
+
+    expect(await worktreeStrategy.release({}, { ref }, { force: true })).toEqual({ released: true });
     expect(fs.existsSync(at)).toBe(true);
     expect(git(["branch", "--list", "assigned-branch"], repo)).toContain("assigned-branch");
   });
