@@ -37,6 +37,33 @@
       "kills": [
         "build-surface on a toy two-slice spec with every agent step stubbed refuses a final-walk acceptance given for a sha other than the last merge"
       ]
+    },
+    {
+      "name": "a report head that is not the remote head is accepted",
+      "file": "products/factory/src/build-surface/routes.ts",
+      "find": "const builtIn = remote === input.head ? [] :",
+      "replace": "const builtIn = remote !== undefined ? [] :",
+      "kills": [
+        "build-surface on a toy two-slice spec with every agent step stubbed what the workflow refuses before the repo's own validator sends a report whose head is not the branch's remote head back for a fix, naming both heads"
+      ]
+    },
+    {
+      "name": "a review of another head is accepted",
+      "file": "products/factory/src/build-surface/rounds.ts",
+      "find": "...(report.head === head ? [] : [`reviewed head ${report.head}, not the gated head ${head}`]), ",
+      "replace": "",
+      "kills": [
+        "build-surface on a toy two-slice spec with every agent step stubbed what the workflow refuses before the repo's own validator asks again for a review of another head, and stops the slice on the second one"
+      ]
+    },
+    {
+      "name": "a BLOCK with no fail row naming a file is accepted",
+      "file": "products/factory/src/build-surface/rounds.ts",
+      "find": ", ...(report.verdict === \"BLOCK\" && !named ? [\"a BLOCK with no fail row naming a file\"] : [])",
+      "replace": "",
+      "kills": [
+        "build-surface on a toy two-slice spec with every agent step stubbed what the workflow refuses before the repo's own validator refuses a BLOCK with no fail row naming a file, and starts no fix round on it"
+      ]
     }
   ]
 }
