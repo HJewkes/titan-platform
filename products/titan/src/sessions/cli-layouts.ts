@@ -38,6 +38,11 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .option("--shells", "open plain shells and remote panes too; each restore opens them again")
     .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
     .action((name: string, opts: RestoreFlags) => onMac(io, () => restore(name, opts, io)));
+  registerReopen(sessions, io);
+}
+
+/** The commands that open one session, without a save. */
+function registerReopen(sessions: Command, io: SessionsIo): void {
   sessions
     .command("resume")
     .description("Reopen a recently closed session in a new window")
