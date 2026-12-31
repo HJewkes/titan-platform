@@ -1,3 +1,5 @@
+import type { WorkflowContext } from "@titan-design/workflow";
+import { stepIdMatches } from "../definition.js";
 import type { LandOutcome } from "../workflows/land.js";
 import { GATE_DEMOTIONS, type GateDemotions } from "./auto-pass.js";
 import { noticeHeldSeat } from "./gate-route.js";
@@ -21,7 +23,22 @@ export async function fixConflict(run: ConflictRun, headSha: string, wake: Wake)
   if (run.conflictWakes >= 1) return demoteConflict(run, headSha, wake);
   run.conflictWakes += 1;
   if (await wake({ mergeableState: "dirty" })) return undefined;
-  return { kind: "stopped", reason: "not-mergeable", headSha, detail: "mergeable_state is dirty and no agent took the conflict wake" };
+  return conflictUnwoken(run, headSha);
+}
+
+/** A record that went on from the untaken wake to the stop, made before the seat was told (TP-3724), replays that way. */
+function recordedStop(ctx: WorkflowContext): boolean {
+  const next = ctx.historyNext();
+  return next !== undefined && !stepIdMatches("sh-seat-notice", next) && !stepIdMatches("await-new-head", next);
+}
+
+/** A first conflict wake no agent took is the seat's fix round; the run stops only when no seat could be told. */
+async function conflictUnwoken(run: ConflictRun, headSha: string): Promise<LandOutcome | undefined> {
+  const stopped: LandOutcome = { kind: "stopped", reason: "not-mergeable", headSha, detail: "mergeable_state is dirty and no agent took the conflict wake" };
+  if (recordedStop(run.ctx)) return stopped;
+  const why = "the PR conflicts with its base and no agent took the conflict wake";
+  const told = await noticeHeldSeat(run, JSON.stringify(["conflict-unwoken", headSha]), { headSha, why, gate: "conflict-unwoken" });
+  return told?.sent === false ? stopped : awaitNewHead(run, headSha);
 }
 
 /**
