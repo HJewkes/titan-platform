@@ -7,7 +7,7 @@
       "find": "  return lastBase !== undefined && read.baseSha !== null && read.baseSha !== lastBase && read.containsLastBase;",
       "replace": "  return false;",
       "kills": [
-        "TP-4098 slice A: a conflict at a new base is a new conflict wakes the implementer again, telling no seat, when main moved past the fixer's merge-main"
+        "TP-4098 slice A: a conflict at a new base is a new conflict wakes the implementer again, with no demotion, when main moved past the fixer's merge-main"
       ]
     },
     {
@@ -35,6 +35,16 @@
       "replace": "  } catch (error) {\n    throw error;",
       "kills": [
         "TP-4098 slice A: a conflict at a new base is a new conflict counts an unreadable base as the same base"
+      ]
+    },
+    {
+      "name": "an untaken first conflict wake stops the run as before",
+      "file": "products/factory/src/shepherd/conflict-demotion.ts",
+      "find": "  return conflictUnwoken(run, headSha);",
+      "replace": "  return { kind: \"stopped\", reason: \"not-mergeable\", headSha, detail: \"\" };",
+      "kills": [
+        "TP-3724: a first conflict wake that no agent takes tells the seat and waits for a new head, with no owner gate and no stop",
+        "TP-3724: a first conflict wake that no agent takes wakes a fixer again for the conflict at the head the seat pushed"
       ]
     }
   ]

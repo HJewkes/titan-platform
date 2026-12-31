@@ -106,17 +106,57 @@ describe("D9: a conflict that survives one fixer (TP-3734)", () => {
   });
 });
 
-describe("TP-4098 slice A: a conflict at a new base is a new conflict", () => {
-  it("wakes the implementer again, telling no seat, when main moved past the fixer's merge-main", async () => {
-    const world = conflictWorld(true, (fake, wake, head) => (wake > 1 ? END : mergesBase(BASES[1])(fake, wake, head)));
+/** The wake step's answer when no agent was woken; the implementer pushed nothing. */
+const NO_AGENT: WakeOutcome = { kind: "unhandled", reason: "the wake was refused: DispatchError" };
+const nobodyTakesIt: OnWake = (fake, wake) => (wake > 1 ? undefined : (fake.pushHead(1, H1), NO_AGENT));
 
-    await vi.waitFor(() => expect(world.host.runtime.status(world.runId)?.status).not.toBe("running"));
+describe("TP-3724: a first conflict wake that no agent takes", () => {
+  it("tells the seat and waits for a new head, with no owner gate and no stop", async () => {
+    const world = conflictWorld(true, nobodyTakesIt);
+
+    await vi.waitFor(() => expect(world.host.runtime.status(world.runId)?.currentStep).toMatch(/^await-new-head/));
+
+    expect(world.sent.map((sent) => sent.seat)).toEqual(["repo-seat"]);
+    expect(world.sent[0]!.text).toContain(`at head ${H1}`);
+    expect(world.sent[0]!.text).toContain("no agent took the conflict wake");
+    expect(world.host.gates.listPending()).toEqual([]);
+    expect(stepsOf(world, "sh-stopped")).toEqual([]);
+  });
+
+  it("wakes a fixer again for the conflict at the head the seat pushed", async () => {
+    const world = conflictWorld(true, nobodyTakesIt);
+    await vi.waitFor(() => expect(world.host.runtime.status(world.runId)?.currentStep).toMatch(/^await-new-head/));
+
+    world.fake.pushHead(1, fakeSha("seat-head"));
+
+    await vi.waitFor(() => expect(world.wakes[1]?.headSha).toBe(fakeSha("seat-head")));
+    expect(world.wakes[1]?.payload).toEqual({ mergeableState: "dirty", freshFixer: true });
+  });
+
+  it("ends the run not-mergeable, as before, when no seat notice could go out", async () => {
+    const world = conflictWorld(false, nobodyTakesIt);
+
+    await world.host.runtime.wait(world.runId);
+
+    const stopped = Object.values(world.host.runtime.status(world.runId)!.stepResults).find((result) => result.stepId === "sh-stopped");
+    expect(stopped?.data).toMatchObject({ result: { kind: "stopped", reason: "not-mergeable", headSha: H1 } });
+    expect(world.host.gates.listPending()).toEqual([]);
+  });
+});
+
+describe("TP-4098 slice A: a conflict at a new base is a new conflict", () => {
+  it("wakes the implementer again, with no demotion, when main moved past the fixer's merge-main", async () => {
+    const untaken: OnWake = (fake) => (fake.pushHead(1, FIXER_HEADS[0]!), END);
+    const world = conflictWorld(true, (fake, wake, head) => (wake > 1 ? untaken(fake, wake, head) : mergesBase(BASES[1])(fake, wake, head)));
+
+    await vi.waitFor(() => expect(world.host.runtime.status(world.runId)?.currentStep).toMatch(/^await-new-head/));
 
     expect(wakePayloads(world)).toEqual([
       [H1, { mergeableState: "dirty" }],
       [FIXER_HEADS[0], { mergeableState: "dirty" }],
     ]);
-    expect(stepsOf(world, "sh-seat-notice")).toEqual([]);
+    expect(world.sent).toHaveLength(1);
+    expect(world.sent[0]!.text).toContain("no agent took the conflict wake");
     expect(approveMergeSteps(world)).toEqual([]);
   });
 
