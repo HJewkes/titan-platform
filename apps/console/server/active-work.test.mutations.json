@@ -11,6 +11,15 @@
       ]
     },
     {
+      "name": "the task wire takes only the four required statuses again",
+      "file": "apps/console/server/active-work.ts",
+      "find": "  status: z.string(),\n  notes: z.string().optional(),",
+      "replace": "  status: z.enum([\"open\", \"done\", \"wont-do\", \"icebox\"]),\n  notes: z.string().optional(),",
+      "kills": [
+        "task.list wire status parses a status a registry adds beyond the required ones"
+      ]
+    },
+    {
       "name": "a throwing recorder is not contained",
       "file": "apps/console/server/perf/timed-fetch.ts",
       "find": "  try {\n    recorder?.recordUpstream(sample);\n  } catch {\n    // telemetry never fails a call\n  }",
