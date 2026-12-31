@@ -47,10 +47,7 @@ export async function invokeTool<Ctx extends BaseContext>(
     return { isError: true, envelope: errorEnvelope(`Unknown tool: ${toolName}`, EXIT.USAGE) };
   }
 
-  const { envelope } = await invokeCommand(cmd, rawArgs, options.createContext("mcp"), {
-    invalidArgsCode: EXIT.DATAERR,
-    formatError: options.formatError,
-  });
+  const { envelope } = await invokeCommand(cmd, rawArgs, options.createContext("mcp"), { formatError: options.formatError });
   return { isError: !envelope.ok, envelope };
 }
 
