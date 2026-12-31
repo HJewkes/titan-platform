@@ -13,7 +13,7 @@ const STALE_GREEN_STEP = "sh-stale-green";
 export const STALE_GREEN_STEPS: readonly StepDeclaration[] = [{ id: STALE_GREEN_STEP, kind: "dispatch" }];
 
 /** Root files every unit builds under, so a change to one can break a head no matter which units it touches. */
-const BUILD_CONFIG = /^(?:tsconfig[^/]*\.json|eslint\.config\.[^/]+|vitest\.config\.[^/]+|pnpm-workspace\.yaml)$/;
+const BUILD_CONFIG = /^(?:tsconfig[^/]*\.json|eslint\.config\.[^/]+|vitest\.config\.[^/]+|pnpm-workspace\.yaml|package\.json|pnpm-lock\.yaml)$/;
 
 const StaleGreenInput = z.object({ repo: z.string(), pr: z.number(), headSha: z.string(), base: z.string() });
 type StaleGreenInput = z.infer<typeof StaleGreenInput>;
