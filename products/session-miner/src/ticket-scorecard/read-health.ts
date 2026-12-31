@@ -1,5 +1,5 @@
 import {
-  episodeNames,
+  wakeNames,
   filerOf,
   firstDispatch,
   readAgentNames,
@@ -51,7 +51,7 @@ const WAKE_CAUSES = ["scheduled_wakeup", "channel_message", "channel_system", "t
 /** Seat turns per day and wake cause; null when the graph's turns carry no `wake_cause` (an unrolled-up graph). */
 function wakeCounts(graph: Db): WakeCount[] | null {
   if (graph.prepare("SELECT 1 FROM pragma_table_info('turn') WHERE name = 'wake_cause'").get() === undefined) return null;
-  const names = episodeNames(readAgentNames(graph));
+  const names = wakeNames(readAgentNames(graph));
   const rows = graph
     .prepare<[string], { sessionId: string; day: string; cause: string; turns: number }>(
       `SELECT session_id AS sessionId, substr(started_at, 1, 10) AS day, wake_cause AS cause, count(*) AS turns FROM turn

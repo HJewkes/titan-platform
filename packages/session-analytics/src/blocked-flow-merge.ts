@@ -41,16 +41,17 @@ export function hasRefusedHead(record: Pick<VerdictRecord, "head">): boolean {
 
 export type MergeStatus = "merged" | "open" | "stale-head" | "closed" | "unknown";
 
-/** A PR holding at least one MERGE verdict, resolved against its GitHub state at `asOf`. */
-export interface MergeOutcome {
-  repo: string;
-  pr: number;
-  status: MergeStatus;
-  /** The first MERGE verdict at the PR's final head; null when no verdict names that head. */
-  verdict: VerdictRecord | null;
-  /** Verdict to merge for merged PRs; verdict to `asOf` (a censored age) for open ones. */
-  minutes: number | null;
-}
+/**
+ * A PR holding at least one MERGE verdict, resolved against its GitHub state at `asOf`.
+ * `verdict` is the first MERGE verdict at the PR's final head; null when no verdict names that head.
+ * `minutes` is verdict to merge for merged PRs and verdict to `asOf` (a censored age) for open ones.
+ */
+export type MergeOutcome = { repo: string; pr: number } & (
+  | { status: "merged"; verdict: VerdictRecord; minutes: number }
+  | { status: "open"; verdict: VerdictRecord; minutes: number }
+  | { status: "closed"; verdict: VerdictRecord; minutes: null }
+  | { status: Extract<MergeStatus, "closed" | "stale-head" | "unknown">; verdict: null; minutes: null }
+);
 
 const MINUTE_MS = 60_000;
 
@@ -71,12 +72,12 @@ function outcome(held: VerdictRecord[], pull: PullState | undefined, asOf: strin
   const atHead = held.filter((v) => v.head === pull.headSha).sort((a, b) => a.at.localeCompare(b.at))[0];
   const mergedBy = pull.mergedAt !== null && pull.mergedAt <= asOf;
   if (!atHead) return { repo, pr, status: pull.mergedAt !== null || pull.state === "open" ? "stale-head" : "closed", verdict: null, minutes: null };
-  if (mergedBy) return { repo, pr, status: "merged", verdict: atHead, minutes: Math.max(0, minutesBetween(atHead.at, pull.mergedAt!)) };
-  if (pull.state === "open" || pull.mergedAt !== null) return { repo, pr, status: "open", verdict: atHead, minutes: minutesBetween(atHead.at, asOf) };
+  if (mergedBy) return { repo, pr, status: "merged", verdict: atHead, minutes: Math.max(0, exactMinutesBetween(atHead.at, pull.mergedAt!)) };
+  if (pull.state === "open" || pull.mergedAt !== null) return { repo, pr, status: "open", verdict: atHead, minutes: exactMinutesBetween(atHead.at, asOf) };
   return { repo, pr, status: "closed", verdict: atHead, minutes: null };
 }
 
-function minutesBetween(from: string, to: string): number {
+function exactMinutesBetween(from: string, to: string): number {
   return (Date.parse(to) - Date.parse(from)) / MINUTE_MS;
 }
 
@@ -99,8 +100,8 @@ export const latencyStatsSchema = z.object({
 export type LatencyStats = z.infer<typeof latencyStatsSchema>;
 
 export function latencyStats(outcomes: readonly MergeOutcome[]): LatencyStats {
-  const merged = sorted(outcomes.filter((o) => o.status === "merged").map((o) => o.minutes!));
-  const censored = sorted(outcomes.filter((o) => o.status === "open").map((o) => o.minutes!));
+  const merged = sorted(outcomes.filter((o) => o.status === "merged").map((o) => o.minutes));
+  const censored = sorted(outcomes.filter((o) => o.status === "open").map((o) => o.minutes));
   return {
     merged: merged.length,
     medianMin: median(merged),
