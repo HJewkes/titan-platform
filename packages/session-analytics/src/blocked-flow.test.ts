@@ -257,11 +257,11 @@ describe("blockedFlowReport", () => {
     ]);
   });
 
-  it("renders every table with the JSON field it cites, the sources and the caveat last", () => {
+  it("renders every table with the JSON field it cites and the sources, with no price caveat", () => {
     const text = renderBlockedFlowText(blockedFlowReport({ verdicts, pulls, denials: [], journals: [], asOf: AS_OF, splitAt: "2026-09-10T09:00:00Z" }));
 
     for (const field of ["verdictToMerge.rows[].all", "verdictToMerge.rows[].before", "openHoldingMerge.rows[].ageMin", "denials.rows[].count", "idleSlots.rows[].slotMinutes"]) expect(text).toContain(`[${field}]`);
     expect(text).toContain("gh api repos/<owner>/<repo>/pulls/<n>");
-    expect(text.trimEnd().endsWith(LIST_PRICE_CAVEAT)).toBe(true);
+    expect(text).not.toContain(LIST_PRICE_CAVEAT);
   });
 });
