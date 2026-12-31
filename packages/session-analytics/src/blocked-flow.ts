@@ -3,7 +3,7 @@ import { hasRefusedHead, latencyStats, latencyStatsSchema, mergeOutcomes, round,
 import { dedupeDenials, type DenialRecord } from "./blocked-flow-denials.js";
 import { TICK_HOLD_MAX_MIN, idleSlotMinutes, type SeatJournal } from "./blocked-flow-idle.js";
 import { VERDICTS_SQL, eventsDbCommand } from "./events-db.js";
-import { LIST_PRICE_CAVEAT, table } from "./render-text.js";
+import { table } from "./render-text.js";
 import { renderSources, scopeHeader, scopeTest } from "./report-helpers.js";
 
 /** Where each section's numbers come from: the command that re-reads them and the field it reads. */
@@ -148,7 +148,7 @@ export function renderBlockedFlowText(report: BlockedFlowReport): string {
   const scope = scopeHeader("Blocked flow", report.asOf, report.window);
   const latency = [latencyTable("Verdict to merge, minutes from the first MERGE at the final head [verdictToMerge.rows[].all]", report.verdictToMerge.rows, "all")];
   if (report.splitAt) latency.push(...(["before", "after"] as const).map((part) => latencyTable(`Verdict to merge, verdicts ${part} ${report.splitAt} [verdictToMerge.rows[].${part}]`, report.verdictToMerge.rows, part)));
-  return [scope, ...latency, openTable(report), refusedLine(report), denialTable(report), idleTable(report), renderSources(report.sources), LIST_PRICE_CAVEAT].join("\n\n") + "\n";
+  return [scope, ...latency, openTable(report), refusedLine(report), denialTable(report), idleTable(report), renderSources(report.sources)].join("\n\n") + "\n";
 }
 
 function latencyTable(title: string, rows: readonly LatencyRow[], part: "all" | "before" | "after"): string {
