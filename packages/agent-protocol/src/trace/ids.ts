@@ -12,7 +12,7 @@ export const COMMIT_SHA_PATTERN = new RegExp(`^${SHA40}$`);
 
 /** The shape `workflowStepRequestKey` emits: four URI-encoded components, the last two integers. */
 export const ATTEMPT_ID_PATTERN = new RegExp(`^workflow:${COMPONENT}:${COMPONENT}:\\d+:\\d+$`);
-/** `gateIdFor` and `assistedKey`: `<runId>/<stepId>` with an optional `:<iteration>`. */
+/** `gateIdFor` and `assistedGateId` in `@titan-design/workflow`:`<runId>/<stepId>` with an optional `:<iteration>`. */
 export const HUMAN_GATE_ID_PATTERN = /^[^/\s]+\/\S+$/;
 export const POLICY_GATE_ID_PATTERN = new RegExp(`^workflow:${COMPONENT}:${COMPONENT}:\\d+:\\d+#policy:${COMPONENT}:${COMPONENT}$`);
 export const COMMIT_ID_PATTERN = new RegExp(`^commit:${REPO}@${SHA40}$`);

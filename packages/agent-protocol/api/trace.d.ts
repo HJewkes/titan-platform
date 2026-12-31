@@ -18,7 +18,7 @@ declare const REPO_PATTERN: RegExp;
 declare const COMMIT_SHA_PATTERN: RegExp;
 /** The shape `workflowStepRequestKey` emits: four URI-encoded components, the last two integers. */
 declare const ATTEMPT_ID_PATTERN: RegExp;
-/** `gateIdFor` and `assistedKey`: `<runId>/<stepId>` with an optional `:<iteration>`. */
+/** `gateIdFor` and `assistedGateId` in `@titan-design/workflow`:`<runId>/<stepId>` with an optional `:<iteration>`. */
 declare const HUMAN_GATE_ID_PATTERN: RegExp;
 declare const POLICY_GATE_ID_PATTERN: RegExp;
 declare const COMMIT_ID_PATTERN: RegExp;
