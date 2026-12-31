@@ -866,8 +866,8 @@ declare function discoverTranscripts(root?: string): Promise<DiscoveredTranscrip
  */
 declare function transcriptFromPath(absolutePath: string, roots: readonly TranscriptRoot[], home?: string): DiscoveredTranscript | null;
 /**
- * ~/.claude plus every ~/.claude-profiles/<name> that has a projects dir; CLAUDE_CONFIG_DIRS overrides.
- * Mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS` follow either way.
+ * A root per config dir `claudeConfigDirs` lists for transcripts (it documents the env rules),
+ * then the mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS`.
  */
 declare function claudeTranscriptRoots(env?: NodeJS.ProcessEnv): TranscriptRoot[];
 /**
