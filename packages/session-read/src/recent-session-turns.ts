@@ -42,7 +42,7 @@ function assembleResult(
 ): RecentSessionTurns {
   if (tail.status === "unavailable") return unavailable(source, tail.reason);
   const projection = options.projection ?? "activity";
-  const parsed = parseFormat(source, tail.lines, tail.truncatedBefore, projection);
+  const parsed = parseFormat(source, tail.lines, projection);
   const errors = [...tail.errors, ...parsed.errors];
   const projected = projection === "text" ? parsed.turns.filter(isSpoken) : parsed.turns;
   const turns = projected.slice(-options.maxTurns).map((turn) => ({
@@ -94,12 +94,11 @@ function validateSource(source: SessionSourceDescriptor): void {
 function parseFormat(
   source: SessionSourceDescriptor,
   lines: readonly RecentSourceLine[],
-  truncatedBefore: boolean,
   projection: RecentTurnProjection,
 ): RecentFormatResult {
   return source.format === CLAUDE_TRANSCRIPT_FORMAT
-    ? parseRecentClaude(lines, truncatedBefore, source, projection)
-    : parseRecentCodex(lines, truncatedBefore, source.conversation.nativeId);
+    ? parseRecentClaude(lines, source, projection)
+    : parseRecentCodex(lines, source.conversation.nativeId);
 }
 
 function unavailable(source: SessionSourceDescriptor, reason: string): RecentSessionTurns {
@@ -122,13 +121,13 @@ function unavailable(source: SessionSourceDescriptor, reason: string): RecentSes
 }
 
 function accountForUnreadRecords(
-  value: RecentObservedValue<string>,
+  value: RecentObservedValue<string> | undefined,
   truncatedBefore: boolean,
-  malformed: boolean,
+  unreadRecords: boolean,
 ): RecentObservedValue<string> {
-  if (value.status === "observed") return value;
+  if (value) return value;
   if (truncatedBefore) return { status: "unknown", reason: "outside_window" };
-  return malformed ? { status: "unknown", reason: "malformed_records" } : value;
+  return { status: "unknown", reason: unreadRecords ? "malformed_records" : "not_reported" };
 }
 
 function collectUnknown(

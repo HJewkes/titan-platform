@@ -2,7 +2,7 @@ import { asObject, booleanOrNull } from "./text.js";
 import type { Json } from "./text.js";
 import type { RecentFormatResult, RecentObservedValue, RecentSessionTurn, RecentTurnProjection } from "./recent-types.js";
 import type { RecentSourceLine } from "./recent-tail.js";
-import { observed, oneLine, parseRecentRecord, renderedValue, text, truncate, unknownValue, withNativeOrdinal } from "./recent-values.js";
+import { oneLine, parseRecentRecord, renderedValue, text, truncate, updateObserved, withNativeOrdinal } from "./recent-values.js";
 
 export type SessionIdentityErrorCode = "foreign_native_session" | "multiple_parent_sessions";
 
@@ -19,7 +19,6 @@ export class SessionIdentityError extends TypeError {
 
 export function parseRecentClaude(
   lines: readonly RecentSourceLine[],
-  truncatedBefore: boolean,
   source: SessionSourceDescriptor,
   projection: RecentTurnProjection,
 ): RecentFormatResult {
@@ -39,14 +38,7 @@ export function parseRecentClaude(
     if (!parsed) continue;
     turns.push(parsed);
   }
-  const malformed = errors.some((error) => error.kind === "malformed_record");
-  return {
-    turns,
-    model: model ?? unknownValue(truncatedBefore, malformed),
-    branch: branch ?? unknownValue(truncatedBefore, malformed),
-    errors,
-    unknown: [],
-  };
+  return { turns, model, branch, errors };
 }
 
 function assertClaudeRecordIdentity(
@@ -136,14 +128,6 @@ const SYNTHETIC_MODEL = "<synthetic>";
 function assistantModel(record: Json): string | null {
   const model = text(asObject(record.message)?.model);
   return model === SYNTHETIC_MODEL ? null : model;
-}
-
-function updateObserved(
-  current: RecentObservedValue<string> | undefined,
-  value: string | null,
-  line: RecentSourceLine,
-): RecentObservedValue<string> | undefined {
-  return value ? observed(value, line) : current;
 }
 
 import { claudeRecordBelongsToSource } from "./claude-source.js";

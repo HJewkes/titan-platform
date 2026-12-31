@@ -18,10 +18,5 @@
     "titan/max-function-lines": {
       "count": 1
     }
-  },
-  "packages/session-read/src/recent-claude.ts": {
-    "titan/max-function-lines": {
-      "count": 1
-    }
   }
 }
