@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { classifyQuestion } from "./classify.js";
 import type { LedgerRowWire } from "./ledger.js";
-import type { LedgerSource, SourceRead, SourceWatermark, SourceWatermarks } from "./source.js";
+import { sameWatermark, watermarkOf, type LedgerSource, type SourceRead, type SourceWatermarks } from "./source.js";
 
 /**
  * The decision-notes source, ported from active-work's `src/precedent/notes.ts`. Precedents written
@@ -111,14 +110,6 @@ async function listNoteFiles(notesDir: string): Promise<string[]> {
     if (isMissing(err)) return [];
     throw err;
   }
-}
-
-function watermarkOf(bytes: Buffer): SourceWatermark {
-  return { offset: bytes.length, prefixHash: createHash("sha256").update(bytes).digest("hex") };
-}
-
-function sameWatermark(a: SourceWatermark, b: SourceWatermark | undefined): boolean {
-  return b !== undefined && a.offset === b.offset && a.prefixHash === b.prefixHash;
 }
 
 function parseNote(slug: string, filename: string, filePath: string, raw: string): Note {

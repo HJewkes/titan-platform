@@ -18,7 +18,7 @@ export interface CategoryScore {
   /** `agreed / samples`, or null with no samples. */
   agreement: number | null;
   missedRedirects: number;
-  /** Agreement of always taking the asker's recommendation, the bar the decider must clear by a margin. */
+  /** Agreement of always taking the asker's recommendation. Reported for comparison; `recommendsAuto` does not gate on it. */
   baseline: number | null;
   overrules: number;
   recommendAuto: boolean;

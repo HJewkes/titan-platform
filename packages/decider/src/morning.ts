@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { classifyQuestion } from "./classify.js";
 import type { LedgerRowWire } from "./ledger.js";
 import { classifyOutcome } from "./outcome.js";
-import type { LedgerSource, SourceCandidate, SourceRead, SourceWatermark, SourceWatermarks } from "./source.js";
+import { sameWatermark, watermarkOf, type LedgerSource, type SourceCandidate, type SourceRead, type SourceWatermarks } from "./source.js";
 
 /**
  * The Morning owner-answers source. A day's `<date>.md` lists numbered items, each opening with a
@@ -108,12 +107,12 @@ function normalizeId(id: string): string {
     .replace(/(?<!\d)\.|\.(?!\d)/g, "");
 }
 
-function sentenceCase(text: string): string {
+function plainText(text: string): string {
   return text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 }
 
 function itemOf(ids: string[], header: string): MorningItem {
-  const question = sentenceCase(header);
+  const question = plainText(header);
   const match = RECOMMENDATION.exec(question);
   return { ids, question, recommended: match ? match[0].replace(/[\s:]+$/, "") : null };
 }
@@ -221,10 +220,6 @@ export function joinMorning(date: string, listText: string, answersText: string,
   return { rows, items: joined, counts };
 }
 
-function watermarkOf(bytes: Buffer): SourceWatermark {
-  return { offset: bytes.length, prefixHash: createHash("sha256").update(bytes).digest("hex") };
-}
-
 async function resolveRows(options: MorningSourceOptions, join: MorningJoin): Promise<SourceCandidate[]> {
   const resolve = options.resolveInitiatives;
   const candidates: SourceCandidate[] = [];
@@ -242,8 +237,7 @@ async function readDay(options: MorningSourceOptions, filename: string, since: S
   const answersPath = path.join(options.dir, filename);
   const answers = await fs.readFile(answersPath);
   const watermark = watermarkOf(answers);
-  const seen = since.get(filename);
-  if (seen && seen.offset === watermark.offset && seen.prefixHash === watermark.prefixHash) return;
+  if (sameWatermark(watermark, since.get(filename))) return;
   const list = await fs.readFile(path.join(options.dir, `${date}.md`));
   const join = joinMorning(date, list.toString("utf8"), answers.toString("utf8"), answersPath);
   const candidates = await resolveRows(options, join);
