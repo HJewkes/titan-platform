@@ -5,6 +5,8 @@ export interface NoiseSettings {
   /** Below this many pairs σ is not trusted and the band is the default. */
   minPairs: number;
   defaultBand: number;
+  /** The band never gets narrower than this, locked or not. */
+  minEffect?: number;
 }
 
 /** Two runs of the same code on the same case. */
@@ -37,9 +39,10 @@ export function sigmaOf(state: NoiseState): number | undefined {
   return state.locked ?? pooledSigma(state.pairs);
 }
 
-/** The keep band in primary-metric units: `bandSigmas`·σ once σ is trusted, never below the default until it locks. */
+/** The keep band in primary-metric units: `bandSigmas`·σ once σ is trusted, never below the default until it locks, nor below `minEffect` ever. */
 export function band(state: NoiseState, settings: NoiseSettings): number {
-  if (state.locked !== undefined) return settings.bandSigmas * state.locked;
+  const floor = settings.minEffect ?? 0;
+  if (state.locked !== undefined) return Math.max(settings.bandSigmas * state.locked, floor);
   const sigma = state.pairs.length >= settings.minPairs ? sigmaOf(state) : undefined;
-  return Math.max(settings.bandSigmas * (sigma ?? 0), settings.defaultBand);
+  return Math.max(settings.bandSigmas * (sigma ?? 0), settings.defaultBand, floor);
 }

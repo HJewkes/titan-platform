@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDigest, implementerBrief, type EvidenceRow } from "./digest.js";
+import { buildDigest, cellTable, evidenceRow, implementerBrief, type EvidenceRow } from "./digest.js";
 import { toIdea } from "./queue.js";
 import { EMPTY_REGISTRIES, recordOutcome, REGISTRY_TAIL } from "./registry.js";
 import { proposal } from "./test-support/fake-ports.js";
@@ -24,6 +24,22 @@ describe("planner digest", () => {
     const cells = buildDigest({ round: 2, evidence, registries: EMPTY_REGISTRIES, queue: [] }).cells;
 
     expect(cells.map(({ cell, flag }) => [cell, flag])).toEqual([["a:new", "explore"], ["b:weak", "demote"]]);
+  });
+
+  it("scales effects by the band when σ is 0, so a strong cell is not flagged for demotion", () => {
+    const against = { case: "t-alpha", head: "h", bandWidth: 0.5, sigma: 0, pairs: 5, locked: true };
+    const outcome = (cell: string, delta: number) => ({ ideaId: "i-1", lineage: "l", cell, verdict: "rejected" as const, reason: "x", rungReached: "L3" as const, delta, sigma: 0, against, runs: [] });
+    const rows = [1, 1, 1].flatMap((delta) => [evidenceRow(1, outcome("a:strong", delta)), evidenceRow(1, outcome("b:weak", delta / 10))]);
+
+    expect(cellTable(rows)).toMatchObject([{ cell: "a:strong", meanAbsDeltaOverSigma: 2 }, { cell: "b:weak", flag: "demote" }]);
+    expect(cellTable(rows)[0]).not.toHaveProperty("flag");
+  });
+
+  it("scales effects by σ, not the band, when σ is above 0", () => {
+    const against = { case: "t-alpha", head: "h", bandWidth: 1, sigma: 0.5, pairs: 5, locked: true };
+    const outcome = { ideaId: "i-1", lineage: "l", cell: "a:x", verdict: "rejected" as const, reason: "x", rungReached: "L3" as const, delta: 1, sigma: 0.5, against, runs: [] };
+
+    expect(evidenceRow(1, outcome).deltaOverSigma).toBe(2);
   });
 
   it("caps each registry tail in the brief and puts the idea after the stable prefix", () => {

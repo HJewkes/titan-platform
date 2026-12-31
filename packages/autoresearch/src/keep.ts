@@ -4,7 +4,7 @@ import type { ArResult, MetricSpec } from "./schemas.js";
 export type KeepSettings = Omit<MetricSpec, "noise">;
 
 export interface Band {
-  /** Already `bandSigmas`·σ, in primary-metric units. */
+  /** Already `bandSigmas`·σ with its floors applied, in primary-metric units. */
   width: number;
   sigma: number;
 }
@@ -63,7 +63,7 @@ export function keepRule(best: readonly ArResult[], idea: readonly ArResult[], b
   if (gateGain < 0) return { decision: "reject", reason: "fewer-all-gate", delta };
   if (delta > band.width) return { decision: "accept", reason: "beyond-band", delta };
   if (gateGain > 0 && delta >= -band.sigma) return { decision: "accept", reason: "more-all-gate", delta };
-  if (delta > 0) return { decision: "confirm", reason: "in-band", delta };
+  if (delta > 0) return { decision: settings.confirmInBand === false ? "reject" : "confirm", reason: "in-band", delta };
   return { decision: "reject", reason: "not-better", delta };
 }
 

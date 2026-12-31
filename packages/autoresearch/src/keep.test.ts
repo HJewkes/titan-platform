@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmRule, keepRule, median, type KeepSettings } from "./keep.js";
-import { ArResultSchema, resultSchemaFor, type ArResult } from "./schemas.js";
+import { addPair, band, NO_NOISE } from "./noise.js";
+import { ArResultSchema, MetricSpecSchema, resultSchemaFor, type ArResult } from "./schemas.js";
 
 const SETTINGS: KeepSettings = {
   primary: { name: "cc_total_delta_pct", direction: "min" },
@@ -94,6 +95,29 @@ describe("keep rule", () => {
 
   it("takes the median of an even count as the mean of the middle two", () => {
     expect(median([4, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe("keep rule on a deterministic target", () => {
+  const METRIC = { ...SETTINGS, confirmInBand: false, noise: { lockAfterPairs: 5, defaultBand: 0.1, minEffect: 0.5 } };
+  const decide = (metric: object, pairCount: number, primary: number) => {
+    const { noise, ...settings } = MetricSpecSchema.parse(metric);
+    const state = Array.from({ length: pairCount }, () => ({ a: 0, b: 0 })).reduce((acc, pair) => addPair(acc, pair, noise), NO_NOISE);
+    return keepRule(BEST, runs(primary, primary, primary), { width: band(state, noise), sigma: 0 }, settings);
+  };
+
+  it.each([["before σ locks", 3], ["after σ locks at 0", 5]])("rejects a gain below the minimum effect %s, with no confirm runs", (_when, pairCount) => {
+    expect(decide(METRIC, pairCount, -0.4)).toEqual({ decision: "reject", reason: "in-band", delta: 0.4 });
+    expect(decide(METRIC, pairCount, -0.6)).toMatchObject({ decision: "accept", reason: "beyond-band" });
+  });
+
+  it("asks for confirm runs in the band when the target does not set confirmInBand, or sets it true", () => {
+    expect(decide({ ...METRIC, confirmInBand: undefined }, 5, -0.4).decision).toBe("confirm");
+    expect(decide({ ...METRIC, confirmInBand: true }, 5, -0.4).decision).toBe("confirm");
+  });
+
+  it("keeps any gain beyond a zero band when the target sets neither field", () => {
+    expect(decide({ ...SETTINGS, noise: {} }, 5, -0.01)).toMatchObject({ decision: "accept", reason: "beyond-band" });
   });
 });
 
