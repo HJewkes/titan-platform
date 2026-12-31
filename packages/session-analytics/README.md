@@ -38,11 +38,13 @@ priceRequest(
   object, and `costReportSchema`, its zod schema. `byAction` gives each role's cost by action
   class, and `mechanicalShare` the cost of the `mechanicalClasses` (default
   `DEFAULT_MECHANICAL_CLASSES`) over the window total, with each role's share over that role's
-  cost. `wakeEpisodes` cuts the wakes of the `episodeRoles` (default `DEFAULT_EPISODE_ROLES`:
+  cost. `wakeEpisodes` cuts the wakes of the `episodeRoles` (default `DEFAULT_WAKE_ROLES`:
   `coordinator` and `worker:coordinator`) into episodes; see "Wake episodes" below.
   `handoffThreshold` fits the handoff model per role and model; see "Handoff threshold" below.
-- `buildWakeEpisodes`, `summarizeWakeEpisodes`, `episodeNames`, `wakeEpisodesSchema`,
+- `buildWakeEpisodes`, `summarizeWakeEpisodes`, `wakeNames`, `wakeEpisodesSchema`,
   `WAKE_FROM_KINDS`, `DEFAULT_NO_ACTION_CLASSES` — the pure pieces behind `wakeEpisodes`.
+  `episodeNames` and `DEFAULT_EPISODE_ROLES` are deprecated aliases of `wakeNames` and
+  `DEFAULT_WAKE_ROLES`.
 - `handoffThreshold(rows, teleports, agentSessions, options?)`, `sweepK`, `costPerRequest`,
   `isBootAction`, `parseTeleportEvents`, `handoffThresholdSchema` — the pure pieces behind
   `handoffThreshold`.
