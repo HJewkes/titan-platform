@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatResultLine, type Verdict } from "@titan-design/fix-proof";
-import { parseVerdictBlock } from "@titan-design/session-read";
+import { CI_POLICY_KEYS, parseVerdictBlock } from "@titan-design/session-read";
 import { CHECK_CLASSES } from "./check-candidates.js";
 import { BLOCK_LINE, CI_UNREAD_LINE, FIX_FIRST_TRUNCATED, MAX_FIX_FIRST_TEXT_CHARS } from "./fix-first-findings.js";
 import {
@@ -397,11 +397,10 @@ describe("reviewerBrief Closer line", () => {
 
 describe("the CI-policy line", () => {
   const input = { repo: "octo/demo", pr: 3, head: "0123456789abcdef0123456789abcdef01234567", checkoutRoot: "/data/reviews" };
-  const KEYS = ["required-check", "permissions", "pull_request_target", "secrets", "ruleset", "other"];
   const asksForLine = (text: string, keyed: (key: string) => string) => {
     expect(text).toContain("`CI-policy: unchanged`");
     expect(text).toContain("`CI-policy: weakened <keys>`");
-    for (const key of KEYS) expect(text).toContain(keyed(key));
+    for (const key of CI_POLICY_KEYS) expect(text).toContain(keyed(key));
   };
 
   it.each([
