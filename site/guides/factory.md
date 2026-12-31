@@ -194,7 +194,10 @@ stays out of the repo.
   moves each open PR still based on the merged head branch onto that PR's base before it deletes
   the branch, and records them as `retargeted`. GitHub closes every open PR based on a branch
   deleted through the API (TP-3277). Cleanup lists the open PRs again just before the delete,
-  and keeps the branch with a caveat while any of them is still based on it.
+  and keeps the branch with a caveat while any of them is still based on it. A merged branch
+  that was re-created and now heads another open PR in the repo is kept too, since deleting it
+  would close that PR: `sh-cleanup` records `head-open` with a caveat naming the PR, and
+  retargets nothing (TP-3800).
 - `statusContexts: ["<context>"]` names commit-status contexts that count as the repo's CI beside
   its GitHub Actions check runs, for a repo whose CI posts a commit status instead of running
   Actions (TP-4645). Land's `ci-wait`, its no-required-checks rule and `sh-main-ci` read each
