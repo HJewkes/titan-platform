@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { DEMO_REPO, demoSpec, fakeBuild, shaOf, stubbedRoutes, type FakeBuild } from "../test-support/build-surface.js";
 import { gateId, gateOpened } from "../test-support/land.js";
@@ -38,6 +38,12 @@ function reviewedBy(answer: (head: string) => object) {
   return { ...realAgents(fake), briefs };
 }
 
+/** Also returns on a final-walk gate, so a review wrongly accepted fails an assertion: fix-proof does not count a timeout as a kill. */
+async function failedOrWalking(host: FactoryHost, runId: string) {
+  await vi.waitFor(() => expect(host.runtime.status(runId)!.status === "failed" || host.gates.get(gateId(runId, "final-walk"))?.status === "pending").toBe(true));
+  return host.runtime.status(runId)!;
+}
+
 describe("what build-surface refuses before the repo's own validator", () => {
   it("sends a report whose head is not the branch's remote head back for a fix, naming both heads", async () => {
     const fake = fakeBuild({ spec: oneSlice({ reviewer: undefined }) });
@@ -61,7 +67,7 @@ describe("what build-surface refuses before the repo's own validator", () => {
   it("asks again for a review of another head, and stops the slice on the second one", async () => {
     const { host, runId, briefs } = reviewedBy(() => ({ head: shaOf(99), verdict: "PASS", rows: [{ rubric: 1, result: "pass" }] }));
 
-    const run = await host.runtime.wait(runId);
+    const run = await failedOrWalking(host, runId);
 
     const rejection = `reviewed head ${shaOf(99)}, not the gated head ${shaOf(1)}`;
     expect(run.error).toContain(`the review was rejected twice: ${rejection}`);
@@ -72,7 +78,7 @@ describe("what build-surface refuses before the repo's own validator", () => {
   it("refuses a BLOCK with no fail row naming a file, and starts no fix round on it", async () => {
     const { host, runId, briefs } = reviewedBy((head) => ({ head, verdict: "BLOCK", rows: [{ rubric: 1, result: "fail" }, { rubric: 2, result: "pass", file: "src/shell/app.ts" }] }));
 
-    const run = await host.runtime.wait(runId);
+    const run = await failedOrWalking(host, runId);
 
     expect(run.error).toContain("the review was rejected twice: a BLOCK with no fail row naming a file");
     expect(briefs).toHaveLength(2);
