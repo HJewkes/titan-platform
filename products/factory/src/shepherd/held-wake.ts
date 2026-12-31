@@ -1,6 +1,6 @@
 import type { WakeOutcome, WakeRequest } from "./phases.js";
 
-/** Only a review's send-back holds; a ci-red or conflict wake no fixer took keeps its own route: the ci-failed gate or the not-mergeable stop. */
+/** Only a review's send-back holds; a ci-red or conflict wake no fixer took keeps its own route: the ci-failed or the conflict seat notice. */
 export const HOLDING_KINDS: ReadonlySet<WakeRequest["kind"]> = new Set(["review", "fix-proof"]);
 
 /**

@@ -792,8 +792,9 @@ started and the run waits for a new head; if no notice is sent, `sh-sent-back` o
 the refusal. The watch row's next action and the timeline's wake entry carry the refusal, and the
 row says the seat was told only when a notice was sent after that wake. A ci-red or conflict wake
 records no `held`. A ci-red wake no fixer took goes to the seat as described in
-[seat work](#seat-gates), and a conflict wake still stops the run as `not-mergeable`. Each such
-wake still spends one repair from the `repair-budget`.
+[seat work](#seat-gates). When no fixer took a PR's first conflict wake, the repo's seat is told
+and the run waits for a new head; it stops as `not-mergeable` only when no notice is sent. Each
+such wake still spends one repair from the `repair-budget`.
 
 GitHub refuses `update-branch` with HTTP 422 `merge conflict between base and head` when the base
 cannot merge into the head. That is not a failure: the land round stops with reason `conflict` and

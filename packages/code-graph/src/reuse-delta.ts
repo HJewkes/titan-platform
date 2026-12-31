@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { relativeResolutionCandidates } from "./extractors/module-resolution.js";
+import { isRelativeSpecifier, relativeResolutionCandidates } from "./extractors/module-resolution.js";
 import { parseSymbolId } from "./extractors/ids.js";
 import type { ReuseBasis } from "./incremental.js";
 import type { GraphEdge, GraphFragment, GraphNode } from "./types.js";
@@ -40,11 +40,6 @@ function normalizePosix(p: string): string {
     else out.push(seg);
   }
   return out.join("/");
-}
-
-function isRelative(specifier: string): boolean {
-  return specifier === "." || specifier === ".." ||
-    specifier.startsWith("./") || specifier.startsWith("../");
 }
 
 /**
@@ -271,7 +266,7 @@ function edgeSpecifier(edge: GraphEdge): string | undefined {
 function isEdgeAffected(edge: GraphEdge, srcId: string, membership: Membership): boolean {
   if (membership.removed.has(targetFileId(edge))) return true;
   const specifier = edgeSpecifier(edge);
-  if (!specifier || !isRelative(specifier)) return false;
+  if (!specifier || !isRelativeSpecifier(specifier)) return false;
   // Compare the specifier's resolution before and after the delta, not against the
   // edge target: a `references` edge lands past a barrel on the declaring file and
   // a `.css` import on no indexed file, so neither ever equals the re-resolution,

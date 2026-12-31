@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import type { WorkflowRun } from "@titan-design/workflow";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import { cellTable } from "./digest.js";
 import { PlannedSchema, RoundSummarySchema, type SyncRequest } from "./ports.js";
 import { arRunSummary, arRunView, ideaRefs, projectMetric } from "./read-model.js";
-import type { ArRunView } from "./read-model-types.js";
+import type { ArRunSummary, ArRunView } from "./read-model-types.js";
+import { ArRunSummarySchema, ArRunViewSchema } from "./reader-schemas.js";
 import { ArResultSchema, ideaId, OutcomeSchema, type Proposal } from "./schemas.js";
-import { ArRunSummarySchema, ArRunViewSchema } from "./test-support/console-schemas.js";
 import { FIXTURE_POLICY, THROUGHPUT_TARGET, fakeArPorts, fixtureRepo, proposal, removeFixture, scriptedPlanner, type FakeOptions, type FixtureRepo, type Policy } from "./test-support/fake-ports.js";
 import { openTestHost, type TestHost } from "./test-support/host.js";
 import { latch, stopOutcomes, until } from "./test-support/runs.js";
@@ -73,6 +73,11 @@ describe("the run read model on a two-round fixture run", () => {
     expect(parsed.rounds.map((round) => round.round)).toEqual([1, 2]);
     expect(parsed.stopReason).toBe("rounds-exhausted");
     expect(summary).toMatchObject({ target: "fixture", phase: "p1", round: 2, rounds: 2, status: "completed", best: summaryOf(run, 2).best });
+  });
+
+  it("types the producer's views as inputs the reader accepts", () => {
+    expectTypeOf<ArRunView>().toExtend<z.input<typeof ArRunViewSchema>>();
+    expectTypeOf<ArRunSummary>().toExtend<z.input<typeof ArRunSummarySchema>>();
   });
 
   it("carries each recorded outcome whole, stamped with the round's σ", async () => {
