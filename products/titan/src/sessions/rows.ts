@@ -2,6 +2,7 @@ import type { MarksStore, SessionMarks } from "@titan-design/session-layout";
 import { classifyLiveSession, type LiveClaudeSession, type LiveSessionClass } from "@titan-design/session-read/live";
 import { locatePanes, type Pane } from "./panes.js";
 import { repoLabel } from "./repo-label.js";
+import { byText, groupLabel, inManualOrder } from "./row-facts.js";
 import type { SessionsHost } from "./snapshot.js";
 import { transcriptLines } from "./transcripts.js";
 
@@ -26,20 +27,7 @@ function classify(session: LiveClaudeSession, now: Date): LiveSessionClass {
   return transcript === null && read.state === "idle" ? { ...read, state: "unknown" } : read;
 }
 
-export const groupLabel = ({ marks, repo }: Pick<SessionRow, "marks" | "repo">): string | null => marks.group ?? repo;
-
-const byText = (a: string | null, b: string | null): number =>
-  a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b);
-
-/** Infinity minus itself is NaN, so two rows without an order compare as equal first. */
-const byOrder = (a: number | null, b: number | null): number => (a === b ? 0 : (a ?? Infinity) - (b ?? Infinity));
-
-const inDisplayOrder = (a: SessionRow, b: SessionRow): number =>
-  byText(groupLabel(a), groupLabel(b)) ||
-  byOrder(a.marks.order, b.marks.order) ||
-  Number(b.marks.starred) - Number(a.marks.starred) ||
-  byText(a.name, b.name) ||
-  a.pid - b.pid;
+const inDisplayOrder = (a: SessionRow, b: SessionRow): number => byText(groupLabel(a), groupLabel(b)) || inManualOrder(a, b);
 
 export async function sessionRows(live: readonly LiveClaudeSession[], store: MarksStore, host: SessionsHost): Promise<SessionRow[]> {
   const paneOf = await locatePanes(live, host);
@@ -50,13 +38,4 @@ export async function sessionRows(live: readonly LiveClaudeSession[], store: Mar
     return { sessionId, configDir, pid, name, cwd, ...classify(session, now), repo: repoLabel(cwd), marks: store.get(session), since, pane: paneOf(session) };
   });
   return rows.sort(inDisplayOrder);
-}
-
-/** Every word must match. `#tag` matches one whole tag; any other word is looked for in the row's text. */
-export function matchesFilter(row: SessionRow, filter: string): boolean {
-  const { note, tags } = row.marks;
-  const text = [row.name, groupLabel(row), row.cwd, row.state, note, ...tags].join("\n").toLowerCase();
-  const exactTags = new Set(tags.map((tag) => `#${tag.toLowerCase()}`));
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  return words.every((word) => (word.startsWith("#") ? exactTags.has(word) : text.includes(word)));
 }

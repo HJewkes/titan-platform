@@ -6,7 +6,8 @@ import { marksPatch, withMarkOptions, type MarkOptions } from "./mark-options.js
 import { onMac, withStore, type SessionsIo } from "./on-mac.js";
 import { itermAccess, locatePanes } from "./panes.js";
 import { renderClosed, renderMarks, renderRows } from "./render.js";
-import { matchesFilter, sessionRows } from "./rows.js";
+import { matchesFilter } from "./row-facts.js";
+import { sessionRows } from "./rows.js";
 import { carryMarks, liveSessions, syncStore } from "./snapshot.js";
 import { clean, cleanJson } from "./text.js";
 
