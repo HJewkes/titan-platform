@@ -93,6 +93,8 @@ const SIGNOFF_POLICY_FILES = [
   "products/factory/src/shepherd-phases.ts",
   "packages/fix-proof/src/**",
   "packages/review-panel/src/**",
+  // The machine read and stop rule the spawn gate and machine-stop watch decide on; the closure walk cannot reach a package.
+  "packages/machine-pressure/src/**",
 ];
 
 /**

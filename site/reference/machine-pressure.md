@@ -1,10 +1,6 @@
 # machine-pressure
 
-**Tier 0.** No titan dependencies.
-
-```sh
-npm install @titan-design/machine-pressure
-```
+**Tier 0.** No titan dependencies. Private: consumed from this workspace, not published to npm.
 
 ## The problem it solves
 

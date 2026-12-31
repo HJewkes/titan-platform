@@ -10,3 +10,5 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
 - `stopReason(readings, limits)`: the breach to log, or `undefined` when clear.
 
 The thresholds belong to the caller.
+
+Private to the workspace: the factory and yt-scout consume it.

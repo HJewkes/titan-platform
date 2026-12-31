@@ -393,9 +393,9 @@ Key exports:
 
 <a id="cap-machine-pressure"></a>
 
-### [`machine-pressure`](https://hjewkes.github.io/titan-platform/reference/machine-pressure)
+### `machine-pressure`
 
-Tier 0, `@titan-design/machine-pressure@0.0.0`. One machine load, memory and PSI read, with the stop rule that says when to start nothing
+Tier 0, private, `packages/machine-pressure`. One machine load, memory and PSI read, with the stop rule that says when to start nothing
 
 **Use this when:**
 

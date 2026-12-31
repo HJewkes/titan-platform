@@ -4,4 +4,4 @@
 "@titan-design/yt-scout": patch
 ---
 
-Read machine load, memory and PSI, and apply the stop rule, through the new machine-pressure package.
+Read machine load, memory and PSI, and apply the stop rule, through the new workspace-private machine-pressure package.

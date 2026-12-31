@@ -1,6 +1,7 @@
 {
   "name": "@titan-design/machine-pressure",
   "version": "0.0.0",
+  "private": true,
   "description": "One machine load, memory and PSI read, with the stop rule that says when to start nothing",
   "type": "module",
   "main": "./dist/index.js",
@@ -26,9 +27,6 @@
   "bugs": "https://github.com/HJewkes/titan-platform/issues",
   "engines": {
     "node": ">=20"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "scripts": {
     "build": "tsup",
