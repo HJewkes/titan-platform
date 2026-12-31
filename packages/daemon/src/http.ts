@@ -24,6 +24,7 @@ import { authGate, carryRequestAuth, getRequestAuth, mountLogoutRoute, type Daem
 import type { EventHub } from "./events.js";
 import { CLIENT_HEADER, createRequestGuard, type RequestGuardOptions } from "./guards.js";
 import { buildHealthPayload } from "./health.js";
+import { parseJsonBody, type JsonBody } from "./json-body.js";
 import type { SurfaceOptions } from "./surface.js";
 
 export interface HttpAppOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
@@ -183,8 +184,6 @@ function subscribeBounded(hub: EventHub, stream: SSEStreamingApi, maxQueued: num
   return unsubscribe;
 }
 
-const INVALID_JSON = Symbol("invalid-json");
-
 /**
  * Refuses an oversized body with 413 from its Content-Length, or mid-stream once a chunked one
  * passes the cap. A Content-Length is checked from the header alone: Node's parser never reads
@@ -222,18 +221,16 @@ function registerRpc<Ctx extends BaseContext>(app: Hono, options: HttpAppOptions
     };
     if (!cmd) return answer(errorEnvelope(`Unknown command: ${name}`, EXIT.USAGE), RPC_STATUS.NOT_FOUND);
 
-    const rawArgs = await readJsonBody(c);
-    if (rawArgs === INVALID_JSON) return answer(errorEnvelope("Invalid JSON body", EXIT.USAGE), RPC_STATUS.BAD_REQUEST);
+    const body = await readJsonBody(c);
+    if (body.kind === "invalid") return answer(errorEnvelope("Invalid JSON body", EXIT.USAGE), RPC_STATUS.BAD_REQUEST);
+    const rawArgs = body.kind === "empty" ? {} : body.value;
 
     const auth = getRequestAuth(c.req.raw);
     // On a gated app an absent record means the gate did not vouch for this request; never
     // let it reach createContext looking like an ungated loopback call.
     if (options.gate && !auth) return answer(errorEnvelope("Authentication required", EXIT.USAGE), 401);
     const context = options.createContext("http", auth);
-    const { envelope, exitCode } = await invokeCommand(cmd, rawArgs, context, {
-      invalidArgsCode: EXIT.DATAERR,
-      formatError: options.formatError,
-    });
+    const { envelope, exitCode } = await invokeCommand(cmd, rawArgs, context, { formatError: options.formatError });
     return answer(envelope, envelope.ok ? 200 : rpcFailureStatus(exitCode));
   });
 }
@@ -248,17 +245,12 @@ function observeRpc(onRpc: ((sample: RpcSample) => void) | undefined, sample: Rp
 }
 
 /** Body is optional; an empty one means "no arguments". guards.ts already 415s a non-JSON POST. */
-async function readJsonBody(c: Context): Promise<unknown> {
+async function readJsonBody(c: Context): Promise<JsonBody> {
   let raw: string;
   try {
     raw = await c.req.text();
   } catch {
-    return INVALID_JSON;
+    return { kind: "invalid" };
   }
-  if (raw.trim() === "") return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return INVALID_JSON;
-  }
+  return parseJsonBody(raw);
 }
