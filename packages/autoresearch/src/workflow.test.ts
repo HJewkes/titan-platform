@@ -9,6 +9,7 @@ import { IdeaSchema, ideaId, OutcomeSchema, type Outcome, type Proposal } from "
 import {
   FIXTURE_BOUNDS,
   FIXTURE_POLICY,
+  FIXTURE_TARGET,
   THROUGHPUT_POLICY,
   THROUGHPUT_TARGET,
   fakeArPorts,
@@ -107,6 +108,20 @@ describe("autoresearch on a fixture target at $0", () => {
 
     expect(outcomes.get(id("flat"))).toMatchObject({ verdict: "stopped", rungReached: "L1", reason: "no-micro-signal" });
     expect(evalKeys(ports, "flat")).toEqual([]);
+  });
+
+  it.each([
+    ["the allow-listed micro numbers", ["gain"], { gain: 4 }],
+    ["no micro numbers without a list", undefined, undefined],
+  ])("gives the next round's planner %s of an idea stopped at L1", async (_, digestMicro, expected) => {
+    const microCounts = { base: { gain: 1, per_case: 2 }, idea: { gain: 4, per_case: 5 } };
+    const policy: Policy = { ...POLICY, mechanisms: { flat: { micro: false, microCounts } } };
+    const { ports } = await loop(["flat"], { target: { ...FIXTURE_TARGET, digestMicro } }, { ...CONFIG, rounds: 2 }, policy);
+
+    const round2 = ports.calls.plans.find((plan) => plan.round === 2)!;
+    expect(round2.digest.evidence).toHaveLength(1);
+    expect(round2.digest.evidence[0]).toMatchObject({ ideaId: id("flat"), reason: "no-micro-signal" });
+    expect(round2.digest.evidence[0]!.micro).toEqual(expected);
   });
 
   it("discards an idea with one hidden regression in its three runs", async () => {
