@@ -1,4 +1,5 @@
-import { RESOLVABLE_EXTS } from "./extractors/module-resolution.js";
+import * as path from "node:path";
+import { relativeResolutionCandidates } from "./extractors/module-resolution.js";
 import { parseSymbolId } from "./extractors/ids.js";
 import type { ReuseBasis } from "./incremental.js";
 import type { GraphEdge, GraphFragment, GraphNode } from "./types.js";
@@ -41,21 +42,6 @@ function normalizePosix(p: string): string {
   return out.join("/");
 }
 
-const JS_EXT_RE = /\.(?:jsx?|mjs|cjs)$/;
-
-/** Candidate file ids a relative import base could resolve to, in priority order
- *  — mirrors the extractor's `relativeResolutionCandidates` in id space. */
-function* candidateIds(base: string): Iterable<string> {
-  yield base;
-  for (const ext of RESOLVABLE_EXTS) yield base + ext;
-  const jsExt = JS_EXT_RE.exec(base);
-  if (jsExt) {
-    const stem = base.slice(0, base.length - jsExt[0].length);
-    for (const ext of RESOLVABLE_EXTS) yield stem + ext;
-  }
-  for (const ext of RESOLVABLE_EXTS) yield `${base}/index${ext}`;
-}
-
 function isRelative(specifier: string): boolean {
   return specifier === "." || specifier === ".." ||
     specifier.startsWith("./") || specifier.startsWith("../");
@@ -72,7 +58,7 @@ function resolveRelativeId(
   fileIds: ReadonlySet<string>,
 ): string | null {
   const base = normalizePosix(`${dirOf(srcFileId)}/${specifier}`);
-  for (const candidate of candidateIds(base)) {
+  for (const candidate of relativeResolutionCandidates(base, path.posix.join)) {
     if (fileIds.has(candidate)) return candidate;
   }
   return null;
