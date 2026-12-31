@@ -16,26 +16,24 @@ export type InjectedMarkerName =
 
 export interface InjectedMarker {
   readonly name: InjectedMarkerName;
-  /** Matched against the head of the record text. */
+  /** Matched against the head of the record text; a leading `^` limits it to the very start. */
   readonly open: RegExp;
   /** Closing tag, when the marker opens a block that can be cut out whole. */
   readonly close: string | null;
-  /** True when the marker only counts at the very start of the text. */
-  readonly anchored: boolean;
 }
 
 /** cf_extract.py scans this far into a record for an injected tag; keep its window. */
 export const MARKER_SCAN_CHARS = 400;
 
 export const INJECTED_MARKERS: Readonly<Record<InjectedMarkerName, InjectedMarker>> = {
-  channel: { name: "channel", open: /<channel\s+source="/, close: "</channel>", anchored: false },
-  task_notification: { name: "task_notification", open: /<task-notification>/, close: "</task-notification>", anchored: false },
-  system_reminder: { name: "system_reminder", open: /<system-reminder>/, close: "</system-reminder>", anchored: false },
-  local_command: { name: "local_command", open: /^<local-command/, close: null, anchored: true },
-  compaction_summary: { name: "compaction_summary", open: /^This session is being continued from a previous conversation/, close: null, anchored: true },
-  image_meta: { name: "image_meta", open: /^\[Image:/, close: null, anchored: true },
-  loop_wakeup: { name: "loop_wakeup", open: /^\[\d+ prior \/loop wakeup/, close: null, anchored: true },
-  spawn_brief: { name: "spawn_brief", open: /Injected automatically by `agent_spawn`/, close: null, anchored: false },
+  channel: { name: "channel", open: /<channel\s+source="/, close: "</channel>" },
+  task_notification: { name: "task_notification", open: /<task-notification>/, close: "</task-notification>" },
+  system_reminder: { name: "system_reminder", open: /<system-reminder>/, close: "</system-reminder>" },
+  local_command: { name: "local_command", open: /^<local-command/, close: null },
+  compaction_summary: { name: "compaction_summary", open: /^This session is being continued from a previous conversation/, close: null },
+  image_meta: { name: "image_meta", open: /^\[Image:/, close: null },
+  loop_wakeup: { name: "loop_wakeup", open: /^\[\d+ prior \/loop wakeup/, close: null },
+  spawn_brief: { name: "spawn_brief", open: /Injected automatically by `agent_spawn`/, close: null },
 };
 
 export function hasMarker(text: string, name: InjectedMarkerName): boolean {

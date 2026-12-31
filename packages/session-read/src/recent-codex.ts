@@ -5,7 +5,7 @@ import { asObject, booleanOrNull } from "./text.js";
 import type { Json } from "./text.js";
 import type { RecentFormatResult, RecentObservedValue, RecentSessionTurn } from "./recent-types.js";
 import type { RecentSourceLine } from "./recent-tail.js";
-import { observed, oneLine, parseRecentRecord, renderedValue, text, truncate, unknownValue, withNativeOrdinal } from "./recent-values.js";
+import { oneLine, parseRecentRecord, renderedValue, text, truncate, updateObserved, withNativeOrdinal } from "./recent-values.js";
 
 interface Candidate {
   turn: RecentSessionTurn;
@@ -14,10 +14,9 @@ interface Candidate {
 
 export function parseRecentCodex(
   lines: readonly RecentSourceLine[],
-  truncatedBefore: boolean,
   expectedThreadId: string,
 ): RecentFormatResult {
-  const collector = new RecentCodexCollector(truncatedBefore, expectedThreadId);
+  const collector = new RecentCodexCollector(expectedThreadId);
   for (const line of lines) collector.handle(line);
   return collector.result();
 }
@@ -29,10 +28,7 @@ class RecentCodexCollector {
   private model: RecentObservedValue<string> | undefined;
   private branch: RecentObservedValue<string> | undefined;
 
-  constructor(
-    private readonly truncatedBefore: boolean,
-    private readonly expectedThreadId: string,
-  ) {}
+  constructor(private readonly expectedThreadId: string) {}
 
   handle(sourceLine: RecentSourceLine): void {
     const record = parseRecentRecord(sourceLine, this.errors);
@@ -58,13 +54,11 @@ class RecentCodexCollector {
   }
 
   result(): RecentFormatResult {
-    const malformed = this.errors.some((error) => error.kind === "malformed_record");
     return {
       turns: this.candidates.filter((item) => !item.superseded).map((item) => item.turn),
-      model: this.model ?? unknownValue(this.truncatedBefore, malformed),
-      branch: this.branch ?? unknownValue(this.truncatedBefore, malformed),
+      model: this.model,
+      branch: this.branch,
       errors: this.errors,
-      unknown: [],
     };
   }
 
@@ -159,12 +153,4 @@ function toolResultTurn(payload: Json | null, timestamp: string | null, line: Re
     toolResultError: error,
     evidence: line.evidence,
   };
-}
-
-function updateObserved(
-  current: RecentObservedValue<string> | undefined,
-  value: string | null,
-  line: RecentSourceLine,
-): RecentObservedValue<string> | undefined {
-  return value ? observed(value, line) : current;
 }
