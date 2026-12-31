@@ -148,7 +148,7 @@ describe("shepherd-pr on a main red that is stale or only cancelled", () => {
     const w = redWorld((fake, merge) => mainLine(fake, merge, { mergeRuns: [red("validate", 5), successRun("dag-check", 6)], greenRuns: [red("validate", 7), successRun("dag-check", 8)] }));
     const runId = await merged(w);
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
+    await w.host.runtime.wait(runId);
 
     expect(w.freezes().get(REPO)?.redSha).toBe(w.fake.pr(1).mergeSha);
     expect(w.added).toHaveLength(1);
@@ -163,7 +163,7 @@ describe("shepherd-pr on a main red that is stale or only cancelled", () => {
     });
     const runId = await merged(w);
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
+    await w.host.runtime.wait(runId);
 
     expect(w.freezes().get(REPO)?.redSha).toBe(NEWER);
     expect(w.added).toEqual([expect.stringContaining(NEWER.slice(0, 7))]);

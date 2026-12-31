@@ -12,7 +12,7 @@
     },
     {
       "name": "the fixer brief drops the flake-fix registration line",
-      "file": "products/factory/src/shepherd/main-red.ts",
+      "file": "products/factory/src/shepherd/main-red-text.ts",
       "find": "    FLAKE_FIX_REGISTER,\n",
       "replace": "",
       "kills": [

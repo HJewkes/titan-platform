@@ -399,12 +399,13 @@ these steps. A merge that reported no merge sha has nothing to watch and is reco
    live red already contains, such as a late red on an older merge, leaves the live red sha as
    it is, so a green rerun of the older commit cannot thaw the repo. A compare that stays
    unreadable for 60 minutes leaves it as it is too.
-2. `sh-file-fix-task` files one high-severity active-work task per episode, over
+2. `sh-file-fix-task` files one priority-1, high-severity active-work task per red sha, over
    active-work's loopback rpc (`127.0.0.1:$AW_PORT`, default 7400). The task goes into the
    initiative of the merged pull request's `--task` when that reads `<initiative>/<id>`, and
    into `titan-platform` otherwise. It carries the failing jobs and their fenced log tails,
    and is tagged with a key built from the repo and the merge sha, so a replay after a crash
-   finds it instead of filing a second one. A daemon that is down is retried for up to 60
+   finds it instead of filing a second one. The episode's first task stays its fix task, the one
+   the freeze exempts; a later red in the episode files its own beside it, in the same initiative. A daemon that is down is retried for up to 60
    minutes. When an earlier red's fixer still stands for the same failing checks and tests,
    the episode borrows that fixer and its task instead, but only while the episode has no
    fixer, fix task or marked fix PR of its own. A fixer already exempt keeps its exemption
@@ -460,16 +461,27 @@ checks, every required context green). A path filter that skips a red check
 therefore cannot thaw it. A green at the red sha itself thaws only a red of cancels, or
 through `sh-main-rerun` above.
 
-Every outcome that leaves the repo frozen with nothing in place to clear it opens a gate
-with the owner's release on offer:
+**No owner gate.** An outcome that leaves the repo frozen with nothing in the run to clear it
+tells the repo's seat, or the hub seat, and the run goes on to cleanup:
 
-- `main-red-again`: main went red while the episode already had a fixer, the fixer's own
-  merge included. No second fixer is spawned.
-- `main-frozen`: no fix task was filed, no fixer was spawned (notify-only policy, no
-  agent-chat, no checkout, or a failed spawn), or a green merge left the repo frozen.
+- `sh-main-notice:red-again`: main went red while the episode already had a fixer or a marked fix
+  PR, the fix's own merge included. The run files the red's own task. `sh-clear-fix-mark` then
+  clears the mark of a fix PR that is no longer open, so the seat can mark the next one; an open
+  one keeps its mark. No second fixer is spawned.
+- `sh-main-notice:no-fixer`: no fix task was filed, or no fixer was spawned (notify-only policy,
+  no agent-chat, no checkout, or a failed spawn).
+- `sh-main-notice:still-frozen`: a green merge left the repo frozen.
+- `sh-main-notice:unfrozen`: main is red with no freeze store wired, or the merge reported no
+  merge sha. Nothing is frozen, and the run also records an FYI line on the pull request.
 
-The answer is `{"decision":"stay-frozen"|"unfreeze","mergeSha":"<merge sha>"}`. `unfreeze`
-thaws only the episode the gate opened for. If the repo has thawed and frozen again since,
+Each names the fix task and the ways out: [mark a fix PR](#fix-pr), or wait for a green main. Serve
+re-reads the default branch of every frozen repo about every 5 minutes and thaws it on a green
+commit after the red, never on the red sha itself unless that red was only cancels. A notice
+nobody can take is recorded as unsent, and the repo stays frozen.
+
+**Runs recorded on the older gates.** A run an earlier build left on `main-red`, `main-red-again`
+or `main-frozen` replays that gate. For the last two the answer is
+`{"decision":"stay-frozen"|"unfreeze","mergeSha":"<merge sha>"}`. `unfreeze` thaws only the episode the gate opened for. If the repo has thawed and frozen again since,
 the answer changes nothing. Each run opens its own gate, so one episode can leave several
 open; answer any one with `unfreeze` and the rest go stale. Outside a gate, the owner or a
 seat thaws the episode with [`shepherd thaw`](#thaw).
@@ -518,8 +530,7 @@ what is on main today; the rows marked *planned* are decided but not built.
 
 **What still raises an owner gate.** The `owner-gate` policy and a hold that names the owner.
 One-way items: money, external accounts, deletion and publishing a new package. A visual path
-while `visualGate` is `owner` (or absent). An unread file list (`files-unread`). A `main-red`
-or `main-frozen` stop after the merge. The risk tier records publish files and settings files
+while `visualGate` is `owner` (or absent). An unread file list (`files-unread`). The risk tier records publish files and settings files
 (`PUBLISH_FILES`, `SETTINGS_FILES` in `risk-tier.ts`) as high, but the tier is evidence only
 today; it does not stop a merge by itself.
 
@@ -1975,7 +1986,7 @@ The command refuses, and changes nothing, when:
 - `--episode` is given and is not the open episode;
 - the pull request is not registered with Shepherd for that repo;
 - another pull request is already this episode's fix. Each episode has at most one marked fix,
-  and a new episode starts with none.
+  and a new episode starts with none. A red that follows the marked PR's merge clears the mark.
 
 Marking the same pull request again changes nothing and says so. The mark writes a `freeze`
 event naming the caller, so the marked pull request's `timeline` shows
@@ -2324,10 +2335,10 @@ closed is skipped.
 | `ci-failed` | a head is red and no agent took the wake | `{"decision":"rerun"\|"abandon"\|"await-fix","headSha":"…"}` |
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
-| `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
+| `main-red` | main CI on the merge commit is unread, or red with no freeze store wired. Only on a run recorded before the seat notices; newer runs open no gate | `{"decision":"acknowledged","mergeSha":"…"}` |
 | `main-ci-timeout` | only on a run recorded before the late main watch: no completed main CI run contained the merge within the wait. Newer runs open no gate and tell the seat | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
-| `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
-| `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
+| `main-red-again` | only on a run recorded before the seat notices: main was red again while the episode already had a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
+| `main-frozen` | only on a run recorded before the seat notices: the repo was frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 
 `titan-factory resume` and the `factory.gates` command print the exact resolve command for
 each open gate. Repeating a resolve with the answer the run already took exits 0 and prints

@@ -20,7 +20,7 @@ import { shepherdStoreRef } from "./store.js";
 import { expectBrief } from "../test-support/brief.js";
 import { OWNER } from "../test-support/resolver.js";
 import { LEAKY_MESSAGE, expectNoLeak } from "../test-support/leak.js";
-import type { CleanupPorts } from "./ports.js";
+import type { CleanupPorts, ExitNoticePorts } from "./ports.js";
 
 const MERGE = fakeSha("merge");
 const OTHER_APP = 999;
@@ -438,10 +438,12 @@ function shepherdWorld(mergeRuns: () => ReturnType<typeof successRun>[], cleanup
   let clock = 0;
   const store = shepherdStoreRef();
   const freeze = freezeStoreRef(() => clock);
-  const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)), cleanup, mainRed, stackRestack, advisory });
+  const told: string[] = [];
+  const exitNotice: ExitNoticePorts = { seatFor: () => "demo-seat", lastReport: async () => undefined, send: async (_seat, text) => void (text.startsWith("Shepherd: main CI") && told.push(text)) };
+  const routes = factoryRoutesFor({ port, store, freeze, now: () => clock, sleep: async (ms, signal) => (signal.throwIfAborted(), void (clock += ms)), cleanup, mainRed, stackRestack, advisory, exitNotice });
   const host = openFactoryHost({ dbPath: deploy?.dbPath ?? ":memory:", workflows: [shepherdPrWorkflow()], routes, gatePollMs: 5 });
   hosts.push(host);
-  return { host, fake, store, routes, freezes: () => freeze.get() };
+  return { host, fake, store, routes, told, freezes: () => freeze.get() };
 }
 
 async function runToMerge(w: ReturnType<typeof shepherdWorld>, params: Record<string, string> = {}): Promise<string> {
@@ -452,6 +454,12 @@ async function runToMerge(w: ReturnType<typeof shepherdWorld>, params: Record<st
 }
 
 const stepIds = (w: ReturnType<typeof shepherdWorld>, runId: string) => Object.values(w.host.runtime.status(runId)!.stepResults).map((result) => result.stepId);
+
+/** The run ended by itself, on none of the gates TP-6969 removed. */
+function expectNoMainGate(w: ReturnType<typeof shepherdWorld>, runId: string): void {
+  expect(w.host.runtime.status(runId)!.status).toBe("completed");
+  expect(stepIds(w, runId).filter((id) => /^main-(red|frozen)/.test(id))).toEqual([]);
+}
 
 describe("shepherd-pr after land", () => {
   /** A stacked child on the merged PR's branch; its non-agent-chat head makes the restack skip it without any git call. */
@@ -707,15 +715,14 @@ describe("shepherd-pr after land", () => {
     expect(retired).toEqual(["impl-a"]);
   });
 
-  it("freezes the repo and offers the owner the release when main is red and no task port is wired", async () => {
+  it("freezes the repo and tells the seat, with no gate, when main is red and no task port is wired", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")]);
     const runId = await runToMerge(w);
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-    w.host.runtime.signal(runId, "main-frozen", { decision: "stay-frozen", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
     await w.host.runtime.wait(runId);
 
-    expect(stepIds(w, runId)).toContain("sh-freeze");
+    expect(w.told).toEqual([expect.stringContaining("no fix task was filed: no active-work port is wired")]);
+    expectNoMainGate(w, runId);
     expect(w.freezes().get(REPO)?.redSha).toBe(w.fake.pr(1).mergeSha);
   });
 
@@ -856,20 +863,38 @@ describe("shepherd-pr on a red main", () => {
     expect(w.freezes().isFrozen(REPO)).toBe(false);
   });
 
-  it("opens main-red-again on a red at the fixer's own merge, spawns no second fixer, and thaws on the owner's word", async () => {
+  it("files the red's own task and tells the seat, with no gate and no second fixer, on a red at the fixer's own merge", async () => {
     const ports = mainRedPorts();
     const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, ports.mainRed);
     frozenWithFixer(w);
     const runId = await registeredToMerge(w, "demo/FX-1", FIXER);
 
-    await gateOpened(w.host, gateId(runId, "main-red-again"));
-    const before = { added: ports.added.length, spawned: ports.spawned.length };
-    w.host.runtime.signal(runId, "main-red-again", { decision: "unfreeze", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
     await w.host.runtime.wait(runId);
 
-    expect(before).toEqual({ added: 0, spawned: 0 });
+    expectNoMainGate(w, runId);
+    expect(ports.added).toEqual([expect.stringContaining(w.fake.pr(1).mergeSha!.slice(0, 7))]);
     expect(ports.spawned).toEqual([]);
-    expect(w.freezes().isFrozen(REPO)).toBe(false);
+    expect(w.freezes().get(REPO)).toMatchObject({ fixTask: "demo/FX-1", fixer: FIXER });
+    expect(w.told).toEqual([expect.stringContaining("the repo was already frozen")]);
+    expect(w.told[0]).toContain(`titan-factory shepherd fix-pr ${REPO} <pr> --episode 1`);
+  });
+
+  it("after a second red, the seat can mark a new fix PR and it merges through the freeze", async () => {
+    const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, mainRedPorts().mainRed);
+    const second = w.fake.addPr({ headSha: fakeSha("second-fix") }).number;
+    const freezes = w.freezes();
+    frozenWithFixer(w);
+    freezes.markFixPr(REPO, 1, 1, "shepherd");
+    await w.host.runtime.wait(await registeredToMerge(w, "demo/FX-1", FIXER));
+    expect(freezes.markFixPr(REPO, 1, second, "demo-seat")).toBe("marked");
+    const runId = w.host.runtime.start("shepherd-pr", { repo: REPO, pr: String(second), policy: JSON.stringify(FIXER_POLICY) });
+    w.store.get().register({ repo: REPO, pr: second, runId, task: "demo/TP-9", implementer: "impl-b", policy: FIXER_POLICY });
+    await gateOpened(w.host, gateId(runId, "approve-merge"));
+    w.host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: fakeSha("second-fix") }, OWNER);
+    await w.host.runtime.wait(runId);
+
+    expect(w.fake.pr(second).merged).toBe(true);
+    expect(w.freezes().get(REPO)).toMatchObject({ episode: 1 });
   });
 
   it("unfreezes when the fixer's merge is green", async () => {
@@ -894,50 +919,32 @@ describe("shepherd-pr on a red main", () => {
     expect(stepIds(w, runId)).not.toContain("sh-unfreeze");
   });
 
-  it("files a task, spawns nothing and thaws on the owner's word when the policy grants no fixer", async () => {
+  it("files a task, spawns nothing and tells the seat, with no gate, when the policy grants no fixer", async () => {
     const ports = mainRedPorts();
     const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, ports.mainRed);
     const runId = await runToMerge(w);
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-    const frozenAtGate = w.freezes().isFrozen(REPO);
-    w.host.runtime.signal(runId, "main-frozen", { decision: "unfreeze", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
     await w.host.runtime.wait(runId);
 
+    expectNoMainGate(w, runId);
     expect(ports.added).toHaveLength(1);
     expect(ports.spawned).toEqual([]);
-    expect(frozenAtGate).toBe(true);
-    expect(w.freezes().isFrozen(REPO)).toBe(false);
+    expect(w.told).toEqual([expect.stringMatching(/no fixer was spawned: notify only[^]*Fix task: titan-platform\/FX-1\./)]);
+    expect(w.freezes().isFrozen(REPO)).toBe(true);
   });
 
-  it("refuses an unfreeze answer from an earlier episode's gate once a later red has frozen the repo again", async () => {
-    const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, mainRedPorts().mainRed);
-    const runId = await runToMerge(w);
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-    const freezes = w.freezes();
-    freezes.unfreeze(REPO, fakeSha("hand-fix"));
-    freezes.freeze(REPO, EARLIER_RED);
-    freezes.setFixTask(REPO, 2, "demo/FX-2");
-    freezes.setFixer(REPO, 2, FIXER);
-
-    w.host.runtime.signal(runId, "main-frozen", { decision: "unfreeze", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
-    await w.host.runtime.wait(runId);
-
-    expect(freezes.get(REPO)).toMatchObject({ episode: 2, redSha: EARLIER_RED, fixer: FIXER });
-  });
-
-  it("thaws on the owner's word when no fix task could be filed", async () => {
+  it("tells the seat, with no gate, when no fix task could be filed", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, { ...mainRedPorts().mainRed, tasks: undefined });
     const runId = await registeredToMerge(w, "demo/TP-1", "impl-a");
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-    w.host.runtime.signal(runId, "main-frozen", { decision: "unfreeze", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
     await w.host.runtime.wait(runId);
 
-    expect(w.freezes().isFrozen(REPO)).toBe(false);
+    expectNoMainGate(w, runId);
+    expect(w.told).toEqual([expect.stringContaining("no fix task was filed")]);
+    expect(w.freezes().isFrozen(REPO)).toBe(true);
   });
 
-  it("offers the owner the release when the fixer's green merge skipped a check that was red under the all-checks rule an unreadable ruleset leaves, and thaws on the owner's word", async () => {
+  it("tells the seat the repo stays frozen, with no gate, when the fixer's green merge skipped a check that was red under the all-checks rule an unreadable ruleset leaves", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5)], undefined, mainRedPorts().mainRed);
     const rules = w.fake.wire.getBranchRules;
     w.fake.wire.getBranchRules = async (...args) => (w.fake.pr(1).merged ? Promise.reject(new Error("HTTP 502")) : rules(...args));
@@ -945,16 +952,14 @@ describe("shepherd-pr on a red main", () => {
     frozenWithFixer(w);
     const runId = await registeredToMerge(w, "demo/FX-1", FIXER);
 
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-    const frozenAtGate = w.freezes().isFrozen(REPO);
-    w.host.runtime.signal(runId, "main-frozen", { decision: "unfreeze", mergeSha: w.fake.pr(1).mergeSha }, OWNER);
     await w.host.runtime.wait(runId);
 
-    expect(frozenAtGate).toBe(true);
-    expect(w.freezes().isFrozen(REPO)).toBe(false);
+    expectNoMainGate(w, runId);
+    expect(w.told).toEqual([expect.stringContaining("is green, but the repo stays frozen")]);
+    expect(w.freezes().isFrozen(REPO)).toBe(true);
   });
 
-  it("spawns no fixer and opens no main-frozen gate when a seat marks its fix PR before the spawn step", async () => {
+  it("spawns no fixer and sends no notice when a seat marks its fix PR before the spawn step", async () => {
     const ports = mainRedPorts();
     let mark = (): void => undefined;
     const tasks = ports.mainRed.tasks!;
@@ -966,12 +971,11 @@ describe("shepherd-pr on a red main", () => {
     await w.host.runtime.wait(runId);
 
     expect(ports.spawned).toEqual([]);
-    expect(stepIds(w, runId)).not.toContain("main-frozen");
-    expect(w.host.gates.listPending()).toEqual([]);
+    expect(w.told).toEqual([]);
     expect(w.freezes().get(REPO)).toMatchObject({ fixTask: "demo/FX-1", fixer: null, fixPr: 1 });
   });
 
-  it("opens main-red-again naming the marked fix PR on a red while it is marked, and spawns no fixer", async () => {
+  it("clears a merged fix PR's mark on the red it left, spawns no fixer and names it to the seat", async () => {
     const ports = mainRedPorts();
     const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, ports.mainRed);
     const freezes = w.freezes();
@@ -980,21 +984,23 @@ describe("shepherd-pr on a red main", () => {
     freezes.markFixPr(REPO, 1, 1, "coord-a");
     const runId = await registeredToMerge(w, "demo/TD-473", "coord-a");
 
-    await gateOpened(w.host, gateId(runId, "main-red-again"));
+    await w.host.runtime.wait(runId);
 
-    expect(w.host.gates.get(gateId(runId, "main-red-again"))?.prompt).toContain("already frozen with fix PR #1 on task demo/FX-1");
-    expect(ports.added).toEqual([]);
+    expectNoMainGate(w, runId);
+    expect(w.told).toEqual([expect.stringContaining("the freeze had fix PR #1")]);
+    expect(ports.added).toHaveLength(1);
     expect(ports.spawned).toEqual([]);
+    expect(freezes.get(REPO)).toMatchObject({ fixTask: "demo/FX-1", fixPr: null, fixPrActor: null });
   });
 
-  it("opens no gate when the fixer's green merge thaws the repo", async () => {
+  it("tells the seat nothing when the fixer's green merge thaws the repo", async () => {
     const w = shepherdWorld(() => [successRun("validate", 5)], undefined, mainRedPorts().mainRed);
     frozenWithFixer(w);
     const runId = await registeredToMerge(w, "demo/FX-1", FIXER);
 
     await w.host.runtime.wait(runId);
 
-    expect(stepIds(w, runId)).not.toContain("main-frozen");
+    expect(w.told).toEqual([]);
   });
 });
 
@@ -1011,28 +1017,5 @@ describe("post-merge gate briefs", () => {
     const gate = w.host.gates.get(gateId(runId, "after-stages"));
     expectBrief(gate, sha, MAIN_RUNS(sha));
     expect(gate?.summary).toContain("deploy, release");
-  });
-
-  it("opens main-frozen with a summary naming the merge sha and an evidence command", async () => {
-    const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")]);
-    const runId = await runToMerge(w);
-
-    await gateOpened(w.host, gateId(runId, "main-frozen"));
-
-    const sha = w.fake.pr(1).mergeSha!;
-    const gate = w.host.gates.get(gateId(runId, "main-frozen"));
-    expectBrief(gate, sha, MAIN_RUNS(sha));
-    expect(gate?.questions?.[0]?.options.find((option) => option.recommended)?.id).toBe("stay-frozen");
-  });
-
-  it("opens main-red-again with a summary naming the merge sha and an evidence command", async () => {
-    const w = shepherdWorld(() => [successRun("validate", 5, undefined, "failure")], undefined, mainRedPorts().mainRed);
-    frozenWithFixer(w);
-    const runId = await registeredToMerge(w, "demo/FX-1", FIXER);
-
-    await gateOpened(w.host, gateId(runId, "main-red-again"));
-
-    const sha = w.fake.pr(1).mergeSha!;
-    expectBrief(w.host.gates.get(gateId(runId, "main-red-again")), sha, MAIN_RUNS(sha));
   });
 });

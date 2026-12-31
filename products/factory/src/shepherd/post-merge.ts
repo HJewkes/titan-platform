@@ -1,23 +1,23 @@
 import type { RepoSlug } from "@titan-design/github";
 import type { StepRoute, WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
-import type { StepDeclaration } from "../definition.js";
-import { acknowledgeBrief, frozenDecision } from "../gate-brief.js";
+import { stepIdMatches, type StepDeclaration } from "../definition.js";
+import { acknowledgeBrief } from "../gate-brief.js";
 import { codeRoute, step } from "../workflows/land.js";
 import type { LandedPr } from "../workflows/land-landed.js";
-import { GATE_DEMOTIONS, type GateDemotions } from "./auto-pass.js";
 import { CleanupResult, runCleanup, type CleanupInput } from "./cleanup.js";
 import { clearedOnGreen } from "./main-green-ack.js";
 import { AfterStagesSchema, MainCiResult, SH_MAIN_CI_POLL_MS, SH_MAIN_CI_TIMEOUT_MS, readMainCi, type AfterStage, type MainCi, type MainCiInput } from "./main-ci-judge.js";
-import { MAIN_LATE_STEPS, mainLateRoutes, noticeMain, readMainLate, recordedTimeoutGate } from "./main-ci-late.js";
+import { MAIN_LATE_STEPS, MAIN_NOTICE_STEP, mainLateRoutes, noticeMain, readMainLate, recordedTimeoutGate } from "./main-ci-late.js";
 import { MainCiReads } from "./main-ci-reads.js";
 import { freezeAtNewestRed } from "./main-red-freeze.js";
 import { rerunAlongsideFixer, rerunRedMain, type RerunInput } from "./main-rerun.js";
-import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput } from "./main-red.js";
+import { FixTaskResult, FreezeResult, MAIN_RED_STEPS, MAIN_RERUN_STEP, UnfreezeResult, mainRedFyi, mainRedRoutes, type MainRedAbout, type MainRedWiring, type RedInput, type EpisodeInput, type Froze } from "./main-red.js";
 import type { ShepherdDeps } from "./phases.js";
+import { askFrozen, recordedGate } from "./recorded-main-gates.js";
 import { REDEPLOY_STEP, redeployStep } from "./redeploy.js";
+import { CLEAR_FIX_MARK_STEP, ClearMarkResult, clearSpentMark } from "./spent-fix-mark.js";
 import { STACK_LAND_STEPS, restackLanded, stackLandRoutes } from "./stack-land.js";
-import { unlessThawed } from "./thawed-main-gates.js";
 
 export const POST_MERGE_STEPS: readonly StepDeclaration[] = [
   ...STACK_LAND_STEPS,
@@ -53,14 +53,14 @@ const OwnerAck = z.object({ decision: z.literal("acknowledged"), mergeSha: z.str
 
 /**
  * Reads main CI on the merge commit once and records it. Green redeploys the factory when the merge is into its own repo,
- * and may unfreeze the repo; red freezes it, files one fix task and spawns one fixer per episode. Then cleans up. An unread
- * main opens no gate: `lateMainCi` takes over, unless the run was recorded on the old gate or nothing ever reports on the
- * base branch. Runs no after stage.
+ * and may unfreeze the repo; red freezes it, files one fix task per red sha and spawns one fixer per episode. Then cleans up.
+ * No outcome asks the owner about main: the seat is told, and `lateMainCi` takes over an unread main. Only a run recorded on
+ * one of the old gates replays it. A base branch nothing ever reports on needs neither. Runs no after stage.
  */
-export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget, after: readonly AfterStage[], fixer = false, demotions: GateDemotions = GATE_DEMOTIONS): Promise<MainCi> {
+export async function shepherdMainCi(ctx: WorkflowContext, target: MergedTarget, after: readonly AfterStage[], fixer = false): Promise<MainCi> {
   await restackLanded(ctx, target);
   const result = await step(ctx, "sh-main-ci", { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, after, ...(target.landed && { baseRef: target.landed.baseRef }) }, MainCiResult);
-  const run: MainRun = { ctx, target, fixer, demotions };
+  const run: MainRun = { ctx, target, fixer };
   if (result.verdict === "none" && target.mergeSha !== "" && !result.unreported && !recordedTimeoutGate(ctx)) return lateMainCi(run, result);
   await actOnMain(run, result);
   await askAfterStages(run, result.after);
@@ -72,7 +72,6 @@ interface MainRun {
   ctx: WorkflowContext;
   target: MergedTarget;
   fixer: boolean;
-  demotions: GateDemotions;
 }
 
 /**
@@ -91,16 +90,21 @@ async function lateMainCi(run: MainRun, unread: MainCi): Promise<MainCi> {
 }
 
 /** Green redeploys and may unfreeze; red freezes; a main nothing reports on needs nothing. Otherwise only a run recorded on main-ci-timeout, or a merge with no sha, gets here unread. */
-async function actOnMain({ ctx, target, fixer, demotions }: MainRun, result: MainCi): Promise<void> {
+async function actOnMain({ ctx, target, fixer }: MainRun, result: MainCi): Promise<void> {
   const red = { repo: target.repo, pr: target.pr, mergeSha: result.verdict === "red" ? (result.readSha ?? target.mergeSha) : target.mergeSha, runId: ctx.runId };
   if (result.verdict === "green") {
     await redeployStep(ctx, { repo: target.repo, pr: target.pr, mergeSha: target.mergeSha, ...(result.readSha !== undefined && { greenSha: result.readSha }) });
     await onMainGreen(ctx, red);
   }
-  else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail, demotions);
-  else if (result.unreported) return;
-  else if (target.mergeSha !== "") await askOwner(ctx, "main-ci-timeout", `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is not red, but unread: ${result.detail}. Acknowledge.`, { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail: result.detail });
-  else await mainRedAck(ctx, demotions, `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is ${result.verdict}: ${result.detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${result.verdict}`, detail: result.detail });
+  else if (result.verdict === "red") await onMainRed(ctx, red, fixer, result.detail);
+  else if (!result.unreported) await actOnUnread(ctx, target, result);
+}
+
+async function actOnUnread(ctx: WorkflowContext, target: MergedTarget, { verdict, detail }: MainCi): Promise<void> {
+  const where = `Main CI on ${target.repo} at merge ${target.mergeSha} (PR #${target.pr}) is`;
+  if (target.mergeSha === "") return mainUnfrozen(ctx, `${where} ${verdict}: ${detail}.`, { ...target, headline: `Main CI on ${target.repo} is ${verdict}`, detail });
+  const about = { ...target, headline: `No completed main CI run on ${target.repo} contains the merge`, detail };
+  await askOwner(ctx, "main-ci-timeout", `${where} not red, but unread: ${detail}. Acknowledge.`, about);
 }
 
 async function askAfterStages({ ctx, target }: MainRun, after: readonly AfterStage[]): Promise<void> {
@@ -120,44 +124,66 @@ function fixOf(frozen: z.infer<typeof FreezeResult>): string {
   return pr !== null ? `fix PR #${pr}` : `fixer ${frozen.fixer}`;
 }
 
-/** A fixer is spawned at most once per episode, alongside Shepherd's one rerun, and never while a seat's fix PR is marked; a red while either exists goes to the owner instead. */
-async function onMainRed(ctx: WorkflowContext, red: RedInput, fixer: boolean, detail: string, demotions: GateDemotions): Promise<void> {
+const NO_FIXER_EXIT = "No PR is exempt from the freeze, so nothing Shepherd merges can clear it. Stay frozen until a green head on main thaws it, or unfreeze now?";
+
+/** A fixer is spawned at most once per episode, alongside Shepherd's one rerun, and never while a seat's fix PR is marked; a red while either exists goes to the seat instead. */
+async function onMainRed(ctx: WorkflowContext, red: RedInput, fixer: boolean, detail: string): Promise<void> {
   const where = `Main CI on ${red.repo} at merge ${red.mergeSha} (PR #${red.pr}) is red: ${detail}.`;
   const frozen = await step(ctx, "sh-freeze", red, FreezeResult);
   const episode = { ...red, episode: frozen.episode };
-  if (frozen.state === "again") return askFrozen(ctx, "main-red-again", episode, `${where} The repo was already frozen with ${fixOf(frozen)} on task ${frozen.fixTask}. Stay frozen, or unfreeze?`);
+  if (frozen.state === "again") return onRedAgain(ctx, episode, frozen, where, detail);
   const unwired = { ...red, headline: `Main CI on ${red.repo} is red`, detail: `${detail}. No freeze store is wired.` };
-  if (frozen.state === "unwired") return mainRedAck(ctx, demotions, `${where} No freeze store is wired.`, unwired);
+  if (frozen.state === "unwired") return mainUnfrozen(ctx, `${where} No freeze store is wired.`, unwired);
   const filed = await step(ctx, "sh-file-fix-task", episode, FixTaskResult);
   if (filed.thawed) return;
-  if (filed.task === null) return askFrozen(ctx, "main-frozen", episode, `${where} The repo is frozen; no fix task was filed: ${filed.detail}. ${NO_FIXER_EXIT}`);
+  if (filed.task === null) {
+    const why = `no fix task was filed: ${filed.detail}`;
+    const prompt = `${where} The repo is frozen; ${why}. ${NO_FIXER_EXIT}`;
+    return noWayOut(ctx, "no-fixer", episode, { prompt, detail: `${detail}; ${why}` });
+  }
   const [rerun, spawned] = await rerunAlongsideFixer(ctx, { ...episode, task: filed.task }, fixer);
-  if (rerun.thawed) return;
-  if (spawned.fixer === null && (spawned.fixPr ?? null) === null && !spawned.thawed) await askFrozen(ctx, "main-frozen", episode, `${where} The repo is frozen with fix task ${filed.task}; no fixer was spawned: ${spawned.detail}. ${NO_FIXER_EXIT}`);
+  if (rerun.thawed || spawned.thawed || spawned.fixer !== null || (spawned.fixPr ?? null) !== null) return;
+  const why = `no fixer was spawned: ${spawned.detail}`;
+  const prompt = `${where} The repo is frozen with fix task ${filed.task}; ${why}. ${NO_FIXER_EXIT}`;
+  await noWayOut(ctx, "no-fixer", episode, { prompt, detail: `${detail}; ${why}`, task: filed.redTask ?? filed.task });
 }
 
-const NO_FIXER_EXIT = "No PR is exempt from the freeze, so nothing Shepherd merges can clear it. Stay frozen until a green head on main thaws it, or unfreeze now?";
+/** The episode's one fix did not hold or is still under way, so this red gets its own task, and the seat a free mark for the next fix. */
+async function onRedAgain(ctx: WorkflowContext, red: EpisodeInput, frozen: Froze, where: string, detail: string): Promise<void> {
+  const prompt = `${where} The repo was already frozen with ${fixOf(frozen)} on task ${frozen.fixTask}. Stay frozen, or unfreeze?`;
+  if (recordedGate(ctx, "main-red-again")) return askFrozen(ctx, "main-red-again", red, prompt);
+  const filed = await step(ctx, "sh-file-fix-task", red, FixTaskResult);
+  if (filed.thawed) return;
+  const cleared = await step(ctx, CLEAR_FIX_MARK_STEP, red, ClearMarkResult);
+  if (cleared.thawed) return;
+  const read = `${detail}; the freeze had ${fixOf(frozen)}; fix task: ${filed.detail}; ${cleared.detail}`;
+  await noticeMain(ctx, red, "red-again", read, { episode: red.episode, task: filed.redTask ?? filed.task, fixPr: cleared.marked });
+}
 
-/** A green merge that leaves the repo frozen has no fixer left to clear it, so the owner decides. */
+/** A green merge that leaves the repo frozen has no fixer left to clear it, so the seat is told; the freeze sweep thaws it. */
 async function onMainGreen(ctx: WorkflowContext, red: RedInput): Promise<void> {
   const result = await step(ctx, "sh-unfreeze", red, UnfreezeResult);
   if (!result.frozen) return;
   const prompt = `Main CI on ${red.repo} at merge ${red.mergeSha} (PR #${red.pr}) is green, but the repo stays frozen: ${result.detail}. Only a later green head on main thaws it. Stay frozen, or unfreeze?`;
-  await askFrozen(ctx, "main-frozen", { ...red, episode: result.episode }, prompt);
+  await noWayOut(ctx, "still-frozen", { ...red, episode: result.episode }, { prompt, detail: result.detail });
 }
 
-/** Every outcome that leaves the repo frozen with no live way out ends here, with the owner's release on offer until it thaws. */
-async function askFrozen(ctx: WorkflowContext, gate: "main-red-again" | "main-frozen", red: EpisodeInput, prompt: string): Promise<void> {
-  const { schema, brief } = frozenDecision({ repo: red.repo, mergeSha: red.mergeSha, situation: prompt });
-  const answer = unlessThawed(gate, await ctx.assisted(gate, prompt, { schema, brief, recordCancel: true }), schema);
-  if (answer === undefined) return;
-  if (answer.mergeSha !== red.mergeSha) throw new Error(`${gate} answer names a different merge sha than ${red.mergeSha}`);
-  if (answer.decision === "unfreeze") await step(ctx, "sh-thaw", red, z.looseObject({ thawed: z.boolean() }));
+/** The repo is frozen and this run has nothing left that ends it: the seat hears the way out, where the owner was once asked (`prompt`). */
+async function noWayOut(ctx: WorkflowContext, kind: "no-fixer" | "still-frozen", red: EpisodeInput, { prompt, detail, task }: { prompt: string; detail: string; task?: string }): Promise<void> {
+  if (recordedGate(ctx, "main-frozen")) return askFrozen(ctx, "main-frozen", red, prompt);
+  await noticeMain(ctx, red, kind, detail, { episode: red.episode, task });
 }
 
-/** D13: the acknowledge-only main-red gate carried no decision, so with the demotion on it is an FYI record instead (TP-3697). */
-const mainRedAck = (ctx: WorkflowContext, demotions: GateDemotions, situation: string, about: MainRedAbout): Promise<void> =>
-  demotions.mainRed ? mainRedFyi(ctx, situation, about) : askOwner(ctx, "main-red", `${situation} Acknowledge.`, about);
+/**
+ * D13 (TP-3697): a red or unread main with no freeze path is an FYI record, and the seat is told. A run that went past
+ * here before the notice existed replays without it.
+ */
+async function mainUnfrozen(ctx: WorkflowContext, situation: string, about: MainRedAbout): Promise<void> {
+  if (recordedGate(ctx, "main-red")) return askOwner(ctx, "main-red", `${situation} Acknowledge.`, about);
+  await mainRedFyi(ctx, situation, about);
+  const recorded = ctx.historyNext() ?? ctx.resumedGate();
+  if (recorded === undefined || stepIdMatches(MAIN_NOTICE_STEP, recorded)) await noticeMain(ctx, about, "unfrozen", about.detail);
+}
 
 /** Only main-ci-timeout takes the gone sweep's cancel as its answer, once a green main commit contains the merge. */
 async function askOwner(ctx: WorkflowContext, stepId: string, prompt: string, about: { repo: string; mergeSha: string; headline: string; detail: string }): Promise<void> {
@@ -167,7 +193,7 @@ async function askOwner(ctx: WorkflowContext, stepId: string, prompt: string, ab
   if (OwnerAck.parse(answer.data).mergeSha !== about.mergeSha) throw new Error(`${stepId} answer names a different merge sha than ${about.mergeSha}`);
 }
 
-/** Absent `mainRed` still routes every step: a red main then goes to the owner with nothing frozen. */
+/** Absent `mainRed` still routes every step: a red main then goes to the seat with nothing frozen. */
 export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): StepRoute[] {
   const timing = { now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs ?? SH_MAIN_CI_POLL_MS, timeoutMs: SH_MAIN_CI_TIMEOUT_MS };
   const mainReads = new MainCiReads(deps.port, deps.now, timing.pollMs).over(deps.port);
@@ -176,6 +202,7 @@ export function postMergeRoutes(deps: ShepherdDeps, mainRed?: MainRedWiring): St
     ...mainLateRoutes(mainReads, deps, deps.exitNotice),
     codeRoute("sh-freeze", deps.now, (input: RedInput, signal) => freezeAtNewestRed(deps, mainRed, input, signal)),
     ...mainRedRoutes(deps, mainRed),
+    codeRoute(CLEAR_FIX_MARK_STEP, deps.now, (input: EpisodeInput, signal) => clearSpentMark(deps, mainRed, input, signal)),
     codeRoute(MAIN_RERUN_STEP, deps.now, (input: RerunInput, signal) => rerunRedMain(deps, mainRed, input, signal)),
     ...stackLandRoutes(deps),
     codeRoute("sh-cleanup", deps.now, (input: CleanupInput, signal) => runCleanup(deps, input, signal)),

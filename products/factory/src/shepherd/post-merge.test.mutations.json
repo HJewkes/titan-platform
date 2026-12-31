@@ -4,8 +4,8 @@
     {
       "name": "the fixer waits for the rerun to resolve",
       "file": "products/factory/src/shepherd/main-rerun.ts",
-      "find": "  return Promise.all([step(ctx, MAIN_RERUN_STEP, input, RerunResult), step(ctx, \"sh-spawn-fixer\", spawn, FixerResult)]);",
-      "replace": "  return step(ctx, MAIN_RERUN_STEP, input, RerunResult).then(async (rerun) => [rerun, await step(ctx, \"sh-spawn-fixer\", spawn, FixerResult)]);",
+      "find": "  return Promise.all([step(ctx, MAIN_RERUN_STEP, input, RerunResult), recordedFirst ?? askFixer()]);",
+      "replace": "  return step(ctx, MAIN_RERUN_STEP, input, RerunResult).then(async (rerun) => [rerun, await (recordedFirst ?? askFixer())]);",
       "kills": [
         "shepherd-pr on a red main spawns the fixer before the rerun resolves, then thaws on Shepherd's green rerun with the fixer left on the flake task"
       ]
@@ -17,6 +17,16 @@
       "replace": "  await actOnMain(run, late.verdict === \"none\" ? { ...late, verdict: \"green\" } : late);",
       "kills": [
         "shepherd-pr on a red main neither freezes nor unfreezes when no run appears at the merge sha"
+      ]
+    },
+    {
+      "name": "a second red leaves the spent fix mark in place",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  const cleared = await step(ctx, CLEAR_FIX_MARK_STEP, red, ClearMarkResult);",
+      "replace": "  const cleared = { thawed: false, marked: frozen.fixPr ?? null, detail: \"\" };",
+      "kills": [
+        "shepherd-pr on a red main clears a merged fix PR's mark on the red it left, spawns no fixer and names it to the seat",
+        "shepherd-pr on a red main after a second red, the seat can mark a new fix PR and it merges through the freeze"
       ]
     }
   ]

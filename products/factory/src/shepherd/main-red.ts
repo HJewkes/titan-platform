@@ -1,5 +1,5 @@
-import { BrokerUnavailableError, DispatchTimeoutError, dataFence } from "@titan-design/agent-dispatch";
-import type { CheckRun, RepoSlug } from "@titan-design/github";
+import { BrokerUnavailableError, DispatchTimeoutError } from "@titan-design/agent-dispatch";
+import type { RepoSlug } from "@titan-design/github";
 import type { StepRoute, WorkflowContext } from "@titan-design/workflow";
 import { z } from "zod";
 import type { StepDeclaration } from "../definition.js";
@@ -15,23 +15,26 @@ import { DEFAULT_FIX_INITIATIVE, initiativeOf } from "./fix-initiative.js";
 import { SpawnDeferred } from "./spawn-gate.js";
 import { resolveCheckout } from "./reviewer-dispatch.js";
 import { failedTests, failingLogs, sameFailure, type FailingRead } from "./main-red-logs.js";
+import { fixTaskFields, fixerBrief } from "./main-red-text.js";
 import { GITHUB_READ_GIVE_UP_MS } from "./timeouts.js";
 import { seatCheckout } from "./seat-checkout.js";
 import { FACTORY_IMPLEMENTER_PROFILE } from "./wake.js";
 
-/** How long a down active-work daemon or agent-chat broker is waited out before the step gives the red main to the owner. */
+/** How long a down active-work daemon or agent-chat broker is waited out before the step goes on without it. */
 const SH_MAIN_RED_GIVE_UP_MS = GITHUB_READ_GIVE_UP_MS;
 const SH_MAIN_RED_POLL_MS = 30_000;
 
 export const MAIN_RERUN_STEP = "sh-main-rerun";
 
 /** The dispatch steps of a red or green main, in the order a run reaches them. */
-const MAIN_RED_STEP_IDS = ["sh-unfreeze", "sh-freeze", "sh-file-fix-task", MAIN_RERUN_STEP, "sh-spawn-fixer", "sh-thaw"];
+const MAIN_RED_STEP_IDS = ["sh-unfreeze", "sh-freeze", "sh-file-fix-task", "sh-clear-fix-mark", MAIN_RERUN_STEP, "sh-spawn-fixer", "sh-thaw"];
 export const MAIN_RED_STEPS: readonly StepDeclaration[] = MAIN_RED_STEP_IDS.map((id) => ({ id, kind: "dispatch" as const }));
 
 export interface FixTaskFields {
   title: string;
   severity: "high";
+  /** Set for a red main, which outranks the rest of its initiative; absent files at the end. */
+  priority?: 1;
   done_when: string;
   tags: string[];
   notes: string;
@@ -68,7 +71,7 @@ export interface FixerAgents {
   retire?(name: string): Promise<void>;
 }
 
-/** Absent ports leave the red main with the owner: the repo still freezes, and nothing is filed or spawned. */
+/** Absent ports leave the red main with the seat: the repo still freezes, and nothing is filed or spawned. */
 export interface MainRedWiring {
   freezes: () => FreezeStore;
   tasks?: FixTasks;
@@ -109,8 +112,11 @@ export const FreezeResult = z.looseObject({
 
 export type Froze = z.infer<typeof FreezeResult>;
 
-/** `thawed` means the episode ended while the step ran, so there is nothing left to gate on. */
-export const FixTaskResult = z.looseObject({ task: z.string().nullable(), thawed: z.boolean(), detail: z.string() });
+/**
+ * `task` is the episode's fix task, which the freeze exempts and the fixer works; `redTask` is the one filed for this red
+ * sha, null when it could not be filed and absent on an older record. `thawed` means the episode ended while the step ran.
+ */
+export const FixTaskResult = z.looseObject({ task: z.string().nullable(), redTask: z.string().nullable().optional(), thawed: z.boolean(), detail: z.string() });
 /** `fixPr` is the seat's PR marked as the episode's fix, which stands in for Shepherd's own fixer. */
 export const FixerResult = z.looseObject({ fixer: z.string().nullable(), fixPr: z.number().nullable().optional(), thawed: z.boolean(), detail: z.string() });
 /** `frozen` is whether the repo is still frozen after the step. */
@@ -153,7 +159,7 @@ interface FixerInput {
   episode: number | null;
 }
 
-/** `again` when the live freeze already has a fixer or a marked fix PR, so this red came from that fix's merge or through it, and the owner decides. `keepRed` leaves the live freeze's red sha as it is. */
+/** `again` when the live freeze already has a fixer or a marked fix PR, so this red came from that fix's merge or through it, and the seat takes it. `keepRed` leaves the live freeze's red sha as it is. */
 export function freezeStep(wiring: MainRedWiring | undefined, input: Pick<RedInput, "repo" | "mergeSha">, cancelOnly = false, keepRed = false): Froze {
   if (!wiring) return { state: "unwired", fixTask: null, fixer: null, episode: null, fixPr: null };
   const freezes = wiring.freezes();
@@ -230,76 +236,59 @@ async function standingFix(deps: ShepherdDeps, wiring: MainRedWiring, input: Epi
 
 /**
  * Hands this episode the standing fixer and its task, so its PR passes this freeze and `sh-spawn-fixer` reuses it. A
- * fixer, task or fix PR the episode gained while the standing fixer was looked up is kept, so its exemption never moves.
+ * fixer, task or fix PR the episode gained while the standing fixer was looked up is kept, so its exemption never moves,
+ * and nothing is linked.
  */
-function linkStanding(wiring: MainRedWiring, input: EpisodeInput, episode: number, standing: StandingFix): z.infer<typeof FixTaskResult> | undefined {
+function linkStanding(wiring: MainRedWiring, input: EpisodeInput, episode: number, standing: StandingFix): FixTask | undefined {
   const linked = wiring.freezes().episodes.linkFix(input.repo, episode, standing.task, standing.fixer);
   if (linked === "not-live") return noTask(THAWED, true);
-  if (linked === "kept") {
-    const kept = wiring.freezes().live(input.repo, episode)?.fixTask ?? null;
-    return kept === null ? undefined : { task: kept, thawed: false, detail: `kept the episode's own fix task; ${standing.fixer} was not linked` };
-  }
+  if (linked === "kept") return undefined;
   const pr = standing.pr === null ? "" : ` and its open PR #${standing.pr}`;
-  return { task: standing.task, thawed: false, detail: `linked to ${standing.fixer}${pr}: the red at ${standing.redSha} failed the same checks and tests` };
+  return { task: standing.task, redTask: standing.task, thawed: false, detail: `linked to ${standing.fixer}${pr}: the red at ${standing.redSha} failed the same checks and tests` };
 }
 
-function fixTaskFields(input: RedInput, read: FailingRead, key: string, fallback: boolean): FixTaskFields {
-  const { failing, log } = read;
-  const short = input.mergeSha.slice(0, 7);
-  const jobs = failing.map((run) => run.name).join(", ") || "no failing job read";
-  const notes = [
-    `Shepherd filed this when main CI went red on ${input.repo} after #${input.pr} merged as ${input.mergeSha}. Merges into the repo are frozen until main is green. Key: ${key}.`,
-    ...(fallback ? [`The merged PR's registration named no <initiative>/<id> task, so this was filed into ${DEFAULT_FIX_INITIATIVE}.`] : []),
-    ...failing.map((run) => `- ${run.name}: ${run.url}`),
-    dataFence("CI log", log),
-  ].join("\n\n");
-  return { title: `main red on ${input.repo} at ${short}: ${jobs}`.slice(0, 200), severity: "high", done_when: `Main CI on ${input.repo} is green at a commit after ${short}.`, tags: ["shepherd", "main-red", key], notes };
-}
+type FixTask = z.infer<typeof FixTaskResult>;
 
-const noTask = (detail: string, thawed = false): z.infer<typeof FixTaskResult> => ({ task: null, thawed, detail });
+const noTask = (detail: string, thawed = false): FixTask => ({ task: null, redTask: null, thawed, detail });
 
 /**
- * One task per episode: the freeze row's task is reused, and an add that landed before a crash is found again by its key
- * tag. A standing fixer of an earlier red with the same failing checks and tests lends its task and name instead.
+ * One task per red sha, found again by its key tag after a crash or by another run. The episode's first task stays its fix
+ * task, so a fixer's exemption never moves, and later reds file beside it, where every run looks. A standing fixer of an
+ * earlier red with the same failing checks and tests lends its task and name instead.
  */
-export async function fileFixTask(deps: ShepherdDeps, wiring: MainRedWiring | undefined, input: EpisodeInput, signal: AbortSignal): Promise<z.infer<typeof FixTaskResult>> {
+export async function fileFixTask(deps: ShepherdDeps, wiring: MainRedWiring | undefined, input: EpisodeInput, signal: AbortSignal): Promise<FixTask> {
   const live = wiring?.freezes().live(input.repo, input.episode);
   if (!wiring || !live) return noTask(THAWED, true);
-  if (live.fixTask !== null) return { task: live.fixTask, thawed: false, detail: "this episode already has its fix task" };
-  const tasks = wiring.tasks;
-  if (!tasks) return noTask("no active-work port is wired");
-  const named = initiativeOf(deps.store.get().byRun(input.runId)?.task);
+  const { fixTask } = live;
+  if (fixTask !== null && live.redCount === 1 && live.redSha === input.mergeSha) return { task: fixTask, redTask: fixTask, thawed: false, detail: "this episode already has its fix task" };
+  const { tasks } = wiring;
+  if (!tasks) return { ...noTask("no active-work port is wired"), task: fixTask };
+  const named = initiativeOf(fixTask ?? deps.store.get().byRun(input.runId)?.task);
   const initiative = named ?? DEFAULT_FIX_INITIATIVE;
   const key = mainRedKey(input.repo, input.mergeSha);
   const read = await failingLogs(deps.port, input.repo, input.mergeSha);
-  const standing = await standingFix(deps, wiring, input, initiative, read).catch(() => undefined);
+  const standing = fixTask === null ? await standingFix(deps, wiring, input, initiative, read).catch(() => undefined) : undefined;
   const linked = standing && linkStanding(wiring, input, live.episode, standing);
   if (linked !== undefined) return linked;
+  // Another run filed the episode's task during the reads: start again, so this red is looked up where that task went.
+  if (fixTask === null && (wiring.freezes().live(input.repo, input.episode)?.fixTask ?? null) !== null) return fileFixTask(deps, wiring, input, signal);
   const fields = fixTaskFields(input, read, key, named === undefined);
   const id = await patiently(deps, signal, async () => {
     if (!wiring.freezes().live(input.repo, input.episode)) return undefined;
     return (await tasks.findByTag(initiative, key)) ?? (await tasks.add(initiative, fields));
   }, notRefused);
-  if ("error" in id) return noTask(`active-work did not take the fix task: ${id.error}`);
-  if (id.value === undefined) return noTask(THAWED, true);
-  const task = `${initiative}/${id.value}`;
-  if (!wiring.freezes().setFixTask(input.repo, live.episode, task)) return { task, thawed: true, detail: `${THAWED} after ${task} was filed` };
-  return { task, thawed: false, detail: "filed" };
+  if ("error" in id) return { ...noTask(`active-work did not take the fix task: ${id.error}`), task: fixTask };
+  return id.value === undefined ? noTask(THAWED, true) : recordFixTask(wiring.freezes(), input, `${initiative}/${id.value}`);
 }
 
-function fixerBrief(name: string, input: FixerInput, failing: readonly CheckRun[], log: string): string {
-  return [
-    `You are ${name}, Shepherd's fixer for a red main on ${input.repo}. Main CI went red at merge ${input.mergeSha}, and Shepherd froze merges into the repo. Only a PR registered against the fix task ${input.task} with you as its implementer may merge until main is green.`,
-    dataFence("failing jobs", failing.map((run) => run.name).join("\n") || "none read"),
-    dataFence("CI log", log),
-    `Branch from the latest origin main, fix the failure, and push. Open a PR, then register it with Shepherd (\`titan-factory shepherd register\`) with task \`${input.task}\` and implementer \`${name}\`. Report the PR and end with a line \`Head: <full sha>\` naming the head you pushed.`,
-    FLAKE_FIX_REGISTER,
-  ].join("\n\n");
+/** The row is read again after the filing, the slow part, so a task another run recorded meanwhile stays the episode's. */
+function recordFixTask(freezes: FreezeStore, { repo, episode }: EpisodeInput, task: string): FixTask {
+  const live = freezes.live(repo, episode);
+  if (!live) return { task, redTask: task, thawed: true, detail: `${THAWED} after ${task} was filed` };
+  if (live.fixTask === null) freezes.setFixTask(repo, live.episode, task);
+  const kept = live.fixTask ?? task;
+  return { task: kept, redTask: task, thawed: false, detail: kept === task ? "filed" : `filed ${task} for this red; ${kept} stays the episode's fix task` };
 }
-
-/** Mirrors TP-3987's TEST_ONLY_HINT: `proceedsOnNoRepro` lets only a spec-free test-only PR past a vacuous fix-proof. */
-const FLAKE_FIX_REGISTER =
-  "If the failure is a flaky test and your fix changes only tests, register the PR with `--kind test-only` and add no `<test>.mutations.json`: with noReproProceed on, its vacuous fix-proof goes on to review, and any mutation spec keeps it NO_REPRO. The red may also thaw on Shepherd's rerun while you work; the task then holds both runs, and its done_when still asks for a root-cause fix, never a retry, a longer timeout or a quarantine.";
 
 const brokerDown = (error: unknown): boolean => error instanceof BrokerUnavailableError || error instanceof DispatchTimeoutError || error instanceof SpawnDeferred;
 

@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an open fix PR loses its mark",
+      "file": "products/factory/src/shepherd/spent-fix-mark.ts",
+      "find": "  if (open.value) return",
+      "replace": "  if (false) return",
+      "kills": [
+        "sh-clear-fix-mark keeps the mark of a fix PR that is still open, since it is the way out"
+      ]
+    },
+    {
+      "name": "a merged fix PR keeps its mark",
+      "file": "products/factory/src/shepherd/spent-fix-mark.ts",
+      "find": "  wiring.freezes().episodes.clearFixPr(input.repo, live.episode, fixPr, input.runId);\n",
+      "replace": "",
+      "kills": [
+        "sh-clear-fix-mark clears the mark of a fix PR that merged, and records it on that PR"
+      ]
+    }
+  ]
+}

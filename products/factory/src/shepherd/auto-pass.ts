@@ -6,14 +6,12 @@ import { codeRoute, step } from "../workflows/land.js";
 import { failureOf } from "./error-class.js";
 
 /**
- * Owner gates the owner approved every time they were asked (2026-10-05 to 10-19: D7 63/63, D8 29/29, D13 35/35), so each now
+ * Owner gates the owner approved every time they were asked (2026-10-05 to 10-19: D7 63/63, D8 29/29), so each now
  * passes on its guard and leaves an audit record instead. Set a class to false to restore its owner gate (TP-3697).
  */
 export interface GateDemotions {
   /** D7: review rounds that all failed on infrastructure get one fresh reviewer before the owner; D7 never merges. */
   failedRounds: boolean;
-  /** D13: a red or unread main with no freeze path is an FYI line, never an acknowledge-only gate. */
-  mainRed: boolean;
   /** D7 residual (TP-3734): a failed fallback reviewer is an ops notice, and a seat-held run-out the seat's notice; neither asks the owner. */
   failedFallback: boolean;
   /** D9 (TP-3734): a conflict that survives one fixer wakes one fresh fixer, then tells the seat; neither asks the owner. */
@@ -29,7 +27,7 @@ export interface GateDemotions {
 }
 
 export const GATE_DEMOTIONS: GateDemotions = {
-  ...{ failedRounds: true, mainRed: true, failedFallback: true, conflict: true, fixFirstRunaway: true, noMergeNoAsk: true, neverVerdictDiagnosis: true },
+  ...{ failedRounds: true, failedFallback: true, conflict: true, fixFirstRunaway: true, noMergeNoAsk: true, neverVerdictDiagnosis: true },
   deadEndSeat: true,
 };
 

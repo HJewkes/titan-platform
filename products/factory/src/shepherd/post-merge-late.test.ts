@@ -177,10 +177,9 @@ describe("a late red while the repo is already frozen", () => {
     const w = postMergeWorld({ events: redUnderRedTip, fixer: false, comparable });
     w.freezes().freeze(REPO, TIP);
 
-    w.host.runtime.wait(w.runId).catch(() => undefined);
-    await gateOpened(w.host, gateId(w.runId, "main-frozen"));
+    await w.host.runtime.wait(w.runId);
 
-    expect(w.verdicts).toEqual([]);
+    expect(w.resultOf("sh-main-notice:no-fixer")).toMatchObject({ sent: true });
     expect(w.freezes().get(REPO)).toMatchObject({ redSha: TIP, redCount: 1 });
     expect(w.resultOf("sh-main-rerun")).toMatchObject({ thawed: false, detail: expect.stringContaining(`moved on to ${TIP}`) });
   });

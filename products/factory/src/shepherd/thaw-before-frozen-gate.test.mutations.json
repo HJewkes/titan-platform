@@ -7,7 +7,7 @@
       "find": "    const frozen = freezes.live(input.repo, live.episode) !== undefined;\n",
       "replace": "    const frozen = true;\n",
       "kills": [
-        "a merged run whose repo another run froze and something else thawed opens no main-frozen gate when the episode thaws while sh-unfreeze reads main, and completes"
+        "a merged run whose repo another run froze and something else thawed tells the seat nothing when the episode thaws while sh-unfreeze reads main, and completes"
       ]
     }
   ]
