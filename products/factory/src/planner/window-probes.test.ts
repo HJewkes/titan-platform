@@ -1,10 +1,14 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { GateRecord } from "@titan-design/hitl";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../cli.js";
 import type { CliIo } from "../cli-types.js";
 import { factoryWorkflows } from "../workflows.js";
 import type { PlannerRun } from "./inputs.js";
 import { readPriorWindow } from "./prior-window.js";
+import { roundAnswers } from "./window-ports.js";
 import type { MergedPr, RedRun, RoundAnswer, WindowSources } from "./window-probes.js";
 
 const SINCE = "2026-01-02T03:00:00.000Z";
@@ -172,5 +176,62 @@ describe("titan-factory planner probe", () => {
     const code = await runCli(["planner", "probe", "merges", "--since", SINCE], io, { workflows: factoryWorkflows, routes: [], planner: { windowSources: noRepos } });
     expect(code).toBe(1);
     expect(stderr).toMatch(/no repos/);
+  });
+});
+
+const FEEDBACK = JSON.stringify({ unit: "u", round: 1, manifestSha256: "abc", submittedAt: AFTER, answers: [] });
+const created: string[] = [];
+
+/** A temp rounds dir holding one round, `r1`; `plant` puts its feedback.json there. */
+function roundsWith(plant: (path: string) => void): string {
+  const root = mkdtempSync(join(tmpdir(), "rounds-"));
+  created.push(root);
+  mkdirSync(join(root, "r1"));
+  writeFileSync(join(root, "r1", "round.json"), "{}");
+  plant(join(root, "r1", "feedback.json"));
+  return root;
+}
+
+async function ownerContact(root: string) {
+  let stdout = "";
+  const io: CliIo = { stdout: (text) => void (stdout += text), stderr: () => {}, env: {} };
+  const windowSources = (): WindowSources => ({ ...sources(), rounds: () => roundAnswers(root) });
+  const code = await runCli(["planner", "probe", "owner-contact", "--since", SINCE], io, { workflows: factoryWorkflows, routes: [], planner: { windowSources } });
+  return { code, stdout };
+}
+
+describe("owner-contact over a rounds dir with an unreadable feedback.json", () => {
+  afterEach(() => created.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+  const unreadable = (why: string) => ({ code: 0, stdout: `round r1 answered at an unknown time: ${why}\n` });
+
+  it("names a symlinked feedback.json", async () => {
+    const root = roundsWith((path) => {
+      writeFileSync(`${path}.real`, FEEDBACK);
+      symlinkSync(`${path}.real`, path);
+    });
+    expect(await ownerContact(root)).toEqual(unreadable("feedback.json is a symlink"));
+  });
+
+  it("names an oversized feedback.json", async () => {
+    const root = roundsWith((path) => writeFileSync(path, Buffer.alloc(1024 * 1024 + 1, " ")));
+    expect(await ownerContact(root)).toEqual(unreadable("feedback.json is larger than 1048576 bytes"));
+  });
+
+  it("names a feedback.json that is not a regular file", async () => {
+    const root = roundsWith((path) => mkdirSync(path));
+    expect(await ownerContact(root)).toEqual(unreadable("feedback.json is not a regular file"));
+  });
+
+  it.skipIf(process.getuid?.() === 0)("names a feedback.json it may not open", async () => {
+    const root = roundsWith((path) => {
+      writeFileSync(path, FEEDBACK);
+      chmodSync(path, 0o000);
+    });
+    expect(await ownerContact(root)).toEqual(unreadable("feedback.json could not be opened (EACCES)"));
+  });
+
+  it("stays silent about a round that is not answered yet", async () => {
+    expect(await ownerContact(roundsWith(() => {}))).toEqual({ code: 0, stdout: "" });
   });
 });

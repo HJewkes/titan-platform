@@ -83,29 +83,46 @@ function parseFeedback(bytes: Uint8Array) {
   }
 }
 
+interface RoundsRead {
+  rounds: StoredRound[];
+  /** Rounds whose feedback.json is there but cannot be read, so any answer in it is unseen. */
+  skipped: { id: string; why: string }[];
+}
+
 /** Every `<roundsDir>/<id>/round.json`, with its feedback.json when answered; a symlink, an oversize file or a read error skips the round. */
 export async function readRounds(roundsDir: string): Promise<StoredRound[]> {
+  return (await readRoundsWithSkipped(roundsDir)).rounds;
+}
+
+/** `readRounds`, also naming each round its feedback.json skipped and why. */
+export async function readRoundsWithSkipped(roundsDir: string): Promise<RoundsRead> {
   const entries = await readdir(roundsDir, { withFileTypes: true });
-  const rounds = await Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => readRound(join(roundsDir, entry.name), entry.name)));
-  return rounds.filter((round) => round !== undefined);
+  const reads = await Promise.all(entries.filter((entry) => entry.isDirectory()).map((entry) => readRound(join(roundsDir, entry.name), entry.name)));
+  const found = reads.filter((read) => read !== undefined);
+  return { rounds: found.filter((read) => "round" in read), skipped: found.filter((read) => "why" in read) };
 }
 
-async function readRound(dir: string, id: string): Promise<StoredRound | undefined> {
+async function readRound(dir: string, id: string): Promise<StoredRound | RoundsRead["skipped"][number] | undefined> {
   const round = await readRegular(join(dir, "round.json"));
-  if (round === undefined || round === "absent") return undefined;
+  if (round === "absent" || "why" in round) return undefined;
   const feedback = await readRegular(join(dir, "feedback.json"));
-  return feedback === undefined ? undefined : { id, round: round.bytes, feedback: feedback === "absent" ? undefined : feedback.bytes, builtAtMs: round.mtimeMs };
+  if (feedback !== "absent" && "why" in feedback) return { id, why: `feedback.json ${feedback.why}` };
+  return { id, round: round.bytes, feedback: feedback === "absent" ? undefined : feedback.bytes, builtAtMs: round.mtimeMs };
 }
 
-const missing = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT";
+const errorCode = (error: unknown): string | undefined => (error instanceof Error && "code" in error ? String(error.code) : undefined);
 
-/** `absent` only for a missing file; anything else unreadable is undefined, so the round is skipped rather than read as unanswered. */
-async function readRegular(path: string): Promise<{ bytes: Uint8Array; mtimeMs: number } | "absent" | undefined> {
-  const handle = await open(path, OPEN_FLAGS).catch((error: unknown) => (missing(error) ? ("absent" as const) : undefined));
-  if (handle === undefined || handle === "absent") return handle;
+const openFailure = (code: string | undefined): string => (code === "ELOOP" ? "is a symlink" : `could not be opened (${code ?? "unknown error"})`);
+
+/** `absent` only for a missing file; anything else unreadable says why, so the round is skipped rather than read as unanswered. */
+async function readRegular(path: string): Promise<{ bytes: Uint8Array; mtimeMs: number } | { why: string } | "absent"> {
+  const handle = await open(path, OPEN_FLAGS).catch(errorCode);
+  if (handle === "ENOENT") return "absent";
+  if (handle === undefined || typeof handle === "string") return { why: openFailure(handle) };
   try {
     const stats = await handle.stat();
-    if (!stats.isFile() || stats.size > MAX_ROUND_FILE_BYTES) return undefined;
+    if (!stats.isFile()) return { why: "is not a regular file" };
+    if (stats.size > MAX_ROUND_FILE_BYTES) return { why: `is larger than ${MAX_ROUND_FILE_BYTES} bytes` };
     return { bytes: await handle.readFile(), mtimeMs: stats.mtimeMs };
   } finally {
     await handle.close();
