@@ -1,8 +1,9 @@
 # workflow
 
 **Tier 2 · domain.** Depends on [`store-sqlite`](/reference/store-sqlite),
-[`agent`](/reference/agent), [`hitl`](/reference/hitl), and [`authority`](/reference/authority).
-`zod` v4 is a peer.
+[`agent`](/reference/agent), [`agent-protocol`](/reference/agent-protocol),
+[`hitl`](/reference/hitl), [`authority`](/reference/authority), and
+[`rpc-protocol`](/reference/rpc-protocol). `zod` v4 is a peer.
 
 ```sh
 npm install @titan-design/workflow zod
@@ -28,7 +29,7 @@ across a restart. For a single agent call with no memoization, use
 
 ## Example
 
-Verified against 0.1.0 with `inlineRunner`.
+Verified against 0.15.0 with `inlineRunner`.
 
 ```ts
 import { WorkflowRuntime, inlineRunner, workflowMigration } from "@titan-design/workflow";
@@ -123,6 +124,20 @@ active steps. Legacy agent runs without confirmed attachment remain
 All three share one call counter per `stepId`, so `seed("x")` then `assisted("x")` gates on
 `<runId>/x:1`, and every result records the method that wrote it as `StepResult.operation`.
 Runs stored before 0.5 carry no `operation` and keep that release's keys until they finish.
+
+## Expiring stale gates
+
+`ctx.expireGates(reason, isStale)` cancels this run's pending gates that
+`isStale` picks and returns their ids. It only considers gates whose id starts
+with `<runId>/`, and skips one that was settled meanwhile. Use it when the run
+has moved past a question, such as an approval asked about an older draft, so
+that no one can still answer it. An `assisted` call waiting on a cancelled gate
+fails the run unless it passed `recordCancel`.
+
+It is a no-op, returning `[]`, during replay: when the most recent `dispatch`,
+`seed`, `assisted`, or `authorize` call was answered from the record. A sweep
+there could cancel gates the run still waits on. A sweep placed before the first
+of those calls is not covered, and runs again on every resume.
 
 ## Authority steps
 
