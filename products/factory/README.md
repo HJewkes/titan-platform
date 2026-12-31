@@ -228,8 +228,9 @@ installing the new `.pem`, removing the old one, then `titan-factory service res
 `shepherd.register`, `status`, `list`, `timeline`, `hold`, `release` and `merge` are registry
 commands. `titan-factory serve` exposes each as the MCP tool `shepherd__<cmd>` and as
 `POST /rpc/shepherd.<cmd>`; the `titan-factory shepherd <cmd>` verb calls the server when one
-answers and the database directly otherwise. The tool prefix is empty, so `factory.land` is
-`factory__land`.
+answers and the database directly otherwise. The tool prefix is empty, so `factory.status` is
+`factory__status`. `factory.land` and `autoresearch.start` declare `mcp: false`, so they are on
+the CLI and `/rpc` only.
 
 - `register` resolves the seat policy first, so a repo on a deny list or a charter hard stop
   is refused before anything starts. It is idempotent on `repo#pr` and on the PR's head
