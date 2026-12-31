@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { CodeReadCommandMap } from "@titan-design/code-read/query";
 import { Alert } from "@titan-design/react-ui";
 import { Layout } from "./components/Layout.js";
 import { QueryView } from "./components/QueryView.js";
@@ -12,14 +13,18 @@ import { PrioritiesPage } from "./pages/PrioritiesPage.js";
 import { ReportContext, type ReportInfo } from "./report-context.js";
 import { useRoute, type Route } from "./router.js";
 
+function isIndexed(describe: CodeReadCommandMap["api.describe"]["result"]): describe is ReportInfo["describe"] {
+  return describe.newest !== null;
+}
+
 /** Pins the newest snapshot once, so every page reads the same one even if the index moves underneath. */
 export function App(): ReactNode {
   const describe = useQuery("api.describe", CALLS.describe());
   return (
     <QueryView result={describe} label="the read API description">
       {(data) =>
-        data.newest ? (
-          <ReportContext.Provider value={{ snapshotId: data.newest.id, describe: data as ReportInfo["describe"] }}>
+        isIndexed(data) ? (
+          <ReportContext.Provider value={{ snapshotId: data.newest.id, describe: data }}>
             <Routed />
           </ReportContext.Provider>
         ) : (

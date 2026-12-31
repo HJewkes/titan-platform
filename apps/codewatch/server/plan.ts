@@ -1,4 +1,5 @@
 import type { QueryResolver } from "@titan-design/code-read";
+import { CONTRACT } from "@titan-design/code-read/query";
 import { CALLS, NO_FILTERS, overviewMetrics } from "../src/data/calls.js";
 
 export interface PlannedCall {
@@ -11,8 +12,8 @@ export function firstPaintCalls(snapshot: number, resolve: QueryResolver): Plann
   const describe = resolve("api.describe", CALLS.describe());
   const counts = resolve("findings.list", { snapshot, limit: 500 });
   if (!describe.ok || !counts.ok) throw new Error("The dataset cannot answer api.describe or findings.list");
-  const metrics = overviewMetrics((describe.data as { metrics: Parameters<typeof overviewMetrics>[0] }).metrics).map((m) => m.name);
-  const findings = (counts.data as { rows: Array<{ id: string }> }).rows;
+  const metrics = overviewMetrics(CONTRACT["api.describe"].result.parse(describe.data).metrics).map((m) => m.name);
+  const findings = CONTRACT["findings.list"].result.parse(counts.data).rows;
   return [
     { command: "api.describe", args: CALLS.describe() },
     { command: "findings.list", args: CALLS.findingCounts(snapshot) },
