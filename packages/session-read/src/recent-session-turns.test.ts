@@ -126,6 +126,18 @@ describe("readRecentSessionTurns", () => {
     expect(result.errors).toEqual([]);
   });
 
+  it("reports outside_window over malformed_records when the window is both truncated and damaged", async () => {
+    const conversation = identity("claude-code", "truncated-damaged-session");
+    const earlier = JSON.stringify(claudeRow("user", "earlier"));
+    const source = await writeClaudeText(conversation, `${earlier}\nnot json\n`);
+    const result = await readRecentSessionTurns(source, options({ maxBytes: "not json\n".length + 1 }));
+
+    expect(result.truncatedBefore).toBe(true);
+    expect(result.errors).toEqual([expect.objectContaining({ kind: "malformed_record" })]);
+    expect(result.model).toEqual({ status: "unknown", reason: "outside_window" });
+    expect(result.branch).toEqual({ status: "unknown", reason: "outside_window" });
+  });
+
   it("does not silently strip a UTF-8 BOM from the hashed record", async () => {
     const conversation = identity("claude-code", "bom-session");
     const directory = await temporaryDirectory();

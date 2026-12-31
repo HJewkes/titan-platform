@@ -1267,12 +1267,10 @@ declare class SessionIdentityError extends TypeError {
 type InjectedMarkerName = "channel" | "task_notification" | "system_reminder" | "local_command" | "compaction_summary" | "image_meta" | "loop_wakeup" | "spawn_brief";
 interface InjectedMarker {
     readonly name: InjectedMarkerName;
-    /** Matched against the head of the record text. */
+    /** Matched against the head of the record text; a leading `^` limits it to the very start. */
     readonly open: RegExp;
     /** Closing tag, when the marker opens a block that can be cut out whole. */
     readonly close: string | null;
-    /** True when the marker only counts at the very start of the text. */
-    readonly anchored: boolean;
 }
 /** cf_extract.py scans this far into a record for an injected tag; keep its window. */
 declare const MARKER_SCAN_CHARS = 400;
