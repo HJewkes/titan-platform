@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./reader-schemas": {
+      "types": "./dist/reader-schemas.d.ts",
+      "import": "./dist/reader-schemas.js"
     }
   },
   "files": [

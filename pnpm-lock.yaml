@@ -153,6 +153,9 @@ importers:
       '@titan-design/app-paths':
         specifier: workspace:*
         version: link:../../packages/app-paths
+      '@titan-design/autoresearch':
+        specifier: workspace:^
+        version: link:../../packages/autoresearch
       '@titan-design/chat-protocol':
         specifier: workspace:^
         version: link:../../packages/chat-protocol
