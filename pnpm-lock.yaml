@@ -153,6 +153,9 @@ importers:
       '@titan-design/app-paths':
         specifier: workspace:*
         version: link:../../packages/app-paths
+      '@titan-design/autoresearch':
+        specifier: workspace:^
+        version: link:../../packages/autoresearch
       '@titan-design/chat-protocol':
         specifier: workspace:^
         version: link:../../packages/chat-protocol
@@ -354,6 +357,9 @@ importers:
 
   packages/agent-dispatch:
     dependencies:
+      '@titan-design/agent-protocol':
+        specifier: workspace:^
+        version: link:../agent-protocol
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../rpc-protocol
