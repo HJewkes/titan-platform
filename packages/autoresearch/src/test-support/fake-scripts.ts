@@ -40,5 +40,6 @@ export function fakeEval(policyPath: string, tree: string, testCase: string, key
 /** The fixture micro rung: the policy entry says whether the micro signal moves the predicted way (default yes). */
 export function fakeMicro(policyPath: string, tree: string, rung: string, mechanism: string): unknown {
   const policy = readPolicy(policyPath);
-  return { schema: "ar-micro/v1", rung, predicted_direction_met: policy.mechanisms[mechanism]?.micro ?? true, usd: policy.usd?.micro ?? 0 };
+  const { micro = true, microCounts } = policy.mechanisms[mechanism] ?? {};
+  return { schema: "ar-micro/v1", rung, predicted_direction_met: micro, usd: policy.usd?.micro ?? 0, ...microCounts };
 }
