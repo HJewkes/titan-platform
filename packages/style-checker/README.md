@@ -19,7 +19,7 @@ npm install @titan-design/style-checker zod
 import { generateRuffConfig, orchestrate } from "@titan-design/style-checker";
 
 generateRuffConfig(profile);
-// { lint: { select: ["N", "D", "C90"], pydocstyle: { convention: "google" }, mccabe: { "max-complexity": 30 } }, "line-length": 100 }
+// { lint: { select: ["C90", "D", "N"], pydocstyle: { convention: "google" }, mccabe: { "max-complexity": 30 } }, "line-length": 100 }
 
 const { diagnostics, failures, skippedRules, summary } = await orchestrate({
   profile,
@@ -34,8 +34,9 @@ const { diagnostics, failures, skippedRules, summary } = await orchestrate({
 
 - `generateRuffConfig(profile)` returns a `RuffConfig`. It selects `N`, `I`, `D` and `C90`
   for naming, import order, function docs and function length that clear the profile's
-  `info` threshold, and carries `line-length`, isort section order, pydocstyle convention
-  and mccabe max complexity.
+  `info` threshold, plus the prefix of each such rule's `extensions.ruff.codes`, and carries
+  `line-length`, isort section order, pydocstyle convention and mccabe max complexity. The
+  mapping is style-profile's `buildRuffRuleSet`, the same one its ruff export writes.
 - `generateEslintConfig(profile)` returns `{ entries, skippedRules }`. `entries` is an
   `EslintFlatConfigEntry[]`: one entry for `**/*.ts` and `**/*.tsx` holding the rules
   style-profile's `buildEslintRuleSet` produces, the same rules its ESLint export writes, or an empty array when there are none. It is data:
