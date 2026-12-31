@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readLaunchPlan, type LaunchPlan } from "@titan-design/agent-surface";
 import { runCli } from "../cli.js";
+import type { ExecResult } from "../host/ports.js";
 import type { SessionsPorts } from "./ports.js";
 
 export const SESSION_A = "a0000000-0000-4000-8000-000000000001";
@@ -31,6 +32,7 @@ export class FakeMac {
   /** Pane UUID to tty. */
   readonly panes = new Map<string, string>();
   platform: NodeJS.Platform = "darwin";
+  env: NodeJS.ProcessEnv = {};
   now = NOW;
   /** As `ps` prints it; undefined leaves iTerm2 out of the listing. */
   itermStart: string | undefined = "Thu Jan  1 09:00:00 2026";
@@ -47,6 +49,14 @@ export class FakeMac {
   opensAtOnce = true;
   /** Each pane opened, with the command iTerm2 was given and the plan that command names. */
   readonly opened: { command: string; script: string; plan: LaunchPlan }[] = [];
+
+  readonly titanBin = join(this.home, "titan.mjs");
+  /** Jobs launchd holds: label to the plist text it was loaded from. */
+  readonly jobs = new Map<string, string>();
+  readonly launchctlCalls: string[] = [];
+  /** How often launchd still lists a job after its bootout, as a real one does for a moment. */
+  unloadLag = 0;
+  bootstrapError: string | undefined;
 
   constructor() {
     mkdirSync(join(this.configDir, "sessions"), { recursive: true });
@@ -82,7 +92,7 @@ export class FakeMac {
   async run(...args: string[]): Promise<{ code: number; out: string; err: string }> {
     let out = "";
     let err = "";
-    const io = { stdout: (t: string) => (out += t), stderr: (t: string) => (err += t), env: {}, home: this.home, platform: this.platform };
+    const io = { stdout: (t: string) => (out += t), stderr: (t: string) => (err += t), env: this.env, titanBin: this.titanBin, home: this.home, platform: this.platform };
     const code = await runCli(["sessions", ...args], { ...io, sessionsPorts: this.ports() });
     return { code, out, err };
   }
@@ -114,10 +124,34 @@ export class FakeMac {
         return this.agents;
       },
       readVersions: async () => ({ claude: "0.0.0", iterm2: null }),
+      launchctl: async (args) => this.launchctl(args),
+      sleep: async () => undefined,
       hostName: () => "example-mac",
       launcher: () => ["/opt/example/node", "/opt/example/launch.js"],
       now: () => this.now,
     };
+  }
+
+  private leaving = 0;
+
+  private launchctl([verb = "", target = "", file = ""]: string[]): ExecResult {
+    this.launchctlCalls.push(verb);
+    const failed = (code: number, stderr: string): ExecResult => ({ code, stdout: "", stderr });
+    const label = target.split("/")[2] ?? "";
+    if (verb === "bootstrap") {
+      const text = readFileSync(file, "utf8");
+      const wanted = /<key>Label<\/key>\s*<string>([^<]+)/.exec(text)?.[1] ?? "";
+      if (this.bootstrapError !== undefined || this.jobs.has(wanted)) return failed(5, this.bootstrapError ?? "Bootstrap failed: 5: Input/output error");
+      this.jobs.set(wanted, text);
+    } else if (!this.jobs.has(label)) {
+      return failed(113, "Could not find service");
+    } else if (verb === "bootout") {
+      this.leaving = this.unloadLag;
+      if (this.leaving === 0) this.jobs.delete(label);
+    } else if (this.leaving > 0 && --this.leaving === 0) {
+      this.jobs.delete(label);
+    }
+    return { code: 0, stdout: "", stderr: "" };
   }
 
   /** Does what iTerm2 and the launcher would: opens a pane and runs the plan its command names. */

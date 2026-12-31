@@ -1,7 +1,8 @@
-import type { Command } from "commander";
+import { InvalidArgumentError, Option, type Command } from "commander";
 import type { OpenedItermLayout } from "@titan-design/agent-surface";
 import { planRestore, sessionLayoutSchema, type SessionLayout } from "@titan-design/session-layout";
 import { agentsBySession, SKIP_AGENT_CHECK_HINT } from "./agents.js";
+import { installAutosaveAgent, uninstallAutosaveAgent } from "./autosave-agent.js";
 import { autosave, refuseAutosaveName } from "./autosave.js";
 import { captureLayout, sessionCount } from "./capture.js";
 import { findSession, SessionsRefused } from "./find-session.js";
@@ -25,10 +26,7 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .option("--force", "replace a save of the same name")
     .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
     .action((name: string, opts: SaveFlags) => onMac(io, () => save(name, opts, io)));
-  sessions
-    .command("autosave")
-    .description("Save the open layout once if it changed, keeping the last 10 and the last one from before iTerm2 restarted")
-    .action(() => onMac(io, () => autosave(io)));
+  registerAutosave(sessions, io);
   sessions
     .command("saves")
     .description("List the saves, newest first")
@@ -42,6 +40,39 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
     .action((name: string, opts: RestoreFlags) => onMac(io, () => restore(name, opts, io)));
   registerReopen(sessions, io);
+}
+
+const DEFAULT_MINUTES = 5;
+const MAX_MINUTES = 24 * 60;
+
+function minutes(value: string): number {
+  const count = /^\d+$/.test(value) ? Number(value) : 0;
+  if (count < 1 || count > MAX_MINUTES) throw new InvalidArgumentError(`Use a whole number of minutes from 1 to ${MAX_MINUTES}.`);
+  return count;
+}
+
+interface AutosaveFlags {
+  install?: boolean;
+  uninstall?: boolean;
+  every?: number;
+}
+
+function registerAutosave(sessions: Command, io: SessionsIo): void {
+  sessions
+    .command("autosave")
+    .description("Save the open layout once if it changed, keeping the last 10 and the last one from before iTerm2 restarted")
+    .option("--install", "have launchd run this on an interval from now on, instead of saving once")
+    .option("--every <minutes>", `minutes between runs, with --install (default: ${DEFAULT_MINUTES})`, minutes)
+    .addOption(new Option("--uninstall", "stop the scheduled runs; the saves stay").conflicts(["install", "every"]))
+    .action((opts: AutosaveFlags, command: Command) => {
+      if (opts.every !== undefined && !opts.install) command.error("error: --every needs --install");
+      return onMac(io, () => runAutosave(opts, io));
+    });
+}
+
+function runAutosave({ install, uninstall, every = DEFAULT_MINUTES }: AutosaveFlags, io: SessionsIo): Promise<void> {
+  if (install) return installAutosaveAgent(every, io);
+  return uninstall ? uninstallAutosaveAgent(io) : autosave(io);
 }
 
 /** The commands that open one session, without a save. */

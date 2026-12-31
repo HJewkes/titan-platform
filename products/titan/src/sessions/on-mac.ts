@@ -9,6 +9,8 @@ export interface SessionsIo extends SessionsHost {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
   setExitCode: (code: number) => void;
+  /** The absolute path of the running titan bin, which a scheduled job calls. */
+  titanBin: string;
 }
 
 const EXIT_REFUSED = 1;

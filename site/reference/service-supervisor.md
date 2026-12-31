@@ -53,6 +53,8 @@ log directory or a unit file name; the caller owns those.
 - The unit renderer throws on a line break in the description, an argv entry, a log path or
   an environment value, because a unit file is line-oriented.
 - `restart: "on-failure"` becomes `KeepAlive` with `SuccessfulExit` false in the plist.
+- `launchdStartInterval` starts the job every so many seconds, for a job that exits. Pair it with
+  `restart: "never"`. The unit renderer ignores it, because systemd needs a separate timer.
 - Every environment entry is written as `Environment="KEY=value"`.
 
 ## Where it came from
