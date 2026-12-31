@@ -1680,6 +1680,9 @@ declare function runChecks(store: CodeGraphStore, options: RunChecksOptions): Ch
 /** Every rule's violations in one snapshot with no baseline; needs only the three whole-snapshot reads. */
 declare function snapshotViolations(store: RuleStore, snapshotId: number, rules: readonly CheckRule[]): CheckViolation[];
 
+/** Short sha256 of a text; stored finding keys and footprints depend on the exact 16 hex chars. */
+declare function hashText(text: string): string;
+
 type VerdictLabel = "confirmed" | "justified" | "unclear";
 interface VerdictCitation {
     path: string;
@@ -1721,7 +1724,7 @@ interface FindingKeyInput {
 }
 /** Whitespace-insensitive, so reindenting or reflowing the flagged lines keeps the key. */
 declare function normalizeFlaggedText(text: string): string;
-declare function hashText(text: string): string;
+
 /**
  * A finding's identity across snapshots: no line number, so an inserted line above it
  * keeps the key, and a collision ordinal separates same-rule findings on the same text.

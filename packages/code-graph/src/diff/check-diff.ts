@@ -1,4 +1,4 @@
-import { runChecks } from "../check/check.js";
+import { snapshotViolations } from "../check/check.js";
 import type { CheckRule } from "../check/types.js";
 import { aliasChain } from "../identity/store-identity.js";
 import type { CodeGraphStore } from "../store.js";
@@ -25,14 +25,14 @@ export interface DiffCheckResultsOptions {
  * file's violations stay unchanged.
  */
 export function diffCheckResults(store: CodeGraphStore, options: DiffCheckResultsOptions): CheckDiff {
-  const from = runChecks(store, { snapshotId: options.fromSnapshotId, rules: options.rules });
-  const to = runChecks(store, { snapshotId: options.toSnapshotId, rules: options.rules });
+  const from = snapshotViolations(store, options.fromSnapshotId, options.rules);
+  const to = snapshotViolations(store, options.toSnapshotId, options.rules);
   const chain = aliasChain(store, options.fromSnapshotId, options.toSnapshotId);
   const ruleTypes = new Map(options.rules.map((r) => [r.id, r.type]));
   return {
     fromSnapshotId: options.fromSnapshotId,
     toSnapshotId: options.toSnapshotId,
     rulesEvaluated: options.rules.length,
-    ...bucketViolations(from.violations, to.violations, chain.resolve, (id) => ruleTypes.get(id)),
+    ...bucketViolations(from, to, chain.resolve, (id) => ruleTypes.get(id)),
   };
 }

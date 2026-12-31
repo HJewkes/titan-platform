@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { contentHashOf } from "@titan-design/store-sqlite";
 import { resolveBarrelEdges } from "../barrel-resolve.js";
+import { parseSymbolId } from "../extractors/ids.js";
 import type { CodeGraphStore } from "../store.js";
 import type { GraphEdge, GraphNode } from "../types.js";
 import { detectCommunities } from "./communities.js";
@@ -82,7 +83,7 @@ function collectExportedSymbols(nodes: readonly GraphNode[]): Map<string, Conven
     if (n.kind !== "symbol") continue;
     const attrs = (n.attrs ?? {}) as SymbolAttrs;
     if (attrs.exported !== true || !attrs.signature) continue;
-    const file = n.parentId ?? n.id.split("#")[0] ?? n.id;
+    const file = n.parentId ?? parseSymbolId(n.id)?.fileId ?? n.id;
     const list = byFile.get(file) ?? [];
     list.push({ name: n.name, signature: attrs.signature, purpose: attrs.purpose });
     byFile.set(file, list);
