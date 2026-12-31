@@ -40,7 +40,8 @@ POSIX shell, and tmux's own `remain-on-exit` must stay off.
 `readItermLayout()` lists iTerm2's windows, tabs and sessions in order: each window's bounds,
 which tab is `selected`, and each session's `uuid`, `tty`, `columns`, `rows`, `profileName` and `name`.
 `focusItermSession(uuid)` selects one session, brings iTerm2 to the front and answers `"focused"`
-or `"gone"`. Both answer `undefined` when iTerm2 cannot be asked, and neither starts it. How splits
+or `"gone"`. `readFocusedItermSession()` returns the UUID of the pane the user is looking at, or `null`
+when another app is in front. All three answer `undefined` when iTerm2 cannot be asked, and none starts it. How splits
 nest inside a tab is not reported. `AGENT_SURFACE_LIVE_ITERM=1` runs their live test on a Mac; it takes focus.
 
 `openItermLayout(layout, plans, launcher)` opens a saved layout in new windows and runs the launcher in

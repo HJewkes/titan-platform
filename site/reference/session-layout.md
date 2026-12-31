@@ -61,6 +61,8 @@ for (const session of store.observe({ configDirs, live, readAt })) {
 }
 
 store.update({ configDir, sessionId }, { starred: true, addTags: ["demo"] });
+store.markLookedAt({ configDir, sessionId }, new Date());
+store.lookedAt({ configDir, sessionId }); // null when never looked at
 store.recentlyClosed(); // newest first
 ```
 
@@ -73,7 +75,10 @@ marks onto each, once. The old session keeps its marks and is listed as closed w
   one, and `compact` and `resume` name the session itself.
 - That record can be written after the new id appears, so call `carry` again until it settles.
 - Call `observe` and `carry` before `update`. A session that already has marks receives none.
-- A closed session leaves the list after a week. Its marks stay.
+- `markLookedAt` only moves the time forward. Call `observe` first: for a session it has not
+  recorded, `markLookedAt` stores nothing and returns `false`. A new session id starts with no
+  looked-at time, because `carry` copies marks only.
+- A closed session leaves the list after a week, and its looked-at time goes with it. Its marks stay.
 
 ## Skip reasons
 
