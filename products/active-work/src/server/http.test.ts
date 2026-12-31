@@ -164,31 +164,32 @@ describe('GET /events (SSE)', () => {
 });
 
 describe('GET /ui/*', () => {
-  it('returns HTML; placeholder when the dashboard bundle is missing', async () => {
-    const app = buildHttpApp({ port: TEST_PORT });
-    const res = await get(app, '/ui/anything');
-    expect(res.status).toBe(200);
-    const contentType = res.headers.get('content-type') ?? '';
-    expect(contentType).toMatch(/text\/html/);
-    const text = await res.text();
-    // Either the placeholder, or the real built dashboard. Both are HTML.
-    if (text.includes('Dashboard not built yet')) {
-      expect(text).toContain('pnpm build:dashboard');
-    } else {
-      expect(text.length).toBeGreaterThan(0);
-    }
+  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  // The vite output. With none, the mount answers 503 for every path under /ui/.
+  const built = existsSync(path.join(packageRoot, 'dist', 'dashboard', 'index.html'));
+  const missingStatus = built ? 404 : 503;
+
+  it('redirects /ui to /ui/', async () => {
+    const res = await get(buildHttpApp({ port: TEST_PORT }), '/ui');
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('/ui/');
   });
 
-  // Regression for the dashboardDir resolution bug: when a built bundle exists
-  // at <repo>/dist/dashboard, /ui must serve it — not the "not built"
-  // placeholder. Inert when the dashboard hasn't been built (e.g. unit-only CI).
-  it('serves the built bundle when dist/dashboard exists', async () => {
-    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-    const bundle = path.join(repoRoot, 'dist', 'dashboard', 'index.html');
-    if (!existsSync(bundle)) return; // no build present; nothing to guard
+  it('answers a client route with the built app, or 503 when it is unbuilt', async () => {
+    const res = await get(buildHttpApp({ port: TEST_PORT }), '/ui/anything');
+    expect(res.status).toBe(built ? 200 : 503);
+    expect(res.headers.get('content-type') ?? '').toMatch(/text\/html/);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('no-cache');
+  });
 
-    const app = buildHttpApp({ port: TEST_PORT });
-    const text = await (await get(app, '/ui')).text();
-    expect(text).not.toContain('Dashboard not built yet');
+  it('answers a missing asset with 404 rather than the app shell', async () => {
+    const res = await get(buildHttpApp({ port: TEST_PORT }), '/ui/missing.js');
+    expect(res.status).toBe(missingStatus);
+  });
+
+  it('does not serve the dashboard source tree when run from source', async () => {
+    const res = await get(buildHttpApp({ port: TEST_PORT }), '/ui/main.tsx');
+    expect(res.status).toBe(missingStatus);
   });
 });
