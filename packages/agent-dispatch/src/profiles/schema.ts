@@ -1,70 +1,61 @@
 /**
- * The agent profile shape and its closed value lists, ported from agent-chat's `agents/types.ts`.
+ * The agent profile shape, ported from agent-chat's `agents/types.ts`.
  *
  * Runtime arrays rather than bare type unions: profile files are user-authored JSON, so every
  * value has to be checkable at the point a string arrives from disk, not only at compile time.
- * agent-protocol's `/wire` holds the same lists, but this package does not depend on it, so these
- * are copies of agent-chat's values.
+ * The closed value lists are agent-protocol's wire lists, so the parser and the wire cannot differ.
  */
 
-export const ISOLATION_NAMES = ["none", "worktree", "file-ownership", "toolset-limited"] as const;
+import {
+  AGENT_ROLES,
+  CACHE_TTLS,
+  EFFORT_LEVELS,
+  HARNESSES,
+  ISOLATION_NAMES,
+  PUSH_POLICIES,
+  RETURN_CONTRACTS,
+  SETTING_SOURCES,
+  SURFACE_LIFETIMES,
+  SURFACE_NAMES,
+  type AgentRole,
+  type CacheTtl,
+  type EffortLevel,
+  type Harness,
+  type IsolationName,
+  type PushPolicy,
+  type ReturnContract,
+  type SettingSource,
+  type SurfaceLifetime,
+  type SurfaceName,
+} from "@titan-design/agent-protocol/wire";
 
-export type IsolationName = (typeof ISOLATION_NAMES)[number];
-
-export const SURFACE_NAMES = ["headless", "iterm-pane", "iterm-tab", "iterm-window", "tmux-window"] as const;
-
-export type SurfaceName = (typeof SURFACE_NAMES)[number];
-
-/**
- * What happens to an agent's pane when the agent itself ends (CC-95). A profile decision: the
- * lifetime of the surface follows what kind of thing was launched. `keep` still closes on retire.
- */
-export const SURFACE_LIFETIMES = ["close-on-exit", "keep"] as const;
-
-export type SurfaceLifetime = (typeof SURFACE_LIFETIMES)[number];
+export {
+  AGENT_ROLES,
+  CACHE_TTLS,
+  EFFORT_LEVELS,
+  HARNESSES,
+  ISOLATION_NAMES,
+  PUSH_POLICIES,
+  RETURN_CONTRACTS,
+  SETTING_SOURCES,
+  SURFACE_LIFETIMES,
+  SURFACE_NAMES,
+};
+export type {
+  AgentRole,
+  CacheTtl,
+  EffortLevel,
+  Harness,
+  IsolationName,
+  PushPolicy,
+  ReturnContract,
+  SettingSource,
+  SurfaceLifetime,
+  SurfaceName,
+};
 
 /** `keep` for a profile that does not say: the behaviour files written before the field were authored against. */
 export const DEFAULT_SURFACE_LIFETIME: SurfaceLifetime = "keep";
-
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-
-export type EffortLevel = (typeof EFFORT_LEVELS)[number];
-
-/** CC-1553: the values Claude Code's `CLAUDE_CODE_PROMPT_CACHE_TTL` accepts. */
-export const CACHE_TTLS = ["5m", "1h"] as const;
-
-export type CacheTtl = (typeof CACHE_TTLS)[number];
-
-/**
- * CC-1633: what the pre-push hook refuses; `no-rewrite` denies deletes, non-fast-forwards, mirrors and main or master.
- * CC-1650: `scan-only` is the explicit opt-out to the leak scan alone; an absent field means `no-rewrite`.
- */
-export const PUSH_POLICIES = ["no-rewrite", "scan-only"] as const;
-
-export type PushPolicy = (typeof PUSH_POLICIES)[number];
-
-/**
- * CC-163: what an agent may do with the bus beyond its own work. A coordinator may spawn agents
- * and run with Remote Control; a worker may do neither and reports needs to its spawner instead.
- */
-export const AGENT_ROLES = ["coordinator", "worker"] as const;
-
-export type AgentRole = (typeof AGENT_ROLES)[number];
-
-/** CC-1516: the CLI a profile launches. Absent means `claude-code`, the only one with a launch plan today. */
-export const HARNESSES = ["claude-code", "codex"] as const;
-
-export type Harness = (typeof HARNESSES)[number];
-
-/** The settings files `--setting-sources` can name; `user` is the one holding the account's own allow rules. */
-export const SETTING_SOURCES = ["user", "project", "local"] as const;
-
-export type SettingSource = (typeof SETTING_SOURCES)[number];
-
-/** CC-286: the report rules a dispatcher appends to a spawned agent's brief. */
-export const RETURN_CONTRACTS = ["implementer", "reviewer"] as const;
-
-export type ReturnContract = (typeof RETURN_CONTRACTS)[number];
 
 export const CONTRACT_CHOICES = [...RETURN_CONTRACTS, "none"] as const;
 

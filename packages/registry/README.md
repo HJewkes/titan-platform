@@ -111,6 +111,12 @@ const name = toolNameToCommandName("active__task__done", naming); // "task.done"
 `inputSchema` comes from zod 4's native `toJSONSchema`, with `$schema` and `definitions`
 stripped because some MCP clients reject them at the root.
 
+A command declaring `mcp: false` is not offered as an MCP tool. The
+[`daemon`](../daemon/README.md) MCP server leaves it out of `ListTools` and answers
+`CallTool` for it as an unknown tool. A product that builds its own tool list from
+`commandToTool` filters on `cmd.mcp !== false`. The CLI and `/rpc` still serve the command,
+so this is not an authorization check.
+
 ## Schema introspection
 
 `unwrapSchema`, `schemaKind`, `fieldSchema`, and `isOptionalField` use zod 4's public

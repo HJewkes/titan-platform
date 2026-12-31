@@ -1,33 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
+import { ArRunViewSchema } from "./reader-schemas.js";
 import { ideaId, type Outcome } from "./schemas.js";
 import { FIXTURE_POLICY, fakeArPorts, fixtureRepo, proposal, removeFixture, scriptedPlanner, type FixtureRepo } from "./test-support/fake-ports.js";
 import { openTestHost, type TestHost } from "./test-support/host.js";
 import { stopOutcomes } from "./test-support/runs.js";
 import { AUTORESEARCH_WORKFLOW } from "./workflow.js";
 
-/**
- * Copies of the console read model's ladder shapes (`ArRunViewSchema` in the console app), not imports:
- * a package may not import an app. When the console schema changes, change these with it.
- */
-const outcome = z.object({
-  verdict: z.enum(["kept", "rejected", "stopped"]),
-  reason: z.string(),
-  rungReached: z.enum(["none", "L0", "L1", "L2", "L3"]),
-  delta: z.number().optional(),
-  sigma: z.number().optional(),
-  head: z.string().optional(),
-  branch: z.string().optional(),
-  lesson: z.string().optional(),
-  against: z.object({ sigma: z.number().nonnegative(), pairs: z.number().int().nonnegative(), locked: z.boolean().optional() }).optional(),
-});
-const implementer = z.object({ agent: z.string(), sessionId: z.string().optional(), resumedFrom: z.string().optional() });
-const ladderFragment = z.object({
-  implementer: implementer.nullable().default(null),
-  l0: z.object({ ok: z.boolean(), code: z.string().optional() }).nullable(),
-  micro: z.object({ predictedDirectionMet: z.boolean() }).nullable(),
-  outcome: outcome.nullable(),
-});
+const ladderFragment = ArRunViewSchema.shape.rounds.element.shape.ladders.element.pick({ implementer: true, l0: true, micro: true, outcome: true });
 
 /** What a read model builds from one recorded `ar-stop` outcome. */
 const fragmentOf = (recorded: Outcome) => ({
@@ -56,9 +35,11 @@ describe("the console's ladder view from a recorded outcome", () => {
 
     const view = ladderFragment.parse(fragmentOf(recorded));
 
-    expect(view.outcome!.against).toEqual({ sigma: recorded.against!.sigma, pairs: 3, locked: false });
-    expect(view.implementer).toEqual({ agent: recorded.implementer!.agent, sessionId: recorded.implementer!.sessionId });
-    expect(view.l0).toEqual({ ok: true });
+    expect(view.outcome!.against).toEqual(recorded.against);
+    expect(view.outcome!.against).toMatchObject({ pairs: 3, locked: false });
+    expect(view.implementer).toEqual(recorded.implementer);
+    expect(view.l0).toEqual(recorded.l0);
+    expect(view.l0!.ok).toBe(true);
     expect(view.micro).toEqual({ predictedDirectionMet: true });
   });
 });
