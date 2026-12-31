@@ -3,6 +3,7 @@ import { fakeGitHub, fakeSha, githubPort } from "@titan-design/github";
 import { openDatabase, runMigrations } from "@titan-design/store-sqlite";
 import type { RoutedStepInput } from "@titan-design/workflow";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { hostCarryPorts } from "./carry-cache-adapter.js";
 import { mergeBaseExceptionMigration } from "./merge-base-exception.js";
 import type { ShepherdDeps } from "./phases.js";
@@ -14,6 +15,7 @@ const REPO = "octo/demo";
 const H1 = fakeSha("head-1");
 const T0 = Date.parse("2026-01-01T12:00:00.000Z");
 const TRANSCRIPT = "/transcripts/impl-a.jsonl";
+const WakeRecord = z.looseObject({ result: z.unknown() });
 
 function implementer(): AgentRow {
   const base = { name: "impl-a", agentId: "id-impl-a", state: "exited", presence: "exited", status: "finished", profile: "implementer", surface: "headless", model: null };
@@ -43,7 +45,7 @@ function wakeOnHead(headRef: string) {
     const prompt = JSON.stringify({ kind: "ci-red", repo: REPO, pr: 1, round: 0, headSha: H1, payload: {}, runId: "run-1" });
     const step: RoutedStepInput = { runId: "run-1", workflowName: "wake-test", iteration: 0, prompt, signal: new AbortController().signal, attempt: 0, requestKey: "k", stepId: "sh-wake-implementer:0" };
     const outcome = await route.runner.run(step);
-    return outcome.ok ? (JSON.parse(outcome.output) as { result: unknown }).result : undefined;
+    return outcome.ok ? WakeRecord.parse(JSON.parse(outcome.output)).result : undefined;
   };
   return { asked, run };
 }
