@@ -486,13 +486,23 @@ describe("concurrent worktree adds", () => {
 
   it("removes the half-created directory and registration after a killed add", async () => {
     const repo = makeRepo();
+    let addFinished!: () => void;
+    const addHasFinished = new Promise<void>((resolve) => (addFinished = resolve));
     const halfWritten: WorktreeAddRunner = async (args, cwd) => {
       await realAdd(args, cwd);
+      addFinished();
       return new Promise<string>(() => {});
     };
     const strategy = createWorktreeAllocator({ addTimeoutMs: 300, runWorktreeAdd: halfWritten });
+    // The add must finish before its bound expires, and a real one can outlast 300ms under load, so the test moves the clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
 
-    await expect(strategy.allocate(ctxFor(repo, { agentName: "w1" }))).rejects.toThrow("timed out");
+    const allocating = expect(strategy.allocate(ctxFor(repo, { agentName: "w1" }))).rejects.toThrow("timed out");
+    await addHasFinished;
+    await vi.advanceTimersByTimeAsync(300);
+    await allocating;
+    vi.useRealTimers();
 
     const target = path.join(repo, ".worktrees", "w1");
     expect(fs.existsSync(target)).toBe(false);
