@@ -84,8 +84,8 @@ export function computeDeltaAffected(
   for (const id of basis.fingerprints.keys()) {
     if (!currentFileIds.has(id)) removed.add(id);
   }
-  const added = currentFileIds.size !== basis.fingerprints.size || removed.size > 0;
-  if (!added) return affected; // membership unchanged → nothing forced
+  const membershipChanged = currentFileIds.size !== basis.fingerprints.size || removed.size > 0;
+  if (!membershipChanged) return affected; // membership unchanged → nothing forced
 
   const membership = { removed, before: new Set(basis.fingerprints.keys()), after: currentFileIds };
   for (const [srcId, edges] of basis.edgesBySrc) {
@@ -263,9 +263,14 @@ interface Membership {
   after: ReadonlySet<string>;
 }
 
+function edgeSpecifier(edge: GraphEdge): string | undefined {
+  const specifier = edge.attrs?.specifier;
+  return typeof specifier === "string" ? specifier : undefined;
+}
+
 function isEdgeAffected(edge: GraphEdge, srcId: string, membership: Membership): boolean {
   if (membership.removed.has(targetFileId(edge))) return true;
-  const specifier = (edge.attrs as { specifier?: string } | undefined)?.specifier;
+  const specifier = edgeSpecifier(edge);
   if (!specifier || !isRelative(specifier)) return false;
   // Compare the specifier's resolution before and after the delta, not against the
   // edge target: a `references` edge lands past a barrel on the declaring file and
