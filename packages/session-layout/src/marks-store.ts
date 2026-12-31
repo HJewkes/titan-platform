@@ -26,6 +26,11 @@ const MIGRATIONS = [
       ) STRICT, WITHOUT ROWID;
       CREATE INDEX seen_session_closed ON seen_session (closed_at) WHERE closed_at IS NOT NULL;`,
   }),
+  sqlMigration({
+    version: 2,
+    name: "session-looked-at",
+    sql: "ALTER TABLE seen_session ADD COLUMN looked_at INTEGER",
+  }),
 ];
 const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(({ version }) => version));
 
@@ -122,6 +127,28 @@ export class MarksStore {
     });
   }
 
+  /**
+   * Records that the user looked at a session. The time only moves forward. False, with nothing
+   * stored, for a session `observe` has not recorded or has already forgotten.
+   */
+  markLookedAt({ configDir, sessionId }: SessionKey, at: Date): boolean {
+    const { changes } = this.#db
+      .prepare(
+        `UPDATE seen_session SET looked_at = COALESCE(MAX(looked_at, @at), looked_at, @at)
+         WHERE config_dir = @configDir AND session_id = @sessionId`,
+      )
+      .run({ configDir, sessionId, at: at.getTime() });
+    return changes > 0;
+  }
+
+  /** Null when the session was never looked at, or was forgotten a week after it closed. */
+  lookedAt({ configDir, sessionId }: SessionKey): Date | null {
+    const row = this.#db
+      .prepare<[string, string], { at: number | null }>("SELECT looked_at AS at FROM seen_session WHERE config_dir = ? AND session_id = ?")
+      .get(configDir, sessionId);
+    return row?.at == null ? null : new Date(row.at);
+  }
+
   /** Newest first. A session is forgotten a week after it closed; its marks are kept. */
   recentlyClosed(limit = 50): ClosedSession[] {
     const rows = this.#db
@@ -160,7 +187,7 @@ export class MarksStore {
   #see({ configDir, sessionId, cwd, name }: LiveClaudeSession, at: number): void {
     this.#db
       .prepare(
-        `INSERT INTO seen_session VALUES (?, ?, ?, ?, ?, NULL)
+        `INSERT INTO seen_session (config_dir, session_id, cwd, name, last_seen_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET
            cwd = COALESCE(excluded.cwd, cwd), name = COALESCE(excluded.name, name),
            last_seen_at = excluded.last_seen_at, closed_at = NULL

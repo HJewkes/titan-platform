@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { focusItermSession, readItermLayout } from './iterm-layout.js'
+import { focusItermSession, readFocusedItermSession, readItermLayout } from './iterm-layout.js'
 
 /** Opt-in even on a Mac, because focusing a pane takes the keyboard from whoever is typing. */
 const live = process.platform === 'darwin' && process.env.AGENT_SURFACE_LIVE_ITERM === '1'
@@ -15,6 +15,7 @@ describe.runIf(live)('a running iTerm2', () => {
     expect(first?.columns).toBeGreaterThan(0)
     expect(first?.profileName).not.toBe('')
     expect(await focusItermSession(first?.uuid ?? '')).toBe('focused')
+    expect(await readFocusedItermSession()).toBe(first?.uuid)
     expect(await focusItermSession('00000000-0000-4000-8000-000000000000')).toBe('gone')
   })
 })

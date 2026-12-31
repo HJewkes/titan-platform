@@ -14,7 +14,7 @@ export type {
   ItermTabLayout,
   ItermWindowLayout,
 } from "./surfaces/iterm-layout.js";
-export { focusItermSession, readItermLayout } from "./surfaces/iterm-layout.js";
+export { focusItermSession, readFocusedItermSession, readItermLayout } from "./surfaces/iterm-layout.js";
 export type {
   ItermLayoutNode,
   ItermPaneNode,

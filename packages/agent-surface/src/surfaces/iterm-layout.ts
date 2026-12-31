@@ -1,4 +1,4 @@
-import { FIELD_ESCAPES, FIELD_SEPARATOR, FOCUSED, GONE, LAYOUT_END, focusSession, readLayout } from "./iterm-scripts.js";
+import { FIELD_ESCAPES, FIELD_SEPARATOR, FOCUSED, focusedSession, focusSession, GONE, LAYOUT_END, readLayout, UNFOCUSED } from "./iterm-scripts.js";
 import { osascript, requireIterm } from "./iterm.js";
 import type { AppleScriptRunner, SurfaceOptions } from "./options.js";
 
@@ -113,4 +113,14 @@ export async function readItermLayout(options: ItermAccess = {}): Promise<ItermL
 export async function focusItermSession(uuid: string, options: ItermAccess = {}): Promise<"focused" | "gone" | undefined> {
   const answer = await ask(focusSession(uuid), options);
   return answer === FOCUSED ? "focused" : answer === GONE ? "gone" : undefined;
+}
+
+/**
+ * The UUID of the session the human is looking at. Null means none is: another
+ * app is in front, or iTerm2 has no window. Undefined means it could not be asked.
+ */
+export async function readFocusedItermSession(options: ItermAccess = {}): Promise<string | null | undefined> {
+  const answer = await ask(focusedSession(), options);
+  if (answer === UNFOCUSED) return null;
+  return answer !== undefined && /^[\w-]+$/.test(answer) ? answer : undefined;
 }

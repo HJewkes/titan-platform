@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { focusItermSession, readItermLayout } from './iterm-layout.js'
+import { focusItermSession, readFocusedItermSession, readItermLayout } from './iterm-layout.js'
 
 const ESCAPE_STEP = /swapText\(field, \(character id (\d+)\), "([^"]+)"\)/g
 
@@ -118,5 +118,55 @@ describe('when iTerm2 cannot be asked', () => {
   ])('both answer undefined when %s', async (_label, options) => {
     expect(await readItermLayout(options)).toBeUndefined()
     expect(await focusItermSession('AAAA', options)).toBeUndefined()
+  })
+})
+
+describe('readFocusedItermSession', () => {
+  /** An iTerm2 whose current session is AAAA; it answers only for the guards the script really has. */
+  const showing = ({ inFront = true, windows = 1 }) =>
+    mac(script => {
+      if (!inFront && script.includes('if not frontmost then return "@@unfocused@@"')) return '@@unfocused@@'
+      if (windows === 0 && script.includes('if current window is missing value then return "@@unfocused@@"')) return '@@unfocused@@'
+      return windows === 0 ? 'missing value' : 'AAAA'
+    })
+
+  it('returns the current session while iTerm2 is in front', async () => {
+    expect(await readFocusedItermSession(showing({}))).toBe('AAAA')
+  })
+
+  it('no pane counts as focused while another app is in front', async () => {
+    expect(await readFocusedItermSession(showing({ inFront: false }))).toBeNull()
+  })
+
+  it('returns null when iTerm2 is in front with no window', async () => {
+    expect(await readFocusedItermSession(showing({ windows: 0 }))).toBeNull()
+  })
+
+  it.each(['', 'missing value', '@@gone@@'])('returns undefined when the answer is "%s"', async answer => {
+    expect(await readFocusedItermSession(mac(() => answer))).toBeUndefined()
+  })
+
+  it('returns undefined when osascript fails', async () => {
+    const failing = mac(() => {
+      throw new Error('not allowed')
+    })
+
+    expect(await readFocusedItermSession(failing)).toBeUndefined()
+  })
+
+  it('asks nothing of an iTerm2 that is not running, so it is never started', async () => {
+    const scripts: string[] = []
+    const runAppleScript = async (script: string): Promise<string> => {
+      scripts.push(script)
+      return 'false'
+    }
+
+    expect(await readFocusedItermSession({ platform: 'darwin', runAppleScript })).toBeUndefined()
+    expect(scripts).toHaveLength(1)
+    expect(scripts[0]).toContain('is running')
+  })
+
+  it('returns undefined off a Mac', async () => {
+    expect(await readFocusedItermSession({ platform: 'linux', runAppleScript: async () => 'AAAA' })).toBeUndefined()
   })
 })
