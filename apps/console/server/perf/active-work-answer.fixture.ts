@@ -128,6 +128,7 @@ export function activeWorkAnswer(state: ActiveWorkState): RpcAnswer {
     list: () => whole.list,
     inventory: () => whole.inventory,
     "task.list": (args) => taskList(state, args),
+    "category.list": () => [],
     "session.list": sessionList,
     loops: (args) => loops(state, args),
     "loop.board": () => whole.loopBoard,

@@ -1,6 +1,7 @@
-import { fakeGitHub, fakeSha, githubPort, type RepoFile } from "@titan-design/github";
+import { fakeGitHub, fakeSha, ghCliWire, githubPort, rateBudget, type GhExec, type GitHubPort, type RepoFile } from "@titan-design/github";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { gitBlobId } from "../approved-set.js";
 import { BUMP_BRANCH_PREFIX, bumpBranch, consumerDepNames, npmLatest, planConsumerBump, readConsumerTree, type ConsumerTree } from "./consumer-bump.js";
 
 const REPO = "acme/consumer-a";
@@ -322,5 +323,68 @@ describe("npmLatest", () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response("", { status: 503 }));
 
     await expect(npmLatest(fetchImpl)(A)).rejects.toThrow(/503/);
+  });
+});
+
+describe("readConsumerTree over the REST wire", () => {
+  const manifest = JSON.stringify({ name: "consumer-a", dependencies: { [A]: "^1.0.0" } });
+  const sha = (text: string) => gitBlobId(Buffer.from(text, "utf8"));
+  const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+
+  /** A pnpm lockfile with a workspace importer, padded with enough package entries to pass `bytes`. */
+  function lockfileOver(bytes: number): string {
+    const head = "lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\n  packages/app: {}\n\npackages:\n";
+    const entry = (i: number) => `\n  synthetic-package-${i}@1.0.0:\n    resolution: {integrity: sha512-${"A".repeat(86)}==}\n    note: é\n`;
+    return head + Array.from({ length: Math.ceil(bytes / entry(0).length) }, (_, i) => entry(i)).join("");
+  }
+
+  /** The contents answer GitHub gives: inline up to 1 MB, `encoding: "none"` with no content past it. */
+  const contents = (path: string, text: string) => {
+    const size = Buffer.byteLength(text);
+    const inline = size <= 1024 * 1024;
+    return { type: "file", path, sha: sha(text), size, encoding: inline ? "base64" : "none", content: inline ? b64(text) : "" };
+  };
+
+  /** A `gh api` that serves `files` through contents and git/blobs, 404 for any other path, and records each path read. */
+  function stubGh(files: Record<string, string>): { port: GitHubPort; reads: string[] } {
+    const answers = new Map<string, unknown>();
+    for (const [path, text] of Object.entries(files)) {
+      answers.set(`repos/${REPO}/contents/${path}`, contents(path, text));
+      answers.set(`repos/${REPO}/git/blobs/${sha(text)}`, { sha: sha(text), size: Buffer.byteLength(text), encoding: "base64", content: b64(text) });
+    }
+    const reads: string[] = [];
+    const exec: GhExec = async (args) => {
+      const path = args[2]?.split("?")[0] ?? "";
+      reads.push(path);
+      if (!answers.has(path)) return { code: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)\n" };
+      return { code: 0, stdout: `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify(answers.get(path))}`, stderr: "" };
+    };
+    return { port: githubPort(ghCliWire(exec, { budget: rateBudget() })), reads };
+  }
+
+  const files = (lock: string) => ({ "package.json": manifest, "packages/app/package.json": manifest, "pnpm-lock.yaml": lock });
+
+  it("reads a pnpm lockfile over 1 MB whole through git/blobs, with the blob sha GitHub reported", async () => {
+    const lock = lockfileOver(1.5 * 1024 * 1024);
+    const { port, reads } = stubGh(files(lock));
+
+    const tree = await readConsumerTree(port, REPO, "main");
+
+    expect(Buffer.byteLength(lock)).toBeGreaterThan(1024 * 1024);
+    expect(tree.lockfile?.kind).toBe("pnpm");
+    expect(tree.lockfile?.file.content === lock).toBe(true);
+    expect(tree.lockfile?.file.blobSha).toBe(sha(lock));
+    expect(tree.manifests.map((found) => found.path)).toEqual(["package.json", "packages/app/package.json"]);
+    expect(reads).toContain(`repos/${REPO}/git/blobs/${sha(lock)}`);
+  });
+
+  it("reads a small lockfile from the contents answer alone", async () => {
+    const lock = lockfileOver(1024);
+    const { port, reads } = stubGh(files(lock));
+
+    const tree = await readConsumerTree(port, REPO, "main");
+
+    expect(tree.lockfile?.file).toEqual({ path: "pnpm-lock.yaml", content: lock, blobSha: sha(lock) });
+    expect(reads.filter((path) => path.includes("git/blobs"))).toEqual([]);
   });
 });

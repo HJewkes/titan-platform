@@ -1,6 +1,6 @@
 import type { GitHubPort, PullRequest, RepoFile, RepoSlug } from "@titan-design/github";
 import type { FactoryHost } from "../host.js";
-import { BUMP_BRANCH_PREFIX, bumpBranch, consumerDepNames, planConsumerBump, readConsumerTree, type ConsumerBumpPlan, type ConsumerTree, type LatestRegistry, type LeftAlone } from "./consumer-bump.js";
+import { BUMP_BRANCH_PREFIX, bumpBranch, consumerDepNames, planConsumerBump, readConsumerTree, readRepoFile, type ConsumerBumpPlan, type ConsumerTree, type LatestRegistry, type LeftAlone } from "./consumer-bump.js";
 import { failureOf } from "./error-class.js";
 import type { LockfileRegen, LockfileTree } from "./lockfile-regen.js";
 import { BUMP_TITLE, bumpCommitMessage, isSweepOnlyBranch } from "./leftover-bump.js";
@@ -219,7 +219,7 @@ async function openBump(port: GitHubPort, bump: PlannedBump, files: FileWrite[])
   };
   if (!created.done) await sweepOnly();
   for (const file of files) {
-    const expectedBlobSha = created.done ? file.expectedBlobSha : ((await port.getFile(repo, file.path, branch))?.blobSha ?? null);
+    const expectedBlobSha = created.done ? file.expectedBlobSha : ((await readRepoFile(port, repo, file.path, branch))?.blobSha ?? null);
     await port.putFile(repo, { path: file.path, branch, content: file.content, message: bumpCommitMessage(file.path), expectedBlobSha });
   }
   await sweepOnly();
