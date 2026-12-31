@@ -65,6 +65,13 @@ interface LiveSessionClass {
     state: LiveSessionState;
     background: BackgroundWork;
 }
+interface LiveSessionReading extends LiveSessionClass {
+    /**
+     * Epoch milliseconds of the transcript record that put the session at rest, or null when it is not
+     * at rest or no turn was seen. Unlike `statusUpdatedAt`, it does not move when background work ends.
+     */
+    restedAt: number | null;
+}
 interface ClassifyLiveSessionOptions {
     /**
      * The session's raw transcript JSONL lines. The pid file says `idle` after a finished turn, an API
@@ -74,7 +81,27 @@ interface ClassifyLiveSessionOptions {
     /** Epoch milliseconds, to tell a pending wakeup or monitor from a past one. */
     now?: number;
 }
-/** Classifies one live session from its pid file and, when given, its transcript. */
+/**
+ * Classifies one live process's session from transcript lines handed over as they are appended, so a
+ * poller parses each line once. The caller owns the read offset and must hold back a partial last
+ * line: a line that does not parse is dropped for good.
+ *
+ * One classifier serves one `startedAt`. When the pid file shows another, make a new one and feed it
+ * the transcript from the top; it skips what the old process wrote.
+ */
+declare class LiveSessionClassifier {
+    readonly startedAt: number | null;
+    private readonly tracker;
+    private atRest;
+    private restedAt;
+    constructor(startedAt: number | null);
+    /** Takes only lines not handed over before, in transcript order. */
+    observe(lines: Iterable<string>): void;
+    /** Classifies from the lines so far and the pid file as it reads now. */
+    read(session: Pick<LiveClaudeSession, "status" | "waitingFor">, now?: number): LiveSessionReading;
+    private observeRest;
+}
+/** Classifies one live session from its pid file and, when given, its whole transcript. */
 declare function classifyLiveSession(session: Pick<LiveClaudeSession, "status" | "waitingFor" | "startedAt">, { transcript, now }?: ClassifyLiveSessionOptions): LiveSessionClass;
 
-export { type BackgroundWork, type ClassifyLiveSessionOptions, type LiveClaudeSession, type LiveSessionClass, type LiveSessionState, type ProcessProbes, type ReadLiveClaudeSessionsOptions, UnreadablePidFileError, classifyLiveSession, readLiveClaudeSessions };
+export { type BackgroundWork, type ClassifyLiveSessionOptions, type LiveClaudeSession, type LiveSessionClass, LiveSessionClassifier, type LiveSessionReading, type LiveSessionState, type ProcessProbes, type ReadLiveClaudeSessionsOptions, UnreadablePidFileError, classifyLiveSession, readLiveClaudeSessions };

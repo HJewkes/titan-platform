@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { classifyLiveSession } from "./classify-live-session.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { classifyLiveSession, LiveSessionClassifier } from "./classify-live-session.js";
 import {
   CAPTURED,
   CAPTURED_NOW,
@@ -167,5 +167,89 @@ describe("classifyLiveSession background badge", () => {
     const beforeResume = new Date(STARTED_AT - 1000).toISOString();
 
     expect(backgroundAfter(toolResult(TASK_RESULTS.shell, beforeResume))).toEqual(NOTHING);
+  });
+});
+
+describe("LiveSessionClassifier", () => {
+  const SECOND = 1000;
+  const { pidFile } = CAPTURED.atRest;
+  const at = (time: number, lines: string[]) =>
+    lines.map((raw) => raw.replace(/"timestamp":"[^"]*"/, `"timestamp":"${new Date(time).toISOString()}"`));
+  const classifierAfter = (startedAt: number | null, ...chunks: string[][]) => {
+    const classifier = new LiveSessionClassifier(startedAt);
+    for (const chunk of chunks) classifier.observe(chunk);
+    return classifier;
+  };
+  const restedAfter = (...lines: string[]) => classifierAfter(STARTED_AT, lines).read(pidFile, CAPTURED_NOW).restedAt;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each(Object.entries<CapturedSession>(CAPTURED))(
+    "feeding lines in chunks gives the same class as reading the whole transcript (%s)",
+    (_, captured) => {
+      const transcript = captured.transcript.flatMap((raw, index) => at(STARTED_AT + index * SECOND, [raw]));
+      const whole = classifierAfter(STARTED_AT, transcript).read(captured.pidFile, CAPTURED_NOW);
+      expect(whole).toMatchObject(classify({ ...captured, transcript }));
+
+      for (let split = 0; split <= transcript.length; split += 1) {
+        const classifier = classifierAfter(STARTED_AT, transcript.slice(0, split));
+        classifier.read(captured.pidFile, CAPTURED_NOW);
+        classifier.observe(transcript.slice(split));
+
+        expect(classifier.read(captured.pidFile, CAPTURED_NOW)).toEqual(whole);
+      }
+    },
+  );
+
+  it("lines already read are never parsed again", () => {
+    const parse = vi.spyOn(JSON, "parse");
+    const [first, second] = [at(STARTED_AT, finishedTurn), at(STARTED_AT + SECOND, finishedTurn)];
+
+    const classifier = classifierAfter(STARTED_AT, first);
+    classifier.read(pidFile, CAPTURED_NOW);
+    parse.mockClear();
+    classifier.observe(second);
+    classifier.read(pidFile, CAPTURED_NOW);
+
+    expect(parse.mock.calls.map(([raw]) => raw)).toEqual([second[1]]);
+  });
+
+  it("a new process start discards what the old process left", () => {
+    const transcript = [toolResult(TASK_RESULTS.shell), ...finishedTurn];
+    const old = classifierAfter(STARTED_AT, transcript);
+    const resumed = classifierAfter(CAPTURED_NOW, transcript);
+
+    expect(old.read(pidFile, CAPTURED_NOW)).toMatchObject({ state: "done", background: { shells: 1 } });
+    expect(resumed.read(pidFile, CAPTURED_NOW)).toEqual({ state: "idle", background: NOTHING, restedAt: null });
+  });
+
+  it("the time at rest is that of the last reply, API error or interrupt", () => {
+    const reply = at(STARTED_AT + SECOND, finishedTurn);
+
+    expect(restedAfter(...reply)).toBe(STARTED_AT + SECOND);
+    expect(restedAfter(...reply, ...at(STARTED_AT + 2 * SECOND, CAPTURED.apiError.transcript))).toBe(STARTED_AT + 2 * SECOND);
+    expect(restedAfter(...reply, ...at(STARTED_AT + 3 * SECOND, [interrupted()]))).toBe(STARTED_AT + 3 * SECOND);
+  });
+
+  it("a background shell ending does not move the time at rest", () => {
+    const ended = at(STARTED_AT + 2 * SECOND, [NOTIFICATIONS["queued message"]("bshell001")]);
+
+    expect(restedAfter(toolResult(TASK_RESULTS.shell), ...at(STARTED_AT + SECOND, finishedTurn), ...ended)).toBe(STARTED_AT + SECOND);
+  });
+
+  it.each([
+    ["working", CAPTURED.duringTurn],
+    ["waiting on the user", CAPTURED.permissionPrompt],
+    ["in an unknown state", { pidFile: { ...pidFile, status: "compacting" } }],
+  ])("a session %s has no time at rest, though it finished a turn before", (_, session) => {
+    expect(classifierAfter(STARTED_AT, finishedTurn).read(session.pidFile, CAPTURED_NOW).restedAt).toBeNull();
+  });
+
+  it("a reply without a readable timestamp has no time at rest", () => {
+    const untimed = finishedTurn.map((raw) => raw.replace(/"timestamp":"[^"]*"/, '"timestamp":"soon"'));
+
+    expect(classifierAfter(STARTED_AT, untimed).read(pidFile, CAPTURED_NOW)).toMatchObject({ state: "done", restedAt: null });
   });
 });
