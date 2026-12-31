@@ -51,7 +51,7 @@ async function listProcesses(ports: SessionsPorts): Promise<TerminalProcess[]> {
   }
 }
 
-export interface FoundOccupants {
+interface FoundOccupants {
   /** Keyed by iTerm2 session uuid. */
   occupants: Map<string, PaneOccupant>;
   /** Running sessions that no pane shows, such as one inside tmux. */
