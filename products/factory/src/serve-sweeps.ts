@@ -4,6 +4,8 @@ import { retireEndedFixers, type FixerRetirePorts } from "./shepherd/fixer-retir
 import type { FreezeStoreRef } from "./shepherd/freeze.js";
 import { startSweep, type Sweep } from "./sweep.js";
 
+export { startFollowUpExpirySweep, type FollowUpExpiryOptions } from "./shepherd/follow-up-expiry.js";
+
 export async function sweepFixers(ports: FixerRetirePorts, freeze: FreezeStoreRef, log: Logger): Promise<void> {
   for (const note of await retireEndedFixers(ports, freeze.get().activeFreezes())) {
     if (note.outcome === "retired") log.info({ ...note }, "retired an ended main-red fixer");

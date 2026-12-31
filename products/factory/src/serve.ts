@@ -25,7 +25,7 @@ import { startUnlessLive, type HealthProbe } from "./serve-beside-live.js";
 import { startLoopDelayWatch } from "./serve-loop-delay.js";
 import { SHUTDOWN_SWEEP_GRACE_MS, closeServer } from "./serve-shutdown.js";
 import { untilStopped } from "./serve-signal.js";
-import { startDeployWatch, sweepFixers } from "./serve-sweeps.js";
+import { startDeployWatch, startFollowUpExpirySweep, sweepFixers, type FollowUpExpiryOptions } from "./serve-sweeps.js";
 import { logAgentChatCalls } from "./serve-agent-chat-timing.js";
 import type { ServeReconciler } from "./reconciler/bot-ports.js";
 import { startServeReconciler, type ReconcilerHealth } from "./serve-reconciler.js";
@@ -51,8 +51,6 @@ import type { ClearedMainGate } from "./shepherd/main-ci-cleared.js";
 import { startHeadMovedSweep, type HeadMovedSweepOptions } from "./shepherd/head-moved-sweep.js";
 import { startVisualDeliverySweep } from "./shepherd/visual-delivery-sweep.js";
 import { startRoundShipSweep } from "./shepherd/round-ship-sweep.js";
-import type { ExpiryTasks } from "./shepherd/cleanup-ports.js";
-import { startFollowUpExpirySweep } from "./shepherd/follow-up-expiry.js";
 import { recheckHeld, resyncShepherd, supersedeTransientGates } from "./shepherd/resync.js";
 import { closeThawedMainGates } from "./shepherd/thawed-main-gates.js";
 import { watchThaws } from "./shepherd/thaw-watch.js";
@@ -80,7 +78,7 @@ const CHECKOUT_SWEEP_MS = 3_600_000;
 const DEFAULT_SOURCES: SourcesReader = () => resolveSources({});
 const FACTORY_VERSION = String(readPath(createRequire(import.meta.url)("../package.json"), "version"));
 
-export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
+export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, FollowUpExpiryOptions, Pick<FactoryContext, "needsAllowed"> {
   /** Holds the daemon pid file, the one-server-per-directory lock; defaults to the database's directory. */
   stateDir?: string;
   /** Defaults to 7410; 0 binds an ephemeral port. */
@@ -120,8 +118,6 @@ export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweep
   seatDigest?: SeatDigestPorts;
   /** Dispatches the CI timing workflow when GitHub's own schedule has not started one by mid-day UTC; absent means serve dispatches nothing. */
   ciTimingFallback?: CiTimingFallbackPorts;
-  /** Closes low follow-up tasks older than 28 days, once a day; absent means serve closes none. */
-  followUpExpiry?: ExpiryTasks;
   /** Posts pending decision gates to agent-chat's human queue and resolves them from the answers; absent means serve asks nothing. */
   gateNotify?: GateNotifyOptions;
   /** The audience an owner proof must name; defaults to this machine's hostname. */
@@ -201,8 +197,7 @@ export async function startFactoryServer(options: FactoryServerOptions): Promise
   reconcilerRef.health = reconciler.health;
   const sweeps = [sweep, goneSweep, headMovedSweep, fixerSweep, ...packageSweeps, checkoutSweep, deploySweep, mainSweep];
   sweeps.push(digestSweep, ciTimingSweep, pacerSweep, notifySweep, deliverySweep, shipSweep, standingSweep, reconciler.sweep);
-  sweeps.push(markerGcSweep(options.routes.config?.get().markers, host.db, options.dbPath, log, options.now));
-  if (options.followUpExpiry) sweeps.push(startFollowUpExpirySweep(options.followUpExpiry, log, options.now));
+  sweeps.push(markerGcSweep(options.routes.config?.get().markers, host.db, options.dbPath, log, options.now), startFollowUpExpirySweep(options.followUpExpiry, log, options.now));
   if (bot.usage) sweeps.push(...startUsageLog(bot.usage, "bot", log));
   const close = () => closeServer({ sweeps, watches: [thaws, frames, loopDelay], mainWatch, ingress, daemon, unbindCarry, host }, log, options.shutdownGraceMs ?? SHUTDOWN_SWEEP_GRACE_MS);
   return { port: daemon.port, host, hub: daemon.hub, close: () => (closing ??= close()) };
