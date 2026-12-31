@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { itermIdentity, hashedColour, parseHex, oscTitle } from "./pane-identity.js";
-import { launchEnv } from "./run-agent.js";
+import { launchEnv, runAgent, runLaunchPlan } from "./run-agent.js";
 import type { LaunchPlan } from "./types.js";
 
 /**
@@ -56,19 +56,29 @@ const launch = (env: Record<string, string> = {}, flags: string[] = []) =>
     env: { ...env, PATH: MINIMAL_PATH },
   });
 
-/** Runs `runAgent` from the built entry in a child, so its `process.exit` ends that child and not the test. */
+/** Runs `runLaunchPlan` from the built entry in a child, so its `process.exit` ends that child and not the test. */
 const launchWithResolver = (resolver: string) =>
   spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      `import { runAgent, readLaunchPlan, LaunchBinUnresolved } from ${JSON.stringify(path.join(DIST, "index.js"))};
+      `import { runLaunchPlan, readLaunchPlan, LaunchBinUnresolved } from ${JSON.stringify(path.join(DIST, "index.js"))};
        const plan = readLaunchPlan(${JSON.stringify(planFile())});
-       runAgent(plan, { agentDir: ${JSON.stringify(agentDir())}, resolveBin: ${resolver} });`,
+       runLaunchPlan(plan, { agentDir: ${JSON.stringify(agentDir())}, resolveBin: ${resolver} });`,
     ],
     { encoding: "utf8", env: { PATH: MINIMAL_PATH } },
   );
+
+describe("the launcher entry point", () => {
+  it("keeps the old name runAgent as an alias, so an existing consumer still launches", async () => {
+    const entry: typeof import("./index.js") = await import(path.join(DIST, "index.js"));
+
+    expect(runAgent).toBe(runLaunchPlan);
+    expect(entry.runAgent).toBe(entry.runLaunchPlan);
+    expect(entry.runLaunchPlan).toBeTypeOf("function");
+  });
+});
 
 describe("the launcher's signal forwarding", () => {
   it("forwards SIGTERM to the child and logs the signal line, then the child's exit", async () => {
@@ -159,9 +169,9 @@ describe("the onSpawn hook", () => {
       [
         "--input-type=module",
         "-e",
-        `import { runAgent, readLaunchPlan } from ${JSON.stringify(path.join(DIST, "index.js"))};
+        `import { runLaunchPlan, readLaunchPlan } from ${JSON.stringify(path.join(DIST, "index.js"))};
          const plan = readLaunchPlan(${JSON.stringify(planFile())});
-         runAgent(plan, { agentDir: ${JSON.stringify(agentDir())}, onSpawn: child => {
+         runLaunchPlan(plan, { agentDir: ${JSON.stringify(agentDir())}, onSpawn: child => {
            process.stdout.write("onSpawn:" + (typeof child.pid) + ":ended=" + child.stdin.writableEnded + ";");
          } });`,
       ],
@@ -184,8 +194,8 @@ describe("the onSpawn hook failing", () => {
         "--input-type=module",
         "-e",
         `import fs from "node:fs";
-         import { runAgent, readLaunchPlan } from ${JSON.stringify(path.join(DIST, "index.js"))};
-         runAgent(readLaunchPlan(${JSON.stringify(planFile())}), { agentDir: ${JSON.stringify(agentDir())}, onSpawn: child => { fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); throw new Error("synthetic onSpawn failure"); } });`,
+         import { runLaunchPlan, readLaunchPlan } from ${JSON.stringify(path.join(DIST, "index.js"))};
+         runLaunchPlan(readLaunchPlan(${JSON.stringify(planFile())}), { agentDir: ${JSON.stringify(agentDir())}, onSpawn: child => { fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid)); throw new Error("synthetic onSpawn failure"); } });`,
       ],
       // The timeout turns an orphaned child holding the pipe open into a failure, not a hang.
       { encoding: "utf8", env: { PATH: MINIMAL_PATH }, timeout: 5000 },
