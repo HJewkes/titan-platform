@@ -19,8 +19,6 @@ import { StepFailedError, StepOutputInvalidError } from "./step-errors.js";
 import type { ActiveStep, AssistedOptions, AuthorizeOptions, AuthorizeRequest, AuthorizeResult, DispatchOptions, DurableStepOutcome, SeedResult, StepOperation, StepResult, StepRunInput, WorkflowContext, WorkflowRun } from "./types.js";
 
 export type { ContextDeps, RecoveredStep } from "./context-deps.js";
-export { assistedGateId, gateIdFor, gateIsPending, memoKey, pendingGateId, type GatePredicate } from "./gate-ids.js";
-
 
 /** Memoized workflow view. Every mutation is written through the runtime's owner fence. */
 export class RunContext implements WorkflowContext {
@@ -260,7 +258,7 @@ export class RunContext implements WorkflowContext {
     for (;;) {
       if (!pending) {
         active = newActiveStep(this.deps, this.runId, stepId, iterKey, tryTiming(attempt, restarts, active), failedUsage);
-        this.activate(active);
+        this.activate(active, iteration);
         pending = this.start(active, { runId: this.runId, workflowName: this.workflowName, stepId, iteration, prompt, model: options.model, outputSchema: options.schema, signal: this.signal });
       }
       const outcome = await this.awaitOutcome(active!, pending);
@@ -287,12 +285,12 @@ export class RunContext implements WorkflowContext {
     }
   }
 
-  private activate(step: ActiveStep): void {
+  private activate(step: ActiveStep, iteration: number): void {
     this.run.currentStep = step.stepId;
     if (this.run.status !== "cancelling") this.run.status = "running";
     this.run.activeSteps[step.stepId] = step;
     this.persist();
-    this.deps.emit({ type: "step_started", runId: this.runId, stepId: step.stepId, iteration: Number(step.iterKey.slice(step.iterKey.lastIndexOf(":") + 1)) });
+    this.deps.emit({ type: "step_started", runId: this.runId, stepId: step.stepId, iteration });
   }
 
   private async start(step: ActiveStep, input: StepRunInput): Promise<DurableStepOutcome> {
