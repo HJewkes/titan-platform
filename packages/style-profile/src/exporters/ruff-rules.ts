@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { PROFILE_CATEGORIES, type Profile } from "../schema/profile.js";
 import type { StyleRule } from "../schema/style-rule.js";
 
@@ -12,13 +13,15 @@ export interface RuffRuleSet {
 // JSDoc conventions only the ESLint mapping knows; ruff rejects them as pydocstyle conventions.
 const JSDOC_CONVENTIONS = new Set(["jsdoc-selective", "jsdoc-all"]);
 
+const RuffExtensionSchema = z.object({ codes: z.array(z.string()) });
+
 function activeRule(profile: Profile, rule: StyleRule | undefined): StyleRule | undefined {
   return rule && rule.confidence >= profile.severityThresholds.info ? rule : undefined;
 }
 
 function extensionPrefixes(rule: StyleRule): string[] {
-  const ext = rule.extensions?.ruff as { codes?: string[] } | undefined;
-  return (ext?.codes ?? []).map((code) => code.replace(/\d+$/, ""));
+  const ext = RuffExtensionSchema.safeParse(rule.extensions?.ruff);
+  return ext.success ? ext.data.codes.map((code) => code.replace(/\d+$/, "")) : [];
 }
 
 function extensionSelect(profile: Profile): string[] {
