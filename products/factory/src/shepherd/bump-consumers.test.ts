@@ -1,5 +1,6 @@
 import { fakeSha, type RepoSlug } from "@titan-design/github";
 import { afterEach, describe, expect, it } from "vitest";
+import { gitBlobId } from "../approved-set.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { CONSUMER_A, CONSUMER_B, CONSUMER_C, CONSUMER_DENIED, CONSUMER_SEATS, REGENERATED_MARK, consumerBumpWorld, pushBranchCommit, seedLeftoverBranch, type ConsumerBumpWorld } from "../test-support/consumer-bump.js";
 import { shepherdFixture } from "../test-support/shepherd.js";
@@ -267,6 +268,28 @@ describe("bumpConsumers", () => {
     expect(fake.effects).toMatchObject({ createRef: 0, deleteRef: 0, createPr: 1 });
     expect(fake.pr(notes[0]!.pr!).headRef).toBe(branch);
     expect(fake.files.get(`${branch}:package.json`)!.content).toContain('"@titan-design/example-a": "^1.4.0"');
+    expect(fake.files.get(`${branch}:pnpm-lock.yaml`)!.content).toContain(REGENERATED_MARK);
+  });
+
+  it("a leftover branch is reused when its lockfile is too large for the contents API to inline", async () => {
+    const w = world();
+    const fake = w.fakes.get(CONSUMER_A)!;
+    const lock = fake.files.get("main:pnpm-lock.yaml")!;
+    fake.files.set("main:pnpm-lock.yaml", { ...lock, blobSha: gitBlobId(Buffer.from(lock.content, "utf8")) });
+    const branch = await leftoverWith(w, { authorLogin: fake.actor, message: bumpCommitMessage("package.json") }, { "package.json": "{}\n" });
+    const port = new Proxy(w.port, {
+      get: (target, method) =>
+        method === "getFile"
+          ? async (repo: RepoSlug, path: string, ref: string) => {
+              if (path === "pnpm-lock.yaml") throw new Error(`${path} is none-encoded; only files GitHub returns inline are supported`);
+              return target.getFile(repo, path, ref);
+            }
+          : Reflect.get(target, method),
+    });
+
+    const notes = await bumpConsumers(w.host, { ...w.services, port }, ports(w));
+
+    expect(notes[0]).toMatchObject({ repo: CONSUMER_A, pr: expect.any(Number) });
     expect(fake.files.get(`${branch}:pnpm-lock.yaml`)!.content).toContain(REGENERATED_MARK);
   });
 
