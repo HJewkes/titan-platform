@@ -1,9 +1,9 @@
 import type { Node } from "web-tree-sitter";
-import { cyclomaticOf, nestingDepthOf } from "@titan-design/code-parser";
+import { cyclomaticOf, PY_NESTING_TYPES, TS_NESTING_TYPES } from "@titan-design/code-parser";
 import {
   PY_FUNCTION_TYPES,
-  TS_FUNCTION_DECLARATION,
-  TS_METHOD_DEFINITION,
+  TS_BOUND_FUNCTION_TYPES,
+  TS_FUNCTION_TYPES,
 } from "@titan-design/code-parser/node-kinds";
 import type { StyleExtractor, ParsedFile, Observation } from "./types.js";
 
@@ -15,8 +15,44 @@ interface FunctionInfo {
   line: number;
 }
 
-// Generators are left out on purpose: the complexity metric has always counted only these two.
-const TS_FUNCTION_TYPES: ReadonlySet<string> = new Set([TS_FUNCTION_DECLARATION, TS_METHOD_DEFINITION]);
+// A bound function takes its `const`/`let` name; without one it stays part of the function around it.
+function functionName(node: Node): string | null {
+  if (!TS_BOUND_FUNCTION_TYPES.has(node.type)) {
+    return node.childForFieldName("name")?.text ?? null;
+  }
+  if (node.parent?.type !== "variable_declarator") return null;
+  const nameNode = node.parent.childForFieldName("name");
+  return nameNode?.type === "identifier" ? nameNode.text : null;
+}
+
+// The outermost functions under `node` that are reported on their own.
+function measuredWithin(node: Node, functionTypes: ReadonlySet<string>): Node[] {
+  return node.namedChildren.flatMap((child) =>
+    functionTypes.has(child.type) && functionName(child) !== null
+      ? [child]
+      : measuredWithin(child, functionTypes),
+  );
+}
+
+function cyclomaticWithout(body: Node, excluded: Node[], language: string): number {
+  return excluded.reduce(
+    (total, fn) => total - (cyclomaticOf(fn, language) - 1),
+    cyclomaticOf(body, language),
+  );
+}
+
+// `nestingDepthOf` cannot skip a subtree. An `else if` stays at its `if`'s depth.
+function nestingWithout(node: Node, excluded: ReadonlySet<number>, language: string, depth = 0): number {
+  const nestingTypes = language === "python" ? PY_NESTING_TYPES : TS_NESTING_TYPES;
+  let maxDepth = depth;
+  for (const child of node.namedChildren) {
+    if (excluded.has(child.id)) continue;
+    const isElseIf = node.type === "else_clause" && child.type === "if_statement";
+    const childDepth = nestingTypes.has(child.type) && !isElseIf ? depth + 1 : depth;
+    maxDepth = Math.max(maxDepth, nestingWithout(child, excluded, language, childDepth));
+  }
+  return maxDepth;
+}
 
 export class ComplexityExtractor implements StyleExtractor {
   readonly name = "complexity";
@@ -77,7 +113,7 @@ export class ComplexityExtractor implements StyleExtractor {
 
     const visit = (node: Node): void => {
       if (functionTypes.has(node.type)) {
-        const info = this.analyzeFunctionNode(node, language);
+        const info = this.analyzeFunctionNode(node, functionTypes, language);
         if (info) functions.push(info);
       }
       for (const child of node.children) {
@@ -91,24 +127,23 @@ export class ComplexityExtractor implements StyleExtractor {
 
   private analyzeFunctionNode(
     node: Node,
+    functionTypes: ReadonlySet<string>,
     language: string,
   ): FunctionInfo | null {
-    const nameNode = node.childForFieldName("name");
-    if (!nameNode) return null;
-    const name = nameNode.text;
-
+    const name = functionName(node);
     const body = node.childForFieldName("body");
-    if (!body) return null;
+    if (name === null || !body) return null;
 
-    const statementCount = this.countStatements(body, language);
-    const maxNestingDepth = nestingDepthOf(body, language);
-    const cyclomaticComplexity = cyclomaticOf(body, language);
+    // An arrow with an expression body is one implicit return.
+    const isExpressionBody = node.type === "arrow_function" && body.type !== "statement_block";
+    const nested = measuredWithin(body, functionTypes);
+    const nestedIds = new Set(nested.map((fn) => fn.id));
 
     return {
       name,
-      statementCount,
-      maxNestingDepth,
-      cyclomaticComplexity,
+      statementCount: isExpressionBody ? 1 : this.countStatements(body, language),
+      maxNestingDepth: nestingWithout(body, nestedIds, language),
+      cyclomaticComplexity: cyclomaticWithout(body, nested, language),
       line: node.startPosition.row + 1,
     };
   }

@@ -123,6 +123,7 @@ declare class ControlFlowExtractor implements StyleExtractor {
     private detectGuardClause;
     private isFunctionBody;
     private detectElseAfterReturn;
+    private exitsFunction;
     private containsReturn;
     private emit;
 }
@@ -153,6 +154,7 @@ declare class ErrorHandlingExtractor implements StyleExtractor {
     private processDeclaration;
     private processFunctionCheck;
     private analyzeCatchClauses;
+    private exceptTypeName;
     private hasInstanceofCheck;
     private detectCustomErrorClass;
     private pythonBaseNodes;

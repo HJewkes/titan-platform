@@ -106,6 +106,16 @@ describe("ControlFlowExtractor", () => {
     });
   });
 
+  it.each([
+    ["typescript", "a.ts", "function f(x) {\n  if (!x) throw new Error('x');\n  return x;\n}\n"],
+    ["python", "a.py", "def f(x):\n    if not x:\n        raise ValueError()\n    return x\n"],
+  ] as const)("treats an early raise as a guard clause in %s", async (language, name, source) => {
+    const observations = extractor.extract(await parseFile(source, name, language));
+
+    const guards = observations.filter((o) => o.type === "control-flow.guard-clause");
+    expect(guards.map((o) => o.line)).toEqual([2]);
+  });
+
   describe("Python", () => {
     let observations: Observation[];
 

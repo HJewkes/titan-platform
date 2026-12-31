@@ -92,6 +92,29 @@ describe("DocumentationExtractor", () => {
     });
   });
 
+  it("covers decorated Python classes and methods as it covers plain ones", async () => {
+    const source = [
+      "@dataclass",
+      "class Point:",
+      '    """A point."""',
+      "",
+      "    @property",
+      "    def norm(self):",
+      "        return 0",
+      "",
+    ].join("\n");
+
+    const observations = extractor.extract(await parseFile(source, "point.py", "python"));
+
+    const coverage = observations
+      .filter((o) => o.type.endsWith("-coverage"))
+      .map((o) => [o.line, o.type, o.value]);
+    expect(coverage).toEqual([
+      [2, "documentation.public-coverage", true],
+      [6, "documentation.private-coverage", false],
+    ]);
+  });
+
   describe("Python", () => {
     let observations: Observation[];
 
