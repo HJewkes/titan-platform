@@ -1,14 +1,15 @@
-import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import {
-  ArtifactsSchema,
-  type Artifacts,
-  type BranchEntry,
-  type StashEntry,
-  type WorktreeEntry,
+import type {
+  Artifacts,
+  BranchEntry,
+  StashEntry,
+  WorktreeEntry,
 } from '../schemas/artifacts.js';
-import { registeredOf } from '../utils/registered-worktrees.js';
-import { readYaml, writeYaml } from '../utils/yaml-io.js';
+import {
+  readArtifactsFile,
+  registeredOf,
+  writeArtifactsFile,
+} from '../utils/registered-worktrees.js';
 import { expandTilde } from '../utils/paths.js';
 import { resolveLocalRepoPath } from '../utils/git-gh.js';
 import {
@@ -101,24 +102,6 @@ function normalizePath(value: string): string {
 /** Stable identity for a `repo` field, which may be a path or `org/repo`. */
 function repoKey(repo: string): string {
   return resolveLocalRepoPath(repo) ?? repo;
-}
-
-function artifactsPath(initiativeDir: string): string {
-  return path.join(initiativeDir, 'artifacts.yml');
-}
-
-/**
- * Missing `artifacts.yml` reads as empty; a malformed one still throws, so a
- * later append can never silently overwrite content it failed to parse.
- */
-async function readArtifacts(initiativeDir: string): Promise<Artifacts> {
-  const file = artifactsPath(initiativeDir);
-  try {
-    await fs.access(file);
-  } catch {
-    return { branches: [], stashes: [], worktrees: [] };
-  }
-  return readYaml(file, ArtifactsSchema);
 }
 
 /**
@@ -319,7 +302,7 @@ export async function sweepInitiative(
   cwd: string,
 ): Promise<SweepResult> {
   const initiativeDir = path.join(activeRoot, slug);
-  const artifacts = await readArtifacts(initiativeDir);
+  const artifacts = await readArtifactsFile(initiativeDir);
   const labels = collectRepoLabels(artifacts, registeredWorktreePaths(artifacts), cwd);
   const swept = await Promise.all(
     [...labels].map(([repoPath, label]) => sweepRepo(repoPath, label)),
@@ -349,7 +332,7 @@ export async function recordUnrecorded(
   unrecorded: UnrecordedState,
 ): Promise<{ worktrees: number; branches: number; stashes: number }> {
   const initiativeDir = path.join(activeRoot, slug);
-  const current = await readArtifacts(initiativeDir);
+  const current = await readArtifactsFile(initiativeDir);
   const worktrees = unrecordedWorktrees(unrecorded.worktrees, current.worktrees);
   const branches = unrecordedBranches(unrecorded.branches, current.branches);
   const stashes = unrecordedStashes(unrecorded.stashes, current.stashes);
@@ -359,14 +342,10 @@ export async function recordUnrecorded(
     stashes: stashes.length,
   };
   if (worktrees.length + branches.length + stashes.length === 0) return added;
-  await writeYaml(
-    artifactsPath(initiativeDir),
-    {
-      branches: [...current.branches, ...branches],
-      stashes: [...current.stashes, ...stashes],
-      worktrees: [...current.worktrees, ...worktrees],
-    },
-    ArtifactsSchema,
-  );
+  await writeArtifactsFile(initiativeDir, {
+    branches: [...current.branches, ...branches],
+    stashes: [...current.stashes, ...stashes],
+    worktrees: [...current.worktrees, ...worktrees],
+  });
   return added;
 }

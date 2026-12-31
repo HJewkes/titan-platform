@@ -15,13 +15,29 @@ declare const AGENT_LIFECYCLES: readonly ["spawning", "live", "detached", "exite
 /** `adopted` names a human-started session whose name and brief are self-reported, not broker-assigned. */
 declare const AGENT_ORIGINS: readonly ["spawned", "adopted"];
 declare const SPAWN_REFUSAL_CODES: readonly ["surface_refused", "spawn_rate_limit", "machine_headless_limit", "machine_memory_floor", "seat_budget_stop", "seat_spawn_overlap", "seat_hand_reserve", "seat_spawn_unprefixed", "reviewer_account_limit", "broker_draining", "harness_unsupported", "account_exhausted"];
+/**
+ * What happens to an agent's pane when the agent itself ends (CC-95). A profile decision: the
+ * lifetime of the surface follows what kind of thing was launched. `keep` still closes on retire.
+ */
 declare const SURFACE_LIFETIMES: readonly ["close-on-exit", "keep"];
 declare const EFFORT_LEVELS: readonly ["low", "medium", "high", "xhigh", "max"];
+/** CC-1553: the values Claude Code's `CLAUDE_CODE_PROMPT_CACHE_TTL` accepts. */
 declare const CACHE_TTLS: readonly ["5m", "1h"];
+/**
+ * CC-1633: what the pre-push hook refuses; `no-rewrite` denies deletes, non-fast-forwards, mirrors and main or master.
+ * CC-1650: `scan-only` is the explicit opt-out to the leak scan alone; an absent field means `no-rewrite`.
+ */
 declare const PUSH_POLICIES: readonly ["no-rewrite", "scan-only"];
+/**
+ * CC-163: what an agent may do with the bus beyond its own work. A coordinator may spawn agents
+ * and run with Remote Control; a worker may do neither and reports needs to its spawner instead.
+ */
 declare const AGENT_ROLES: readonly ["coordinator", "worker"];
+/** CC-1516: the CLI a profile launches. Absent means `claude-code`, the only one with a launch plan today. */
 declare const HARNESSES: readonly ["claude-code", "codex"];
+/** The settings files `--setting-sources` can name; `user` is the one holding the account's own allow rules. */
 declare const SETTING_SOURCES: readonly ["user", "project", "local"];
+/** CC-286: the report rules a dispatcher appends to a spawned agent's brief. */
 declare const RETURN_CONTRACTS: readonly ["implementer", "reviewer"];
 declare const SurfaceNameSchema: z.ZodEnum<{
     headless: "headless";

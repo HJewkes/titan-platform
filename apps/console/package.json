@@ -21,6 +21,7 @@
     "@titan-design/agent": "workspace:^",
     "@titan-design/agent-dispatch": "workspace:^",
     "@titan-design/app-paths": "workspace:*",
+    "@titan-design/autoresearch": "workspace:^",
     "@titan-design/chat-protocol": "workspace:^",
     "@titan-design/coordinator": "workspace:^",
     "@titan-design/daemon": "workspace:^",

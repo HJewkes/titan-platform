@@ -99,6 +99,8 @@ const land = defineCommand<LandArgs, LandStarted, FactoryContext>({
     task: z.string().min(1).optional(),
   }),
   result: z.custom<LandStarted>(),
+  // Landing is a merge authority action, so agents are not offered it as a tool.
+  mcp: false,
   run: async (args, ctx) => startLand(ctx.host, args),
 });
 

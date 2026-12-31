@@ -105,6 +105,9 @@ runtime.start(AUTORESEARCH_WORKFLOW, { pin: "<commit>", config: JSON.stringify({
 Every step's input is JSON and its answer comes back under `result`. The ratchet step is `park` on
 restart, since a push cut off mid-way may have moved the remote. Every other step is `repeat`.
 
+A surface that reads a run parses it with `ArRunViewSchema` and `ArRunSummarySchema` from
+`@titan-design/autoresearch/reader-schemas`, which loads only zod, not the workflow runtime.
+
 ## Deviations from Karpathy's autoresearch
 
 | Karpathy | Here | Why |
