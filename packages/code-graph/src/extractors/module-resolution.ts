@@ -3,7 +3,7 @@ import type { FileSystemHost } from "ts-morph";
 import { fileId } from "./ids.js";
 
 /** Source/compiled extensions a relative specifier may resolve to, in priority order. */
-export const RESOLVABLE_EXTS = [
+const RESOLVABLE_EXTS = [
   ".ts",
   ".tsx",
   ".mts",
