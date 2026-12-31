@@ -143,7 +143,7 @@ function isInnerOfSameOpChain(node: Node, parentType: string): boolean {
  * double-charge AND inflate the nesting bonus. Skip both.
  */
 function isElseIf(node: Node): boolean {
-  if (node.type !== "if_statement" && node.type !== "elif_clause") return false;
+  if (node.type !== "if_statement") return false;
   const parent = node.parent;
   return !!parent && parent.type === "else_clause";
 }

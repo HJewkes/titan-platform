@@ -19,6 +19,8 @@ import { computeCoChangeWindows, type CoChangeWindow } from "./co-change.js";
 import { computeRecencyWindows, round3, windowSuffix } from "./history-recency.js";
 import type { GraphMetric, GraphNode } from "./types.js";
 
+const DEFAULT_PRIMARY_WINDOW_DAYS = 30;
+
 export interface HistoryMetricsOptions {
   /** Primary window: scopes ownership. Default 30. */
   churnWindowDays?: number;
@@ -92,7 +94,7 @@ export function loadHistoryMetrics(
 ): LoadedHistory | null {
   const nodeList = [...nodes];
   const knownPaths = collectFileIds(nodeList);
-  const primaryWindow = options.churnWindowDays ?? 30;
+  const primaryWindow = options.churnWindowDays ?? DEFAULT_PRIMARY_WINDOW_DAYS;
   const windows = resolveChurnWindows(options.churnWindows, primaryWindow, options.includeLifetime === true);
   const load = loadWidestChurn(idRoot, windows, options);
   if (!load.ok) return load.reason === "not-git" ? null : { metrics: [], primaryEntries: [], coChange: [], warnings: [historyWarning("churn", load)] };
@@ -179,7 +181,7 @@ export function computeTestCoverageOwnership(
   links: readonly TestSourceLink[],
   options: TestCoverageOwnershipOptions = {},
 ): GraphMetric[] {
-  const suffix = windowSuffix(options.windowDays ?? 30);
+  const suffix = windowSuffix(options.windowDays ?? DEFAULT_PRIMARY_WINDOW_DAYS);
   const testsBySource = groupTestsBySource(links);
   const testIds = new Set<string>();
   for (const tests of testsBySource.values()) {
