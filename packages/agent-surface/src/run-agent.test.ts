@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { itermIdentity, hashedColour, parseHex, oscTitle } from "./pane-identity.js";
 import { launchEnv, runAgent, runLaunchPlan } from "./run-agent.js";
+import type * as Entry from "./index.js";
 import type { LaunchPlan } from "./types.js";
 
 /**
@@ -72,7 +73,7 @@ const launchWithResolver = (resolver: string) =>
 
 describe("the launcher entry point", () => {
   it("keeps the old name runAgent as an alias, so an existing consumer still launches", async () => {
-    const entry: typeof import("./index.js") = await import(path.join(DIST, "index.js"));
+    const entry: typeof Entry = await import(path.join(DIST, "index.js"));
 
     expect(runAgent).toBe(runLaunchPlan);
     expect(entry.runAgent).toBe(entry.runLaunchPlan);

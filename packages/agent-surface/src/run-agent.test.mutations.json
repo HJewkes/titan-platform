@@ -9,6 +9,15 @@
       "kills": [
         "the launcher keeping the stderr tail of a headless claude exits while a grandchild still holds claude's stderr"
       ]
+    },
+    {
+      "name": "the old name runAgent is a second wrapper instead of an alias of runLaunchPlan",
+      "file": "packages/agent-surface/src/run-agent.ts",
+      "find": "export const runAgent = runLaunchPlan;",
+      "replace": "export const runAgent = (plan: LaunchPlan, options: RunAgentOptions): void => runLaunchPlan(plan, options);",
+      "kills": [
+        "the launcher entry point keeps the old name runAgent as an alias, so an existing consumer still launches"
+      ]
     }
   ]
 }
