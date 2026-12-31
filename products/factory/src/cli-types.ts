@@ -26,6 +26,7 @@ import type { MainWatchPorts } from "./shepherd/main-watch.js";
 import type { HeadRefRead } from "./shepherd/register-identity.js";
 import type { SeatDigestPorts } from "./shepherd/seat-digest.js";
 import type { CiTimingFallbackPorts } from "./ci-timing-fallback.js";
+import type { ExpiryTasks } from "./shepherd/cleanup-ports.js";
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -73,6 +74,8 @@ export interface CliDeps {
   /** The serve verb's seat digest; absent, or undefined for an env, means serve sends none. */
   seatDigest?: (env: NodeJS.ProcessEnv) => SeatDigestPorts | undefined;
   ciTimingFallback?: (env: NodeJS.ProcessEnv) => CiTimingFallbackPorts | undefined;
+  /** The serve verb's follow-up expiry ports; absent means serve expires no task. */
+  followUpExpiry?: (env: NodeJS.ProcessEnv) => ExpiryTasks;
   /** How the shadow tick sends a ready-stock refill request; absent, or undefined for an env, means it reports the lane and sends none. */
   refillSend?: (env: NodeJS.ProcessEnv) => ((to: string, text: string) => Promise<void>) | undefined;
   /** What the shadow tick reads merged PRs' changed paths through, `gh api` GETs only; absent leaves the upkeep share unread, which holds upkeep work. */

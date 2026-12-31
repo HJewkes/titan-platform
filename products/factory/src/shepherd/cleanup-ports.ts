@@ -1,4 +1,5 @@
 import { listAgents, retire } from "@titan-design/agent-dispatch";
+import type { Task } from "@titan-design/pm";
 import { createRpcClient, liveSource, RpcError, type RpcClient } from "@titan-design/rpc-client";
 import { TASK_CLASSES, type FollowUpFields, type FollowUpTasks } from "./follow-ups-file.js";
 import { isOneOf } from "../narrow.js";
@@ -63,6 +64,33 @@ export function activeWorkTasks(options: { origin: string; fetch?: typeof fetch 
       const notes = tasks.find((task) => task.id === id)?.notes ?? "";
       if (notes.includes(line)) return;
       await client.call("task.edit", { slug, id, field: "notes", value: notes === "" ? line : `${notes}\n${line}` });
+    },
+  };
+}
+
+/** A task from the listing of every initiative; `closed` covers every status the root's registry counts as closed. */
+export type ExpiryTask = Task & { slug: string; closed: boolean };
+
+export interface ExpiryTasks extends Pick<CleanupTasks, "appendNote" | "done"> {
+  everyTask(): Promise<ExpiryTask[]>;
+}
+
+type EveryTaskCommands = {
+  "task.list": { args: { all_initiatives: true; status: "all" | "closed" }; result: { tasks: (Task & { slug: string })[] } };
+};
+
+/** The follow-up expiry's reads across initiatives, with the same note and close writes a merged PR's task gets. */
+export function activeWorkExpiryTasks(options: { origin: string; fetch?: typeof fetch }): ExpiryTasks {
+  const client = createRpcClient<EveryTaskCommands>(liveSource(options));
+  const { appendNote, done } = activeWorkTasks(options);
+  const list = async (status: "all" | "closed") => (await client.call("task.list", { all_initiatives: true, status })).tasks;
+  return {
+    appendNote,
+    done,
+    everyTask: async () => {
+      const [all, closed] = await Promise.all([list("all"), list("closed")]);
+      const closedKeys = new Set(closed.map(({ slug, id }) => `${slug}/${id}`));
+      return all.map((task) => ({ ...task, closed: closedKeys.has(`${task.slug}/${task.id}`) }));
     },
   };
 }
