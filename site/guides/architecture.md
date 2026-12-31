@@ -381,6 +381,7 @@ graph TD
   console --> agent
   console --> agentDispatch
   console --> appPaths
+  console --> autoresearch
   console --> chatProtocol
   console --> coordinator
   console --> daemon
