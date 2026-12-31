@@ -613,6 +613,15 @@ declare function buildJsdocRules(profile: Profile): Array<[string, unknown]>;
 /** The one profile-to-ESLint mapping, shared by `generateEslintExport` and style-checker's `generateEslintConfig`. */
 declare function buildEslintRuleSet(profile: Profile): EslintRuleSet;
 
+interface RuffRuleSet {
+    select: string[];
+    lineLength?: number;
+    maxComplexity?: number;
+    docstringConvention?: string;
+    sectionOrder?: string[];
+}
+declare function buildRuffRuleSet(profile: Profile): RuffRuleSet;
+
 declare function generateRuffExport(profile: Profile): GeneratedFile;
 
 declare function generateMarkdownExport(profile: Profile): GeneratedFile;
@@ -633,4 +642,4 @@ declare function getRulesForCategory(profile: Profile, category: string): RuleEn
 declare function getRulesByCategory(profile: Profile): Map<string, RuleEntry[]>;
 declare function detectLanguages(profile: Profile): string[];
 
-export { DEFAULT_SEVERITY_THRESHOLDS, type EslintRuleSet, type EslintSeverity, type EslintSkippedRule, ExampleSchema, type ExportFormat, type Fixability, FixabilitySchema, type GeneratedFile, type NamingConventionResult, PROFILE_CATEGORIES, type Profile, type ProfileCategory, ProfileSchema, type RuleEntry, SCHEMA_VERSION, SUPPORTED_FORMATS, type Severity, type SeverityThresholds, type Stability, StabilitySchema, type StyleRule, StyleRuleSchema, buildEslintRuleSet, buildFileNamingRule, buildFunctionLengthRule, buildImportOrderRule, buildJsdocRules, buildNamingConvention, buildNamingConventionRule, detectLanguages, exportProfile, extractAllRules, generateClaudeRules, generateEditorConfigExport, generateEslintExport, generateHooksConfig, generateMarkdownExport, generateRuffExport, generateSkillFiles, getRulesByCategory, getRulesForCategory, getTopRules, migrateProfile, readProfile, registerMigration, severityForConfidence, severityRank, toEslintLevel, toEslintSeverity, toTsEslintFormat, validateProfile, writeProfile };
+export { DEFAULT_SEVERITY_THRESHOLDS, type EslintRuleSet, type EslintSeverity, type EslintSkippedRule, ExampleSchema, type ExportFormat, type Fixability, FixabilitySchema, type GeneratedFile, type NamingConventionResult, PROFILE_CATEGORIES, type Profile, type ProfileCategory, ProfileSchema, type RuffRuleSet, type RuleEntry, SCHEMA_VERSION, SUPPORTED_FORMATS, type Severity, type SeverityThresholds, type Stability, StabilitySchema, type StyleRule, StyleRuleSchema, buildEslintRuleSet, buildFileNamingRule, buildFunctionLengthRule, buildImportOrderRule, buildJsdocRules, buildNamingConvention, buildNamingConventionRule, buildRuffRuleSet, detectLanguages, exportProfile, extractAllRules, generateClaudeRules, generateEditorConfigExport, generateEslintExport, generateHooksConfig, generateMarkdownExport, generateRuffExport, generateSkillFiles, getRulesByCategory, getRulesForCategory, getTopRules, migrateProfile, readProfile, registerMigration, severityForConfidence, severityRank, toEslintLevel, toEslintSeverity, toTsEslintFormat, validateProfile, writeProfile };
