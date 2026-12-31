@@ -35,6 +35,23 @@ describe("listProcesses", () => {
   });
 });
 
+describe("listStartTimes", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** The newest process in either listing is its own `ps`, so two taken together agree unless their time zones differ. */
+  const newestStart = (listing: string): number =>
+    Math.max(...[...listing.matchAll(/^\s*(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}) /gm)].map(([, start]) => Date.parse(`${start} UTC`)));
+
+  it("gives each start in UTC, whatever zone this shell uses", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+
+    const listing = await realSessionsPorts.listStartTimes();
+
+    const utc = spawnSync("ps", ["-A", "-o", "lstart=", "-o", "comm="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }).stdout;
+    expect(newestStart(listing)).toBeCloseTo(newestStart(utc), -5);
+  });
+});
+
 describe("listAgents", () => {
   let bin: string;
 

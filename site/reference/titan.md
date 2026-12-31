@@ -184,6 +184,7 @@ titan sessions jump <session>
 titan sessions mark <session> [edits]
 titan sessions closed
 titan sessions save <name> [--force] [--skip-agent-check]
+titan sessions autosave
 titan sessions saves
 titan sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
 titan sessions resume <session> [--skip-agent-check]
@@ -224,6 +225,16 @@ command exits 2 and writes nothing. Control characters in names, notes and paths
   session's id, account, directory and marks. It exits 1 and writes nothing when the name is taken
   (unless `--force`) or iTerm2 cannot be asked. A running session that no pane shows, such as one inside
   tmux, is named on stderr and not saved.
+- `autosave` saves the open layout once, as `autosave-<time>`, which `saves` lists and `restore` opens.
+  Nothing schedules it: run it from your own timer or loop, such as
+  `while true; do titan sessions autosave; sleep 300; done` in a spare pane.
+  - It writes nothing when the layout is the same as in the newest autosave.
+  - It exits 1 and writes nothing when iTerm2 or the agent roster cannot be asked, no pane is open, or no
+    pane holds a Claude session. There is no `--skip-agent-check`.
+  - It keeps the newest 10, and also the last one from before iTerm2 last started, so small layouts after
+    a reboot cannot push out the good one. It never removes a named save or a file it cannot read, and
+    removes nothing when `ps` cannot say when iTerm2 started.
+  - `save` refuses names that start with `autosave-`.
 - `saves` lists the saves, newest first.
 - `restore` prints its plan, then opens new windows and runs `claude --resume` in each pane, in the saved
   directory and account. `--dry-run` stops after the plan. It never touches an open pane.
@@ -243,8 +254,8 @@ colour, not the session's mark.
 
 When agent-chat is installed but cannot be asked which sessions are its agents, resuming one as a plain
 session could run its conversation twice. So `restore` skips every session with "agent roster
-unavailable", and `resume` and `save` exit 1 (`save` only when a pane holds a session, and it writes
-nothing). `--skip-agent-check` warns and goes on instead. Without agent-chat installed there is nothing to
+unavailable", and `resume`, `save` and `autosave` exit 1 (a save only when a pane holds a session, and it writes
+nothing). `--skip-agent-check`, which `autosave` does not take, warns and goes on instead. Without agent-chat installed there is nothing to
 check, and `fork` never needs to, because a fork gets its own id.
 
 ## What it deliberately does not do

@@ -1,12 +1,11 @@
 import type { Command } from "commander";
-import { readItermLayout, type OpenedItermLayout } from "@titan-design/agent-surface";
-import { buildSave, planRestore, sessionLayoutSchema, type MarksStore, type SessionLayout, type SessionMarks } from "@titan-design/session-layout";
-import type { LiveClaudeSession } from "@titan-design/session-read/live";
+import type { OpenedItermLayout } from "@titan-design/agent-surface";
+import { planRestore, sessionLayoutSchema, type SessionLayout } from "@titan-design/session-layout";
 import { agentsBySession, SKIP_AGENT_CHECK_HINT } from "./agents.js";
+import { autosave, refuseAutosaveName } from "./autosave.js";
+import { captureLayout, sessionCount } from "./capture.js";
 import { findSession, SessionsRefused } from "./find-session.js";
-import { findOccupants } from "./occupants.js";
-import { onMac, warn, withStore, type SessionsIo } from "./on-mac.js";
-import { itermAccess } from "./panes.js";
+import { onMac, withStore, type SessionsIo } from "./on-mac.js";
 import { renderOpened, renderPlan, renderSaves } from "./render-layouts.js";
 import { defaultConfigDir, openPlan, planFor, restoreFacts } from "./restore.js";
 import { checkSaveName, listSaves, readSave, writeSave } from "./save-files.js";
@@ -26,6 +25,10 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .option("--force", "replace a save of the same name")
     .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
     .action((name: string, opts: SaveFlags) => onMac(io, () => save(name, opts, io)));
+  sessions
+    .command("autosave")
+    .description("Save the open layout once if it changed, keeping the last 10 and the last one from before iTerm2 restarted")
+    .action(() => onMac(io, () => autosave(io)));
   sessions
     .command("saves")
     .description("List the saves, newest first")
@@ -69,31 +72,12 @@ interface RestoreFlags extends AgentCheckFlag {
   shells?: boolean;
 }
 
-/** Keyed by session id. A session nobody marked has no entry. */
-function marksOf(store: MarksStore, live: readonly LiveClaudeSession[]): Map<string, SessionMarks> {
-  const isLive = (configDir: string, id: string): boolean => live.some((session) => session.sessionId === id && session.configDir === configDir);
-  return new Map(store.list().flatMap(({ configDir, sessionId, marks }) => (isLive(configDir, sessionId) ? [[sessionId, marks]] : [])));
-}
-
 async function save(wanted: string, { force = false, skipAgentCheck = false }: SaveFlags, io: SessionsIo): Promise<void> {
   const name = checkSaveName(wanted);
-  const { live, marks } = await withStore(io, async (store) => {
-    const running = await syncStore(store, io);
-    return { live: running, marks: marksOf(store, running) };
-  });
-  const layout = await readItermLayout(itermAccess(io));
-  if (layout === undefined) throw new SessionsRefused("could not ask iTerm2 what is open, so nothing was saved");
-  const agents = await agentsBySession(io, skipAgentCheck);
-  const { occupants, unplaced } = await findOccupants(layout, live, agents ?? new Map(), io.ports);
-  if (agents === null && unplaced.length < live.length) {
-    throw new SessionsRefused(`agent roster unavailable, so an agent could be saved as a plain session; nothing was saved; ${SKIP_AGENT_CHECK_HINT}`);
-  }
-  if (occupants.size === 0) throw new SessionsRefused("iTerm2 has no open pane, so nothing was saved");
-  const [versions, savedAt, host] = [await io.ports.readVersions(), io.ports.now(), io.ports.hostName()];
-  const built = buildSave({ name, savedAt, host, versions, layout, occupants, marks, defaultConfigDir: defaultConfigDir(io) });
+  refuseAutosaveName(name);
+  const built = await captureLayout(name, { skipAgentCheck, rosterHint: SKIP_AGENT_CHECK_HINT }, io);
   writeSave(io, built, { force });
-  io.stdout(`Saved "${name}": ${occupants.size} panes, ${live.length - unplaced.length} of them Claude sessions.\n`);
-  for (const session of unplaced) warn(io, `not saved, because no iTerm2 pane shows it: ${session.name ?? "unnamed session"} (${session.sessionId})`);
+  io.stdout(`Saved "${name}": ${Object.keys(built.panes).length} panes, ${sessionCount(built)} of them Claude sessions.\n`);
 }
 
 /** Marks changed since the save are newer, so only a session with none gets the saved ones. */

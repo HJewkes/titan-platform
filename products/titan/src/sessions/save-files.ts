@@ -45,6 +45,8 @@ export function writeSave(host: SessionsHost, save: SessionLayout, { force }: { 
   }
 }
 
+export const dropSave = (host: SessionsHost, name: string): void => rmSync(join(savesDir(host), `${name}${EXTENSION}`), { force: true });
+
 function parseSave(text: string): SessionLayout {
   let data: unknown;
   try {
