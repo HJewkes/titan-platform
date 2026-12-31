@@ -47,6 +47,7 @@ export {
   type EslintSkippedRule,
   type NamingConventionResult,
 } from "./exporters/eslint-rules.js";
+export { buildRuffRuleSet, type RuffRuleSet } from "./exporters/ruff-rules.js";
 export { generateRuffExport } from "./exporters/ruff.js";
 export { generateMarkdownExport } from "./exporters/markdown.js";
 export { generateEditorConfigExport } from "./exporters/editorconfig.js";
