@@ -100,27 +100,53 @@ export async function runCleanup(deps: CleanupDeps, input: CleanupInput, signal:
 
 /**
  * The ref lives in the head repo, so a fork's same-named branch in the base repo is never touched; the port skips forks
- * and the default branch. An API delete closes every open PR based on the branch, and only GitHub's own delete-on-merge
- * retargets them first, so each is retargeted onto the merged PR's base here. A fresh list, read just before the delete,
- * keeps the branch while any PR is still based on it.
+ * and the default branch. A merged branch can be re-created for new work, and deleting it closes the PR that now heads
+ * it, so it is kept. An API delete also closes every open PR based on the branch, and only GitHub's own delete-on-merge
+ * retargets them first, so each is retargeted onto the merged PR's base here.
  */
-async function deleteHead({ port, advisory }: CleanupDeps, input: CleanupInput, done: Done): Promise<string> {
-  if (advisory?.(input.repo)) return "advisory";
+async function deleteHead(deps: CleanupDeps, input: CleanupInput, done: Done): Promise<string> {
+  const { port } = deps;
+  if (deps.advisory?.(input.repo)) return "advisory";
   const pr = await prAfterMerge(port, input);
   if (!pr.merged) return "not-merged";
   if (pr.headRepo?.toLowerCase() === input.repo.toLowerCase() && pr.headRef !== (await port.defaultBranch(input.repo))) {
-    for (const child of await basedOn(port, input.repo, pr.headRef)) done.retargeted.set(child, await retarget(port, input.repo, child, pr.baseRef));
-    const based = await basedOn(port, input.repo, pr.headRef);
-    if (based.length > 0) {
-      done.caveats.push(`head ref of #${input.pr} kept: open ${based.map((child) => `#${child}`).join(", ")} still based on it`);
-      return "children-open";
-    }
+    const kept = await keptFor(port, input, pr, done);
+    if (kept !== undefined) return kept;
   }
   const result = await port.deleteRef(input.repo, { branch: pr.headRef, repo: pr.headRepo });
   return result.done ? "deleted" : result.skipped;
 }
 
-const basedOn = async (port: GitHubPort, repo: RepoSlug, branch: string): Promise<number[]> => (await port.listOpenPrs(repo)).filter((open) => open.baseRef === branch).map((open) => open.number);
+/**
+ * Why an in-repo head branch stays, or undefined when no open PR heads it or is based on it. The first list picks the
+ * children to retarget, none when the branch is in use again; a fresh list, read just before the delete, decides.
+ */
+async function keptFor(port: GitHubPort, input: CleanupInput, { headRef, baseRef }: PrAfterMerge, done: Done): Promise<"head-open" | "children-open" | undefined> {
+  const first = await port.listOpenPrs(input.repo);
+  if (headedBy(first, input, headRef).length === 0) {
+    for (const child of basedOn(first, headRef)) done.retargeted.set(child, await retarget(port, input.repo, child, baseRef));
+  }
+  const fresh = await port.listOpenPrs(input.repo);
+  const heads = headedBy(fresh, input, headRef);
+  if (heads.length > 0) {
+    done.caveats.push(`head ref of #${input.pr} kept: it heads open ${numbered(heads)}`);
+    return "head-open";
+  }
+  const based = basedOn(fresh, headRef);
+  if (based.length === 0) return undefined;
+  done.caveats.push(`head ref of #${input.pr} kept: open ${numbered(based)} still based on it`);
+  return "children-open";
+}
+
+type OpenPrs = Awaited<ReturnType<GitHubPort["listOpenPrs"]>>;
+
+const basedOn = (open: OpenPrs, branch: string): number[] => open.filter((pr) => pr.baseRef === branch).map((pr) => pr.number);
+
+/** A fork's same-named branch is another ref, and a lagging list can still show the merged PR as open. */
+const headedBy = (open: OpenPrs, { repo, pr: merged }: CleanupInput, branch: string): number[] =>
+  open.filter((pr) => pr.number !== merged && pr.headRef === branch && pr.headRepo?.toLowerCase() === repo.toLowerCase()).map((pr) => pr.number);
+
+const numbered = (prs: number[]): string => prs.map((pr) => `#${pr}`).join(", ");
 
 /** A failed retarget is recorded, never thrown, so the re-list keeps the branch; the error is stored as its class and a scrubbed, bounded message, since the output can reach a public PR. */
 async function retarget(port: GitHubPort, repo: RepoSlug, pr: number, base: string): Promise<Retargeted> {

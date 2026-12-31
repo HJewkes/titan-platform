@@ -12,8 +12,11 @@ export interface RedRun {
   createdAt: string;
 }
 
-/** A console round the owner answered; `submittedAt` is the feedback's own time, not the file's, and is absent, with `why`, when the round cannot be dated. */
-export type RoundAnswer = { id: string; submittedAt: string } | { id: string; submittedAt: undefined; why: string };
+/**
+ * A console round the owner answered; `submittedAt` is the feedback's own time, not the file's, and is absent, with `why`, when
+ * the round cannot be dated. `feedbackMtimeMs` then says when feedback.json was last written, if that can be read.
+ */
+export type RoundAnswer = { id: string; submittedAt: string } | { id: string; submittedAt: undefined; why: string; feedbackMtimeMs?: number };
 
 export interface WindowGitHub {
   mergedPrs: (repo: string, since: string) => Promise<readonly MergedPr[]>;
@@ -51,12 +54,15 @@ async function mergesSince(sources: WindowSources, since: string): Promise<strin
   return (await Promise.all(sources.repos.map(merged))).flat();
 }
 
+const writtenSince = (mtimeMs: number | undefined, since: string): boolean => mtimeMs === undefined || mtimeMs >= Date.parse(since);
+
 async function ownerContactSince(sources: WindowSources, since: string): Promise<string[]> {
   const resolved = sources.gates().filter((gate) => gate.status === "resolved");
   const gates = splitByTime(resolved, (gate) => gate.resolvedAt, since);
   const rounds = await sources.rounds();
   const answers = rounds.filter((round) => inWindow(round.submittedAt, since));
-  const undatable = rounds.flatMap((round) => (round.submittedAt === undefined ? [round] : []));
+  // A broken round stays on disk, so only its file time stops it from counting in every later window.
+  const undatable = rounds.flatMap((round) => (round.submittedAt === undefined && writtenSince(round.feedbackMtimeMs, since) ? [round] : []));
   return [
     ...gates.inside.map((gate) => `gate ${gate.id} resolved ${gate.resolvedAt}`),
     ...gates.undatable.map((gate) => `gate ${gate.id} resolved at an unknown time`),
