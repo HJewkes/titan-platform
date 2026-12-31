@@ -135,7 +135,6 @@ declare class DocumentationExtractor implements StyleExtractor {
     private isDeclaration;
     private processDeclaration;
     private hasLeadingDoc;
-    private hasJSDoc;
     private hasPythonDocstring;
     private extractTags;
     private extractPythonDocTags;

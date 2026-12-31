@@ -83,10 +83,6 @@ export class DocumentationExtractor implements StyleExtractor {
     if (language === "python") {
       return this.hasPythonDocstring(node);
     }
-    return this.hasJSDoc(node);
-  }
-
-  private hasJSDoc(node: Node): boolean {
     return this.getLeadingComment(node) !== null;
   }
 
