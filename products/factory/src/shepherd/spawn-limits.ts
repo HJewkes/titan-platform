@@ -46,13 +46,4 @@ export const DEFAULT_SPAWN_LIMITS: SpawnLimits = {
   maxConcurrentReviews: 3,
 };
 
-/** A reading the machine would not give is absent, and the limit it feeds is not applied. */
-export interface MachineReadings {
-  load5: number;
-  /** The one-minute load average, read as the cores busy now; with `cores` it gives the measured headroom. */
-  load1?: number;
-  /** The cores this process may use (`os.availableParallelism()`). */
-  cores?: number;
-  pressureLevel?: number;
-  freeMemoryPct?: number;
-}
+export type { MachineReadings } from "@titan-design/machine-pressure";

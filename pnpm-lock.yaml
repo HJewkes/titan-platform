@@ -741,6 +741,8 @@ importers:
 
   packages/locator: {}
 
+  packages/machine-pressure: {}
+
   packages/matrix-bus:
     dependencies:
       '@titan-design/rpc-protocol':
@@ -1791,6 +1793,9 @@ importers:
       '@titan-design/hitl':
         specifier: workspace:^
         version: link:../../packages/hitl
+      '@titan-design/machine-pressure':
+        specifier: workspace:^
+        version: link:../../packages/machine-pressure
       '@titan-design/owner-queue':
         specifier: workspace:^
         version: link:../../packages/owner-queue
@@ -2066,6 +2071,9 @@ importers:
       '@titan-design/app-paths':
         specifier: workspace:^
         version: link:../../packages/app-paths
+      '@titan-design/machine-pressure':
+        specifier: workspace:^
+        version: link:../../packages/machine-pressure
       '@titan-design/owner-queue':
         specifier: workspace:^
         version: link:../../packages/owner-queue

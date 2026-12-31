@@ -1,3 +1,4 @@
+import { readMachine } from "@titan-design/machine-pressure";
 import { consoleInboxDir } from "@titan-design/app-paths";
 import { githubPort, octokitWire, sharedOctokit } from "@titan-design/github";
 import { writeDeposit } from "@titan-design/owner-queue/spool";
@@ -25,7 +26,7 @@ import { agentChatAgents, installedHeadless } from "./shepherd/agents.js";
 import { configuredExitNotice } from "./shepherd/exit-notice.js";
 import { readShepherdLimits } from "./shepherd/limits-read.js";
 import { machineStopWatch, type MachineStopWatch } from "./shepherd/machine-stop.js";
-import { readMachine, spawnGate } from "./shepherd/spawn-gate.js";
+import { spawnGate } from "./shepherd/spawn-gate.js";
 import type { SpawnLimits } from "./shepherd/spawn-limits.js";
 import { movedPastOnList, openHeadOnPort } from "./shepherd/review-queue.js";
 import { reviewCheckoutRoot } from "./shepherd/review-checkout.js";

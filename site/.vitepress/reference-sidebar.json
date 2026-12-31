@@ -52,6 +52,10 @@
         "link": "/reference/locator"
       },
       {
+        "text": "machine-pressure",
+        "link": "/reference/machine-pressure"
+      },
+      {
         "text": "openai-account",
         "link": "/reference/openai-account"
       },

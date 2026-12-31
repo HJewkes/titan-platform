@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readMachine } from "./spawn-gate.js";
+import { readMachine } from "./index.js";
 
 const meminfo = (available: number) => `MemTotal:       16000000 kB\nMemFree:         500000 kB\nMemAvailable:   ${available} kB\nSwapTotal:       2000000 kB\nSwapFree:        2000000 kB\n`;
 const psi = (avg60: string) => `some avg10=0.00 avg60=${avg60} avg300=0.10 total=123\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=45\n`;
