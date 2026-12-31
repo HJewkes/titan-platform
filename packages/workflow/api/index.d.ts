@@ -484,9 +484,14 @@ declare class WorkflowRunStore {
     /** Counts from the status index alone: a caller that only needs totals never loads or parses a run's step results. */
     countByStatus<S extends WorkflowStatus>(statuses: readonly S[]): Map<S, number>;
     claim(id: string, runtimeId: string, leaseUntil: string, at: string): WorkflowRun | undefined;
+    /**
+     * The lease only says when another runtime may claim the run; a claim advances the generation, which refuses this
+     * write. So an owner that stalled past its lease carries on when nobody claimed the run meanwhile.
+     */
     save(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void;
     /** A table that predates `workflowErrorClassMigration` keeps working; only a seen column is cached, so a later migration is picked up. */
     private hasErrorClass;
+    /** Fenced as `save` is: a lapsed lease nobody claimed is extended, not lost. */
     renew(run: WorkflowRun, fence: WorkflowOwnerFence, leaseUntil: string, at: string): void;
     /**
      * Adds a result under `key` to a run that already finished, for a fact learnt after it ended; no runtime owns such a

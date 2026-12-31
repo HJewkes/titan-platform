@@ -1,0 +1,5 @@
+[
+  { "step": "ci-wait", "closure": "577ada0a1d8a021aac71af452bc5c2ebf3290208e8d09175945384974424357b", "branch": "agent-chat/ss3-tp7151-engine" },
+  { "step": "merge", "closure": "243f6c42a06091d32612a4c49fe588015465da25883d381b6238bf4ec211105f", "branch": "agent-chat/ss3-tp7151-engine" },
+  { "step": "sh-await-verdict", "closure": "a810bc8ef13fdd9b3a177861b64a94fb73859e4830bf108d1508a9f43e7859ca", "branch": "agent-chat/ss3-tp7151-engine" }
+]

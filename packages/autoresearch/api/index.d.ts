@@ -712,9 +712,12 @@ declare const ArchivedSchema: z.ZodObject<{
 declare const HeadSchema: z.ZodObject<{
     head: z.ZodString;
 }, z.core.$strip>;
-declare const ReleasedSchema: z.ZodObject<{
+/** `failed` is why the tree is still there; it never changes the idea's outcome. */
+declare const ReleasedSchema: z.ZodUnion<readonly [z.ZodObject<{
     released: z.ZodString;
-}, z.core.$strip>;
+}, z.core.$strip>, z.ZodObject<{
+    failed: z.ZodString;
+}, z.core.$strip>]>;
 /**
  * Which run's pin an evaluator step runs under. Recorded by the pin step, so a host that restarted after it rebuilds
  * its evaluator from these and refuses when the frozen files no longer hash to `frozenHash`.
