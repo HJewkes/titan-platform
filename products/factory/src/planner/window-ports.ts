@@ -78,7 +78,7 @@ function answerOf(id: string, feedback: Uint8Array): RoundAnswer {
 }
 
 /** `roundAnswers`, with each undatable round's feedback.json mtime; lstat, so a symlink is timed as itself. */
-export async function datedRounds(roundsDir: string | undefined): Promise<RoundAnswer[]> {
+async function datedRounds(roundsDir: string | undefined): Promise<RoundAnswer[]> {
   if (roundsDir === undefined) return [];
   const timed = async (answer: RoundAnswer): Promise<RoundAnswer> => {
     if (answer.submittedAt !== undefined) return answer;

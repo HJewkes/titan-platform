@@ -2,9 +2,10 @@ import { lutimesSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Verbs } from "../cli-types.js";
 import type { PlannerRun } from "./inputs.js";
-import { datedRounds, ghWindow, roundAnswers } from "./window-ports.js";
-import { probeWindow, type WindowSources } from "./window-probes.js";
+import { ghWindow, machineWindowSources, roundAnswers } from "./window-ports.js";
+import { probeWindow } from "./window-probes.js";
 
 const SINCE = "2026-01-02T03:00:00.000Z";
 const AFTER = "2026-01-02T03:30:00.000Z";
@@ -139,14 +140,19 @@ describe("owner-contact over an undatable round", () => {
     utimesSync(path, mtime, mtime);
   };
 
+  /** Rounds come from the shipped sources, over a config file naming `root`; only GitHub and the gate store are faked. */
   function ownerContact(root: string): Promise<string[]> {
-    const sources: WindowSources = {
-      github: { mergedPrs: async () => [], redMainRuns: async () => [] },
-      repos: [],
-      gates: () => [],
-      rounds: () => datedRounds(root),
+    const config = join(root, "config.json");
+    writeFileSync(config, JSON.stringify({ shepherd: { consoleAnswers: { roundsDir: root } } }));
+    const verbs: Verbs = {
+      io: { stdout: () => {}, stderr: () => {}, env: { TITAN_FACTORY_CONFIG: config } },
+      deps: { workflows: [], routes: [] },
+      dbPath: () => join(root, "factory.db"),
+      withHost: async () => {},
+      setExit: () => {},
     };
-    return probeWindow("owner-contact", sources, SINCE);
+    const run: PlannerRun = async () => ({ code: 0, stdout: "[]", stderr: "" });
+    return probeWindow("owner-contact", { ...machineWindowSources(verbs, run, ["org/repo"]), gates: () => [] }, SINCE);
   }
 
   it("leaves out a broken round whose feedback.json was last written before the window", async () => {
