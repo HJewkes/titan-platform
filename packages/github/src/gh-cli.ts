@@ -14,6 +14,7 @@ import { createReview, dismissReview, listReviews } from "./pull-reviews.js";
 import { restCaller, type Rest } from "./rest.js";
 import { readContentBytes } from "./file-bytes.js";
 import { listDirectory } from "./directory.js";
+import { NotInlinedError } from "./put-file.js";
 import { listCommitStatuses } from "./commit-status-read.js";
 import { sendMergeIntoBranch } from "./merge-into-branch.js";
 import { compareCommits, compareFiles, readAncestry } from "./compare.js";
@@ -147,7 +148,7 @@ export function redactedError(error: unknown, secrets: readonly string[]): Error
 async function getContent(api: Rest, repo: string, path: string, ref: string): Promise<RepoFile | null> {
   const file = await api.getOrNull<{ path: string; sha: string; content: string; encoding: string }>(`repos/${repo}/contents/${path}`, { ref });
   if (!file) return null;
-  if (file.encoding !== "base64") throw new Error(`${path} is ${file.encoding}-encoded; only files GitHub returns inline are supported`);
+  if (file.encoding !== "base64") throw new NotInlinedError(path, file.encoding, file.encoding === "none" ? file.sha : undefined);
   return { path: file.path, blobSha: file.sha, content: Buffer.from(file.content, "base64").toString("utf8") };
 }
 
