@@ -4,7 +4,7 @@ import { loadNotesFromDir, type LoadedNote } from '../notes/note-file.js';
 import { getActiveRoot, getInitiativeDir } from '../utils/paths.js';
 import { defineCommand } from '../registry/index.js';
 import { itemId, mtimeOf } from '../workspace-index/wire.js';
-import { pageList } from './_list-page.js';
+import { effectiveLimit, pageList } from './_list-page.js';
 import { humanOnlyPredicate, resolveListSlugs } from './_list-scope.js';
 
 const ArgsSchema = z.object({
@@ -108,7 +108,7 @@ function newestFirst(a: Entry, b: Entry) {
 export default defineCommand<Args, Result>({
   name: 'note.list',
   description:
-    'List durable notes for an initiative, or across every initiative with all_initiatives, newest first.',
+    'List durable notes for an initiative, or across every initiative with all_initiatives, newest first. Across initiatives a page holds 100 notes unless limit is set; pass next_cursor back as cursor for the rest.',
   args: ArgsSchema,
   result: ResultSchema,
   cli: {
@@ -128,7 +128,7 @@ export default defineCommand<Args, Result>({
       },
       limit: {
         long: '--limit',
-        description: 'Return at most this many notes; the result reports total, truncated and next_cursor',
+        description: 'Return at most this many notes (default 100 with --all-initiatives, else all); reports total, truncated and next_cursor',
       },
       cursor: {
         long: '--cursor',
@@ -148,7 +148,7 @@ export default defineCommand<Args, Result>({
     );
     const notes = perSlug.flatMap((r) => r.notes);
     const page = pageList(slugs.length > 1 ? notes.sort(newestFirst) : notes, {
-      limit: args.limit,
+      limit: effectiveLimit(args),
       cursor: args.cursor,
     });
     return {
