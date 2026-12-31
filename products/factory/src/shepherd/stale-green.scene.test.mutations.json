@@ -36,6 +36,16 @@
       "kills": [
         "green heads the moved base cannot break land with no extra CI lands a disjoint pair's second PR at its own head"
       ]
+    },
+    {
+      "name": "the root manifest and lockfile are not build config",
+      "file": "products/factory/src/shepherd/stale-green.ts",
+      "find": "|package\\.json|pnpm-lock\\.yaml)$/;",
+      "replace": ")$/;",
+      "kills": [
+        "what main's delta shares with a PR names root pnpm-lock.yaml main changed, whatever units the PR touches",
+        "what main's delta shares with a PR names root package.json main changed, whatever units the PR touches"
+      ]
     }
   ]
 }
