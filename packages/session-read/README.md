@@ -351,6 +351,21 @@ session at rest reads `idle`, because the pid file does not separate a finished 
 jobs, one-shot jobs not yet due and a pending wakeup) that this process started and has not finished. A monitor stops counting
 at its timeout, because its expiry notice looks like any other event. A durable cron job
 created before the process started is not counted.
+
+To poll, keep one `LiveSessionClassifier` per running process instead of rereading the transcript:
+
+```ts
+const classifier = new LiveSessionClassifier(session.startedAt);
+classifier.observe(newLines); // only the lines appended since the last call
+const { state, background, restedAt } = classifier.read(session, Date.now());
+```
+
+It reads no files: the caller keeps the byte offset and holds back a partial last line, since a line
+that does not parse is dropped for good. `restedAt` is the epoch milliseconds of the record that put
+the session at rest, and null when it is not at rest or has had no turn. `statusUpdatedAt` also moves
+when a background command ends; `restedAt` does not. When the session's `startedAt` changes, make a
+new classifier and feed it the transcript from the top.
+
 The statuses were captured from Claude Code 2.1.358. A headless `claude -p` differs from an
 interactive session: it reports `idle`, not `shell`, while a background command runs, and stays
 `busy` after its turn until a background agent finishes.
