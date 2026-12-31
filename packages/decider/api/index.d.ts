@@ -443,7 +443,11 @@ interface TranscriptSourceOptions {
 declare function transcriptKey(sessionId: string, toolUseId: string, index?: number): string;
 declare function transcriptSource(options?: TranscriptSourceOptions): LedgerSource;
 
-/** The shared domains; a principle that only holds in one initiative uses a per-initiative domain instead. */
+/**
+ * The shared domains; a principle that only holds in one initiative uses a per-initiative domain instead.
+ * They match `DECIDABLE_CATEGORIES` today but are not derived from it, and may differ: a domain says where
+ * a principle is filed, while that list limits what a decider may answer, so a new domain must not widen it.
+ */
 declare const PRINCIPLE_DOMAINS: readonly ["agent_ops", "tech_design", "scope_priority", "session_control"];
 type PrincipleDomain = (typeof PRINCIPLE_DOMAINS)[number];
 /** The `sessionRef` that ties a principle's evidence back to a ledger row. */
@@ -511,15 +515,11 @@ interface ApplyFeedbackReport {
 /** Record feedback once per principle and ledger key, so re-running a row changes nothing. */
 declare function applyFeedback(store: PlaybookStore, feedback: readonly PrincipleFeedback[]): ApplyFeedbackReport;
 
+/** In changelog order; each name is also its changelog label. */
+declare const CHANGE_KINDS: readonly ["added", "promoted", "demoted", "retired", "confirmed", "contradicted"];
+type ChangeKind = (typeof CHANGE_KINDS)[number];
 /** What one condensation run changed in a domain; every list holds principle ids. */
-interface DomainChanges {
-    added: string[];
-    promoted: string[];
-    demoted: string[];
-    retired: string[];
-    confirmed: string[];
-    contradicted: string[];
-}
+type DomainChanges = Record<ChangeKind, string[]>;
 interface RunChanges {
     added?: readonly string[];
     retired?: readonly string[];
@@ -929,7 +929,7 @@ interface CategoryScore {
     /** `agreed / samples`, or null with no samples. */
     agreement: number | null;
     missedRedirects: number;
-    /** Agreement of always taking the asker's recommendation, the bar the decider must clear by a margin. */
+    /** Agreement of always taking the asker's recommendation. Reported for comparison; `recommendsAuto` does not gate on it. */
     baseline: number | null;
     overrules: number;
     recommendAuto: boolean;

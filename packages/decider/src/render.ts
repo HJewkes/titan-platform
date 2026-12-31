@@ -1,17 +1,15 @@
 import type { Maturity, MaturityChange, PlaybookStore } from "@titan-design/memory";
+import { z } from "zod";
 import type { PrincipleFeedback } from "./feedback.js";
 import type { LedgerRow } from "./ledger.js";
 import { assertDomain, type Principle } from "./principles.js";
 
+/** In changelog order; each name is also its changelog label. */
+const CHANGE_KINDS = ["added", "promoted", "demoted", "retired", "confirmed", "contradicted"] as const;
+type ChangeKind = (typeof CHANGE_KINDS)[number];
+
 /** What one condensation run changed in a domain; every list holds principle ids. */
-export interface DomainChanges {
-  added: string[];
-  promoted: string[];
-  demoted: string[];
-  retired: string[];
-  confirmed: string[];
-  contradicted: string[];
-}
+export type DomainChanges = Record<ChangeKind, string[]>;
 
 export interface RunChanges {
   added?: readonly string[];
@@ -21,30 +19,22 @@ export interface RunChanges {
 }
 
 const RANK: Record<Maturity, number> = { deprecated: 0, candidate: 1, established: 2, proven: 3 };
-const CHANGE_LABELS: [keyof DomainChanges, string][] = [
-  ["added", "added"],
-  ["promoted", "promoted"],
-  ["demoted", "demoted"],
-  ["retired", "retired"],
-  ["confirmed", "confirmed"],
-  ["contradicted", "contradicted"],
-];
-
-function emptyChanges(): DomainChanges {
-  return { added: [], promoted: [], demoted: [], retired: [], confirmed: [], contradicted: [] };
+export function emptyChanges(): DomainChanges {
+  const buckets = z.record(z.enum(CHANGE_KINDS), z.array(z.string()));
+  return buckets.parse(Object.fromEntries(CHANGE_KINDS.map((kind) => [kind, []])));
 }
 
-function maturityBucket(change: MaturityChange): keyof DomainChanges {
+function maturityBucket(change: MaturityChange): ChangeKind {
   if (change.to === "deprecated") return "retired";
   return RANK[change.to] > RANK[change.from] ? "promoted" : "demoted";
 }
 
-function runEntries(run: RunChanges): [string, keyof DomainChanges][] {
+function runEntries(run: RunChanges): [string, ChangeKind][] {
   return [
-    ...(run.added ?? []).map((id): [string, keyof DomainChanges] => [id, "added"]),
-    ...(run.retired ?? []).map((id): [string, keyof DomainChanges] => [id, "retired"]),
-    ...(run.maturityChanges ?? []).map((c): [string, keyof DomainChanges] => [c.bulletId, maturityBucket(c)]),
-    ...(run.feedback ?? []).map((f): [string, keyof DomainChanges] => [f.principleId, f.type === "helpful" ? "confirmed" : "contradicted"]),
+    ...(run.added ?? []).map((id): [string, ChangeKind] => [id, "added"]),
+    ...(run.retired ?? []).map((id): [string, ChangeKind] => [id, "retired"]),
+    ...(run.maturityChanges ?? []).map((c): [string, ChangeKind] => [c.bulletId, maturityBucket(c)]),
+    ...(run.feedback ?? []).map((f): [string, ChangeKind] => [f.principleId, f.type === "helpful" ? "confirmed" : "contradicted"]),
   ];
 }
 
@@ -117,7 +107,7 @@ export function renderBody(domain: string, principles: readonly Principle[], opt
 
 /** One changelog line, or null when the run changed nothing in the domain. */
 export function changelogEntry(version: number, date: string, changes: DomainChanges): string | null {
-  const parts = CHANGE_LABELS.filter(([key]) => changes[key].length > 0).map(([key, label]) => `${label} ${changes[key].join(", ")}`);
+  const parts = CHANGE_KINDS.filter((kind) => changes[kind].length > 0).map((kind) => `${kind} ${changes[kind].join(", ")}`);
   return parts.length === 0 ? null : `- v${version} (${date}): ${parts.join("; ")}`;
 }
 

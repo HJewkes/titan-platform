@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertDomain, type Principle } from "./principles.js";
-import { parsePriorDoc, renderDomainDoc, type DomainChanges, type DomainDoc, type RenderOptions } from "./render.js";
+import { emptyChanges, parsePriorDoc, renderDomainDoc, type DomainChanges, type DomainDoc, type RenderOptions } from "./render.js";
 
 export interface WriteDocsInput {
   /** The principles directory; the caller resolves it, so tests and owners can point it anywhere. */
@@ -14,8 +14,6 @@ export interface WriteDocsInput {
 export interface WrittenDoc extends Omit<DomainDoc, "markdown"> {
   path: string;
 }
-
-const NO_CHANGES: DomainChanges = { added: [], promoted: [], demoted: [], retired: [], confirmed: [], contradicted: [] };
 
 function readPrior(path: string) {
   return existsSync(path) ? parsePriorDoc(readFileSync(path, "utf8")) : null;
@@ -35,7 +33,7 @@ export function writePrincipleDocs(input: WriteDocsInput, options: RenderOptions
   return domains.map((domain) => {
     const path = join(input.dir, `${assertDomain(domain)}.md`);
     const doc = renderDomainDoc(
-      { domain, principles: input.principles.get(domain) ?? [], changes: input.changes.get(domain) ?? NO_CHANGES, prior: readPrior(path), now: input.now },
+      { domain, principles: input.principles.get(domain) ?? [], changes: input.changes.get(domain) ?? emptyChanges(), prior: readPrior(path), now: input.now },
       options,
     );
     writeAtomically(path, doc.markdown);
