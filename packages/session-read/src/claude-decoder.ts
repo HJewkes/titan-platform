@@ -1,6 +1,5 @@
-import path from "node:path";
 import type { ConversationIdentity, UsageMeasurement } from "@titan-design/agent-protocol";
-import { assertClaudeSessionSource } from "./claude-source.js";
+import { assertClaudeSessionSource, isClaudeSidechainPath } from "./claude-source.js";
 import {
   cacheWriteSplit,
   extractCompactionSummary,
@@ -260,7 +259,7 @@ class ClaudeContext {
   private validateLineIdentity(): void {
     const nativeId = str(this.record, "sessionId");
     if (!nativeId || nativeId === this.source.conversation.nativeId) return;
-    if (!isSubagentSource(this.source)) {
+    if (!isClaudeSidechainPath(this.source.path, this.source.conversation.nativeId)) {
       throw new SessionIdentityError(`Claude transcript ${this.source.sourceId} contains session ${nativeId}`, "foreign_native_session");
     }
     if (this.parentConversation?.nativeId === nativeId) return;
@@ -315,8 +314,4 @@ class ClaudeContext {
   private unknown(nativeKind: string, value: unknown, path: readonly (string | number)[]): void {
     this.observe({ ...this.base(path), kind: "unknown", nativeKind, value });
   }
-}
-
-function isSubagentSource(source: SessionSourceDescriptor): boolean {
-  return path.basename(source.path) === `agent-${source.conversation.nativeId}.jsonl`;
 }
