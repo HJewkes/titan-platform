@@ -58,14 +58,8 @@ async function closeAll(ports: ExpiryTasks, due: readonly ExpiryTask[], log: Log
   return closed;
 }
 
-export interface FollowUpExpiryOptions {
-  /** Closes low follow-up tasks older than 28 days, once a day; absent means serve closes none. */
-  followUpExpiry?: ExpiryTasks;
-}
-
 /** Sweeps once at start, since serve restarts more often than daily, then once a day. */
-export function startFollowUpExpirySweep(ports: ExpiryTasks | undefined, log: Logger, now: () => number = Date.now): Sweep | undefined {
-  if (ports === undefined) return undefined;
+export function startFollowUpExpirySweep(ports: ExpiryTasks, log: Logger, now: () => number = Date.now): Sweep {
   const sweep = startSweep(async () => void (await expireFollowUps(ports, log, { now })), FOLLOW_UP_EXPIRY_MS, "follow-up expiry sweep", log);
   void sweep.tick();
   return sweep;

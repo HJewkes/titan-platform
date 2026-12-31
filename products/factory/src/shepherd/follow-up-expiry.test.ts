@@ -155,12 +155,8 @@ describe("startFollowUpExpirySweep", () => {
   it("sweeps once at start", async () => {
     const tasks = [followUp("DM-1")];
 
-    await startFollowUpExpirySweep(fakeDaemon(tasks).ports, silentLogger, () => NOW)!.stop();
+    await startFollowUpExpirySweep(fakeDaemon(tasks).ports, silentLogger, () => NOW).stop();
 
     expect(tasks[0]!.status).toBe("done");
-  });
-
-  it("starts no sweep without ports", () => {
-    expect(startFollowUpExpirySweep(undefined, silentLogger)).toBeUndefined();
   });
 });

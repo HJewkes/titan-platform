@@ -25,7 +25,7 @@ import { startUnlessLive, type HealthProbe } from "./serve-beside-live.js";
 import { startLoopDelayWatch } from "./serve-loop-delay.js";
 import { SHUTDOWN_SWEEP_GRACE_MS, closeServer } from "./serve-shutdown.js";
 import { untilStopped } from "./serve-signal.js";
-import { startDeployWatch, startFollowUpExpirySweep, sweepFixers, type ServeSweepOptions } from "./serve-sweeps.js";
+import { followUpExpirySweep, startDeployWatch, sweepFixers } from "./serve-sweeps.js";
 import { logAgentChatCalls } from "./serve-agent-chat-timing.js";
 import type { ServeReconciler } from "./reconciler/bot-ports.js";
 import { startServeReconciler, type ReconcilerHealth } from "./serve-reconciler.js";
@@ -62,7 +62,7 @@ import { digestPacer } from "./shepherd/seat-digest-pace.js";
 import { startCiTimingFallback, type CiTimingFallbackPorts } from "./ci-timing-fallback.js";
 import { bindCarryStateDir } from "./shepherd/carry-cache-adapter.js";
 import { sweepReviewCheckouts, type ReviewCheckoutSweepDeps } from "./shepherd/review-checkout-sweep.js";
-import { startPackageSweeps } from "./shepherd/package-sweeps.js";
+import { startPackageSweeps, type PackageSweepOptions } from "./shepherd/package-sweeps.js";
 import { readPath } from "./narrow.js";
 
 export type { FactoryContext } from "./context.js";
@@ -78,7 +78,7 @@ const CHECKOUT_SWEEP_MS = 3_600_000;
 const DEFAULT_SOURCES: SourcesReader = () => resolveSources({});
 const FACTORY_VERSION = String(readPath(createRequire(import.meta.url)("../package.json"), "version"));
 
-export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, ServeSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
+export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
   /** Holds the daemon pid file, the one-server-per-directory lock; defaults to the database's directory. */
   stateDir?: string;
   /** Defaults to 7410; 0 binds an ephemeral port. */
@@ -197,7 +197,7 @@ export async function startFactoryServer(options: FactoryServerOptions): Promise
   reconcilerRef.health = reconciler.health;
   const sweeps = [sweep, goneSweep, headMovedSweep, fixerSweep, ...packageSweeps, checkoutSweep, deploySweep, mainSweep];
   sweeps.push(digestSweep, ciTimingSweep, pacerSweep, notifySweep, deliverySweep, shipSweep, standingSweep, reconciler.sweep);
-  sweeps.push(markerGcSweep(options.routes.config?.get().markers, host.db, options.dbPath, log, options.now), startFollowUpExpirySweep(options.followUpExpiry, log, options.now));
+  sweeps.push(markerGcSweep(options.routes.config?.get().markers, host.db, options.dbPath, log, options.now), followUpExpirySweep(options.routes.config, process.env, log, options.now));
   if (bot.usage) sweeps.push(...startUsageLog(bot.usage, "bot", log));
   const close = () => closeServer({ sweeps, watches: [thaws, frames, loopDelay], mainWatch, ingress, daemon, unbindCarry, host }, log, options.shutdownGraceMs ?? SHUTDOWN_SWEEP_GRACE_MS);
   return { port: daemon.port, host, hub: daemon.hub, close: () => (closing ??= close()) };

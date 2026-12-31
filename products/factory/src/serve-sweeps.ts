@@ -1,15 +1,12 @@
 import type { Logger } from "@titan-design/daemon";
+import type { ConfigRef } from "./config-ref.js";
 import { DEPLOY_WATCH_MS, type DeployWatch } from "./deploy-watch.js";
-import type { FollowUpExpiryOptions } from "./shepherd/follow-up-expiry.js";
-import type { PackageSweepOptions } from "./shepherd/package-sweeps.js";
+import { activeWorkOrigin } from "./shepherd/active-work-origin.js";
+import { activeWorkExpiryTasks } from "./shepherd/cleanup-ports.js";
+import { startFollowUpExpirySweep } from "./shepherd/follow-up-expiry.js";
 import { retireEndedFixers, type FixerRetirePorts } from "./shepherd/fixer-retire.js";
 import type { FreezeStoreRef } from "./shepherd/freeze.js";
 import { startSweep, type Sweep } from "./sweep.js";
-
-export { startFollowUpExpirySweep } from "./shepherd/follow-up-expiry.js";
-
-/** The options of the sweeps serve takes as one set. */
-export interface ServeSweepOptions extends PackageSweepOptions, FollowUpExpiryOptions {}
 
 export async function sweepFixers(ports: FixerRetirePorts, freeze: FreezeStoreRef, log: Logger): Promise<void> {
   for (const note of await retireEndedFixers(ports, freeze.get().activeFreezes())) {
@@ -24,4 +21,10 @@ export function startDeployWatch(watch: DeployWatch | undefined, log: Logger): S
   const sweep = watch && startSweep(watch.tick, DEPLOY_WATCH_MS, "deploy watch", log);
   void sweep?.tick();
   return sweep;
+}
+
+/** Closes expired follow-ups over active-work. The configured `agent-chat` turns it on, as it does the merged task's cleanup. */
+export function followUpExpirySweep(config: ConfigRef | undefined, env: NodeJS.ProcessEnv, log: Logger, now?: () => number): Sweep | undefined {
+  if (!config?.get().shepherd?.agentChatBin) return undefined;
+  return startFollowUpExpirySweep(activeWorkExpiryTasks({ origin: activeWorkOrigin(env) }), log, now);
 }

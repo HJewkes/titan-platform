@@ -25,7 +25,6 @@ describe("cli-types leaf", () => {
       "./service-check.js",
       "./service-control.js",
       "./shepherd/bump-consumers.js",
-      "./shepherd/cleanup-ports.js",
       "./shepherd/deploy-pacer.js",
       "./shepherd/fixer-retire.js",
       "./shepherd/main-watch.js",
