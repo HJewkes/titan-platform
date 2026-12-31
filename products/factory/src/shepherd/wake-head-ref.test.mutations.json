@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the wake hands a head branch of any spelling to the agent texts",
+      "file": "products/factory/src/shepherd/wake.ts",
+      "find": "if (!isRefName(pr.headRef)) return",
+      "replace": "if (false) return",
+      "kills": [
+        "sh-wake-implementer: the head branch name returns unhandled and asks no agent when the head branch is not one a brief can carry"
+      ]
+    }
+  ]
+}
