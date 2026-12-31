@@ -2,7 +2,7 @@ import { open } from "node:fs/promises";
 import { brokerHistory, brokerSessions, type BrokerEvent, type BrokerSession } from "@titan-design/chat-protocol/agents";
 import { EXIT } from "@titan-design/registry";
 import { hasColumn, openDatabase, type Db } from "@titan-design/store-sqlite";
-import type { z } from "zod";
+import { z } from "zod";
 import { failure, unexpectedShape } from "./active-work.js";
 
 /** agent-chat's MAX_HISTORY_LIMIT: the deepest window the broker serves, which keeps spawn edges longest. */
@@ -47,7 +47,7 @@ export function brokerReader(options: BrokerReaderOptions): BrokerReader {
     // A followed redirect would carry the token header to wherever the Location points.
     const init: RequestInit = { headers: { [TOKEN_HEADER]: token }, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) };
     const res = await doFetch(url, init).catch((err: unknown) => {
-      throw new BrokerUnavailable(`agent-chat broker not answering on port ${options.port}: ${(err as Error).message}`);
+      throw new BrokerUnavailable(`agent-chat broker not answering on port ${options.port}: ${err instanceof Error ? err.message : String(err)}`);
     });
     if (!res.ok) {
       await res.body?.cancel();
@@ -93,17 +93,18 @@ export const MESSAGE_KINDS = ["message", "broadcast", "question", "answer", "dec
 const EVENT_COLUMNS = ["id", "ts", "kind", "actor", "target", "msg_id", "ref", "body", "meta"] as const;
 const BUSY_TIMEOUT_MS = 1000;
 
-export interface EventRow {
-  id: number;
-  ts: number;
-  kind: string;
-  actor: string;
-  target: string | null;
-  msg_id: string | null;
-  ref: string | null;
-  body: string | null;
-  meta: string | null;
-}
+const eventRow = z.object({
+  id: z.number(),
+  ts: z.number(),
+  kind: z.string(),
+  actor: z.string(),
+  target: z.string().nullable(),
+  msg_id: z.string().nullable(),
+  ref: z.string().nullable(),
+  body: z.string().nullable(),
+  meta: z.string().nullable(),
+});
+export type EventRow = z.infer<typeof eventRow>;
 
 export interface MessageQuery {
   /** Absent for every agent's messages, the console's whole feed. */
@@ -129,7 +130,9 @@ export function readMessageRows(file: string, query: MessageQuery): EventRow[] |
       ...(query.agent === undefined ? {} : { agent: query.agent }),
       ...(query.peer === undefined ? {} : { peer: query.peer }),
     };
-    return db.prepare(sql).all(params) as EventRow[];
+    const rows = z.array(eventRow).safeParse(db.prepare(sql).all(params));
+    if (!rows.success) throw unexpectedShape(`agent-chat events.db at ${file}`);
+    return rows.data;
   } finally {
     db.close();
   }

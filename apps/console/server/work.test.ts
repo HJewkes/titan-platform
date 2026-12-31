@@ -7,7 +7,7 @@ import { brokerReader } from "./broker.js";
 import { fixtureActiveWork, fixtureAnswer, type FixtureOptions } from "./fixtures.js";
 import { createConsoleRegistry, recordFirstPaint } from "./registry.js";
 import { shepherdReader } from "./shepherd.js";
-import { closedPort, startFakeDaemon, type FakeDaemon } from "./test-support.js";
+import { closedPort, dataWith, startFakeDaemon, type FakeDaemon } from "./test-support.js";
 import { readInitiative, readNotes, readPortfolio, readRecord, searchRecords, type Portfolio } from "./work.js";
 
 /** The export records no agents call, so this broker is never read. */
@@ -104,8 +104,10 @@ describe("the portfolio", () => {
 
   it("flags an initiative as personal when active-work reports the charter unread but leaves human_only false", async () => {
     daemon = await startFakeDaemon({ ok: true }, (command, args) => {
-      const answer = fixtureAnswer(command, args) as { initiatives?: Array<{ human_only: boolean }>; human_only_known?: boolean };
-      return command === "inventory" ? { ...answer, human_only_known: false, initiatives: answer.initiatives!.map((entry) => ({ ...entry, human_only: false })) } : answer;
+      const answer = fixtureAnswer(command, args);
+      if (command !== "inventory") return answer;
+      const inventory = z.looseObject({ initiatives: z.array(z.looseObject({})) }).parse(answer);
+      return { ...inventory, human_only_known: false, initiatives: inventory.initiatives.map((entry) => ({ ...entry, human_only: false })) };
     });
     const activeWork = activeWorkClient(daemon.port);
     expect((await readPortfolio(activeWork)).initiatives.every((row) => row.personal)).toBe(true);
@@ -265,15 +267,15 @@ describe("an export", () => {
 
   it("records the portfolio without the personal initiative", async () => {
     const snapshot = await recordFirstPaint(await exported());
-    const envelope = snapshot.calls[snapshotKey("work.portfolio", {})] as { ok: true; data: Portfolio };
-    expect(envelope.data.initiatives.map((row) => row.slug)).toEqual(["orbit-relay", "lantern-docs", "kiln-tools", "atlas-archive"]);
+    const { initiatives } = dataWith<Portfolio>(snapshot.calls[snapshotKey("work.portfolio", {})], "initiatives");
+    expect(initiatives.map((row) => row.slug)).toEqual(["orbit-relay", "lantern-docs", "kiln-tools", "atlas-archive"]);
     expect(JSON.stringify(snapshot)).not.toContain("garden-plan");
   });
 
   it("records no initiative at all when active-work cannot say which are personal", async () => {
     const snapshot = await recordFirstPaint(await exported({ humanOnlyKnown: false }));
-    const envelope = snapshot.calls[snapshotKey("work.portfolio", {})] as { ok: true; data: Portfolio };
-    expect(envelope.data.initiatives).toEqual([]);
+    const { initiatives } = dataWith<Portfolio>(snapshot.calls[snapshotKey("work.portfolio", {})], "initiatives");
+    expect(initiatives).toEqual([]);
   });
 
   it("refuses the detail of a personal initiative", async () => {

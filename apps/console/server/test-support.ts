@@ -4,11 +4,11 @@ import { chmodSync, readFileSync } from "node:fs";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { isIP, type AddressInfo } from "node:net";
+import { isIP } from "node:net";
 import path from "node:path";
 import { format } from "node:util";
 import { SESSION_COOKIE } from "@titan-design/daemon";
-import { EXIT, errorEnvelope, successEnvelope } from "@titan-design/registry";
+import { EXIT, errorEnvelope, successEnvelope, type JsonEnvelope } from "@titan-design/registry";
 import { z } from "zod";
 import { importRound } from "./round-import.js";
 import { buildIdOf } from "./storybook-build.js";
@@ -22,14 +22,29 @@ export interface FakeDaemon {
 
 const closeServer = (server: Server): Promise<void> => new Promise((resolve) => server.close(() => resolve()));
 
+/** The port a listening TCP server is bound to. */
+export function portOf(server: Server): number {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("The server is not listening on a TCP port");
+  return address.port;
+}
+
+const carries = <T>(data: unknown, keys: readonly string[]): data is T => typeof data === "object" && data !== null && keys.every((key) => key in data);
+
+/** A successful envelope's data, once it carries the named top-level keys; anything else fails the test here. */
+export function dataWith<T>(envelope: JsonEnvelope<unknown> | undefined, ...keys: [string, ...string[]]): T {
+  if (envelope?.ok && carries<T>(envelope.data, keys)) return envelope.data;
+  throw new Error(`Expected data with ${keys.join(", ")}, got ${JSON.stringify(envelope)}`);
+}
+
 /** Answers one `POST /rpc/<command>`; a throw becomes a failure envelope, with the error's numeric `code` when it has one. */
 export type RpcAnswer = (command: string, args: Record<string, unknown>) => unknown;
 
 async function answerRpc(req: IncomingMessage, command: string, rpc: RpcAnswer): Promise<unknown> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
+  for await (const chunk of req) chunks.push(Buffer.from(chunk));
   try {
-    return successEnvelope(rpc(command, JSON.parse(Buffer.concat(chunks).toString() || "{}") as Record<string, unknown>));
+    return successEnvelope(rpc(command, z.record(z.string(), z.unknown()).parse(JSON.parse(Buffer.concat(chunks).toString() || "{}"))));
   } catch (err) {
     const code = err instanceof Error && "code" in err && typeof err.code === "number" ? err.code : EXIT.USAGE;
     return errorEnvelope(err instanceof Error ? err.message : String(err), code);
@@ -37,7 +52,7 @@ async function answerRpc(req: IncomingMessage, command: string, rpc: RpcAnswer):
 }
 
 /** A loopback server that answers `GET /health` the way a titan daemon does, `POST /rpc/<command>` when given `rpc`, and 404 for anything else. */
-export async function startFakeDaemon(health: Record<string, unknown>, rpc?: RpcAnswer): Promise<FakeDaemon> {
+export async function startFakeDaemon(health: unknown, rpc?: RpcAnswer): Promise<FakeDaemon> {
   const server = createServer((req, res) => {
     const send = (status: number, body: unknown): void => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -49,7 +64,7 @@ export async function startFakeDaemon(health: Record<string, unknown>, rpc?: Rpc
     else send(404, { ok: false });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { port: (server.address() as AddressInfo).port, close: () => closeServer(server) };
+  return { port: portOf(server), close: () => closeServer(server) };
 }
 
 /** A loopback port nothing listens on: bound once, then released. */
@@ -100,7 +115,7 @@ export async function startFakeBroker(data: FakeBrokerData): Promise<FakeBroker>
     server.closeAllConnections();
     return closeServer(server);
   };
-  return { port: (server.address() as AddressInfo).port, close, requests, responseBytes };
+  return { port: portOf(server), close, requests, responseBytes };
 }
 
 export interface Reply {

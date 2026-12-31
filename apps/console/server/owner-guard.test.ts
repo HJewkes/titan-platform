@@ -8,6 +8,7 @@ import { z } from "zod";
 import * as daemonPackage from "@titan-design/daemon";
 import { silentLogger, type DaemonHandle, type RequestAuth } from "@titan-design/daemon";
 import { EXIT, defineCommand, invokeCommand, type AnyCommand, type Command } from "@titan-design/registry";
+import { partialFake } from "@titan-design/test-kit";
 import type { ConsoleConfig } from "./config.js";
 import { createLoginLink, rotateLanToken, startConsoleDaemon } from "./daemon.js";
 import { fixtureAnswer } from "./fixtures.js";
@@ -31,7 +32,8 @@ vi.mock("node:net", async (importOriginal) => {
   const actual = await importOriginal<typeof NetModule>();
   class StandInBlockList extends actual.BlockList {
     override check(address: string | NetModule.SocketAddress, type?: NetModule.IPVersion): boolean {
-      return address === LAN ? false : super.check(address as string, type);
+      if (address === LAN) return false;
+      return typeof address === "string" ? super.check(address, type) : super.check(address);
     }
   }
   return { ...actual, default: { ...actual, BlockList: StandInBlockList }, BlockList: StandInBlockList };
@@ -45,6 +47,9 @@ vi.mock("@titan-design/daemon", async (importOriginal) => {
 const OWNER_WRITE = "test.answer";
 const DEPOSIT = "test.deposit";
 let ran: Array<{ command: string; issuedAt?: number }>;
+
+/** Passes a command the types would refuse to the runtime checks, as a caller that forced it past them would. */
+const asClassed = (command: object, forged?: object): ClassedCommand => Object.assign(partialFake<ClassedCommand>(), command, forged);
 
 type OwnerAnswerContext = ConsoleContext & { ownerPresence: { issuedAt: number } };
 
@@ -213,7 +218,7 @@ describe("classes fail closed", () => {
     ["an owner-write as a read", () => readCommand(stubOwnerWrite), "read"],
     ["a deposit as a read", () => readCommand(stubDeposit), "read"],
     ["a read as a deposit", () => depositCommand(readCommand(unclassed)), "deposit"],
-    ["a deposit as an owner-write", () => ownerWriteCommand(stubDeposit as never), "owner-write"],
+    ["a deposit as an owner-write", () => Reflect.apply(ownerWriteCommand, undefined, [stubDeposit]), "owner-write"],
     ["a spread copy of an owner-write as a read", () => readCommand({ ...stubOwnerWrite }), "read"],
   ])("refuses to re-class %s", (_label, reclass, commandClass) => {
     expect(reclass).toThrow(new RegExp(`already classed; it cannot be re-classed as ${commandClass}$`));
@@ -293,7 +298,7 @@ describe("classes fail closed", () => {
   });
 
   it("fails startup on an owner-write handler hand-classed as a read", () => {
-    const handClassed = { ...ownerAnswer, commandClass: "read" } as unknown as ClassedCommand;
+    const handClassed = asClassed(ownerAnswer, { commandClass: "read" });
 
     expect(() => createConsoleRegistry(createSources(syntheticConfig()), [handClassed])).toThrow(
       `Console command ${OWNER_WRITE} is an owner-write handler; it cannot be served as read, only through ownerWriteCommand`,
@@ -303,8 +308,8 @@ describe("classes fail closed", () => {
   it("fails startup naming a command with no class", () => {
     const sources = createSources(syntheticConfig());
 
-    expect(() => createConsoleRegistry(sources, [unclassed as ClassedCommand])).toThrow(`Console command ${UNCLASSED} has no class`);
-    expect(() => createConsoleRegistry(sources, [{ ...unclassed, commandClass: "owner_write" } as unknown as ClassedCommand])).toThrow(
+    expect(() => createConsoleRegistry(sources, [asClassed(unclassed)])).toThrow(`Console command ${UNCLASSED} has no class`);
+    expect(() => createConsoleRegistry(sources, [asClassed(unclassed, { commandClass: "owner_write" })])).toThrow(
       `Console command ${UNCLASSED} has no class`,
     );
   });
@@ -312,7 +317,7 @@ describe("classes fail closed", () => {
   it("classes every console command at its definition: inbox.deposit and config.report deposits, rounds.answer-rec, rounds.reveal, rounds.submit, inbox.act, prTaps.act, taps.act, videos.edit, videos.note, work.loop-tier and work.task-done owner-writes, the rest reads", () => {
     const classes = createConsoleRegistry(createSources(syntheticConfig()))
       .list()
-      .map((command) => [command.name, (command as ClassedCommand).commandClass]);
+      .map((command) => [command.name, "commandClass" in command ? command.commandClass : undefined]);
 
     expect(classes.length).toBeGreaterThan(1);
     expect(classes.filter(([, commandClass]) => commandClass !== "read")).toEqual([
@@ -427,7 +432,7 @@ describe.skipIf(process.platform !== "linux")("owner-write over the console's li
     return { cookie };
   }
 
-  const errorOf = (reply: Reply): string => (JSON.parse(reply.body) as { error: string }).error;
+  const errorOf = (reply: Reply): string => z.object({ error: z.string() }).parse(JSON.parse(reply.body)).error;
 
   function expectNoSecretInAnyReply(): void {
     const leaked = replies.filter((reply) => secrets.some((secret) => reply.body.includes(secret) || JSON.stringify(reply.headers).includes(secret)));
@@ -555,7 +560,7 @@ describe.skipIf(process.platform !== "linux")("owner-write over the console's li
   it("refuses to start with an unclassed command, naming it, and serves nothing", async () => {
     const startsBefore = vi.mocked(daemonPackage.startDaemon).mock.calls.length;
 
-    const starting = startConsoleDaemon({ config, extraCommands: [stubDeposit, unclassed as ClassedCommand], logger: silentLogger });
+    const starting = startConsoleDaemon({ config, extraCommands: [stubDeposit, asClassed(unclassed)], logger: silentLogger });
 
     await expect(starting).rejects.toThrow(`Console command ${UNCLASSED} has no class`);
     expect(vi.mocked(daemonPackage.startDaemon).mock.calls.length).toBe(startsBefore);

@@ -6,6 +6,7 @@ import type * as NetModule from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 import * as daemonPackage from "@titan-design/daemon";
 import { SESSION_COOKIE, SESSION_MAX_AGE_MS, TlsFileError, TokenFileError, daemonPaths, readPidFile, signSession, silentLogger, type DaemonHandle, type Logger } from "@titan-design/daemon";
 import { createRpcClient, liveSource, snapshotKey } from "@titan-design/rpc-client";
@@ -15,7 +16,7 @@ import type { ConsoleConfig } from "./config.js";
 import { createLoginLink, rotateLanToken, startConsoleDaemon } from "./daemon.js";
 import { fixtureAnswer } from "./fixtures.js";
 import { createConsoleRegistry, recordFirstPaint } from "./registry.js";
-import { STORY_ROUND_ID, closedPort, importStoryRound, send, sessionCookie, startFakeBroker, startFakeDaemon, writeSelfSignedCert, type FakeDaemon, type Reply, type SelfSignedPair } from "./test-support.js";
+import { STORY_ROUND_ID, closedPort, importStoryRound, portOf, send, sessionCookie, startFakeBroker, startFakeDaemon, writeSelfSignedCert, type FakeDaemon, type Reply, type SelfSignedPair } from "./test-support.js";
 import { createSources } from "./upstreams.js";
 
 // The one seam for the LAN suite: the daemon refuses all of 127/8 as a remote host through a
@@ -26,7 +27,8 @@ vi.mock("node:net", async (importOriginal) => {
   const actual = await importOriginal<typeof NetModule>();
   class StandInBlockList extends actual.BlockList {
     override check(address: string | NetModule.SocketAddress, type?: NetModule.IPVersion): boolean {
-      return address === LAN ? false : super.check(address as string, type);
+      if (address === LAN) return false;
+      return typeof address === "string" ? super.check(address, type) : super.check(address);
     }
   }
   return { ...actual, default: { ...actual, BlockList: StandInBlockList }, BlockList: StandInBlockList };
@@ -37,6 +39,8 @@ vi.mock("@titan-design/daemon", async (importOriginal) => {
   const actual = await importOriginal<typeof daemonPackage>();
   return { ...actual, startDaemon: vi.fn(actual.startDaemon) };
 });
+
+const healthBody = z.object({ ok: z.boolean(), upstreams: z.array(z.object({ id: z.string(), target: z.string() })) });
 
 let dir: string;
 let activeWork: FakeDaemon;
@@ -157,7 +161,7 @@ describe("the console daemon", () => {
 
   it("lists the upstream targets on /health without probing them", async () => {
     handle = await startConsoleDaemon({ config, logger: silentLogger });
-    const health = (await (await fetch(`${origin()}/health`)).json()) as { ok: boolean; upstreams: Array<{ id: string; target: string }> };
+    const health = healthBody.parse(await (await fetch(`${origin()}/health`)).json());
     expect(health.ok).toBe(true);
     expect(health.upstreams.map((u) => u.id)).toEqual(["work", "agents", "sessions"]);
     expect(health.upstreams[0]?.target).toBe(`http://127.0.0.1:${activeWork.port}`);
@@ -681,7 +685,7 @@ async function startEchoingBroker(): Promise<FakeDaemon> {
     server.closeAllConnections();
     return new Promise((resolve) => server.close(() => resolve()));
   };
-  return { port: (server.address() as NetModule.AddressInfo).port, close };
+  return { port: portOf(server), close };
 }
 
 describe.skipIf(process.platform !== "linux")("the console's LAN listener under hostile hosts, rotation and broker failures", () => {
@@ -782,7 +786,7 @@ describe.skipIf(process.platform !== "linux")("the console's LAN listener under 
 
       const replies = await Promise.all(calls.map(([command, args]) => sendLan(port, "POST", `/rpc/${command}`, { ...json, ...sameOrigin(), ...credential }, JSON.stringify(args))));
 
-      expect(replies.map((reply) => (JSON.parse(reply.body) as { ok: boolean }).ok)).toEqual(calls.map(() => false));
+      expect(replies.map((reply) => z.object({ ok: z.boolean() }).parse(JSON.parse(reply.body)).ok)).toEqual(calls.map(() => false));
       expect([...replies.map((reply) => reply.body), ...lines].filter((text) => text.includes(uiToken))).toEqual([]);
     } finally {
       await broker.close();

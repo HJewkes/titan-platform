@@ -7,7 +7,7 @@ import { EXIT, invokeCommand } from "@titan-design/registry";
 import { openSessionGraph, type SessionGraph } from "@titan-design/session-graph";
 import { activeWorkClient } from "./active-work.js";
 import { graphCommands, MENTIONS_BUDGET_MS, type EgoGraph, type GraphSource } from "./graph.js";
-import { startFakeDaemon, type FakeDaemon } from "./test-support.js";
+import { dataWith, startFakeDaemon, type FakeDaemon } from "./test-support.js";
 
 // Synthetic refs and records only; nothing here comes from a real workspace or session graph.
 const RUN = "0a1b2c3d-0000-4000-8000-0000000000aa";
@@ -91,7 +91,13 @@ async function ego(args: Record<string, unknown>, sessionsPath = graphPath) {
   daemon = await startFakeDaemon({ ok: true }, answer);
   const source: GraphSource = { activeWork: activeWorkClient(daemon.port), sessions: { graphPath: sessionsPath } };
   const { envelope, exitCode } = await invokeCommand(graphCommands(source)["graph.ego"], args, { warnings: [], format: "json" });
-  return { envelope, exitCode, data: (envelope as { data?: EgoGraph }).data as EgoGraph };
+  return {
+    envelope,
+    exitCode,
+    get data() {
+      return dataWith<EgoGraph>(envelope, "nodes", "edges");
+    },
+  };
 }
 
 const refs = (data: EgoGraph) => data.nodes.map((node) => node.ref).sort();

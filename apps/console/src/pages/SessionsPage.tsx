@@ -26,7 +26,7 @@ function listArgs(agent: string | undefined, before: string | undefined): { limi
 function SessionsPage({ agent }: { agent: string | undefined }): ReactNode {
   const first = useQuery("sessions.list", listArgs(agent, undefined));
   if (first.status === "loading") return <Spinner size="sm" label="Loading sessions" />;
-  if (first.data === undefined) return <Alert status="error" message={`Could not load sessions: ${first.error?.message ?? "no answer"}`} />;
+  if (first.data === undefined) return <Alert status="error" message={`Could not load sessions: ${first.error.message}`} />;
   const { sessions, degraded } = first.data;
   return (
     <VStack gap={4}>
@@ -184,7 +184,7 @@ function OlderRows({ agent, before }: { agent: string | undefined; before: strin
 function LoadMore({ agent, before, onMore }: { agent: string | undefined; before: string | undefined; onMore: (next: string) => void }): ReactNode {
   const page = useQuery("sessions.list", listArgs(agent, before));
   if (page.status === "loading") return <Spinner size="sm" label="Loading sessions" />;
-  if (page.data === undefined) return <Alert status="error" message={`Could not load sessions: ${page.error?.message ?? "no answer"}`} />;
+  if (page.data === undefined) return <Alert status="error" message={`Could not load sessions: ${page.error.message}`} />;
   const next = page.data.nextBefore;
   if (next === null) return null;
   return (

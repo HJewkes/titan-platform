@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer, request } from "node:http";
 import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +12,7 @@ import { withdrawDeposit } from "@titan-design/owner-queue/withdraw";
 import { DEFAULT_CAP_EXEMPT_ASKERS, type ConsoleConfig } from "./config.js";
 import { startConsoleDaemon } from "./daemon.js";
 import { INBOX_DEPOSIT, INBOX_DEPOSIT_BODY_LIMIT, MAX_OPEN_DEPOSITS, MAX_OPEN_DEPOSITS_PER_ASKER, OWNER_ASKERS, fileDeposit } from "./inbox.js";
-import { closedPort, send, type Reply } from "./test-support.js";
+import { portOf, closedPort, send, type Reply } from "./test-support.js";
 
 const ASKER = "pc-test-agent";
 
@@ -478,7 +477,7 @@ describe("fileDeposit", () => {
       elsewhere += 1;
       res.end();
     });
-    const redirector = createServer((_req, res) => res.writeHead(307, { location: `http://127.0.0.1:${(target.address() as AddressInfo).port}/` }).end());
+    const redirector = createServer((_req, res) => res.writeHead(307, { location: `http://127.0.0.1:${portOf(target)}/` }).end());
     await Promise.all([target, redirector].map((server) => new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))));
     const urls: string[] = [];
     const recording: typeof fetch = (input, init) => {
@@ -487,8 +486,8 @@ describe("fileDeposit", () => {
     };
 
     try {
-      await expect(fileDeposit((redirector.address() as AddressInfo).port, JSON.stringify(deposit()), recording)).rejects.toThrow(/no console answered/);
-      expect(urls).toEqual([`http://127.0.0.1:${(redirector.address() as AddressInfo).port}/rpc/inbox.deposit`]);
+      await expect(fileDeposit(portOf(redirector), JSON.stringify(deposit()), recording)).rejects.toThrow(/no console answered/);
+      expect(urls).toEqual([`http://127.0.0.1:${portOf(redirector)}/rpc/inbox.deposit`]);
       expect(elsewhere).toBe(0);
     } finally {
       await Promise.all([target, redirector].map((server) => new Promise((resolve) => server.close(resolve))));

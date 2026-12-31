@@ -17,7 +17,7 @@ const LINKERS = sessionLinkers();
 export function InitiativeDetailPage({ slug }: { slug: string }): ReactNode {
   const detail = useQuery("work.initiative", { slug });
   if (detail.status === "loading") return <Spinner size="sm" label="Loading initiative" />;
-  if (detail.data === undefined) return <LoadFailure slug={slug} message={detail.error?.message} />;
+  if (detail.data === undefined) return <LoadFailure slug={slug} message={detail.error.message} />;
   const { initiative, brief, loops, fetchedAt } = detail.data;
   const now = Date.parse(fetchedAt);
   return (
