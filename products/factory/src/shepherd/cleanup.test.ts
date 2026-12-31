@@ -938,3 +938,76 @@ describe("cleanup ports", () => {
     expect(reads).toEqual([{ slug: "demo", path: "sources/TP-2-plan.md" }]);
   });
 });
+
+describe("sh-cleanup head ref", () => {
+  const reused = (merged?: MergedPr) => {
+    const w = world({ ...(merged && { merged }) });
+    const open = w.fake.addPr({ headRef: "feat/x", headSha: fakeSha("again") });
+    return { ...w, open: open.number };
+  };
+  const fromRun: MergedPr = { baseRef: "main", headRef: "feat/x", headRepo: REPO, headSha: fakeSha("head"), mergeSha: fakeSha("merge") };
+
+  it.each([
+    ["the merged PR is read from GitHub", undefined],
+    ["the run's own merge names the merged PR", fromRun],
+  ])("keeps a re-created branch that heads another open PR, when %s", async (_how, merged) => {
+    const w = reused(merged);
+
+    const result = await w.run();
+
+    expect(result.ref).toBe("head-open");
+    expect(result.caveats).toEqual([`head ref of #1 kept: it heads open #${w.open}`]);
+    expect(w.fake.effects.deleteRef).toBe(0);
+    expect(w.fake.refs.has("feat/x")).toBe(true);
+    expect(w.fake.pr(w.open).state).toBe("open");
+  });
+
+  it("leaves the base of a PR stacked on a re-created branch alone", async () => {
+    const w = reused();
+    const child = w.fake.addPr({ headRef: "feat/child", baseRef: "feat/x", headSha: fakeSha("child") });
+
+    const result = await w.run();
+
+    expect(result).toMatchObject({ ref: "head-open", retargeted: [] });
+    expect(w.fake.pr(child.number).baseRef).toBe("feat/x");
+  });
+
+  it("keeps the branch when a PR opens on it after the first list", async () => {
+    const fake = mergedPr(fakeGitHub({ repo: REPO }), { headRef: "feat/x", headRepo: REPO });
+    const real = githubPort(fake.wire);
+    let lists = 0;
+    const listOpenPrs: GitHubPort["listOpenPrs"] = async (repo) => {
+      if (++lists === 2) fake.addPr({ headRef: "feat/x", headSha: fakeSha("again") });
+      return real.listOpenPrs(repo);
+    };
+    const w = world({ fake, port: { ...real, listOpenPrs } });
+
+    const result = await w.run();
+
+    expect(result.ref).toBe("head-open");
+    expect(fake.effects.deleteRef).toBe(0);
+  });
+
+  it.each([
+    ["only a fork's open PR uses the same branch name", "stranger/demo"],
+    ["an open PR's head repo is gone", null],
+  ])("deletes the merged head branch when %s", async (_why, headRepo) => {
+    const w = world();
+    w.fake.addPr({ headRef: "feat/x", headRepo, headSha: fakeSha("fork") });
+
+    const result = await w.run();
+
+    expect(result.ref).toBe("deleted");
+    expect(w.fake.refs.has("feat/x")).toBe(false);
+  });
+
+  it("deletes the branch when a lagging open list still shows the merged PR", async () => {
+    const fake = mergedPr(fakeGitHub({ repo: REPO }), { headRef: "feat/x", headRepo: REPO });
+    const real = githubPort(fake.wire);
+    const w = world({ fake, port: { ...real, listOpenPrs: async () => [{ ...(await real.getPr(REPO, 1)), state: "open" as const }] } });
+
+    const result = await w.run();
+
+    expect(result.ref).toBe("deleted");
+  });
+});
