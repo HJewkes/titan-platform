@@ -1,18 +1,11 @@
 import { PROFILE_CATEGORIES, type Profile, type Severity } from "../schema/profile.js";
 import { severityForConfidence } from "../schema/severity.js";
+import type { StyleRule } from "../schema/style-rule.js";
 
-export interface RuleEntry {
+export interface RuleEntry extends Omit<StyleRule, "fixability"> {
   category: string;
   name: string;
-  convention: unknown;
-  confidence: number;
-  stability?: string;
-  description?: string;
-  examples?: Array<{ good?: string; bad?: string; source?: string }>;
-  extensions?: Record<string, unknown>;
 }
-
-export type ExtractedRule = RuleEntry;
 
 export function extractAllRules(profile: Profile): RuleEntry[] {
   const rules: RuleEntry[] = [];
