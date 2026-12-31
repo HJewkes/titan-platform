@@ -1,8 +1,10 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+
+import { requireInotifyInstance } from '../test-support/require-inotify.js';
 
 import { createScheduler, passRunner, startSessionIndexWatch } from './session-index-watch.js';
 import type { WatchDeps } from './watch-deps.js';
@@ -82,6 +84,8 @@ async function openUnusedGraph(): Promise<WorkspaceGraph> {
   opened.push(graph);
   return graph;
 }
+
+beforeAll(() => requireInotifyInstance());
 
 beforeEach(() => {
   vi.restoreAllMocks();
