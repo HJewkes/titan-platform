@@ -16,7 +16,7 @@ effect is already in place, so a step that repeats after a crash repeats no effe
 | `ensureBranch` | the ref | none |
 | `deleteRef` | the head's repo, the default branch, then the ref; a fork head or the default branch skips | none |
 | `putFile` | the file on the branch; identical content skips | `sha` = expected blob |
-| `openPr` | open, then merged, PRs for the head | none |
+| `openPr` | PRs for the head branch, any base: an open one, else the newest closed one (merged or not), skips as `exists`, so a closed, unmerged PR blocks a new one | none |
 | `updateBranch` | the PR: merged, head moved or not behind skips | `expected_head_sha` |
 | `pushEmptyCommit` | the branch's ref: absent or moved past the expected head skips | the ref moves only as a fast-forward |
 | `merge` | the PR: merged returns the stored merge SHA; a moved head skips | `sha` = the approved head |

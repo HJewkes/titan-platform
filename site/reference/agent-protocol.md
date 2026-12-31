@@ -96,7 +96,7 @@ so re-projecting a run yields the same records and a consumer can upsert by `id`
 | `run` | workflow run | `WorkflowRun.id` |
 | `attempt` | step, iteration and attempt | `workflowStepRequestKey`, matched by `ATTEMPT_ID_PATTERN` |
 | `call` | model response or tool call in a transcript | `conversationItemRef` of the call or response |
-| `gate` | human gate (`gateKind: "human"`) or policy decision (`"policy"`) | `gateIdFor` / `assistedKey`, or `policyGateId(attemptId, table, rowId)` |
+| `gate` | human gate (`gateKind: "human"`) or policy decision (`"policy"`) | `gateIdFor` / `assistedGateId` (both `@titan-design/workflow`; the latter internal), or `policyGateId(attemptId, table, rowId)` |
 | `artifact` | commit, pull request or file version (`artifactKind`) | `commitRef(repo, sha)`, `pr:<repo>#<n>`, `file:<repo>/<path>@<sha>` |
 | `cost` | usage measurement | `costId(conversation, measurement)` |
 
