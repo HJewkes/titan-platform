@@ -81,7 +81,8 @@ message. If a validation formatter throws, `formatError` handles it.
 ## The projections
 
 **CLI.** Commander-free helpers, so the product owns the commander wiring:
-`commandPath("task.done")` gives the sub-command path, `positionalSpec` gives `<slug>` or
+`commandPath("task.done")` gives the sub-command path, `ensureGroup` walks or creates the
+parent sub-commands on the product's program, `positionalSpec` gives `<slug>` or
 `[slug]` from the schema, `optionFlagSpec` gives `--force` or `--x <value>`, and
 `collectCliArgs` reads commander's parsed values back into an args record, coerced by schema
 kind. An array-typed field's flag repeats (`--tag a --tag b` yields `["a", "b"]`);
