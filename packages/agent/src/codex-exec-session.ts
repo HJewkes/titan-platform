@@ -3,6 +3,7 @@ import { conversationItemRef } from "@titan-design/agent-protocol";
 import type { ConversationIdentity, ExecutionIdentity, TokenCounts, UsageMeasurement } from "@titan-design/agent-protocol";
 import { priceCodexUsage, type CodexPriceRow } from "./codex-prices.js";
 import type { CodexProcessExit, SupervisedCodexProcess } from "./codex-process.js";
+import { abortFailure, messageOf, record, timeoutFailure } from "./failure-helpers.js";
 import type { CodexRunRequest, HarnessRunFailure, HarnessRunResult } from "./harness-contracts.js";
 
 export const DEFAULT_CODEX_KILL_GRACE_MS = 2_000;
@@ -243,6 +244,7 @@ class CodexExecSession<T> {
     const cancelled = !result.ok && (result.failure.kind === "aborted" || result.failure.kind === "cancelled_unknown");
     const outcome = result.ok ? "succeeded" : cancelled ? "cancelled" : "failed";
     this.emit({ kind: "execution_finished", executionId: this.executionId, outcome });
+    // Checked again because a progress callback can throw on execution_finished itself.
     return this.streamError && result.ok ? this.failure(this.streamError) : result;
   }
 
@@ -324,14 +326,6 @@ function turnId(event: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
-function timeoutFailure(wallTimeMs: number): HarnessRunFailure {
-  return { kind: "wall_time_exceeded", reason: "Codex execution exceeded its wall deadline", wallTimeMs };
-}
-
-function abortFailure(signal: AbortSignal | undefined): HarnessRunFailure {
-  return { kind: "aborted", reason: String(signal?.reason ?? "aborted by caller") };
-}
-
 function cancelledUnknown(
   cause: "abort" | "timeout",
   request: CodexRunRequest<unknown>,
@@ -359,14 +353,6 @@ function eventMessage(event: Record<string, unknown>): string {
   if (typeof event.message === "string") return event.message;
   if (record(event.error) && typeof event.error.message === "string") return event.error.message;
   return `Codex emitted ${String(event.type)}`;
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function projectQuoteCost(quote: unknown): UsageMeasurement["cost"] {

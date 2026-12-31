@@ -1,6 +1,7 @@
 import { query, type Options, type Query, type SDKMessage, type SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { toJSONSchema } from "zod";
 import { AuthMisconfiguredError, assertApiKeySourceAllowed, assertAuthEnvOk, prepareEnv } from "./env.js";
+import { messageOf } from "./failure-helpers.js";
 import { assertClaudePrintConfig, runClaudePrint } from "./claude-print.js";
 import { classifyResult, usageFromResult } from "./failures.js";
 import type { AgentFailure, AgentInit, AgentRunConfig, AgentRunResult } from "./types.js";
@@ -63,10 +64,6 @@ function authFailure(error: unknown): AgentFailure {
   const failure: AgentFailure = { kind: "auth_misconfigured", reason: messageOf(error) };
   if (error instanceof AuthMisconfiguredError && error.hint) failure.hint = error.hint;
   return failure;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 type EndReason = { kind: "aborted"; reason: string } | { kind: "inactivity_timeout"; timeoutMs: number };
