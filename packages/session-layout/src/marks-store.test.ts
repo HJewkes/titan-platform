@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { LiveClaudeSession } from "@titan-design/session-read/live";
+import { openDatabase, runMigrations, sqlMigration } from "@titan-design/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG_DIR, derivedFrom, SESSION_A, SESSION_B, SESSION_C } from "./fixture.js";
 import { type MarksStore, openMarksStore } from "./marks-store.js";
@@ -191,6 +192,105 @@ describe("recently closed sessions", () => {
 
     expect(closedIds()).toEqual([]);
     expect(store.get(A).starred).toBe(true);
+  });
+});
+
+describe("when a session was last looked at", () => {
+  const WEEK = 7 * 24 * 60 * 60;
+
+  it("is kept per config dir and session id", () => {
+    look(1, liveSession(A), liveSession(B));
+    store.observe({ configDirs: [OTHER_CONFIG_DIR], live: [liveSession({ ...A, configDir: OTHER_CONFIG_DIR })], readAt: at(1) });
+
+    expect(store.markLookedAt(A, at(2))).toBe(true);
+
+    expect(store.lookedAt(A)).toEqual(at(2));
+    expect(store.lookedAt(B)).toBeNull();
+    expect(store.lookedAt({ ...A, configDir: OTHER_CONFIG_DIR })).toBeNull();
+  });
+
+  it("an older look never replaces a newer one", () => {
+    look(1, liveSession(A));
+    store.markLookedAt(A, at(5));
+    store.markLookedAt(A, at(3));
+    expect(store.lookedAt(A)).toEqual(at(5));
+
+    store.markLookedAt(A, at(7));
+    expect(store.lookedAt(A)).toEqual(at(7));
+  });
+
+  it("survives later observations, and closing and resuming", () => {
+    look(1, liveSession(A));
+    store.markLookedAt(A, at(2));
+    look(3, liveSession(A));
+    look(4);
+    expect(store.lookedAt(A)).toEqual(at(2));
+
+    look(5, liveSession(A));
+    expect(store.lookedAt(A)).toEqual(at(2));
+  });
+
+  it("is dropped with the closed session after a week", () => {
+    look(1, liveSession(A));
+    store.markLookedAt(A, at(1));
+    look(2);
+    look(2 + WEEK);
+    expect(store.lookedAt(A)).toEqual(at(1));
+
+    look(3 + WEEK);
+    expect(store.lookedAt(A)).toBeNull();
+    look(4 + WEEK, liveSession(A));
+    expect(store.lookedAt(A)).toBeNull();
+  });
+
+  it("is not stored for a session that was never observed", () => {
+    expect(store.markLookedAt(A, at(1))).toBe(false);
+
+    expect(store.lookedAt(A)).toBeNull();
+    expect(closedIds()).toEqual([]);
+  });
+});
+
+describe("upgrading", () => {
+  /** Frozen as version 1 shipped it. The drift check fails the open if the source's copy is ever edited. */
+  const VERSION_1 = sqlMigration({
+    version: 1,
+    name: "session-marks-and-seen-sessions",
+    sql: `
+      CREATE TABLE session_marks (
+        config_dir TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        marks      TEXT NOT NULL,
+        PRIMARY KEY (config_dir, session_id)
+      ) STRICT, WITHOUT ROWID;
+      CREATE TABLE seen_session (
+        config_dir   TEXT NOT NULL,
+        session_id   TEXT NOT NULL,
+        cwd          TEXT,
+        name         TEXT,
+        last_seen_at INTEGER NOT NULL,
+        closed_at    INTEGER,
+        PRIMARY KEY (config_dir, session_id)
+      ) STRICT, WITHOUT ROWID;
+      CREATE INDEX seen_session_closed ON seen_session (closed_at) WHERE closed_at IS NOT NULL;`,
+  });
+
+  it("a store from the previous version keeps its marks after the upgrade", () => {
+    const old = path.join(dir, "old.sqlite3");
+    const marks = { group: "Example", order: 1, starred: true, colour: "#3d85c6", note: "a note", tags: ["demo"] };
+    const db = openDatabase(old, { wal: false });
+    runMigrations(db, [VERSION_1]);
+    db.prepare("INSERT INTO session_marks VALUES (?, ?, ?)").run(A.configDir, A.sessionId, JSON.stringify(marks));
+    db.prepare("INSERT INTO seen_session VALUES (?, ?, ?, ?, ?, ?)").run(A.configDir, A.sessionId, "/example/project", "old", at(1).getTime(), at(2).getTime());
+    db.close();
+
+    const upgraded = openMarksStore(old);
+
+    expect(upgraded.get(A)).toEqual(marks);
+    expect(upgraded.recentlyClosed()).toEqual([{ ...A, cwd: "/example/project", name: "old", closedAt: at(2) }]);
+    expect(upgraded.lookedAt(A)).toBeNull();
+    expect(upgraded.markLookedAt(A, at(3))).toBe(true);
+    upgraded.close();
   });
 });
 

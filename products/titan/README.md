@@ -116,6 +116,9 @@ Reference: [titan](https://hjewkes.github.io/titan-platform/reference/titan).
 | `src/sessions/restore.ts` | the facts a restore needs, its plan, and opening it once |
 | `src/sessions/launch-files.ts` | the launch file each new pane reads, which also marks a session as just opened |
 | `src/sessions/snapshot.ts` | the strict live read, and bringing the marks store up to date with it |
-| `src/sessions/rows.ts` | one row per session: status, marks, repo and pane; the order and the filter |
+| `src/sessions/rows.ts` | one row per session: status, marks, repo and pane, in display order |
+| `src/sessions/row-facts.ts` | group label, background badge, order and filter; browser-safe, shared with the panel |
+| `src/sessions/panel/contract.ts` | the panel's state response and its jump and fork request bodies |
+| `src/sessions/panel/view-model.ts` | what the panel draws: groups, fork tree, unseen-done and recently closed |
 | `src/sessions/panes.ts` | the pid to tty to iTerm2 pane match |
 | `src/sessions/text.ts` | control-character removal, ages and the column layout |

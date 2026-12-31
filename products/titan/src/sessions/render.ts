@@ -1,13 +1,8 @@
 import type { ClosedSession, SessionMarks } from "@titan-design/session-layout";
-import type { BackgroundWork } from "@titan-design/session-read/live";
 import { repoLabel } from "./repo-label.js";
-import { groupLabel, type SessionRow } from "./rows.js";
+import { backgroundBadge, groupLabel } from "./row-facts.js";
+import type { SessionRow } from "./rows.js";
 import { clean, formatAge, table } from "./text.js";
-
-const count = (n: number, noun: string): string[] => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
-
-const badge = ({ agents, shells, loops }: BackgroundWork): string =>
-  [...count(agents, "agent"), ...count(shells, "shell"), ...count(loops, "loop")].join(", ");
 
 const title = (name: string | null, starred: boolean): string => `${starred ? "★ " : ""}${name ?? "-"}`;
 const tagList = (tags: readonly string[]): string => tags.map((tag) => `#${tag}`).join(" ");
@@ -15,7 +10,7 @@ const tagList = (tags: readonly string[]): string => tags.map((tag) => `#${tag}`
 export function renderRows(rows: readonly SessionRow[], now: Date): string {
   const cells = rows.map((row) => [
     row.state,
-    badge(row.background),
+    backgroundBadge(row.background),
     title(row.name, row.marks.starred),
     groupLabel(row) ?? "",
     tagList(row.marks.tags),

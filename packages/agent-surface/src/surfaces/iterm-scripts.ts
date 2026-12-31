@@ -284,6 +284,16 @@ tell application "iTerm2"
   return answer & ${asString(LAYOUT_END)}
 end tell`;
 
+/** Answered when no pane has the human's attention: another app is in front, or no window is open. */
+export const UNFOCUSED = "@@unfocused@@";
+
+/** iTerm2 keeps a current session while it is behind another app, so being in front is checked first. */
+export const focusedSession = (): string => `tell application "iTerm2"
+  if not frontmost then return ${asString(UNFOCUSED)}
+  if current window is missing value then return ${asString(UNFOCUSED)}
+  return unique ID of (current session of current window)
+end tell`;
+
 /**
  * Bring one session to the human. The window is selected last: `w` is a
  * position in front-to-back order, so selecting it moves what `t` and `s` name.

@@ -9,7 +9,8 @@ the store for what the user attached to each session.
   each session into a save.
 - `planRestore(save, facts)` says which panes to open and why each other pane is skipped.
 - `openMarksStore(file)` keeps group, order, star, colour, note and tags per config dir and session
-  id in one SQLite file, and lists recently closed sessions. Several processes may use it at once.
+  id in one SQLite file, and lists recently closed sessions. It also keeps when each session was last looked at
+  (`markLookedAt`, `lookedAt`). Several processes may use it at once.
 - `sessionPredecessors(id, readTranscript)` names the sessions a `/branch`, fork or `/clear` came
   from, so `carry` can copy their marks onto the new id once.
 
