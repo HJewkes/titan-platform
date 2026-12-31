@@ -57,13 +57,21 @@ Deterministic, no model involved. Deltas are `add` | `helpful` | `harmful` | `re
 1. drops duplicate deltas within the batch (one vote per bullet per batch);
 2. refuses any `add` near a human-blocked pattern (`store.block`);
 3. folds an exact or Jaccard >= 0.85 duplicate `add` into a `helpful` on the existing
-   bullet. A near-duplicate that adds or drops a prohibition, or a `with`, `without` or `unless`,
-   is added instead, and flagged as a conflict when exactly one side is a prohibition;
+   bullet. A near-duplicate that adds or drops a prohibition, or a `with`, `without`, `unless`,
+   `before` or `after`, is added instead;
 4. applies replacements and merges by adding a successor and retiring the originals with
    `supersedes` edges;
 5. inverts a non-pinned rule whose decayed harm is at least 3 and more than twice its
    help into an `AVOID:` anti-pattern;
 6. runs the maturity pass.
+
+An added rule is listed in the report's `conflicts`, as a warning that never blocks, when:
+
+- exactly one of the pair is phrased as a prohibition and their Jaccard similarity is at least
+  `conflictThreshold` (0.5); or
+- both hold the same number of prohibitions, their `with` / `without` / `unless` / `before` /
+  `after` words differ, and the rest reaches the near-duplicate threshold once those words and
+  any `unless` clause are set aside.
 
 The rules in steps 2 and 3 are exported for other writers to a playbook: `restates`, `findRestated`,
 `matchesBlockedPattern` and the default `NEAR_DUP_THRESHOLD` (0.85).

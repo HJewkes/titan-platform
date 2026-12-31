@@ -7,7 +7,7 @@ export const NEAR_DUP_THRESHOLD = 0.85;
 
 /**
  * Whether two rules say the same thing: equal text, or near-equal wording with the same sense. A near-match that
- * adds or drops a prohibition or a `with`/`without`/`unless` can mean the opposite, so it is not a restatement.
+ * adds or drops a prohibition or a `with`/`without`/`unless`/`before`/`after` can mean the opposite, so it is not a restatement.
  */
 export function restates(content: string, existing: string, threshold: number = NEAR_DUP_THRESHOLD): boolean {
   if (contentKey(content) === contentKey(existing)) return true;
