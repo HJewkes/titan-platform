@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseAnswer, rankCards, renderDeposit, runDaily, type DailyCard, type DailyDeps, type ConsoleRunner } from "./daily.js";
 import { tempTree, type TempTree } from "./fixtures.test-helpers.js";
+import { writeCase, type EvalCase } from "./step-rows.js";
 
 const card = (id: string, o: Partial<DailyCard> = {}): DailyCard => ({
   id,
@@ -167,6 +168,28 @@ describe("runDaily", () => {
     const written = JSON.parse(readFileSync(path.join(tree.root, "cases", "score-abc123def45.json"), "utf8"));
     expect(written).toMatchObject({ step: "score", video_id: "abc123def45", label: "over", inputs: { transcript_path: "/data/abc123def45.md", transcript_sha256: "i", partial: false } });
     expect(written.output).toMatchObject({ total: 11 });
+  });
+
+  it.each<[string, Pick<EvalCase, "label" | "gold">]>([
+    ["the owner's gold", { label: "over", gold: { verdict: "over", total: 6 } }],
+    ["a ts_invalid label", { label: "ts_invalid" }],
+  ])("keeps the case's label, inputs and output when a reply lands on %s", async (_name, seeded) => {
+    const known = card("abc123def45");
+    const casesDir = path.join(tree.root, "cases");
+    const before: EvalCase = {
+      step: "score",
+      video_id: known.id,
+      inputs: { transcript_path: "/data/seeded.md", transcript_sha256: "seeded", title: "Seeded talk", partial: true },
+      prompt_sha: "seeded-prompt",
+      model: "model-b",
+      output: { total: 7 },
+      ...seeded,
+    };
+    const file = writeCase(casesDir, before);
+
+    await runDaily(deps({ findCard: async () => known, readAnswer: async () => `wrong-ts ${known.id}` }));
+
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...before, gold: { verdict: "wrong-ts" } });
   });
 
   it("writes no case for an id the scout has no card for", async () => {
