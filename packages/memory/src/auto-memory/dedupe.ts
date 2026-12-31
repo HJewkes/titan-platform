@@ -1,9 +1,7 @@
+import { NEAR_DUP_THRESHOLD } from "../restate.js";
 import { isNegated, jaccard } from "../text.js";
 import type { DedupedFact, ParsedFact } from "./types.js";
 import { linkClusters } from "./union-find.js";
-
-// Same value as curate's near-duplicate default, so a memory fact and a playbook bullet merge alike.
-const DEFAULT_NEAR_DUP = 0.85;
 
 export interface DedupeOptions {
   nearDup?: number;
@@ -32,7 +30,7 @@ function exactBuckets(facts: readonly ParsedFact[]): DedupedFact[] {
  * negation share most tokens, so near-duplicates merge only when both have the same polarity.
  */
 export function dedupeFacts(facts: readonly ParsedFact[], options: DedupeOptions = {}): DedupedFact[] {
-  const threshold = options.nearDup ?? DEFAULT_NEAR_DUP;
+  const threshold = options.nearDup ?? NEAR_DUP_THRESHOLD;
   const near = (a: DedupedFact, b: DedupedFact): boolean => {
     const [ta, tb] = [factText(a.fact), factText(b.fact)];
     return isNegated(ta) === isNegated(tb) && jaccard(ta, tb) >= threshold;

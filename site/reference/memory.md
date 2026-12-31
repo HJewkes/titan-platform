@@ -86,12 +86,25 @@ rather than demoting it.
 1. drops duplicate deltas within the batch (one vote per bullet per batch);
 2. refuses any `add` near a human-blocked pattern (`store.block`);
 3. folds an exact or Jaccard ≥ 0.85 duplicate `add` into a `helpful` on the existing bullet,
-   unless the polarity differs, in which case it is added and flagged as a conflict;
+   unless it adds or drops a prohibition, or a `with`, `without` or `unless`. Then it is added,
+   and flagged as a conflict when exactly one side is a prohibition;
 4. applies replacements and merges by adding a successor and retiring the originals with
    `supersedes` edges;
 5. inverts a non-pinned rule whose decayed harm is at least 3 and more than twice its help
    into an `AVOID:` anti-pattern;
 6. runs the maturity pass.
+
+Code that writes to a playbook without `curate` can apply the same rules from steps 2 and 3:
+
+| Export | What it does |
+| --- | --- |
+| `NEAR_DUP_THRESHOLD` | The default Jaccard similarity for a near-duplicate, 0.85. |
+| `restates(content, existing, threshold?)` | Whether two rules say the same thing. "Never X" restates "Avoid X"; "Never X without Y" does not restate "Never X with Y". |
+| `findRestated(bullets, content, threshold?)` | The bullet a rule restates, equal text first. |
+| `matchesBlockedPattern(patterns, content, threshold?)` | Whether a rule repeats a pattern from `store.blockedPatterns()`. |
+
+The sense check counts words and does not parse the sentence, so other opposites, such as
+"before" and "after", can still fold in a long rule.
 
 ## Recall
 
@@ -137,7 +150,7 @@ for (const group of groupFacts(dedupeFacts(facts))) {
   no type (type `unknown`). A missing closing `---` or invalid YAML is a failure value, never a
   throw. `parseMemoryIndex` reads the `- [Title](file.md)` lines of a `MEMORY.md`.
 - **Dedupe** merges equal content keys, then near-duplicates at Jaccard ≥ 0.85 with the same
-  polarity, the same rule `curate` uses. Every source file is kept.
+  polarity (both or neither is phrased as a prohibition). Every source file is kept.
 - **Grouping** is average-linkage over the smoothed TF-IDF cosine of name-and-description tokens,
   merging while the average reaches 0.03 (`DEFAULT_GROUP_THRESHOLD`) and capping each group at 25
   facts (`MAX_GROUP_SIZE`), largest group first. The same files give the same groups in any input

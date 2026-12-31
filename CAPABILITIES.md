@@ -1200,7 +1200,7 @@ Key exports:
 - `types`: `PlaybookDeltaSchema`
 - `schema`: `feedbackTableDdl`, `memoryDdl`, `memoryMigration`
 - `scoring`: `decayedCounts`, `decayedValue`, `effectiveScore`, `isStale`, `maturityFor`, `nextMaturity`
-- `text`: `contentKey`, `jaccard`
+- `restate`: `findRestated`, `matchesBlockedPattern`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/memory)
 
 <a id="cap-owner-queue"></a>
