@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a cite of an instruction-carrying row is accepted",
+      "file": "packages/decider/src/condense-deltas.ts",
+      "find": "if (batch.flagged.has(delta.rowKey)) return",
+      "replace": "if (false) return",
+      "kills": [
+        "condense refuses a cite of a row whose question carries an instruction, so it cannot confirm a principle"
+      ]
+    }
+  ]
+}
