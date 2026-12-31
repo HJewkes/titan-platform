@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gitIn, seedRepo } from "@titan-design/test-kit/git";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { deltaNotices } from "./closure-delta.js";
-import { closureOf } from "./closure.js";
+import { checkChange, closureDeltas } from "./closure-delta.js";
+import { closureOf, type BaseLock } from "./closure.js";
 
 const BODY = "products/app/src/body.ts";
 const SIBLING = "products/app/src/sibling.ts";
@@ -15,6 +15,8 @@ const STEPS = [
   { name: "narrow", body: "products/app/src/narrow.ts" },
 ];
 const ONE_DELTA = [expect.stringMatching(/^delta wide@[0-9a-f]{12}$/)];
+
+const lockRow = (body: string) => ({ body, schemaHash: "schema-1", declaredBump: 0 });
 
 const manifest = (fields: Record<string, unknown> = {}): string =>
   `${JSON.stringify({ name: "@titan-design/fake", type: "module", exports: { ".": { types: "./dist/index.d.ts" } }, ...fields }, null, 2)}\n`;
@@ -56,11 +58,17 @@ function commit(branch: string, files: Record<string, string | null>, from = "ma
   git("commit", "-q", "-m", "change");
 }
 
+/** The read as lines: `delta <step>@<12 hex>` per moved step, then its notices and failures. */
+function deltaLines(baseRef: string, baseLock?: BaseLock): string[] {
+  const { moved, notices, failures } = closureDeltas(root, baseRef, STEPS, baseLock);
+  return [...moved.map(({ step, delta }) => `delta ${step}@${delta.slice(0, 12)}`), ...notices, ...failures];
+}
+
 /** What a pull request's CI run prints: `branch` merged into `base`, judged against the merge's first parent. */
 function ciNotices(branch: string, base = "main"): string[] {
   git("checkout", "-q", "--detach", base);
   git("merge", "-q", "--no-ff", "-m", "merge ref", branch);
-  return deltaNotices(root, "HEAD^1", STEPS);
+  return deltaLines("HEAD^1");
 }
 
 function mergeUp(branch: string): void {
@@ -196,7 +204,7 @@ it("a body that differs from the base lock moves its step alone", () => {
   commit("pr", { "products/app/src/outside.ts": "export const outside = 2;\n" });
   ciNotices("pr");
 
-  expect(deltaNotices(root, "HEAD^1", STEPS, { wide: { body: "products/app/src/old.ts" }, narrow: { body: STEPS[1]!.body } })).toEqual(ONE_DELTA);
+  expect(deltaLines("HEAD^1", { wide: lockRow("products/app/src/old.ts"), narrow: lockRow(STEPS[1]!.body) })).toEqual(ONE_DELTA);
 });
 
 it("a branch behind its base prints the merge's delta and says where the closure was walked", () => {
@@ -205,7 +213,7 @@ it("a branch behind its base prints the merge's delta and says where the closure
   const merged = ciNotices("pr");
   git("checkout", "-q", "pr");
 
-  expect(deltaNotices(root, "main", STEPS)).toEqual([...merged, expect.stringContaining("walked on HEAD")]);
+  expect(deltaLines("main")).toEqual([...merged, expect.stringContaining("walked on HEAD")]);
 });
 
 it("a branch that conflicts with its base prints no delta", () => {
@@ -213,9 +221,44 @@ it("a branch that conflicts with its base prints no delta", () => {
   commit("main", { [SIBLING]: sibling({ 5: "export const line5 = 1;" }) });
   git("checkout", "-q", "pr");
 
-  expect(deltaNotices(root, "main", STEPS)).toEqual(["delta not computed: HEAD conflicts with main"]);
+  expect(deltaLines("main")).toEqual(["delta not computed: HEAD conflicts with main; merge it first"]);
 });
 
-it("a base that cannot be read is a notice, not a throw", () => {
-  expect(deltaNotices(root, "no-such-ref", STEPS)).toEqual([expect.stringContaining("delta not computed")]);
+/** The whole check with nothing claimed and every lock row as the base has it. */
+function checkFailures(baseRef: string): string[] {
+  const lock = Object.fromEntries(STEPS.map(({ name, body }) => [name, lockRow(body)]));
+  return checkChange(root, baseRef, STEPS, { base: lock, committed: lock, computed: lock, added: [], landed: [], bumps: { base: [], head: [] } }).failures;
+}
+
+it("a base that cannot be read fails the check rather than reading as nothing moved", () => {
+  expect(checkFailures("no-such-ref")).toEqual([expect.stringContaining("delta not computed")]);
+});
+
+it("a git error while the delta is computed fails the check", () => {
+  commit("pr", { [FAKE_MANIFEST]: "{ not json\n" });
+  ciNotices("pr");
+
+  expect(checkFailures("HEAD^1")).toEqual([expect.stringContaining("delta not computed")]);
+});
+
+it("a branch that conflicts with its base fails the check", () => {
+  commit("pr", { [SIBLING]: sibling({ 5: "export const line5 = 0;" }) });
+  commit("main", { [SIBLING]: sibling({ 5: "export const line5 = 1;" }) });
+  git("checkout", "-q", "pr");
+
+  expect(checkFailures("main")).toEqual([expect.stringContaining("HEAD conflicts with main")]);
+});
+
+const lockfile = (version: string): string => JSON.stringify({ importers: { ".": {}, "products/app": { dependencies: { "@titan-design/fake": { specifier: "*", version } } } } });
+
+it("a workspace dependency that resolves to a published version moves the step that imports it", () => {
+  commit("main", { "pnpm-lock.yaml": lockfile("link:../../packages/fake") });
+  commit("published", { "pnpm-lock.yaml": lockfile("1.0.0") });
+  commit("newer", { "pnpm-lock.yaml": lockfile("2.0.0") });
+
+  const published = ciNotices("published");
+
+  // Both steps' members sit in products/app, the importer whose link changed.
+  expect(published).toEqual([...ONE_DELTA, expect.stringMatching(/^delta narrow@/)]);
+  expect(ciNotices("newer")).not.toEqual(published);
 });

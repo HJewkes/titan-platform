@@ -11,40 +11,41 @@
       ]
     },
     {
-      "name": "every row is judged, not only the added ones",
+      "name": "every row counts as added",
       "file": "scripts/step-closure-check.mjs",
-      "find": "const added = rows.filter((row) => !baseRows.some((old) => sameRow(old, row)));",
-      "replace": "const added = rows;",
+      "find": "rows.filter((row) => !landed.has(rowKey(row)))",
+      "replace": "rows.slice()",
       "kills": [
-        "a row already on the base is never re-judged"
+        "only a delta row the base lacks is handed on as added; the base's own are handed on as landed",
+        "a closure row already on the base stays without a failure"
       ]
     },
     {
-      "name": "the PR number is read from the first row's pr",
+      "name": "an added closure row is accepted",
       "file": "scripts/step-closure-check.mjs",
-      "find": "!isOwnRow(row, prNumber, headBranch));",
-      "replace": "!isOwnRow(row, rows[0].pr, headBranch));",
+      "find": "added.filter((row) => !isDeltaRow(row)).map(",
+      "replace": "added.filter(() => false).map(",
       "kills": [
-        "an added attestation row naming another PR fails"
+        "an added closure row fails and names the command, whichever PR it names"
       ]
     },
     {
-      "name": "the PR base branch is ignored",
+      "name": "a delta file's name is not held to its row",
       "file": "scripts/step-closure-check.mjs",
-      "find": "return argv[0] || env.CLOSURE_BASE || mergeBase || prBase || DEFAULT_BASE;",
-      "replace": "return argv[0] || env.CLOSURE_BASE || mergeBase || DEFAULT_BASE;",
+      "find": "row?.step === step && DELTA.test(row.delta) && row.delta.startsWith(delta12)",
+      "replace": "DELTA.test(row?.delta)",
       "kills": [
-        "a PR stacked on a parent that added a row passes when judged against its own base",
-        "the base is argv, then CLOSURE_BASE, then the PR base, then origin/main"
+        "a delta file holding another step fails and vouches for nothing",
+        "a delta file holding another delta fails and vouches for nothing"
       ]
     },
     {
-      "name": "the retired single file is accepted in the tree",
+      "name": "a landed delta is attested again",
       "file": "scripts/step-closure-check.mjs",
-      "find": "return { rows, failures: legacy ? [",
-      "replace": "return { rows, failures: false ? [",
+      "find": "if (landed.some((row) => row.step === step && row.delta === move.delta)) return",
+      "replace": "if (false) return",
       "kills": [
-        "the retired single attestations file left in the tree fails"
+        "--attest writes nothing for an unmoved step, a landed delta or a delta that was not computed"
       ]
     }
   ]

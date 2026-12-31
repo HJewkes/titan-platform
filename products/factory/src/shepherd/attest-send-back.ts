@@ -1,5 +1,7 @@
+import { basename } from "node:path";
 import { z } from "zod";
-import { attestationsFileOf } from "./attest-read.js";
+import { BUMPS_DIR } from "../registry/bumps.js";
+import { ATTESTATIONS_DIR, attestationsFileOf } from "./attest-read.js";
 import type { Verdict } from "./phases.js";
 
 /**
@@ -44,6 +46,7 @@ export function attestSendBacksBefore(reviews: ReadonlyMap<string, Verdict>, hea
   return [...reviews].filter(([head, verdict]) => head !== headSha && declinedSteps(verdict, head).length > 0).length;
 }
 
+/** `file` names the PR's own number and stays as recorded runs wrote it, so a replay sends the same payload. */
 export function attestDeclined(pr: number, declined: readonly DeclinedStep[]): AttestDeclinedPayload {
   const adversary = declined.filter(({ by }) => by === "adversary").map(({ step }) => step);
   return { kind: ATTEST_DECLINED, steps: declined.map(({ step }) => step), file: attestationsFileOf(pr), ...(adversary.length > 0 && { adversary }) };
@@ -66,7 +69,7 @@ export function attestDeclinedWake(headSha: string, payload: unknown): { reason:
   const unattested = groups.map(({ who, steps }) => `the ${who} did not attest that ${steps}`).join(" and ");
   const reason = [
     `The review of head ${headSha} said MERGE, but ${unattested} behave as before, so the PR's "no semantic change" claim for them stands unmet.`,
-    `Remove those rows from \`${declined.data.file}\`, or from your head branch's own file beside it, bump each step's version in the factory registry, and run \`pnpm registry:closure --write\`.`,
+    `Delete the attestation files this PR adds for those steps (\`${ATTESTATIONS_DIR}/<step>-<12 hex>.json\`), and bump each step's version with a \`{ step, pr }\` row in \`${BUMPS_DIR}/${basename(declined.data.file)}\`.`,
     "If you can show the behaviour is unchanged instead, say how in your final message; the next head gets a fresh review either way.",
   ].join(" ");
   return { reason, payload: groups.map(({ who, steps }) => `Steps the ${who} did not attest: ${steps}`).join("\n") };

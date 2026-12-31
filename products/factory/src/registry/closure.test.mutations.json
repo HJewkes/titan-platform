@@ -2,32 +2,49 @@
   "v": 1,
   "mutations": [
     {
-      "name": "the attestation match ignores the closure",
+      "name": "an added row passes at any delta",
       "file": "products/factory/src/registry/closure.ts",
-      "find": "a.step === step && a.closure === row.closure",
-      "replace": "a.step === step",
-      "kills": ["step closure lint an attestation for a different closure does not pass"]
+      "find": "a.step === b.step && a.delta === b.delta",
+      "replace": "a.step === b.step",
+      "kills": [
+        "step closure lint an added row passes only at exactly the change's delta"
+      ]
     },
     {
-      "name": "the verdict skips the bump comparison",
+      "name": "any difference in bump is a new version",
       "file": "products/factory/src/registry/closure.ts",
-      "find": " || before.bump !== row.bump",
-      "replace": "",
-      "kills": ["step closure lint the same change passes with a bump"]
+      "find": "version.bump > 0",
+      "replace": "version.bump !== 0",
+      "kills": [
+        "step closure lint a lower declared bump does not pass, even beside a bump row that keeps the sum"
+      ]
     },
     {
-      "name": "a stale lock is never reported",
+      "name": "the base's bump rows are not counted",
       "file": "products/factory/src/registry/closure.ts",
-      "find": "JSON.stringify(input.committed) === JSON.stringify(input.computed) ?",
-      "replace": "true ?",
-      "kills": ["step closure lint a stale head lock fails"]
+      "find": "before.declaredBump + recordedBumps(bumps.base, step)",
+      "replace": "before.declaredBump",
+      "kills": [
+        "step closure lint a bump row already on the base does not pass a moved step"
+      ]
     },
     {
-      "name": "a workspace import hashes its built dist instead of its source",
+      "name": "a landed row passes a moved step",
       "file": "products/factory/src/registry/closure.ts",
-      "find": "if (!dist) return real;",
-      "replace": "return real;",
-      "kills": ["step closure lint a change in a transitively imported workspace file changes the closure"]
+      "find": "facts.added.some((row) => sameDelta(row, move))) return [];",
+      "replace": "[...facts.added, ...facts.landed].some((row) => sameDelta(row, move))) return [];",
+      "kills": [
+        "step closure lint a landed row for the same delta fails and asks for a bump"
+      ]
+    },
+    {
+      "name": "a row beside a new version is accepted",
+      "file": "products/factory/src/registry/closure.ts",
+      "find": "if (version && (version.schema || version.bump !== 0)) return [",
+      "replace": "if (false) return [",
+      "kills": [
+        "step closure lint an added row attesting a step unchanged beside a new version of it fails"
+      ]
     }
   ]
 }

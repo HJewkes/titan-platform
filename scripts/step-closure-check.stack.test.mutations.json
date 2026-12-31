@@ -4,8 +4,8 @@
     {
       "name": "a stacked parent's rows are judged foreign",
       "file": "scripts/step-closure-check.mjs",
-      "find": "if (!writer) return undefined;",
-      "replace": "return undefined;",
+      "find": "if (!writer) return false;",
+      "replace": "return false;",
       "kills": [
         "a child stacked on an open parent keeps the parent's row and passes"
       ]
@@ -13,8 +13,8 @@
     {
       "name": "the child's own commit to the parent's file is not checked",
       "file": "scripts/step-closure-check.mjs",
-      "find": "=== \"\");",
-      "replace": "!== undefined);",
+      "find": "git([\"merge-base\", \"--is-ancestor\", writer, parentHead]);",
+      "replace": "",
       "kills": [
         "a row the child itself writes into the parent's file fails"
       ]
@@ -22,8 +22,8 @@
     {
       "name": "a failed fetch accepts the rows",
       "file": "scripts/step-closure-check.mjs",
-      "find": "  } catch {\n    return undefined;\n  }\n}\n\n/** Rows the working tree",
-      "replace": "  } catch {\n    return \"HEAD\";\n  }\n}\n\n/** Rows the working tree",
+      "find": "  } catch {\n    return false;\n  }\n}\n\nconst rowKey",
+      "replace": "  } catch {\n    return true;\n  }\n}\n\nconst rowKey",
       "kills": [
         "a row for a PR the branch is not stacked on still fails"
       ]

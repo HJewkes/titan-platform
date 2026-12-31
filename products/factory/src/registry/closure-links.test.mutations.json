@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the root's copy is ignored",
+      "file": "products/factory/src/registry/closure-links.ts",
+      "find": "return importers.get(\".\")?.get(dependency);",
+      "replace": "return undefined;",
+      "kills": [
+        "a dependency dropped by its importer is judged at the root's copy"
+      ]
+    },
+    {
+      "name": "a dependency that joins the workspace is missed",
+      "file": "products/factory/src/registry/closure-links.ts",
+      "find": "LOCAL.test(before) || LOCAL.test(after)",
+      "replace": "LOCAL.test(before)",
+      "kills": [
+        "a dependency that leaves the workspace, or joins it, is a changed link"
+      ]
+    },
+    {
+      "name": "a published version change counts",
+      "file": "products/factory/src/registry/closure-links.ts",
+      "find": "if (LOCAL.test(before) || LOCAL.test(after)) changed.push",
+      "replace": "changed.push",
+      "kills": [
+        "a published version change and a dependency new on one side are no changed link"
+      ]
+    }
+  ]
+}
