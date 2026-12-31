@@ -52,8 +52,7 @@ const digest = (text: string): Buffer => createHash("sha256").update(text).diges
 async function limitedBody(request: IncomingMessage): Promise<string | undefined> {
   const chunks: Buffer[] = [];
   let size = 0;
-  // Leaving the loop must not destroy the socket that the refusal is sent on.
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+  for await (const chunk of request) {
     const bytes = Buffer.from(chunk);
     size += bytes.length;
     if (size > BODY_LIMIT_BYTES) return undefined;
