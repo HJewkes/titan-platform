@@ -16,7 +16,7 @@ describe("the stage vocabulary", () => {
   });
 });
 
-const NONE: StageEvidence = { openIds: new Set(), openChildren: new Map(), openPrs: new Map(), refs: new Map(), mergedAt: new Map() };
+const NONE: StageEvidence = { closedStatuses: new Set(["done", "wont-do"]), openIds: new Set(), openChildren: new Map(), openPrs: new Map(), refs: new Map(), mergedAt: new Map() };
 const open = (fields: Partial<StagedTask> = {}): StagedTask => ({ id: "XY-10", status: "open", dep: [], ...fields });
 const withEvidence = (fields: Partial<StageEvidence>): StageEvidence => ({ ...NONE, ...fields });
 
@@ -29,6 +29,13 @@ describe("task ids in a name", () => {
 });
 
 describe("a derived stage", () => {
+  it("takes closedness from the evidence's registry statuses, not from the status name", () => {
+    const registry = withEvidence({ closedStatuses: new Set(["shelved"]) });
+
+    expect(deriveStage(open({ status: "shelved" }), registry)).toMatchObject({ stage: "done", rule: "status-done" });
+    expect(deriveStage(open({ status: "wont-do" }), registry).stage).not.toBe("done");
+  });
+
   it("is done for a wont-do task and still live for an icebox task", () => {
     expect(deriveStage({ ...open(), status: "wont-do" }, NONE)).toMatchObject({ stage: "done", rule: "status-done" });
     expect(deriveStage({ ...open(), status: "icebox" }, NONE).stage).not.toBe("done");
