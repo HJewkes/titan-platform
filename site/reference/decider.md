@@ -14,8 +14,9 @@ redirected the asker's recommendation, and nothing kept human-only work out of t
 package adds the ledger row shape that a decider, a shadow scorer and a condensation run can share:
 a v2 schema that still reads v1 rows, a pure outcome classifier, and a pure exclusion check. It
 also holds the ledger itself: an append-only SQLite store keyed by row key, a `LedgerSource` port
-with a watermark per source cursor, the `AskUserQuestion` transcript source and the decision-notes
-source.
+with a watermark per source cursor, and the `AskUserQuestion` transcript, decision-notes and Morning
+sources. Around the ledger it has question routing, a shadow scorer, the decide contract and the
+condensation run.
 
 ## When to reach for it
 
@@ -32,13 +33,18 @@ source.
   category is the domain, `feedbackForRow` turns a row into helpful or harmful feedback keyed by
   `ledger:<key>`, and `applyFeedback` records it once per key.
 - You need the per-domain principle docs a decider reads: `principlesByDomain`,
-  `changesByDomain` and `writePrincipleDocs(dir, ...)`.
+  `changesByDomain` and `writePrincipleDocs({ dir, principles, changes, now })`.
 - You run condensation on a schedule: `condense({ playbook, watermarks: condenseWatermarks(db) },
   ledger.entries(), reflector, { docsDir })`. The reflector is your model call; its output is validated, and
   the watermark follows insertion order, so an old answer extracted late is still condensed.
 - You need the questions no principle may answer: `ALWAYS_ASK` and `alwaysAskList(hardStops)`.
 - You decide where a question goes before any model runs: `route(question, policy, ctx)` returns
-  `owner-now`, `owner-queue` or `decider`, a shadow flag and the reason, first match wins.
+  `owner-now`, `owner-queue` or `decider`, a shadow flag and the reason, first match wins. Load the
+  stored policy with `parseRoutingPolicy`.
+- You check a model's reply before it stands: `validate(reply, input, policy)` returns the reply or
+  its errors, and `decideJsonSchemas()` gives both JSON Schemas.
+- You ask whether a decider may answer at all: `checkUnlock(question, answer, category)`.
+- You index the owner's Morning answers: `morningSource({ dir, resolveInitiatives })`.
 - You judge whether a category may graduate: `score(predictions, ledger, { policy, now })` gives
   per-category agreement, whether to recommend `auto`, and whether 2 overrules in 7 days demote it.
 - You check the section about one PR before it reaches the owner: `lintPrSection(markdown)`
@@ -53,7 +59,7 @@ transcript parsing, use [`session-read`](./session-read).
 
 ## Example
 
-Verified against 0.1.0.
+Verified against 0.7.0.
 
 ```ts
 import { LedgerRowSchema, classifyOutcome, isExcluded } from "@titan-design/decider";

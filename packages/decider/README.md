@@ -1,7 +1,8 @@
 # @titan-design/decider
 
 The owner-decision ledger: the `LedgerRow` v2 schema, the outcome classifier, the
-exclusion check that runs before a row is written, the store, and the transcript and note sources.
+exclusion check that runs before a row is written, the store, the transcript, note and Morning sources,
+question routing, the shadow scorer, the decide contract and the condensation run.
 
 Tier 2 of the titan-platform DAG. May import only packages in the same tier or
 below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
@@ -30,6 +31,11 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   redirects and the accept baseline over each policy window, a `recommendAuto` graduation verdict and
   a `demote` flag on 2 overrules in 7 days; those 2 overrules also withhold `recommendAuto`, so a
   score never recommends auto for a category it demotes. `applyDemotions` drops demoted categories back to shadow.
+- `validate(reply, input, policy)` is the decide contract: it parses a model's raw reply, checks it
+  against the input it answered (cited principle ids, the picked option) and returns errors instead of
+  throwing. A reply under its category's confidence threshold, on an unlock-table hit or in a category
+  that is not decidable comes back as an escalation. `decideJsonSchemas()` gives the input and reply
+  JSON Schemas for prompts and non-TypeScript callers.
 - `LedgerStore` (`openLedgerStore(path)`) is append-only by row key, with a watermark per source
   cursor on `@titan-design/store-sqlite`.
 - `LedgerSource` is the port `{ name, read(since) }`; `extractSource` runs one source, drops
@@ -58,4 +64,5 @@ ask-lint queue.md --json --strict                    # one JSON object per findi
 Exit 0 by default, 1 under `--strict` when any finding exists, and 2 with one stderr line on a
 missing file or `--section` heading.
 
-Status: slices 1, 2, 2b and 6 of TP-695 (TP-696, TP-697, TP-730, TP-701).
+Status: the ledger, the transcript, note and Morning sources, condensation, routing, the shadow
+scorer and the decide contract are implemented. The agent-chat source is not ported yet (TP-699).
