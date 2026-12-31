@@ -184,7 +184,7 @@ titan sessions jump <session>
 titan sessions mark <session> [edits]
 titan sessions closed
 titan sessions save <name> [--force] [--skip-agent-check]
-titan sessions autosave
+titan sessions autosave [--install [--every <minutes>] | --uninstall]
 titan sessions saves
 titan sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
 titan sessions resume <session> [--skip-agent-check]
@@ -226,8 +226,15 @@ command exits 2 and writes nothing. Control characters in names, notes and paths
   (unless `--force`) or iTerm2 cannot be asked. A running session that no pane shows, such as one inside
   tmux, is named on stderr and not saved.
 - `autosave` saves the open layout once, as `autosave-<time>`, which `saves` lists and `restore` opens.
-  Nothing schedules it: run it from your own timer or loop, such as
-  `while true; do titan sessions autosave; sleep 300; done` in a spare pane.
+  It runs once per call. Nothing schedules it until you ask for that with `--install`.
+  - `--install` adds a launchd agent for your user, `dev.hjewkes.titan-sessions-autosave`, that runs it now, at
+    login and every 5 minutes, or every `--every <minutes>` (1 to 1440). Running it again changes nothing,
+    or replaces the agent when something differs. `--uninstall` removes the agent and keeps the saves.
+  - macOS may ask once whether the job may control iTerm2. Until you allow it, scheduled runs save nothing.
+  - A scheduled run that exits 1 is not retried early; the next one starts on the interval.
+    `~/Library/Application Support/titan-sessions/autosave.log` holds only the last run's output.
+  - The agent keeps the paths of node, titan and agent-chat, and `CLAUDE_CONFIG_DIRS` and
+    `CLAUDE_PROFILE_ROOT`, as they were at install. Install again when one of them changes.
   - It writes nothing when the layout is the same as in the newest autosave.
   - It exits 1 and writes nothing when iTerm2 or the agent roster cannot be asked, no pane is open, or no
     pane holds a Claude session. There is no `--skip-agent-check`.

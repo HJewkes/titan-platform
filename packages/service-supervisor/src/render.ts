@@ -21,6 +21,8 @@ export interface ServiceSpec {
   restartSec?: number;
   /** Omitted from the plist when unset. */
   launchdProcessType?: LaunchdProcessType;
+  /** Whole seconds between launchd's starts of a job that exits; pair it with restart "never". A systemd unit needs a timer instead, so it ignores this. */
+  launchdStartInterval?: number;
 }
 
 function assertSingleLine(what: string, value: string): string {
@@ -77,6 +79,12 @@ function environmentEntries(environment: Readonly<Record<string, string>>): stri
   return Object.entries(environment).flatMap(([key, value]) => [`    <key>${escapeXml(key)}</key>`, str(value, "    ")]);
 }
 
+function startInterval(seconds: number | undefined): string[] {
+  if (seconds === undefined) return [];
+  if (!Number.isInteger(seconds) || seconds < 1) throw new Error(`launchdStartInterval must be a whole number of seconds above 0, not ${seconds}`);
+  return ["  <key>StartInterval</key>", `  <integer>${seconds}</integer>`];
+}
+
 export function renderLaunchAgentPlist(spec: ServiceSpec): string {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -92,6 +100,7 @@ export function renderLaunchAgentPlist(spec: ServiceSpec): string {
     "  <key>RunAtLoad</key>",
     "  <true/>",
     ...keepAlive(spec.restart ?? "always"),
+    ...startInterval(spec.launchdStartInterval),
     ...(spec.launchdProcessType ? ["  <key>ProcessType</key>", str(spec.launchdProcessType, "  ")] : []),
     "  <key>EnvironmentVariables</key>",
     "  <dict>",

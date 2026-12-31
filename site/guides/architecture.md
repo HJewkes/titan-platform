@@ -367,6 +367,7 @@ graph TD
   titan --> daemon
   titan --> health
   titan --> rpcProtocol
+  titan --> serviceSupervisor
   titan --> sessionLayout
   titan --> sessionRead
   ytScout --> agent
