@@ -18,6 +18,15 @@
       "kills": [
         "a twin shot asks again when Chromium answers that it could not capture"
       ]
+    },
+    {
+      "name": "a quiet page is shot before a frame is rendered",
+      "file": "apps/console/server/twin/capture.ts",
+      "find": "if (framedAt !== changes) {",
+      "replace": "if (false) {",
+      "kills": [
+        "a twin capture waits for a page that measures its layout on a late frame"
+      ]
     }
   ]
 }
