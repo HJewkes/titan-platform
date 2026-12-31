@@ -86,7 +86,7 @@ describe("parentModuleId", () => {
 
 describe("packageId", () => {
   it("returns the package name unchanged", () => {
-    expect(packageId("@codewatch/graph")).toBe("@codewatch/graph");
+    expect(packageId("@titan-design/code-graph")).toBe("@titan-design/code-graph");
     expect(packageId("better-sqlite3")).toBe("better-sqlite3");
   });
 });

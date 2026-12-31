@@ -556,7 +556,7 @@ declare function pruneDanglingReferences(nodes: ReadonlyMap<string, GraphNode>, 
  * Resolve edges that land on a barrel (`role="barrel"` — a bare `index.*`
  * re-export file) onto the files the barrel actually re-exports from, so
  * downstream signals measure the real dependency surface instead of the
- * re-export plumbing. A cross-package `import … from "@codewatch/graph"`
+ * re-export plumbing. A cross-package `import … from "@titan-design/code-graph"`
  * resolves to the barrel; without this every such import piles onto the barrel
  * as an artificial hub while the module that truly does the work is
  * under-credited.
@@ -956,9 +956,11 @@ declare const GROWTH_RISK_METRIC_NAMES: ReadonlySet<string>;
  * - `loop_depth` — max *lexical* loop nesting (triple-nested → 3), emitted at
  *   depth ≥ 2 (depth-2 loops over two *different* collections are actually linear).
  * - `recursive_functions` — named functions that call themselves directly.
+ *   Matches TypeScript call nodes only.
  * - `search_in_loop` — linear-scan method calls (`.includes`/`.find`/…) inside a
- *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)).
- * All emitted sparsely (only when present). Non-TS/Python files are skipped.
+ *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)). Matches
+ *   TypeScript call nodes only.
+ * All emitted sparsely (only when present), so Python files get `loop_depth` alone.
  */
 declare function computeGrowthRiskMetrics(files: readonly ParsedFile[], fileIdOf: (filePath: string) => string): GraphMetric[];
 
@@ -3147,10 +3149,9 @@ declare function pairKey(a: string, b: string): string;
  * Per-package and per-pair structural quality metrics, plus an overall
  * Newman-Girvan modularity Q for the package partition.
  *
- * Operates on a barrel-resolved edge set by default: edges that land on a
- * file with role="barrel" are rewritten to land on the underlying files
- * the barrel re-exports from (transitively). The intent is to measure the
- * real dependency surface, not the re-export plumbing.
+ * Barrel resolution happens only with `resolveBarrels: true` (default false):
+ * edges that land on a file with role="barrel" are then rewritten to land on
+ * the underlying files the barrel re-exports from (transitively).
  *
  * See C-8 task notes for the design rationale and empirical calibration
  * data from the 2026-05-21 codewatch dogfood.
