@@ -19,6 +19,16 @@ describe("listTtys", () => {
   });
 });
 
+describe("stopSignal", () => {
+  it("resolves when the terminal window closes", async () => {
+    const stopped = realSessionsPorts.stopSignal();
+
+    process.emit("SIGHUP");
+
+    await expect(stopped).resolves.toBeUndefined();
+  });
+});
+
 describe("launcher", () => {
   it("names the launch command that agent-surface ships", () => {
     const [node, bin = ""] = realSessionsPorts.launcher();
