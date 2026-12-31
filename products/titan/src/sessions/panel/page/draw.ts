@@ -34,7 +34,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 /** No seconds: they would redraw the list, and repeat the status line, on every poll. */
-export const ageSince = (then: number, now: number): string => (now - then < 60_000 ? "just now" : `${formatAge(now - then)} ago`);
+export const ageSince = (then: number, now: number): string => (now - then < 60_000 ? "<1m" : formatAge(now - then));
 
 const fact = (className: string, text: string): HTMLElement[] => (text === "" ? [] : [element("span", className, text)]);
 
@@ -84,7 +84,7 @@ function markFacts({ note, tags }: PanelSession["marks"]): HTMLElement[] {
 function entryItem(entry: PanelEntry, context: DrawContext): HTMLLIElement {
   const { session, status, badge, forks } = entry;
   const name = actionButton("jump", titleOf(session), "name", entry, context);
-  name.title = session.cwd ?? "";
+  name.title = [nameOf(session.name), session.cwd ?? ""].join("\n").trim();
   const age = session.since === null ? "" : ageSince(session.since, context.now);
   const top = element("div", "top", ...swatch(session.marks.colour), name, ...fact("age", age), menu(entry, context));
   const facts = element(

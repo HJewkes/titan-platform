@@ -102,13 +102,13 @@ class PanelPage {
     }
     this.reading = false;
     this.draw();
-    if (!document.hidden) this.timer = setTimeout(() => void this.poll(), POLL_MS);
+    this.timer = setTimeout(() => void this.poll(), POLL_MS);
   }
 
   private freshness(now: number): string {
     const { state, failing } = this;
     if (state === undefined) return failing ? "Cannot read the sessions. Trying again." : "Reading the sessions.";
-    const age = `Last read: ${ageSince(state.readAt, now)}.`;
+    const age = `Last read ${ageSince(state.readAt, now)} ago.`;
     if (failing) return `Stale: cannot reach titan. ${age}`;
     return state.problem === undefined ? "" : `Stale: ${state.problem} ${age}`;
   }

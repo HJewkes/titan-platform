@@ -119,7 +119,7 @@ describe("the list", () => {
 
     expect(names()).toEqual(["★ a"]);
     expect(textOf(".facts")).toBe("Done, not seen2 agents#demoa note");
-    expect(textOf(".age")).toBe("5m ago");
+    expect(textOf(".age")).toBe("5m");
     expect(document.querySelector(".swatch circle")?.getAttribute("fill")).toBe("#aabbcc");
   });
 
@@ -224,7 +224,7 @@ describe("reading", () => {
 
     await vi.advanceTimersByTimeAsync(180_000);
     expect(names()).toEqual(["a"]);
-    expect(textOf("#freshness")).toBe("Stale: cannot reach titan. Last read: 3m ago.");
+    expect(textOf("#freshness")).toBe("Stale: cannot reach titan. Last read 3m ago.");
 
     server.refuses = [];
     server.show(session("b"));
@@ -247,7 +247,7 @@ describe("reading", () => {
     server.state.problem = "A pid file could not be read.";
     await open(session("a"));
 
-    expect(textOf("#freshness")).toBe("Stale: A pid file could not be read. Last read: just now.");
+    expect(textOf("#freshness")).toBe("Stale: A pid file could not be read. Last read <1m ago.");
   });
 
   it("nothing is read while the page is hidden", async () => {
