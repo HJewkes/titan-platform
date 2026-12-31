@@ -1,4 +1,4 @@
-import { RULE_IDS } from "./rules.js";
+import { RULE_IDS, type RuleId } from "./rules.js";
 import { zeroCounts, type Finding, type RuleCounts } from "./scan.js";
 
 export interface ReportSummary {
@@ -13,8 +13,8 @@ function formatFinding(finding: Finding): string {
   return `${finding.location} ${finding.rule}${term}${kind}`;
 }
 
-function formatCounts(counts: RuleCounts, rules: readonly string[]): string {
-  return rules.map((rule) => `${rule} ${counts[rule as keyof RuleCounts]}`).join(", ");
+function formatCounts(counts: RuleCounts, rules: readonly RuleId[]): string {
+  return rules.map((rule) => `${rule} ${counts[rule]}`).join(", ");
 }
 
 /**
