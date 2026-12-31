@@ -27,6 +27,11 @@ interface Command<Args = unknown, Result = unknown, Ctx extends BaseContext = Ba
     result: ZodType<Result>;
     cli?: CliMeta;
     /**
+     * `false` keeps the command off the MCP surface, for actions an agent must not be offered as a
+     * tool. The CLI and HTTP routes still serve it, so it is not an authorization check.
+     */
+    mcp?: false;
+    /**
      * A property, not a method: method parameters are bivariant, so a command whose `run` needs a
      * narrower context than `Ctx` would typecheck as a `Command<…, Ctx>` and run without its fields.
      */

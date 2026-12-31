@@ -371,8 +371,8 @@ declare const consoleLogger: Logger;
 declare const silentLogger: Logger;
 
 /**
- * MCP projection of the registry: every command becomes a tool, with `inputSchema` derived
- * from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
+ * MCP projection of the registry: every command without `mcp: false` becomes a tool, with
+ * `inputSchema` derived from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
  */
 
 interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
@@ -386,7 +386,7 @@ interface ToolCallOutcome {
     isError: boolean;
     envelope: JsonEnvelope<unknown>;
 }
-/** Every registered command as an MCP tool, sorted by the registry. */
+/** Every command that has not opted out with `mcp: false`, as an MCP tool, sorted by the registry. */
 declare function listTools<Ctx extends BaseContext>(options: McpServerOptions<Ctx>): McpToolDescriptor[];
 /** Resolve a tool name to its command and run it. Always returns an envelope; never throws. */
 declare function invokeTool<Ctx extends BaseContext>(options: McpServerOptions<Ctx>, toolName: string, rawArgs: unknown): Promise<ToolCallOutcome>;
