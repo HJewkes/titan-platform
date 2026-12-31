@@ -9,6 +9,7 @@
  */
 import {
   DaemonAlreadyRunningError,
+  mountStaticApp,
   startDaemon,
   type DaemonHandle,
   type Logger,
@@ -16,7 +17,7 @@ import {
 import type { Hono } from 'hono';
 import { DaemonError } from '../errors.js';
 import { getActiveRoot, getStateRoot } from '../utils/paths.js';
-import { handleDashboard } from './dashboard-routes.js';
+import { dashboardRoot } from './dashboard-root.js';
 import { hostLeaseRefusal } from './host-lease.js';
 import { type HealthIndexState } from './health.js';
 import { BUILD_VERSION } from '../version.js';
@@ -90,8 +91,7 @@ export async function startActiveWorkDaemon(setup: ActiveWorkDaemonSetup): Promi
     logger: setup.logger,
     health: setup.health,
     mountRoutes: (app: Hono) => {
-      app.get('/ui', (c) => handleDashboard(c));
-      app.get('/ui/*', (c) => handleDashboard(c));
+      mountStaticApp(app, { root: dashboardRoot(), base: '/ui' });
     },
   }).catch((err: unknown) => {
     // The package's error carries the pid and port; active-work's callers
