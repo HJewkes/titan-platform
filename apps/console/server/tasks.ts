@@ -2,7 +2,7 @@ import { z } from "zod";
 import { readEdges, taskTree, type Task } from "@titan-design/pm";
 import { EXIT } from "@titan-design/registry";
 import { branchStateReader, type BranchStateReader, type BranchStates } from "./branch-prs.js";
-import { CLOSED_TASK_STATUSES, failure, type ActiveWork, type ReadResult, type WireDeliverable, type WireTask } from "./active-work.js";
+import { closedStatuses, failure, type ActiveWork, type ReadResult, type WireDeliverable, type WireTask } from "./active-work.js";
 import { readCommand } from "./owner-guard.js";
 import { gitEvidenceReader, indexByTaskId, type EvidenceReader, type RepoEvidence } from "./repo-evidence.js";
 import { sessionsForTask, type SessionsSource, type TaskSessions } from "./sessions.js";
@@ -137,12 +137,13 @@ async function personalSlugs(activeWork: ActiveWork, options: WorkOptions = {}):
 const keeps = (personal: Set<string>) => (slug: string): boolean => !personal.has("*") && !personal.has(slug);
 
 async function readTasks(source: TasksSource, reader: EvidenceReader, args: TasksArgs): Promise<TasksResult> {
-  const [list, repos, personal] = await Promise.all([
+  const [list, closed, repos, personal] = await Promise.all([
     source.activeWork.read("task.list", { all_initiatives: true }),
+    closedStatuses(source.activeWork),
     readEvidence(source.activeWork, reader),
     personalSlugs(source.activeWork, source.work),
   ]);
-  const evidence = stageEvidence(list.tasks, repos);
+  const evidence = stageEvidence(list.tasks, repos, closed);
   const rows = list.tasks.filter((task) => keeps(personal)(task.slug)).map((task) => listRow({ ...stagedRow(task, evidence), ...ownerTagOf(task.tags) }));
   return { fetchedAt: new Date().toISOString(), ...listPage(rows, args), evidence: summary(repos) };
 }
@@ -162,8 +163,8 @@ function summary(repos: readonly RepoEvidence[], more: readonly string[] = []): 
   return { repos: repos.map((entry) => entry.repo), degraded: [...repos.flatMap((entry) => (entry.degraded ? [entry.degraded] : [])), ...more] };
 }
 
-function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[]): StageEvidence {
-  const open = tasks.filter((task) => !CLOSED_TASK_STATUSES.has(task.status));
+function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[], closed: ReadonlySet<string>): StageEvidence {
+  const open = tasks.filter((task) => !closed.has(task.status));
   const openChildren = new Map<string, number>();
   for (const task of open) {
     const { parent } = readEdges(asPmTask(task));
@@ -172,6 +173,7 @@ function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[
   const mergedAt = new Map<string, number>();
   for (const [id, at] of repos.flatMap((entry) => [...entry.mergedAt])) mergedAt.set(id, Math.max(at, mergedAt.get(id) ?? at));
   return {
+    closedStatuses: closed,
     openIds: new Set(open.map((task) => task.id)),
     openChildren,
     openPrs: indexByTaskId(repos.flatMap((entry) => entry.openPrs ?? [])),
@@ -183,12 +185,13 @@ function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[
 async function readTask(source: TasksSource, reader: EvidenceReader, id: string): Promise<TaskDetail> {
   const { activeWork } = source;
   const { open, personal, task } = await lookUpTask(source, id);
-  const [repos, sessions, joined] = await Promise.all([
+  const [closed, repos, sessions, joined] = await Promise.all([
+    closedStatuses(activeWork),
     readEvidence(activeWork, reader),
     sessionsForTask(source.sessions, id, SESSION_LIMIT),
     joinDeliverables(activeWork, task.deliverables ?? []),
   ]);
-  const evidence = stageEvidence(open, repos);
+  const evidence = stageEvidence(open, repos, closed);
   const kept = keeps(personal);
   return {
     fetchedAt: new Date().toISOString(),

@@ -33,8 +33,8 @@
     {
       "name": "the work.task shell reads context.graph again",
       "file": "apps/console/server/tasks.ts",
-      "find": "const [repos, sessions, joined] = await Promise.all([",
-      "replace": "const [, repos, sessions, joined] = await Promise.all([activeWork.read(\"context.graph\", { id }),",
+      "find": "const [closed, repos, sessions, joined] = await Promise.all([",
+      "replace": "const [, closed, repos, sessions, joined] = await Promise.all([activeWork.read(\"context.graph\", { id }),",
       "kills": [
         "work.task returns the shell without reading mentions or any branch's PR state"
       ]
