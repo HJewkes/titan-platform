@@ -1399,7 +1399,7 @@ To bump a step, add `src/registry/bumps/<pr>.json`, an array of `{ step, pr }` w
 
 To attest that a moved step behaves as before, commit the change, run `pnpm build`, then `pnpm registry:closure --attest <step>`, and commit the file it writes: `src/registry/attestations/<step>-<first 12 hex>.json`, holding one `{ step, delta }` row. It names no pull request, so it can be committed before one opens. Only a row the base lacks counts, so reapplying a reverted change whose row stayed on main needs a version bump. An added row whose delta is not the change's own fails, as does one beside a new version of its step: after editing the change again, delete the old file and attest anew. A child stacked on an open parent is judged against the parent's branch.
 
-The `<pr>.json` files in that directory hold `{ step, closure, pr }` rows from before lock v2. They stay as they are, and an added one fails. A row is only a claim: Shepherd's `readClaims` reads the rows a head adds over its base, and an independent reviewer must attest each one.
+The `<pr>.json` files in that directory hold `{ step, closure, pr }` rows from before lock v2, and the `<branch>.json` files, each `/` written `~`, hold `{ step, closure, branch }` rows (TP-6970). They stay as they are, and an added one fails. A row is only a claim: Shepherd's `readClaims` reads the rows a head adds over its base, and an independent reviewer must attest each one.
 
 ### Marker shadow (M1b): `src/markers/shadow.ts`
 

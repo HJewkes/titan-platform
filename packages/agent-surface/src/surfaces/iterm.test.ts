@@ -8,7 +8,7 @@ vi.mock('node:child_process', () => ({ execFile }))
 
 import type { LaunchPlan } from '../types.js'
 import type { Launcher } from './command.js'
-import { itermSessionPresent, itermSurface, OSASCRIPT_TIMEOUT_MS } from './iterm.js'
+import { itermSessionPresent, itermSurface, osascript, OSASCRIPT_TIMEOUT_MS } from './iterm.js'
 import { SurfaceRefused } from './options.js'
 import { PS_TIMEOUT_MS, psProbe } from './launch-check.js'
 
@@ -99,6 +99,14 @@ describe('the real subprocess calls', () => {
     expect(bin).toBe('osascript')
     expect(execOptions).toMatchObject({ timeout: OSASCRIPT_TIMEOUT_MS, killSignal: 'SIGKILL' })
     expect(OSASCRIPT_TIMEOUT_MS).toBeGreaterThan(0)
+  })
+
+  it('passes arguments to osascript after the script, never inside it', async () => {
+    succeedWith('ok\n')
+
+    expect(await osascript('on run argv', ['say "hi"', '-900'])).toBe('ok')
+
+    expect(execFile.mock.calls[0]?.[1]).toEqual(['-e', 'on run argv', 'say "hi"', '-900'])
   })
 
   it('gives ps a timeout and a SIGKILL', async () => {

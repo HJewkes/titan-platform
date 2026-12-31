@@ -6,21 +6,36 @@
       "file": "products/factory/src/owner-gates/audit-facts.ts",
       "find": "linked === undefined || linked === \"unknown\" ? \"unknown\"",
       "replace": "linked === undefined || linked === \"unknown\" || linked.length === 0 ? \"unknown\"",
-      "kills": ["outcomeFacts says zero, not unknown, when incident records exist and none match"]
+      "kills": [
+        "outcomeFacts says zero, not unknown, when incident records exist and none match"
+      ]
     },
     {
       "name": "unreadable ancestry reads as zero",
       "file": "products/factory/src/owner-gates/audit-facts.ts",
       "find": "linked === undefined || linked === \"unknown\" ? \"unknown\" :",
       "replace": "linked === undefined || linked === \"unknown\" ? [] :",
-      "kills": ["outcomeFacts says unknown when the merge's ancestry could not be read"]
+      "kills": [
+        "outcomeFacts says unknown when the merge's ancestry could not be read"
+      ]
     },
     {
       "name": "linked incidents ignore the window",
       "file": "products/factory/src/owner-gates/audit-facts.ts",
       "find": "linked.filter((incident) => within(incident.at))",
       "replace": "linked",
-      "kills": ["outcomeFacts links an incident to the merge only inside the window"]
+      "kills": [
+        "outcomeFacts links an incident to the merge only inside the window"
+      ]
+    },
+    {
+      "name": "only the first main CI read counts as main red",
+      "file": "products/factory/src/owner-gates/audit-facts.ts",
+      "find": "[...MAIN_CI_READS].flatMap(",
+      "replace": "[\"sh-main-ci\"].flatMap(",
+      "kills": [
+        "outcomeFacts reads a red from the late watch of an unread main as main red"
+      ]
     }
   ]
 }

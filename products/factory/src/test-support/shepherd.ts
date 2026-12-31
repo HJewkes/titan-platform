@@ -9,6 +9,7 @@ import type { ShepherdPhases } from "../shepherd/phases.js";
 import { shepherdPrWorkflow } from "../shepherd/pr.js";
 import type { PackageRegistry } from "../shepherd/release.js";
 import type { SeatBook } from "../shepherd/seats.js";
+import type { ShepherdServices } from "../shepherd/services.js";
 import { REPO } from "./land.js";
 import { DRIFTED } from "./toolchain.js";
 import { shepherdStoreRef } from "../shepherd/store.js";
@@ -51,6 +52,8 @@ export interface FixtureOptions {
   visualThreshold?: VisualThreshold;
   /** `shepherd.releaseAppLogin`; absent means none, so no release re-head keeps or takes the owner's answer. */
   releaseAppLogin?: string;
+  /** Task tags read at registration while main is red; absent means no tag marks a fix PR. */
+  taskTags?: ShepherdServices["taskTags"];
   /** Files the owner's publish items; absent files none. */
   tellOwner?: (deposit: OwnerItemDeposit) => Promise<void>;
 }
@@ -75,6 +78,7 @@ export function shepherdFixture(options: FixtureOptions = {}): ShepherdFixture {
     ...(options.snapshot && { snapshot: prSnapshot(port, { now: () => clock }) }),
     ...(options.spawnGate && { spawnGate: options.spawnGate }),
     ...(options.visualThreshold && { visualThreshold: () => options.visualThreshold }),
+    ...(options.taskTags && { taskTags: options.taskTags }),
     ...(options.releaseAppLogin && { releaseAppLogin: options.releaseAppLogin }),
     ...(options.tellOwner && { tellOwner: options.tellOwner }),
   });

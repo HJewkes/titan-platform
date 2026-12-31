@@ -174,6 +174,8 @@ export const TargetSchema = z.object({
   metric: MetricSpecSchema,
   /** L1 rung name per change class; a class with none goes from L0 straight to L2. */
   microRung: z.record(z.string(), z.string()).default({}),
+  /** Keys of the micro line's `idea` record the digest may carry. An allow-list, since a target may count per case name there. */
+  digestMicro: z.array(z.string()).optional(),
   /** Globs no idea may touch and no class may allow: the evaluator and everything it reads. */
   frozen: z.array(z.string()).default([]),
   /** Case alias to the case set it belongs to, the `{caseSet}` argument. */

@@ -110,6 +110,11 @@ declare function withCapturePage<T>(browser: Browser, url: string, options: Page
 /** One frame: advance virtual time, seek (commits through flushSync), await ready(), sync the animations the seek started, screenshot. */
 declare function captureFrame(page: Page, t: number): Promise<Buffer>;
 /**
+ * Runs `shot`, and once more after a short wait if Chromium answered "Unable to capture screenshot", which headless
+ * Chromium does now and then under load with the frame already committed. Any other error is thrown at once.
+ */
+declare function retryScreenshot<T>(shot: () => Promise<T>): Promise<T>;
+/**
  * The viewport as a PNG with the caret hidden. `optimizeForSpeed` swaps Chromium's PNG encoder for a faster zlib
  * setting: the pixels are the same and the bytes are the same run to run, but the files are about 2.5x larger. At
  * 1920x1080 it cut a shot from about 42 to 25 ms, which is most of a capture's time.
@@ -255,4 +260,4 @@ declare function measureHalving<F>(frames: readonly F[], delta: FrameDelta<F>): 
  */
 declare function checkPops<F>(options: PopCheckOptions<F>): Promise<PopReport>;
 
-export { type CapturePage, type Encoder, FontLoadError, type FontState, type FrameDelta, type FramesOptions, type FramesResult, HALVING_RATIO, type HalvingMeasure, MIN_POP_CHANGE, type MarkKind, type MixSegment, type PageMark, type PageOptions, type PopCheckOptions, type PopFinding, type PopReport, type RgbaFrame, type SeekFrame, type StillsOptions, TITAN_MOTION_GLOBAL, type TitanMotionApi, VIRTUAL_TIME_SCRIPT, type Viewport, type VirtualTimeApi, captureFrame, captureFrames, changedPixels, checkPops, isPop, launch, measureHalving, mixAudio, openCapturePage, screenshotFrame, settleFonts, startEncoder, stills, withBrowser, withCapturePage };
+export { type CapturePage, type Encoder, FontLoadError, type FontState, type FrameDelta, type FramesOptions, type FramesResult, HALVING_RATIO, type HalvingMeasure, MIN_POP_CHANGE, type MarkKind, type MixSegment, type PageMark, type PageOptions, type PopCheckOptions, type PopFinding, type PopReport, type RgbaFrame, type SeekFrame, type StillsOptions, TITAN_MOTION_GLOBAL, type TitanMotionApi, VIRTUAL_TIME_SCRIPT, type Viewport, type VirtualTimeApi, captureFrame, captureFrames, changedPixels, checkPops, isPop, launch, measureHalving, mixAudio, openCapturePage, retryScreenshot, screenshotFrame, settleFonts, startEncoder, stills, withBrowser, withCapturePage };

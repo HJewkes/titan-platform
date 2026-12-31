@@ -4,7 +4,8 @@ import { deadline, type Deadline } from "../workflows/deadline.js";
 import { failureOf } from "./error-class.js";
 import { judgeMain, mainRulesReader, onlyCancels, warningOf, type BaseReader, type MainRules, type RulesReader } from "./main-verdict.js";
 import { MAIN_CI_ROUTES, type MainCiRead, type MainCiRoute } from "./route-table.js";
-import { greenContainingReader, heldRed } from "./stale-red.js";
+import { greenContaining, greenContainingReader, heldRed } from "./stale-red.js";
+import { unreportedMain } from "./unreported-main.js";
 
 export const SH_MAIN_CI_TIMEOUT_MS = 60 * 60_000;
 export const SH_MAIN_CI_POLL_MS = 30_000;
@@ -33,6 +34,8 @@ export const MainCiResult = z.looseObject({
   detail: z.string(),
   /** Set when a job outside the base branch's required contexts was red: recorded here, and never a freeze. */
   warning: z.string().optional(),
+  /** Set beside `none` when it was shown that nothing ever reports on the base branch: main was not checked, and nobody is asked. */
+  unreported: z.literal(true).optional(),
 });
 
 export type MainCi = z.infer<typeof MainCiResult>;
@@ -47,7 +50,7 @@ export interface MainCiInput {
   after: AfterStage[];
 }
 
-interface Timing {
+export interface MainCiTiming {
   now: () => number;
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   pollMs: number;
@@ -58,6 +61,10 @@ interface Timing {
   redHoldMs?: number;
   /** Absent is SH_MAIN_CI_RECHECKS. */
   maxRechecks?: number;
+  /** Waits double from `pollMs` up to this while main is unread, and start over at each newly followed commit; absent keeps every wait at `pollMs`. */
+  maxPollMs?: number;
+  /** Each poll also looks for a green among main's recent commits, not only its tip, whatever the followed commit reads. */
+  scanMain?: boolean;
 }
 
 type Read =
@@ -66,7 +73,7 @@ type Read =
   | { verdict: "pending"; detail: string; queued?: true }
   | { verdict: "newer"; sha: string; detail: string };
 
-type Settled = Pick<MainCi, "verdict" | "detail" | "readSha" | "acknowledgedSha" | "awaitedSha" | "warning">;
+type Settled = Pick<MainCi, "verdict" | "detail" | "readSha" | "acknowledgedSha" | "awaitedSha" | "warning" | "unreported">;
 
 interface Watch {
   sha: string;
@@ -84,13 +91,15 @@ interface Watch {
 
 /** The limit the read now waits on, and what it has spent of its re-checks and exit reads. */
 interface Wait {
-  timing: Timing;
+  timing: MainCiTiming;
   startedAt: number;
   clock: Deadline;
   rechecks: number;
   exitReads: number;
   /** When the held red began; absent while there is none. */
   redSince?: number;
+  /** The backed-off wait last taken, and the commit it was for. */
+  paced?: { sha: string; ms: number };
 }
 
 /**
@@ -100,35 +109,46 @@ interface Wait {
  * the step's first start or from the red's own runs, so a restart neither renews nor skips one. A read error or the
  * final limit is `none`, never green.
  */
-export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: Timing, signal: AbortSignal): Promise<MainCi> {
+export async function readMainCi(port: GitHubPort, input: MainCiInput, timing: MainCiTiming, signal: AbortSignal): Promise<MainCi> {
   const base = { mergeSha: input.mergeSha, after: input.after };
   if (input.mergeSha === "") return { ...base, verdict: "none", detail: "land returned no merge sha" };
   const main: MainRead = { port, repo: input.repo, mergeSha: input.mergeSha, base: baseReader(port, input) };
-  const acknowledge = greenContainingReader(main);
   const rules = mainRulesReader(port, input.repo, main.base);
+  const acknowledge: Acknowledge = timing.scanMain === true ? async (sha) => greenContaining(main, sha, await rules(), timing.now()) : greenContainingReader(main);
   const watch: Watch = { sha: input.mergeSha, last: "no read yet", queued: false };
   const startedAt = notAfterNow(timing, timing.startedAt);
   const wait: Wait = { timing, startedAt, ...unreadWindow(timing, startedAt), exitReads: 0 };
   for (;;) {
-    const polled = await pollOnce(main, watch, acknowledge, rules).catch((error: unknown) => failedPoll(watch, error));
+    const polled = await pollOnce(main, watch, { read: acknowledge, always: timing.scanMain === true }, rules).catch((error: unknown) => failedPoll(watch, error));
     const settled = polled ?? (await (watch.red === undefined ? unreadAtLimit(main, watch, wait, rules) : redAtLimit(main, watch, watch.red, wait, rules)));
     if (settled !== undefined) return { ...base, ...awaited(watch), ...settled };
-    await wait.clock.sleep(timing.pollMs, signal);
+    await wait.clock.sleep(nextPollMs(watch, wait), signal);
   }
 }
 
-const notAfterNow = (timing: Timing, at: number | undefined): number => Math.min(at ?? Number.POSITIVE_INFINITY, timing.now());
+const notAfterNow = (timing: MainCiTiming, at: number | undefined): number => Math.min(at ?? Number.POSITIVE_INFINITY, timing.now());
 
-const maxRechecksOf = (timing: Timing): number => timing.maxRechecks ?? SH_MAIN_CI_RECHECKS;
+/** `pollMs`, unless the timing backs off: then never past the limit, at `pollMs` while a red is held, and at the exit rate once past the limit. */
+function nextPollMs(watch: Watch, wait: Wait): number {
+  const { timing, paced } = wait;
+  if (timing.maxPollMs === undefined || watch.red !== undefined) return timing.pollMs;
+  const left = wait.startedAt + (wait.rechecks + 1) * timing.timeoutMs - timing.now();
+  if (left <= 0) return Math.min(timing.pollMs, SH_MAIN_CI_POLL_MS);
+  const ms = paced?.sha === watch.sha ? Math.min(paced.ms * 2, timing.maxPollMs) : timing.pollMs;
+  wait.paced = { sha: watch.sha, ms };
+  return Math.min(ms, left);
+}
+
+const maxRechecksOf = (timing: MainCiTiming): number => timing.maxRechecks ?? SH_MAIN_CI_RECHECKS;
 
 /** The full wait `now` falls in, counted from the first start; past the last re-check it is that one, already spent. */
-function unreadWindow(timing: Timing, startedAt: number): Pick<Wait, "clock" | "rechecks"> {
+function unreadWindow(timing: MainCiTiming, startedAt: number): Pick<Wait, "clock" | "rechecks"> {
   const rechecks = Math.min(Math.floor((timing.now() - startedAt) / timing.timeoutMs), maxRechecksOf(timing));
   return { clock: deadline({ ...timing, startedAt: startedAt + rechecks * timing.timeoutMs }), rechecks };
 }
 
 /** A deadline `holds` red holds after the red began. */
-const redClock = (timing: Timing, since: number, holds: number): Deadline => deadline({ ...timing, startedAt: since, timeoutMs: holds * (timing.redHoldMs ?? SH_MAIN_CI_TIMEOUT_MS) });
+const redClock = (timing: MainCiTiming, since: number, holds: number): Deadline => deadline({ ...timing, startedAt: since, timeoutMs: holds * (timing.redHoldMs ?? SH_MAIN_CI_TIMEOUT_MS) });
 
 /**
  * The red once its hold has passed, or the green main commit that makes it stale. While the base tip containing it still
@@ -156,7 +176,7 @@ const awaited = (watch: Watch): Pick<Settled, "awaitedSha"> => (watch.awaiting =
 /**
  * At a limit with no red: the newest settled push containing the merge, else undefined to wait again while a run is
  * queued and a re-check is left. `none` needs a completed read of the followed commit, so a failed or superseded one is
- * polled again, at most MAX_EXIT_READS times.
+ * polled again, at most MAX_EXIT_READS times. A base branch nothing ever reports on ends the wait at its first limit.
  */
 async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: RulesReader): Promise<Settled | undefined> {
   if (!wait.clock.expired()) return undefined;
@@ -164,6 +184,8 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
   const requeued = watch.queued && rechecks < maxRechecksOf(timing);
   const newest = await newestSettled(main, watch.sha, await rules()).catch((error: unknown) => failedPoll(watch, error));
   if (newest !== undefined) return { readSha: newest.sha, verdict: newest.verdict, detail: newest.detail };
+  const unreported = watch.judged === watch.sha ? await neverReported(main, watch.sha) : undefined;
+  if (unreported !== undefined) return { verdict: "none", unreported: true, detail: unreported };
   if (requeued) {
     Object.assign(wait, unreadWindow(timing, wait.startedAt), { exitReads: 0 });
     return undefined;
@@ -172,6 +194,16 @@ async function unreadAtLimit(main: MainRead, watch: Watch, wait: Wait, rules: Ru
   if (wait.exitReads >= MAX_EXIT_READS) return { verdict: "none", detail: `main was unreadable at ${watch.sha} for ${MAX_EXIT_READS} polls past the limit: ${watch.last}` };
   wait.exitReads += 1;
   return undefined;
+}
+
+/** Read only at a limit, so a late run has had a full wait to appear; a failed read proves nothing and keeps the wait. */
+async function neverReported({ port, repo, mergeSha, base }: MainRead, watchedSha: string): Promise<string | undefined> {
+  if (base === undefined) return undefined;
+  try {
+    return await unreportedMain({ port, repo, mergeSha, watchedSha, base: await base() });
+  } catch {
+    return undefined;
+  }
 }
 
 /** One run's view of main: the repo, the merge it follows, and the merged PR's base branch, if a PR names one. */
@@ -198,8 +230,15 @@ function baseReader(port: GitHubPort, input: MainCiInput): BaseReader | undefine
   return () => (read ??= port.getPr(input.repo, pr).then((found) => found.baseRef, forget));
 }
 
-/** One poll: green settles; red, cancelled or missing asks for a green main commit containing the merge. */
-async function pollOnce(main: MainRead, watch: Watch, acknowledge: () => Promise<string | undefined>, rules: RulesReader): Promise<Settled | undefined> {
+/** A green main commit that is or contains `sha`, else undefined. */
+type Acknowledge = (sha: string) => Promise<string | undefined>;
+
+/**
+ * One poll: green settles; red, cancelled or missing asks for a green main commit containing the merge, and with `always`
+ * a run still going or superseded asks too. A held red asks for one containing the commit it was read at, so a green
+ * older than the red never clears it.
+ */
+async function pollOnce(main: MainRead, watch: Watch, acknowledge: { read: Acknowledge; always: boolean }, rules: RulesReader): Promise<Settled | undefined> {
   const at = watch.sha !== main.mergeSha ? { readSha: watch.sha } : {};
   const read = await readAt(main, watch.sha, await rules());
   watch.queued = read.verdict === "pending" && read.queued === true;
@@ -207,15 +246,15 @@ async function pollOnce(main: MainRead, watch: Watch, acknowledge: () => Promise
   watch.judged = watch.sha;
   if (read.verdict === "newer") {
     watch.sha = read.sha;
-    return undefined;
+    if (!acknowledge.always) return undefined;
   }
   if (read.verdict === "green") return { ...at, verdict: "green", detail: read.detail, ...(read.warning && { warning: read.warning }) };
   if (read.verdict === "red" && watch.red === undefined) {
     watch.red = { ...at, verdict: "red", detail: read.detail };
     watch.redFinishedAt = read.finishedAt;
   }
-  if (watch.queued) return undefined;
-  const green = await acknowledge();
+  if (watch.queued && !acknowledge.always) return undefined;
+  const green = await acknowledge.read(watch.red?.readSha ?? main.mergeSha);
   if (green === undefined) return undefined;
   return { readSha: green, acknowledgedSha: green, verdict: "green", detail: `${read.detail}; acknowledged: main commit ${green} contains the merge and is green on every required context` };
 }

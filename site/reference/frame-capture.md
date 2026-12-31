@@ -100,6 +100,9 @@ const { findings } = await checkPops({
   loads fails the open instead of answering every seek with a blank frame. The same list,
   `CapturePage.errors`, fails a later frame. A `duration` that is missing, NaN or not positive
   also fails the open, rather than resolving with zero frames.
+- Headless Chromium under load now and then answers "Unable to capture screenshot".
+  `screenshotFrame` asks once more after a short wait; a caller taking its own
+  `page.screenshot` gets the same from `retryScreenshot(() => page.screenshot(...))`.
 - `launch()` passes `--disable-partial-raster`. Without it, Chromium can keep tiles from the
   previous frame, so a frame reached by a jump can differ from the same frame in a sweep on
   fractional edges. Launch your own browser with the same flag if you pass one in.

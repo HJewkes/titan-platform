@@ -1,7 +1,7 @@
 import type { Db } from "@titan-design/store-sqlite";
 import { z } from "zod";
 import { tagSessions } from "./cost-report.js";
-import { readAgentNames, readCostRows, readSessionContexts, type CostRow, type ReportWindow } from "./cost-report-queries.js";
+import { inWindow, readAgentNames, readCostRows, readSessionContexts, type CostRow, type ReportWindow } from "./cost-report-queries.js";
 import { readRequestToolCalls } from "./request-owner.js";
 
 export const DEFAULT_BOOT_REQUESTS = 30;
@@ -68,7 +68,7 @@ interface PairRework {
 export function successorReworkReport(db: Db, window: ReportWindow, options: SuccessorReworkOptions = {}): SuccessorReworkReport {
   const bootRequests = options.bootRequests ?? DEFAULT_BOOT_REQUESTS;
   const fileReadData = presentRow.parse(db.prepare(HAS_FILE_READ).get()).present === 1;
-  const pairs = pairSessions(db, readSpans(db)).filter((pair) => inWindow(pair.successor.first, window));
+  const pairs = pairSessions(db, readSpans(db)).filter((pair) => inWindow(window, pair.successor.first));
   if (pairs.length === 0) return { window, bootRequests, fileReadData, rows: [] };
   const calls = readRequestToolCalls(db, { since: window.since, until: null });
   const roles = tagSessions(readSessionContexts(db, pairs.map((pair) => pair.successor.sessionId)));
@@ -108,10 +108,6 @@ function pairSessions(db: Db, spans: Map<string, Span>): Pair[] {
     }
   }
   return pairs;
-}
-
-function inWindow(ts: string, window: ReportWindow): boolean {
-  return (window.since === null || ts >= window.since) && (window.until === null || ts < window.until);
 }
 
 function pairRework(db: Db, pair: Pair, bootRequests: number, calls: ReturnType<typeof readRequestToolCalls>): PairRework {

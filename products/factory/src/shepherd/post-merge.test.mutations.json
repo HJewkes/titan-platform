@@ -9,6 +9,15 @@
       "kills": [
         "shepherd-pr on a red main spawns the fixer before the rerun resolves, then thaws on Shepherd's green rerun with the fixer left on the flake task"
       ]
+    },
+    {
+      "name": "a main still unread after the late watch is taken as green",
+      "file": "products/factory/src/shepherd/post-merge.ts",
+      "find": "  if (late.verdict !== \"none\") await actOnMain(run, late);",
+      "replace": "  await actOnMain(run, late.verdict === \"none\" ? { ...late, verdict: \"green\" } : late);",
+      "kills": [
+        "shepherd-pr on a red main neither freezes nor unfreezes when no run appears at the merge sha"
+      ]
     }
   ]
 }

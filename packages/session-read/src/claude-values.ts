@@ -19,6 +19,17 @@ export function messageTextParts(content: unknown, path: readonly (string | numb
   return parts;
 }
 
+/** Record fields carried natively on every observation, in the order the extensions list them. */
+const NATIVE_RECORD_FIELDS = ["slug", "isSidechain", "toolDenialKind", "permissionMode", "logicalParentUuid", "compactMetadata", "preventedContinuation", "hookInfos", "hookCount", "planContent"] as const;
+
+/** Metadata entries list `permissionMode` second; consumers see that order. */
+const [SLUG, ...OTHER_NATIVE_FIELDS] = NATIVE_RECORD_FIELDS;
+const METADATA_NATIVE_FIELDS = [
+  "gitBranch", "version", "entrypoint", "aiTitle", "lastPrompt",
+  SLUG, "permissionMode", ...OTHER_NATIVE_FIELDS.filter((name) => name !== "permissionMode"),
+  "isApiErrorMessage", "error", "apiErrorStatus", "quotaLimits",
+] as const;
+
 export function metadataEntries(record: Json, message: Json | null) {
   const entries: { name: string; value: unknown; meaning: "normalized" | "native" }[] = [];
   const add = (source: Json | null, name: string, meaning: "normalized" | "native") => {
@@ -29,7 +40,7 @@ export function metadataEntries(record: Json, message: Json | null) {
   if ("version" in record) entries.push({ name: "cli_version", value: record.version, meaning: "normalized" });
   if ("aiTitle" in record) entries.push({ name: "title", value: record.aiTitle, meaning: "normalized" });
   if ("lastPrompt" in record) entries.push({ name: "seed_prompt", value: record.lastPrompt, meaning: "normalized" });
-  for (const name of ["gitBranch", "version", "entrypoint", "aiTitle", "lastPrompt", "slug", "permissionMode", "isSidechain", "toolDenialKind", "logicalParentUuid", "compactMetadata", "preventedContinuation", "hookInfos", "hookCount", "planContent", "isApiErrorMessage", "error", "apiErrorStatus", "quotaLimits"] as const) {
+  for (const name of METADATA_NATIVE_FIELDS) {
     add(record, name, "native");
   }
   add(message, "model", "normalized");
@@ -40,7 +51,7 @@ export function metadataEntries(record: Json, message: Json | null) {
 
 export function nativeExtensionsForRecord(record: Json, message: Json | null): NormalizedNativeExtension[] {
   const out: NormalizedNativeExtension[] = [];
-  for (const name of ["slug", "isSidechain", "toolDenialKind", "permissionMode", "logicalParentUuid", "compactMetadata", "preventedContinuation", "hookInfos", "hookCount", "planContent"] as const) {
+  for (const name of NATIVE_RECORD_FIELDS) {
     if (name in record) out.push({ name, value: record[name] });
   }
   const usage = asObject(message?.usage);

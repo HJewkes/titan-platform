@@ -177,4 +177,12 @@ describe("generateEslintConfig", () => {
     const rule = entries[0]!.rules!["@typescript-eslint/naming-convention"];
     expect(rule).toEqual(["error", { selector: "typeLike", format: ["PascalCase"] }]);
   });
+
+  it("runs a rule the profile names in an eslint extension, as the exported config does", () => {
+    const errorHandling = { noVar: { convention: true, confidence: 0.9, extensions: { eslint: { rule: "no-var" } } } };
+
+    const { entries } = generateEslintConfig({ ...baseProfile, errorHandling });
+
+    expect(entries[0]!.rules).toEqual({ "no-var": "error" });
+  });
 });

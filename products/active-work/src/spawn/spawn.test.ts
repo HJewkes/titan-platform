@@ -5,6 +5,9 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attachSpawnCommand } from './args.js';
 import type { SpawnDeps } from './run.js';
+import { taskFiles } from '../search/brief-task-files.js';
+import { writeCharter } from '../test-support/visibility.js';
+import { scaffold, writeFile } from '../test-support/workspace-index/fixture.js';
 
 const READINGS =
   'account: agents (least-used; max(5h,7d): default 72% [5h 72 7d 40], agents 31% [5h 12 7d 31])';
@@ -224,6 +227,33 @@ describe('active-work spawn --task', () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]?.for).toContain('TP-1');
     expect(asked[0]?.initiative).toBe('synthetic');
+  });
+
+  it("resolves the --task task's files when the brief names five other tasks first", async () => {
+    const bin = fakeAgentChat('Spawned synthetic-coord');
+    const root = join(dir, 'active-work');
+    scaffold(root);
+    writeCharter(root);
+    writeFile(
+      root,
+      'alpha/tasks/AL-9.yml',
+      'id: AL-9\ntitle: A task\npriority: 1\nstatus: open\ncreated: 2026-10-01\nupdated: 2026-10-01\ndone_at: null\ndone_when: packages/demo/src/app.ts renders\n',
+    );
+    const brief = 'Follows AL-101, AL-102, AL-103, AL-104 and AL-105.';
+    const { calls, hitLog } = recorder();
+    let files: string[] = [];
+
+    await spawnCli(bin, [...TASK_ARGS.slice(0, 3), '--task', 'alpha/AL-9'], brief, {
+      contextBrief: async ({ for: text, initiative }) => {
+        files = await taskFiles({ text, initiative, activeRoot: root });
+        return served;
+      },
+      hitLog,
+    });
+
+    expect(files).toEqual(['packages/demo/src/app.ts']);
+    expect(recordedStdin()).toBe(`${brief}\n\n## Retrieved context\n\n${BLOCK}\n`);
+    expect(calls[0]).toContainEqual(expect.objectContaining({ task: 'alpha/AL-9', query: brief }));
   });
 
   it('sends the brief unchanged and names the reason when context.brief throws', async () => {

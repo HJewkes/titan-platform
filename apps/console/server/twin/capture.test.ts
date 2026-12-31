@@ -3,9 +3,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Page } from "playwright-core";
 import { embedSnapshot } from "@titan-design/react-app";
+import { partialFake } from "@titan-design/test-kit";
 import { PAGE_FILE } from "../paths.js";
-import { captureTwin, NondeterministicCaptureError } from "./capture.js";
+import { captureTwin, NondeterministicCaptureError, shootTwinPage } from "./capture.js";
 import { TWIN_VIEWPORTS } from "./routes.js";
 import { twinSnapshot } from "./snapshot.js";
 
@@ -51,6 +53,18 @@ describe("a twin capture", { timeout: BROWSER_TIMEOUT_MS }, () => {
     expect(await sha(path.join(outDir, "small", "clock.png"))).not.toBe(await sha(path.join(outDir, "small", "clock.second.png")));
   });
 
+  // A starved browser renders no frame for longer than the quiet window, so a layout measurement is still pending.
+  it("waits for a page that measures its layout on a late frame", async () => {
+    const lateFrames = "<script>requestAnimationFrame = (callback) => setTimeout(callback, 600)</script>";
+    const measure = '<script>requestAnimationFrame(() => setTimeout(() => { document.querySelector("p").textContent = "measured" }))</script>';
+    const routes = [{ name: "layout", hash: "#/" }];
+    const settled = await captureTwin({ html: page("<p>measured</p>"), routes, viewports: SMALL, outDir });
+
+    const late = await captureTwin({ html: page(`<p>unmeasured</p>${lateFrames}${measure}`), routes, viewports: SMALL, outDir });
+
+    expect(late.frames[0]!.sha256).toBe(settled.frames[0]!.sha256);
+  });
+
   it("fails when a page reaches for the network", async () => {
     const capture = captureTwin({ html: page('<img src="http://127.0.0.1:9/frame.png">'), routes: [{ name: "net", hash: "#/" }], viewports: SMALL, outDir });
 
@@ -65,6 +79,27 @@ describe("a twin capture", { timeout: BROWSER_TIMEOUT_MS }, () => {
 
     expect(failure).toBeInstanceOf(Error);
     expect(String(failure)).toContain(`asked the network for ${stylesheet}`);
+  });
+});
+
+describe("a twin shot", () => {
+  // Headless Chromium answers this now and then on a loaded machine, and it failed whole captures.
+  it("asks again when Chromium answers that it could not capture", async () => {
+    const answers = [new Error("page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot"), Buffer.from("synthetic-png")];
+    const asked: unknown[] = [];
+    const fake = partialFake<Page>({
+      screenshot: async (options) => {
+        asked.push(options);
+        const answer = answers.shift()!;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+
+    const shot = await shootTwinPage(fake);
+
+    expect(shot.toString()).toBe("synthetic-png");
+    expect(asked).toEqual(Array(2).fill({ type: "png", caret: "hide", animations: "disabled" }));
   });
 });
 

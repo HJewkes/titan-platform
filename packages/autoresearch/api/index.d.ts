@@ -335,6 +335,7 @@ declare const TargetSchema: z.ZodObject<{
         }, z.core.$strip>;
     }, z.core.$strip>;
     microRung: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
+    digestMicro: z.ZodOptional<z.ZodArray<z.ZodString>>;
     frozen: z.ZodDefault<z.ZodArray<z.ZodString>>;
     caseSets: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
     runnerRoot: z.ZodDefault<z.ZodString>;
@@ -411,6 +412,8 @@ interface EvidenceRow {
     usd: number;
     diff?: DiffSize;
     lesson?: string;
+    /** The micro line's `idea` numbers the target allow-lists in `digestMicro`; absent when none matched. */
+    micro?: Record<string, number>;
     source: "training" | "validator";
 }
 interface CellRow {
@@ -427,7 +430,7 @@ interface Digest {
     registries: Registries;
     queue: Pick<Idea, "id" | "cell" | "class" | "mechanism" | "priority" | "bold">[];
 }
-declare function evidenceRow(round: number, outcome: Outcome): EvidenceRow;
+declare function evidenceRow(round: number, outcome: Outcome, digestMicro?: readonly string[]): EvidenceRow;
 declare function cellTable(rows: readonly EvidenceRow[]): CellRow[];
 /** What the planner reads each round. Validator results never enter it: a look that steered the search would leak. */
 declare function buildDigest(input: {
@@ -556,6 +559,7 @@ declare const PinnedSchema: z.ZodObject<{
             }, z.core.$strip>;
         }, z.core.$strip>;
         microRung: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
+        digestMicro: z.ZodOptional<z.ZodArray<z.ZodString>>;
         frozen: z.ZodDefault<z.ZodArray<z.ZodString>>;
         caseSets: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodString>>;
         runnerRoot: z.ZodDefault<z.ZodString>;

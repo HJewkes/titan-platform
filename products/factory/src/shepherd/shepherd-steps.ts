@@ -18,6 +18,7 @@ import { MERGE_ORDER_STEPS } from "./merge-order-steps.js";
 import { FREEZE_HOLD_STEPS } from "./freeze-hold.js";
 import { FIX_PR_STALL_STEPS } from "./fix-pr-stall.js";
 import { G10_RELEASE_STEPS } from "./g10-release.js";
+import { OWNER_RELEASE_STEPS } from "./g10-owner-gate.js";
 import { G10_REHOLD_STEPS } from "./g10-rehold.js";
 import { G10_RECLASS_STEPS } from "./g10-reclass.js";
 import { SEAT_NOTICE_STEPS } from "./gate-route.js";
@@ -58,6 +59,7 @@ export const SHEPHERD_STEPS: readonly StepDeclaration[] = [
   ...FREEZE_HOLD_STEPS,
   ...FIX_PR_STALL_STEPS,
   ...G10_RELEASE_STEPS,
+  ...OWNER_RELEASE_STEPS,
   ...G10_REHOLD_STEPS,
   ...G10_RECLASS_STEPS,
   ...SEAT_NOTICE_STEPS,

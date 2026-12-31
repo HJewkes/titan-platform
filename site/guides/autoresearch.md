@@ -170,6 +170,7 @@ knows no metric, gate or case by name; it reads only what the adapter declares.
 | `runnerRoot` | The path, relative to a tree, that eval and micro commands run against. |
 | `rungs` | Per rung: `cmd` (an argv template), optional `maxUsd` and `timeoutMin`. `seed` is the L2 and L3 eval rung. |
 | `microRung` | L1 rung per change class. A class with none goes from L0 straight to L2. |
+| `digestMicro` | Optional. Keys of the micro line's `idea` record whose numbers the planner and implementers see. Unlisted keys never reach them. |
 | `unitTests`, `testProof` | The L0 commands. `testProof` takes `{base}` and `{head}`. |
 | `frozen` | Globs no idea may touch and no class may allow. |
 | `phases` | Training cases (`train-1`), baseline runs and stop rules. |

@@ -5,7 +5,7 @@ import { DARK_MIN, darkGaps } from "./liveness-dark.js";
 import { unreportedExitRows, type SpawnRecord } from "./liveness-exits.js";
 import { PROMPT_STALE_MIN, stalePromptRows, type LastEventRecord } from "./liveness-prompts.js";
 import { countMisses, routeFailureRows, routeMisses } from "./liveness-routes.js";
-import { LIST_PRICE_CAVEAT, table } from "./render-text.js";
+import { table } from "./render-text.js";
 import { renderSources, scopeHeader, scopeTest } from "./report-helpers.js";
 
 /** Where each section's findings come from: the command that re-reads them and the field it reads. */
@@ -113,10 +113,10 @@ function cite(prefix: string, ids: readonly number[]): string {
   return ids.length > CITED_LINES ? `${shown} +${ids.length - CITED_LINES}` : shown;
 }
 
-/** Each table's title names the JSON field its rows come from; the sources and the shared caveat close the report. */
+/** Each table's title names the JSON field its rows come from; the sources close the report. */
 export function renderLivenessText(report: LivenessReport): string {
   const scope = scopeHeader("Liveness", report.asOf, report.window);
-  return [scope, darkTable(report), routeTable(report), exitTable(report), promptTable(report), renderSources(report.sources), LIST_PRICE_CAVEAT].join("\n\n") + "\n";
+  return [scope, darkTable(report), routeTable(report), exitTable(report), promptTable(report), renderSources(report.sources)].join("\n\n") + "\n";
 }
 
 function darkTable(report: LivenessReport): string {

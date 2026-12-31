@@ -240,6 +240,20 @@ function hideCaret(id: string): void {
 }
 
 /**
+ * Runs `shot`, and once more after a short wait if Chromium answered "Unable to capture screenshot", which headless
+ * Chromium does now and then under load with the frame already committed. Any other error is thrown at once.
+ */
+export async function retryScreenshot<T>(shot: () => Promise<T>): Promise<T> {
+  try {
+    return await shot()
+  } catch (error) {
+    if (!String(error).includes('Unable to capture screenshot')) throw error
+    await new Promise((resolve) => setTimeout(resolve, SCREENSHOT_RETRY_BACKOFF_MS))
+    return shot()
+  }
+}
+
+/**
  * The viewport as a PNG with the caret hidden. `optimizeForSpeed` swaps Chromium's PNG encoder for a faster zlib
  * setting: the pixels are the same and the bytes are the same run to run, but the files are about 2.5x larger. At
  * 1920x1080 it cut a shot from about 42 to 25 ms, which is most of a capture's time.
@@ -247,13 +261,6 @@ function hideCaret(id: string): void {
 export async function screenshotFrame(page: Page): Promise<Buffer> {
   await page.evaluate(hideCaret, HIDE_CARET_ID)
   const session = await cdpSession(page)
-  const shot = () => session.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })
-  try {
-    return Buffer.from((await shot()).data, 'base64')
-  } catch (error) {
-    // Headless Chromium occasionally answers "Unable to capture screenshot" under load; the frame is already committed.
-    if (!String(error).includes('Unable to capture screenshot')) throw error
-    await new Promise((resolve) => setTimeout(resolve, SCREENSHOT_RETRY_BACKOFF_MS))
-    return Buffer.from((await shot()).data, 'base64')
-  }
+  const { data } = await retryScreenshot(() => session.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }))
+  return Buffer.from(data, 'base64')
 }

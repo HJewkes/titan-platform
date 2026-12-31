@@ -5,6 +5,7 @@ import { isAbsolute } from "node:path";
 import { performance } from "node:perf_hooks";
 import { runCodexExecSession, unrefTimer } from "./codex-exec-session.js";
 import { validateCodexPrices, type CodexPriceRow } from "./codex-prices.js";
+import { abortFailure, messageOf, timeoutFailure } from "./failure-helpers.js";
 import {
   createCodexSchemaFile,
   startCodexProcess,
@@ -284,18 +285,6 @@ export function buildCodexExecArgs<T>(request: CodexRunRequest<T>, schemaPath?: 
 
 function failed<T>(failure: HarnessRunFailure): HarnessRunResult<T, "codex"> {
   return { ok: false, harness: "codex", failure, usage: [] };
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function timeoutFailure(wallTimeMs: number): HarnessRunFailure {
-  return { kind: "wall_time_exceeded", reason: "Codex execution exceeded its wall deadline", wallTimeMs };
-}
-
-function abortFailure(signal: AbortSignal): HarnessRunFailure {
-  return { kind: "aborted", reason: String(signal.reason ?? "aborted by caller") };
 }
 
 class SetupTimeoutError extends Error {}

@@ -1,4 +1,6 @@
-export type Stability = "high" | "medium" | "low";
+import type { Stability } from "@titan-design/style-profile";
+
+export type { Stability };
 
 /**
  * Stability lookup table derived from RoPGen research and the unified

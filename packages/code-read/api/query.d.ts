@@ -3,7 +3,7 @@ import { violationExcess } from '@titan-design/code-graph/analysis';
 import { JsonEnvelope } from '@titan-design/rpc-protocol';
 
 /** The read API's semver. Bump it whenever `CONTRACT` changes; `contract.lock.json` records the last one. */
-declare const CODE_READ_API_VERSION = "0.1.8";
+declare const CODE_READ_API_VERSION = "0.1.9";
 interface CommandContract<Args extends ZodType = ZodType, Result extends ZodType = ZodType> {
     description: string;
     args: Args;
@@ -1241,6 +1241,57 @@ declare const CONTRACT: {
             }, z.core.$strip>>;
         }, z.core.$strip>;
     };
+    readonly "deps.matrix": {
+        readonly description: string;
+        readonly args: z.ZodObject<{
+            snapshot: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
+            scope: z.ZodDefault<z.ZodString>;
+            baseline: z.ZodOptional<z.ZodUnion<readonly [z.ZodNumber, z.ZodString]>>;
+            edge_kinds: z.ZodDefault<z.ZodArray<z.ZodString>>;
+            exclude_roles: z.ZodDefault<z.ZodArray<z.ZodString>>;
+        }, z.core.$strip>;
+        readonly result: z.ZodObject<{
+            scope: z.ZodObject<{
+                id: z.ZodString;
+                kind: z.ZodString;
+                name: z.ZodString;
+                path: z.ZodString;
+                span: z.ZodOptional<z.ZodObject<{
+                    startLine: z.ZodNumber;
+                    endLine: z.ZodNumber;
+                }, z.core.$strip>>;
+            }, z.core.$strip>;
+            children: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                kind: z.ZodString;
+                name: z.ZodString;
+                path: z.ZodString;
+                span: z.ZodOptional<z.ZodObject<{
+                    startLine: z.ZodNumber;
+                    endLine: z.ZodNumber;
+                }, z.core.$strip>>;
+            }, z.core.$strip>>;
+            removedChildren: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                kind: z.ZodString;
+                name: z.ZodString;
+                path: z.ZodString;
+                span: z.ZodOptional<z.ZodObject<{
+                    startLine: z.ZodNumber;
+                    endLine: z.ZodNumber;
+                }, z.core.$strip>>;
+            }, z.core.$strip>>>;
+            edges: z.ZodArray<z.ZodObject<{
+                source: z.ZodString;
+                target: z.ZodString;
+                weight: z.ZodNumber;
+                delta: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>;
+            baselineSnapshotId: z.ZodOptional<z.ZodNumber>;
+            comparable: z.ZodOptional<z.ZodBoolean>;
+            snapshotId: z.ZodNumber;
+        }, z.core.$strip>;
+    };
 };
 type CommandName = keyof typeof CONTRACT;
 type CommandArgs<N extends CommandName> = z.output<(typeof CONTRACT)[N]["args"]>;
@@ -1768,6 +1819,15 @@ declare const CrossEdge: z.ZodObject<{
 }, z.core.$strip>;
 type CrossEdge = z.infer<typeof CrossEdge>;
 
+/** One filled cell: files under `source` import files under `target`. Both are child ids of the scope. */
+declare const DepsMatrixEdge: z.ZodObject<{
+    source: z.ZodString;
+    target: z.ZodString;
+    weight: z.ZodNumber;
+    delta: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip>;
+type DepsMatrixEdge = z.infer<typeof DepsMatrixEdge>;
+
 /** Most rows each list of a `changes.get` result returns; `counts` always holds the full sizes. */
 declare const CHANGES_ROWS_MAX = 500;
 /** A file present at both snapshots whose hotspot score moved; a file with no score counts as 0. */
@@ -2225,6 +2285,11 @@ declare function declaredTiers(rules: readonly ModelRule[]): Map<string, Declare
 /** `packages.stats`: code-graph's partition quality over the package roots, each with its declared tier. */
 declare function packagesStats(source: ReadSource, args: StatsArgs): StatsResult;
 
+type MatrixArgs = CommandArgs<"deps.matrix">;
+type MatrixResult = CommandResult<"deps.matrix">;
+/** `deps.matrix`: file-level edges between a directory's direct children, counted per ordered pair. */
+declare function getDepsMatrix(source: ReadSource, args: MatrixArgs): MatrixResult;
+
 type GetResult = CommandResult<"finding.get">;
 /** Findings shown beside the one asked for: the same node's, then the same rule's on graph neighbours. */
 declare const RELATED_CAP = 10;
@@ -2243,4 +2308,4 @@ type QueryResolver = (name: string, args: unknown) => JsonEnvelope<unknown>;
 /** Validate, run, and envelope one command against a source, exactly as the daemon's registry does. */
 declare function createQueryResolver(source: ReadSource): QueryResolver;
 
-export { AGENT_COMMANDS, AttentionSignal, CHANGES_ROWS_MAX, CODE_READ_API_VERSION, COMMAND_NAMES, CONTRACT, Capabilities, type CatalogueEntry, Centrality, ChurnWindow, CoChangePair, type CodeReadCommandMap, type CommandArgs, type CommandContract, type CommandInput, type CommandName, type CommandResult, CoupledPartners, CrossEdge, EXCERPT_LINE_CAP, EXCERPT_MISSING, type ExcerptMissing, ExportRow, FINDINGS_PAGE_MAX, Finding, FindingChange, FindingDelta, FindingSort, FindingStatus, HIERARCHY_ROW_CAP, HOTSPOTS_PAGE_MAX, Hotspot, HotspotMark, ImpactRollup, LinkedTests, LookFirstRow, MISSING_REASONS, MetricDescriptor, type MetricValue, type Missing, MissingReason, type ModelAlias, type ModelEdge, type ModelFinding, type ModelMetric, type ModelNode, type ModelRule, NewFile, NodeKind, NodeLens, NodeLenses, NodeRef, OVERVIEW_ROWS_MAX, PACKAGES_MAX, PATHS_IMPACT_MAX, PackageLayer, PackageStatsRow, PathDelta, PathHotspot, PathImpact, Provenance, ProvenanceKind, QUERIES, type QueryFn, type QueryResolver, RELATED_CAP, ReadError, type ReadModel, type ReadModelParts, type ReadSource, ReadingOrderRow, Regression, RuleSummary, SYNTHESIZED_KINDS, ScoreBreakdown, ScoreChange, type SerializedContract, Severity, SnapshotInfo, SnapshotRef, SourceExcerpt, type SourceFacts, type SourceOrigin, type SourceRead, type SourceWindow, Span, buildReadModel, createQueryResolver, declaredTiers, describeApi, excessOf, findingNotFound, getChanges, getFinding, getHierarchy, getNeighbors, getNode, getOverview, invalidArgs, isStoredKind, listFindings, listHotspots, listSnapshots, nodeNotFound, packagesStats, pathsImpact, repoRelative, resolveNode, resolveSnapshot, serializeContract, snapshotNotFound };
+export { AGENT_COMMANDS, AttentionSignal, CHANGES_ROWS_MAX, CODE_READ_API_VERSION, COMMAND_NAMES, CONTRACT, Capabilities, type CatalogueEntry, Centrality, ChurnWindow, CoChangePair, type CodeReadCommandMap, type CommandArgs, type CommandContract, type CommandInput, type CommandName, type CommandResult, CoupledPartners, CrossEdge, DepsMatrixEdge, EXCERPT_LINE_CAP, EXCERPT_MISSING, type ExcerptMissing, ExportRow, FINDINGS_PAGE_MAX, Finding, FindingChange, FindingDelta, FindingSort, FindingStatus, HIERARCHY_ROW_CAP, HOTSPOTS_PAGE_MAX, Hotspot, HotspotMark, ImpactRollup, LinkedTests, LookFirstRow, MISSING_REASONS, MetricDescriptor, type MetricValue, type Missing, MissingReason, type ModelAlias, type ModelEdge, type ModelFinding, type ModelMetric, type ModelNode, type ModelRule, NewFile, NodeKind, NodeLens, NodeLenses, NodeRef, OVERVIEW_ROWS_MAX, PACKAGES_MAX, PATHS_IMPACT_MAX, PackageLayer, PackageStatsRow, PathDelta, PathHotspot, PathImpact, Provenance, ProvenanceKind, QUERIES, type QueryFn, type QueryResolver, RELATED_CAP, ReadError, type ReadModel, type ReadModelParts, type ReadSource, ReadingOrderRow, Regression, RuleSummary, SYNTHESIZED_KINDS, ScoreBreakdown, ScoreChange, type SerializedContract, Severity, SnapshotInfo, SnapshotRef, SourceExcerpt, type SourceFacts, type SourceOrigin, type SourceRead, type SourceWindow, Span, buildReadModel, createQueryResolver, declaredTiers, describeApi, excessOf, findingNotFound, getChanges, getDepsMatrix, getFinding, getHierarchy, getNeighbors, getNode, getOverview, invalidArgs, isStoredKind, listFindings, listHotspots, listSnapshots, nodeNotFound, packagesStats, pathsImpact, repoRelative, resolveNode, resolveSnapshot, serializeContract, snapshotNotFound };

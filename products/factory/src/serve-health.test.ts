@@ -27,7 +27,7 @@ function run(id: string, currentStep: string): WorkflowRun {
 
 function host(running: WorkflowRun[]): FactoryHost {
   const runtime = partialFake<WorkflowRuntime>({ list: (statuses) => (statuses?.includes("running") ? running : []), status: () => undefined });
-  return partialFake<FactoryHost>({ runtime, countRuns: () => new Map(), pendingGates: () => [] });
+  return partialFake<FactoryHost>({ runtime, countRuns: () => new Map(), carriedTimeouts: () => [], pendingGates: () => [] });
 }
 
 /** Each run is registered, unheld, on the PR numbered in its id. */

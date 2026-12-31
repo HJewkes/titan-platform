@@ -87,3 +87,16 @@ it("after the parent squash-lands on main, the child's merge of main keeps the p
   expect(JSON.parse(readFileSync(join(repo.root, parentFile), "utf8"))).toEqual(rowOf(PARENT_PR));
   expect(checkChild(repo).failures).toEqual([]);
 });
+
+it("a stacked child passes on its merge commit after its parent merges main", () => {
+  const repo = stackedRepo();
+  repo.git(["checkout", "-q", "main"]);
+  repo.commit("main.json", 1, "main moves");
+  repo.git(["checkout", "-q", "parent"]);
+  repo.git(["merge", "-q", "--no-edit", "main"]);
+  repo.git(["update-ref", `refs/pull/${PARENT_PR}/head`, "parent"]);
+  repo.git(["checkout", "-q", "--detach", "main"]);
+  repo.git(["merge", "-q", "--no-ff", "--no-edit", "child"]);
+
+  expect(checkChild(repo).failures).toEqual([]);
+});

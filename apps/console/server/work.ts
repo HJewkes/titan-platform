@@ -2,6 +2,7 @@ import path from "node:path";
 import { z } from "zod";
 import { EXIT } from "@titan-design/registry";
 import { failure, type ActiveWork, type ReadResult, type WireInitiative, type WireInventoryInitiative, type WireTask } from "./active-work.js";
+import { readEveryNote, readEverySource } from "./active-work-pages.js";
 import { readCommand } from "./owner-guard.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
@@ -297,11 +298,11 @@ const newestFirst = (a: KnowledgeRow, b: KnowledgeRow): number => (b.changed ?? 
 /** Notes and top-level sources across every initiative, newest change first. Nested source files are left out, as on the initiative page. */
 export async function readNotes(activeWork: ActiveWork, options: WorkOptions = {}): Promise<z.infer<typeof notesResult>> {
   const [notes, sources, keeps] = await Promise.all([
-    activeWork.read("note.list", { all_initiatives: true }),
-    activeWork.read("source.list", { all_initiatives: true }),
+    readEveryNote(activeWork),
+    readEverySource(activeWork),
     keepsSlug(activeWork, options),
   ]);
-  const records = [...notes.notes.map(noteRow), ...sources.sources.map(sourceRow)];
+  const records = [...notes.map(noteRow), ...sources.map(sourceRow)];
   return { fetchedAt: fetchedAt(options), records: records.filter((row) => keeps(row.slug)).sort(newestFirst) };
 }
 

@@ -191,6 +191,16 @@ describe("renderLaunchAgentPlist", () => {
     expect(plist).toMatch(/<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key>\s*<false\/>\s*<\/dict>/);
   });
 
+  it("starts the job on an interval only when one is given", () => {
+    const plist = renderLaunchAgentPlist({ ...spec, restart: "never", launchdStartInterval: 300 });
+    expect(plist).toMatch(/<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
+    expect(renderLaunchAgentPlist(spec)).not.toContain("StartInterval");
+  });
+
+  it.each([0, 1.5, Number.NaN])("refuses a start interval of %s seconds", (launchdStartInterval) => {
+    expect(() => renderLaunchAgentPlist({ ...spec, launchdStartInterval })).toThrow(/whole number/);
+  });
+
   it("does not keep the job alive for restart never", () => {
     expect(renderLaunchAgentPlist({ ...spec, restart: "never" })).toMatch(/<key>KeepAlive<\/key>\s*<false\/>/);
   });

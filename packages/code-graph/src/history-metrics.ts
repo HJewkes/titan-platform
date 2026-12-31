@@ -15,8 +15,11 @@ import {
   type SymbolSpan,
 } from "./history/index.js";
 import { groupTestsBySource, type TestSourceLink } from "./analysis/test-linker.js";
+import { computeCoChangeWindows, type CoChangeWindow } from "./co-change.js";
 import { computeRecencyWindows, round3, windowSuffix } from "./history-recency.js";
 import type { GraphMetric, GraphNode } from "./types.js";
+
+const DEFAULT_PRIMARY_WINDOW_DAYS = 30;
 
 export interface HistoryMetricsOptions {
   /** Primary window: scopes ownership. Default 30. */
@@ -33,6 +36,8 @@ export interface HistoryMetricsOptions {
   accretionWindows?: number[];
   /** Task ids read from commit subjects for `symbol_task_ids_{w}`; default `DEFAULT_TASK_ID_PATTERN`. */
   taskIdPattern?: RegExp;
+  /** Fewest shared commits for a co-change pair to be kept; default `DEFAULT_CO_CHANGE_MIN_COUNT` (2). */
+  coChangeMinCount?: number;
 }
 
 /** Re-edits of one function across distinct tasks within a week is the accretion signal the slop audit asked for. */
@@ -56,6 +61,8 @@ export interface LoadedHistory {
   metrics: GraphMetric[];
   /** Churn entries inside the primary window, which also scopes test-coverage linking and ownership. */
   primaryEntries: readonly ChurnEntry[];
+  /** Co-change pairs and author count per churn window; empty when the churn log did not load. */
+  coChange: readonly CoChangeWindow[];
   /**
    * Why history is missing or partial: the churn log overflowed or git failed (no metrics, no entries),
    * or the first-seen log did (metrics without age discount). Empty when everything loaded.
@@ -87,10 +94,10 @@ export function loadHistoryMetrics(
 ): LoadedHistory | null {
   const nodeList = [...nodes];
   const knownPaths = collectFileIds(nodeList);
-  const primaryWindow = options.churnWindowDays ?? 30;
+  const primaryWindow = options.churnWindowDays ?? DEFAULT_PRIMARY_WINDOW_DAYS;
   const windows = resolveChurnWindows(options.churnWindows, primaryWindow, options.includeLifetime === true);
   const load = loadWidestChurn(idRoot, windows, options);
-  if (!load.ok) return load.reason === "not-git" ? null : { metrics: [], primaryEntries: [], warnings: [historyWarning("churn", load)] };
+  if (!load.ok) return load.reason === "not-git" ? null : { metrics: [], primaryEntries: [], coChange: [], warnings: [historyWarning("churn", load)] };
   const wide = load.value;
   const nowEpoch = options.nowEpoch ?? Math.floor(Date.now() / 1000);
   const churnByWindow = aggregateChurnWindows(wide, windows, nowEpoch, knownPaths);
@@ -104,7 +111,8 @@ export function loadHistoryMetrics(
   ];
   // Lifetime ownership is the dominant owner over full history; `wide` is full history when lifetime is on.
   if (options.includeLifetime === true) metrics.push(...ownershipMetrics(wide, "lifetime", knownPaths));
-  return { metrics, primaryEntries, warnings };
+  const coChange = computeCoChangeWindows({ entries: wide, windows, nowEpoch, knownPaths, minCount: options.coChangeMinCount });
+  return { metrics, primaryEntries, coChange, warnings };
 }
 
 /** Load the widest window once so each narrower one is a slice of it; lifetime sorts widest. */
@@ -173,7 +181,7 @@ export function computeTestCoverageOwnership(
   links: readonly TestSourceLink[],
   options: TestCoverageOwnershipOptions = {},
 ): GraphMetric[] {
-  const suffix = windowSuffix(options.windowDays ?? 30);
+  const suffix = windowSuffix(options.windowDays ?? DEFAULT_PRIMARY_WINDOW_DAYS);
   const testsBySource = groupTestsBySource(links);
   const testIds = new Set<string>();
   for (const tests of testsBySource.values()) {

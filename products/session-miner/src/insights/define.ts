@@ -30,7 +30,7 @@ const FILTER_FLAGS: Record<keyof InsightFilters, CliOption> = {
 
 interface InsightAnswer<Data> {
   data: Data;
-  /** The text rendering; it ends with the list-price caveat. */
+  /** The text rendering; a priced question's ends with the list-price caveat. */
   text: string;
 }
 
@@ -44,6 +44,8 @@ export interface InsightQuestion<Options extends object = object, Data = unknown
   options: { [K in keyof Options]-?: ZodType<Options[K]> };
   flags: { [K in keyof Options]-?: CliOption };
   schema: ZodType<Data>;
+  /** Absent means the list-price caveat; null is for a question that prices nothing. */
+  caveat?: string | null;
   /** Options that read the local filesystem; refused on every surface but the CLI. */
   cliOnly?: readonly (keyof Options & string)[];
   /** Reports and filters arrive normalized; `config` locates sources beyond the graph. */
@@ -57,18 +59,19 @@ export function defineInsight<Options extends object, Data>(question: InsightQue
   return question;
 }
 
-/** The JSON every question returns: the answer beside the caveat and the filters it ran with. */
-export function insightResultSchema<Data>(schema: ZodType<Data>) {
-  return z.object({ question: z.string(), caveat: z.literal(LIST_PRICE_CAVEAT), filters: insightFilters, answer: schema });
+/** The JSON every question returns: the answer beside the filters it ran with, and the question's caveat if it has one. */
+export function insightResultSchema<Data>(schema: ZodType<Data>, caveat: string | null = LIST_PRICE_CAVEAT) {
+  return z.object({ question: z.string(), ...(caveat === null ? {} : { caveat: z.literal(caveat) }), filters: insightFilters, answer: schema });
 }
 
 export function insightCommand(question: AnyInsight): AnyCommand<MinerContext> {
   const args = insightFilters.extend(question.options).strict();
+  const caveat = question.caveat === undefined ? LIST_PRICE_CAVEAT : question.caveat;
   return defineCommand({
     name: `insights.${question.name}`,
     description: `${question.id}: ${question.description}`,
     args,
-    result: z.union([insightResultSchema(question.schema), z.string()]),
+    result: z.union([insightResultSchema(question.schema, caveat), z.string()]),
     cli: { options: { ...FILTER_FLAGS, ...(question.flags as Record<string, CliOption>) } },
     async run(parsed, ctx) {
       const { session, agentPrefix, role, since, until, ...options } = parsed;
@@ -76,7 +79,7 @@ export function insightCommand(question: AnyInsight): AnyCommand<MinerContext> {
       refuseCliOnly(question, options, ctx);
       const { data, text } = await question.answer(ctx.graph().db, reportOptions(filters), options, ctx.config);
       if (ctx.format === "human") return text;
-      return { question: question.id, caveat: LIST_PRICE_CAVEAT, filters, answer: data };
+      return { question: question.id, ...(caveat === null ? {} : { caveat }), filters, answer: data };
     },
   });
 }

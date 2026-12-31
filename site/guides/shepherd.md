@@ -341,6 +341,15 @@ renews nor skips its waits:
 - An unread main is reported only after a completed read of the commit being followed. If the
   last read at the limit failed, or only found a newer push, Shepherd polls up to ten more
   times first.
+- A base branch that nothing ever reports on ends the wait at its first 60-minute limit, with no
+  seat notice and no late watch (`unreported-main.ts`). The step records verdict `none` with `unreported: true` and
+  the reason, so main counts as unchecked: nothing is redeployed, released or unfrozen on it. This
+  needs proof from GitHub: every workflow file at the merge and at each base tip since starts only
+  from `workflow_dispatch`, `workflow_call` or `pull_request`, and no check run or commit status is
+  on the merge, the commit being followed, any tip since, or the ten tips before the merge (all of
+  them in a younger branch). The tips come from the branch's activity list. Any other event, a failed
+  read, an activity list with a gap or without the merge, no workflow file, or a `mainContexts` entry
+  in the checks policy leaves main unread, as below.
 
 A run at the merge commit that concurrency cancelled because a newer main push superseded
 it is not red. When every failed run was cancelled and main's tip is a later push that
@@ -355,7 +364,7 @@ result and freezes nothing. A required context with no run yet, or one still run
 green. A repo with no required checks, or a rules read that fails, keeps the rule that every
 Actions run on the commit must pass, so an API failure never thaws a red main.
 
-**Closing the task.** Whatever the verdict, the last step, `sh-cleanup`, closes the registration's
+**Closing the task.** Whatever the verdict, `sh-cleanup` closes the registration's
 `--task` over active-work's loopback rpc when the registration names no `--slice`. It first appends
 `closed by Shepherd: <owner/repo>#<n> at <merge sha> merged` to the task's notes, then marks it done.
 A task that is already done is left alone, so a replay after a restart closes nothing twice and adds no
@@ -365,12 +374,31 @@ notes the landing and leaves its task open for the seat to close after live evid
 slices block with slices unlanded, or that is tagged `epic`, `slices` or `multi-slice`, is left open too, with a note
 saying why; a task id the registered initiative does not hold is never closed.
 
-**Unread.** No run appeared at the merge sha. The run opens `main-red` and freezes nothing.
+**Unread.** No completed main run contains the merge sha within the wait, and it is not proven that
+nothing reports on the base branch. The run opens no gate
+(`products/factory/src/shepherd/main-ci-late.ts`):
+
+1. `sh-main-notice` tells the repo's seat, or the hub seat when no single seat owns the repo, that
+   main is unread and when the watch below ends. A notice nobody can take is recorded as unsent.
+2. `sh-cleanup` runs now, so the task and the branch do not wait for main.
+3. `sh-main-ci-late` judges main again with the same rules, for 24 hours from its first start. Its
+   waits double from 5 minutes to an hour. It reads the last 10 main commits, so a green on a later
+   commit containing the merge counts even when that commit is no longer the tip. A red is held for
+   60 minutes, as above, and main is read every 5 minutes meanwhile.
+4. A late green does what the first read's green does, and a release follows it. A late red tells the
+   seat again (`sh-main-notice:late-red`), then takes the Red steps below. A main still unread is
+   recorded, and the run ends with no further message.
+
+A run recorded or paused on the older `main-ci-timeout` gate replays that gate and takes none of
+these steps. A merge that reported no merge sha has nothing to watch and is recorded as unread.
 
 **Red.** The run freezes the repo, then works through four steps:
 
 1. `sh-freeze` freezes the repo at the merge sha. A freeze is one row per repo; a red in a
-   live freeze counts up, and a red after a thaw starts a new episode.
+   live freeze counts up, and a red after a thaw starts a new episode. A red at a commit the
+   live red already contains, such as a late red on an older merge, leaves the live red sha as
+   it is, so a green rerun of the older commit cannot thaw the repo. A compare that stays
+   unreadable for 60 minutes leaves it as it is too.
 2. `sh-file-fix-task` files one high-severity active-work task per episode, over
    active-work's loopback rpc (`127.0.0.1:$AW_PORT`, default 7400). The task goes into the
    initiative of the merged pull request's `--task` when that reads `<initiative>/<id>`, and
@@ -420,10 +448,10 @@ already spawned by then is reported in the step's detail and keeps running.
 
 While the repo is frozen, every merge route waits in `merging`, the same way a hold does.
 Two pull requests can be exempt: the one whose registration names the episode's fix task and
-the episode's fixer as its implementer, and the one registered pull request a seat marked as
-the episode's fix with [`shepherd fix-pr`](#fix-pr). A seat marks its own fix when it is not
-the auto-fixer's registration; without the mark, that fix waits on `repo-not-frozen` like every
-other pull request until main thaws. The guard also re-reads the default branch at most
+the episode's fixer as its implementer, and the one registered pull request marked as the
+episode's fix. `register` [marks it](#fix-pr) when an exact fact names it the fix, and a seat
+marks any other with `shepherd fix-pr`; without the mark, a fix waits on `repo-not-frozen` like
+every other pull request until main thaws. The guard also re-reads the default branch at most
 every five minutes, and a green head there thaws the repo.
 
 **Green.** `sh-unfreeze` thaws a frozen repo when the merge commit descends from the red sha
@@ -1090,7 +1118,7 @@ Reads the store read-only, so it is safe beside a running `serve`. Two reports, 
   name a live hold.
 
 - Per repo and ISO week, red after merge: the merged runs that read main CI at their merge,
-  those whose stored `sh-main-ci` read was red, and the rate, plus those since marked
+  those whose stored main CI read (`sh-main-ci`, or `sh-main-ci-late` when that one was unread) was red, and the rate, plus those since marked
   `sh-reverted` (see resync above). A run that read main CI more than once counts its last read.
 
 - With `--failures`, per repo and ISO week: failed runs counted by failure class (`ci-timeout`,
@@ -1651,9 +1679,19 @@ change to the owner's rule file in the diff (TP-6767). The correctness reviewer'
 read for this; it still decides the merge. A panel that withholds its verdict because another
 member gave none still records the adversary's `MERGE`, so it can release the hold. A
 `FIX_FIRST`, a `widened` line or no `Authority:` line is flagged, and the hold stays for the
-owner or the seat. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, the
+owner or the seat. The step records why it refused, and `shepherd timeline` prints it as `refused`. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, the
 adversary verdict it acted on (TP-2360). When the release uncovers a `g10-review` hold parked
 under it, the run judges that hold at once on the opus `MERGE` it already has (TP-3317).
+
+When `widened` is the only thing keeping that hold, the run opens one owner `approve-merge` gate
+for the verdict's head, quoting what the adversary says widens (TP-7057). Approving it releases
+the hold at that head, recorded as `owner:approve-merge`. A `g10-review` hold parked under it is then
+judged at once, as after Shepherd's own release. A clean merge-up that keeps the verdict
+keeps the same gate; any other new head, or a `shepherd release` by the seat, closes it. While the
+gate waits, the run holds no merge-order reservation and does not update a stale-green branch.
+The gate asks under its own table, `shepherd-hold-release/authority-widened`, so the approve lifts the
+hold and nothing else: `landGateHead` counts an answer as a merge approval only under a table land
+itself asks with, and a parked run is never merged on this one.
 
 A restart replays each recorded `sh-g10-release` answer rather than asking again. When the newest
 answer at the head being merged was no, the merge waiting on the hold ends once at its first
@@ -1919,7 +1957,19 @@ episode, so its merge passes the freeze while every other pull request stays hel
 the fix is a seat's own pull request rather than the auto-fixer's. The repo stays frozen; a
 green main after the fix merges thaws it as usual.
 
-It refuses, and changes nothing, when:
+`register` makes the same mark itself, as `shepherd`, when the repo is red-frozen and the open
+pull request meets one of these exactly:
+
+- its head branch, in the repo itself and not a fork, is `agent-chat/<the episode's fixer>`;
+- its `--task` is the episode's fix task;
+- its task carries the tag `main-red`. A task that also carries a `main-red:<repo>-<sha>` key
+  counts only when that key names a red of this episode.
+
+It prints what it did. A second candidate in the same episode, or a pull request whose facts
+could not be read, is reported and not marked. A registration by `--branch` with no pull request
+yet marks nothing; register again once it is open.
+
+The command refuses, and changes nothing, when:
 
 - the repo has no open main-red episode;
 - `--episode` is given and is not the open episode;
@@ -2275,7 +2325,7 @@ closed is skipped.
 | `stuck-behind` | in a repo that requires up-to-date heads, the branch is still behind after at least three updates and 120 minutes since the first; each update waits for the head's required checks to settle, except a check that has never reported, which stops blocking after 10 minutes so a workflow that exists only on the base can start. The prompt names every head, the elapsed time and the budget. A repo that does not require up-to-date heads never opens it: a stale green is approved and merged as is | `{"decision":"retry"\|"abandon"}`. A coordinator may resolve this gate with exactly `{"decision":"retry"}` (recorded with its agent name), and abandon it only once the PR is merged or closed |
 | `sh-sent-back` | a review sent the head back and no agent took the wake (a refused successor holds instead), or the run spent its repair budget: `MAX_REPAIRS` (10) fixer wakes across every wake kind and head (`repair-budget`) | `{"decision":"await-new-head"\|"abandon"}`. On a `NO_REPRO` send-back the owner may also answer `{"decision":"waive-proof","headSha":"…"}`, never recommended and owner-only: the waiver is stored for that run and head, the next round reviews the head, and its MERGE withholds the merge-on-green grant, so it reaches only the owner's `approve-merge`. A new head is gated again. A coordinator may answer exactly `{"decision":"await-new-head"}` while the PR is open at the gate's head, and `abandon` once the PR is merged or closed (owner decision 529); a coordinator never gives `waive-proof` |
 | `main-red` | main CI on the merge commit is unread, or red with no freeze store wired | `{"decision":"acknowledged","mergeSha":"…"}` |
-| `main-ci-timeout` | no completed main CI run contains the merge within the wait | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
+| `main-ci-timeout` | only on a run recorded before the late main watch: no completed main CI run contained the merge within the wait. Newer runs open no gate and tell the seat | `{"decision":"acknowledged","mergeSha":"…"}`. A coordinator may acknowledge it once the base branch's tip contains the merge sha and is green on every required context; a base with no required contexts is no evidence (owner decision 551). The gone sweep clears it on the same read |
 | `main-red-again` | main is red again while the episode already has a fixer | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 | `main-frozen` | the repo is frozen with no fix task, no fixer, or after a green merge that did not thaw it | `{"decision":"stay-frozen"\|"unfreeze","mergeSha":"…"}` |
 

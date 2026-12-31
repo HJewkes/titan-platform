@@ -599,6 +599,10 @@ interface NamingConventionResult {
     rule: [string, unknown] | null;
     skippedRules: EslintSkippedRule[];
 }
+interface EslintRuleSet {
+    rules: Record<string, unknown>;
+    skippedRules: EslintSkippedRule[];
+}
 declare function toTsEslintFormat(convention: string): string | null;
 declare function buildNamingConvention(profile: Profile): NamingConventionResult;
 declare function buildNamingConventionRule(profile: Profile): [string, unknown] | null;
@@ -606,6 +610,8 @@ declare function buildImportOrderRule(profile: Profile): [string, unknown] | nul
 declare function buildFunctionLengthRule(profile: Profile): [string, unknown] | null;
 declare function buildFileNamingRule(profile: Profile): [string, unknown] | null;
 declare function buildJsdocRules(profile: Profile): Array<[string, unknown]>;
+/** The one profile-to-ESLint mapping, shared by `generateEslintExport` and style-checker's `generateEslintConfig`. */
+declare function buildEslintRuleSet(profile: Profile): EslintRuleSet;
 
 declare function generateRuffExport(profile: Profile): GeneratedFile;
 
@@ -617,25 +623,14 @@ type ExportFormat = "skill" | "claude-rules" | "hooks" | "eslint" | "ruff" | "ma
 declare const SUPPORTED_FORMATS: ExportFormat[];
 declare function exportProfile(profile: Profile, format: ExportFormat): GeneratedFile[];
 
-interface RuleEntry {
+interface RuleEntry extends Omit<StyleRule, "fixability"> {
     category: string;
     name: string;
-    convention: unknown;
-    confidence: number;
-    stability?: string;
-    description?: string;
-    examples?: Array<{
-        good?: string;
-        bad?: string;
-        source?: string;
-    }>;
-    extensions?: Record<string, unknown>;
 }
-type ExtractedRule = RuleEntry;
 declare function extractAllRules(profile: Profile): RuleEntry[];
 declare function getTopRules(profile: Profile, count?: number): RuleEntry[];
 declare function getRulesForCategory(profile: Profile, category: string): RuleEntry[];
 declare function getRulesByCategory(profile: Profile): Map<string, RuleEntry[]>;
 declare function detectLanguages(profile: Profile): string[];
 
-export { DEFAULT_SEVERITY_THRESHOLDS, type EslintSeverity, type EslintSkippedRule, ExampleSchema, type ExportFormat, type ExtractedRule, type Fixability, FixabilitySchema, type GeneratedFile, type NamingConventionResult, PROFILE_CATEGORIES, type Profile, type ProfileCategory, ProfileSchema, type RuleEntry, SCHEMA_VERSION, SUPPORTED_FORMATS, type Severity, type SeverityThresholds, type Stability, StabilitySchema, type StyleRule, StyleRuleSchema, buildFileNamingRule, buildFunctionLengthRule, buildImportOrderRule, buildJsdocRules, buildNamingConvention, buildNamingConventionRule, detectLanguages, exportProfile, extractAllRules, generateClaudeRules, generateEditorConfigExport, generateEslintExport, generateHooksConfig, generateMarkdownExport, generateRuffExport, generateSkillFiles, getRulesByCategory, getRulesForCategory, getTopRules, migrateProfile, readProfile, registerMigration, severityForConfidence, severityRank, toEslintLevel, toEslintSeverity, toTsEslintFormat, validateProfile, writeProfile };
+export { DEFAULT_SEVERITY_THRESHOLDS, type EslintRuleSet, type EslintSeverity, type EslintSkippedRule, ExampleSchema, type ExportFormat, type Fixability, FixabilitySchema, type GeneratedFile, type NamingConventionResult, PROFILE_CATEGORIES, type Profile, type ProfileCategory, ProfileSchema, type RuleEntry, SCHEMA_VERSION, SUPPORTED_FORMATS, type Severity, type SeverityThresholds, type Stability, StabilitySchema, type StyleRule, StyleRuleSchema, buildEslintRuleSet, buildFileNamingRule, buildFunctionLengthRule, buildImportOrderRule, buildJsdocRules, buildNamingConvention, buildNamingConventionRule, detectLanguages, exportProfile, extractAllRules, generateClaudeRules, generateEditorConfigExport, generateEslintExport, generateHooksConfig, generateMarkdownExport, generateRuffExport, generateSkillFiles, getRulesByCategory, getRulesForCategory, getTopRules, migrateProfile, readProfile, registerMigration, severityForConfidence, severityRank, toEslintLevel, toEslintSeverity, toTsEslintFormat, validateProfile, writeProfile };

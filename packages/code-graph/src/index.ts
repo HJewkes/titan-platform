@@ -15,7 +15,7 @@ export { NODE_KINDS, NODE_ROLES } from "./types.js";
 
 export type { SnapshotInsert } from "./store.js";
 export { CodeGraphStore, openCodeGraph } from "./store.js";
-export { DOMAIN_DDL, FINDING_DDL, KIT, MIGRATIONS, SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES } from "./schema.js";
+export { CO_CHANGE_DDL, DOMAIN_DDL, FINDING_DDL, KIT, MIGRATIONS, SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES } from "./schema.js";
 export type { PruneOptions, PrunePlan, PruneResult } from "./prune.js";
 export { planPrune, runPrune } from "./prune.js";
 
@@ -85,6 +85,8 @@ export {
   loadHistoryMetrics,
   resolveChurnWindows,
 } from "./history-metrics.js";
+export type { CoChangePair, CoChangeWindow } from "./co-change.js";
+export { DEFAULT_CO_CHANGE_MIN_COUNT, getCoChange } from "./co-change.js";
 export { computeRecencyWindows, windowSuffix } from "./history-recency.js";
 export type { PageRankOptions, PageRankResult, PageRankRow } from "./analysis/pagerank.js";
 export { computePageRank, getEdgeWeight } from "./analysis/pagerank.js";

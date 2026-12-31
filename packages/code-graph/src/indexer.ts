@@ -15,6 +15,7 @@ import { computeContentAffected, computeDeltaAffected, surfaceChanges } from "./
 import { spliceStream } from "./stream-splice.js";
 import { assembleIndexerMetrics } from "./index-metrics.js";
 import { loadEntryPoints } from "./analysis/test-kinds.js";
+import { saveCoChange } from "./co-change.js";
 import type { HistoryMetricsOptions } from "./history-metrics.js";
 import { mergeFragments, type ExtractAccumulator } from "./merge.js";
 import { errnoCode } from "./narrow.js";
@@ -26,7 +27,7 @@ import type { GraphMetric, IdAlias } from "./types.js";
  * index version is never reused, so a change to node/edge shape or to a metric's
  * value for the same bytes can never be carried forward from an incompatible graph.
  */
-export const INDEX_VERSION = "0.37.0";
+export const INDEX_VERSION = "0.38.0";
 
 /** The languages walked and extracted. `typescript` covers `.ts`, `.tsx`, `.mjs` and `.cjs`. */
 const LANGUAGES = ["typescript", "python"] as const;
@@ -54,6 +55,8 @@ export interface IndexOptions {
   churnWindows?: number[];
   /** Also store an all-time `lifetime` churn and ownership window over full git history. */
   lifetime?: boolean;
+  /** Fewest shared commits for a co-change pair to be stored (default 2). */
+  coChangeMinCount?: number;
   /** Where files are listed and read from. Defaults to {@link workingTreeSource}. */
   source?: IndexSource;
 }
@@ -142,6 +145,7 @@ function historyOptions(options: IndexOptions, source: IndexSource): HistoryMetr
     churnWindowDays: options.churnWindowDays,
     churnWindows: options.churnWindows,
     includeLifetime: options.lifetime === true,
+    coChangeMinCount: options.coChangeMinCount,
     rev: source.revision?.commit,
     nowEpoch: source.revision?.commitEpoch,
   };
@@ -214,9 +218,9 @@ export async function indexPaths(store: CodeGraphStore, options: IndexOptions): 
   accumulator.nodes = new Map(annotated.map((n) => [n.id, n]));
   pruneDanglingReferences(accumulator.nodes, accumulator.edges);
 
-  const { metrics, warnings } =
+  const { metrics, warnings, coChange } =
     options.computeMetrics === false
-      ? { metrics: [], warnings: [] }
+      ? { metrics: [], warnings: [], coChange: [] }
       : assembleIndexerMetrics({
           nodes: accumulator.nodes,
           edges: accumulator.edges,
@@ -243,6 +247,7 @@ export async function indexPaths(store: CodeGraphStore, options: IndexOptions): 
   const snapshotId = store.atomically(() => {
     const id = persist(store, snapshot, accumulator, aliases, metrics);
     store.insertFingerprints(id, fingerprints);
+    saveCoChange(store, id, coChange);
     return id;
   });
 

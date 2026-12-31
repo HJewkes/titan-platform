@@ -23,7 +23,7 @@
     {
       "name": "an added closure row is accepted",
       "file": "scripts/step-closure-check.mjs",
-      "find": "added.filter((row) => !(\"delta\" in row) || \"pr\" in row).map(",
+      "find": "added.filter((row) => !isDeltaRow(row)).map(",
       "replace": "added.filter(() => false).map(",
       "kills": [
         "an added closure row fails and names the command, whichever PR it names"

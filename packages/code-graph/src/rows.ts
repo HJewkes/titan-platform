@@ -10,7 +10,7 @@ import type {
 } from "./types.js";
 
 // Raw row shapes as stored in SQLite, paired with mappers to the domain types.
-// Kept separate from the connection/statement manager in database.ts.
+// Kept separate from the connection/statement manager in store.ts.
 
 export interface SnapshotDbRow {
   id: number;

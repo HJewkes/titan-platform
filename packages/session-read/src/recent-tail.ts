@@ -3,13 +3,10 @@ import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import { messageOf } from "./absent.js";
-import type { SourceLineEvidence } from "./normalized.js";
+import type { LocatedSourceLine, SourceLineEvidence } from "./normalized.js";
 import type { RecentSessionReadError } from "./recent-types.js";
 
-export interface RecentSourceLine {
-  raw: string;
-  evidence: SourceLineEvidence;
-}
+export type RecentSourceLine = LocatedSourceLine;
 
 export type RecentTailRead =
   | {

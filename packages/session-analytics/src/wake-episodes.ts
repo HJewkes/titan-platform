@@ -10,7 +10,10 @@ const wakeFromKindSchema = z.enum(WAKE_FROM_KINDS);
 const pairKeySchema = z.tuple([z.string(), wakeFromKindSchema, z.string()]);
 
 /** Report roles whose wakes are cut into episodes: a human coordinator and a spawned coordinator seat. */
-export const DEFAULT_EPISODE_ROLES: readonly string[] = ["coordinator", "worker:coordinator"];
+export const DEFAULT_WAKE_ROLES: readonly string[] = ["coordinator", "worker:coordinator"];
+
+/** @deprecated Use `DEFAULT_WAKE_ROLES`. */
+export const DEFAULT_EPISODE_ROLES = DEFAULT_WAKE_ROLES;
 
 /** A wake whose requests only read, answer in text, or call tools no rule names changed nothing outside the session. */
 export const DEFAULT_NO_ACTION_CLASSES: readonly ActionClass[] = ["read-investigate", "text-only", "other"];
@@ -49,7 +52,7 @@ export type WakeCauseEpisodes = z.infer<typeof causeSchema>;
 export type WakePair = z.infer<typeof pairSchema>;
 
 /** One request as the episode view needs it. */
-export interface EpisodeRequestRow {
+export interface WakeRequestRow {
   costUsd: number;
   action: ActionClass;
   eventKey: string | null;
@@ -67,20 +70,29 @@ export interface WakeEpisode {
   noAction: boolean;
 }
 
-export interface EpisodeNames {
+/** @deprecated Use `WakeRequestRow`. */
+export type EpisodeRequestRow = WakeRequestRow;
+
+export interface WakeNames {
   seats: ReadonlySet<string>;
   /** Each receiving session's agent-chat name. */
   receivers: ReadonlyMap<string, string>;
 }
 
+/** @deprecated Use `WakeNames`. */
+export type EpisodeNames = WakeNames;
+
 /** A seat is a name some top-level session carries, or one a coordinator profile was spawned under. */
-export function episodeNames(rows: readonly AgentNameRow[]): EpisodeNames {
+export function wakeNames(rows: readonly AgentNameRow[]): WakeNames {
   const isSeat = (row: AgentNameRow) => row.originKind !== "spawned" || roleFromProfile(row.profile) === "coordinator";
   return {
     seats: new Set(rows.filter(isSeat).map((row) => row.agentName)),
     receivers: new Map(rows.map((row) => [row.sessionId, row.agentName])),
   };
 }
+
+/** @deprecated Use `wakeNames`. */
+export const episodeNames = wakeNames;
 
 /** The lifecycle notice is session-read's `channel_system`; every other cause keeps its name. */
 function episodeCause(cause: string): string {
@@ -97,8 +109,8 @@ export function fromKindOf(event: WakeEventRow, seats: ReadonlySet<string>): Wak
 /** Each event with the requests that followed it, flagged no-action when every request's class is listed. */
 export function buildWakeEpisodes(
   events: readonly WakeEventRow[],
-  requests: readonly EpisodeRequestRow[],
-  names: EpisodeNames,
+  requests: readonly WakeRequestRow[],
+  names: WakeNames,
   noActionClasses: readonly ActionClass[],
 ): WakeEpisode[] {
   const byEvent = groupBy(requests, (request) => request.eventKey ?? "");
@@ -127,7 +139,7 @@ function pairSender(kind: WakeFromKind, name: string | null, seats: ReadonlySet<
 
 export function summarizeWakeEpisodes(
   episodes: readonly WakeEpisode[],
-  requests: readonly EpisodeRequestRow[],
+  requests: readonly WakeRequestRow[],
   roles: readonly string[],
   noActionClasses: readonly ActionClass[],
 ): WakeEpisodes {

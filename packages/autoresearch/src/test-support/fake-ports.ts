@@ -26,6 +26,8 @@ interface Mechanism {
   violations?: Named;
   by_key?: Record<string, { metrics?: Named; violations?: Named }>;
   micro?: boolean;
+  /** The per-name counts its micro line prints, on the best and on the idea. */
+  microCounts?: { base: Named; idea: Named };
   /** What the implementer appends, by path; by default a comment in the idea's first target and its class's test file. */
   files?: Record<string, string>;
 }

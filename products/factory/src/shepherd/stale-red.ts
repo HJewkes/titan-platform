@@ -6,7 +6,7 @@ import { MAIN_WATCH_WINDOW_MS } from "./main-watch.js";
 const STALE_RED_SCAN = 10;
 
 /** True when `tip` is `sha`, or compare reads `sha` as the merge base, so `tip` is ahead of it. */
-async function contains(port: GitHubPort, repo: RepoSlug, tip: string, sha: string): Promise<boolean> {
+export async function contains(port: GitHubPort, repo: RepoSlug, tip: string, sha: string): Promise<boolean> {
   return tip === sha || (await port.compareFiles(repo, sha, tip)).mergeBaseSha === sha;
 }
 
@@ -30,7 +30,7 @@ type MergeRead = StaleRedRead & { mergeSha: string };
  * stale (TP-4230): main moved past it while the tip itself may still be running. Undefined with no base, no rules or
  * none found, so a red with no green descendant still stands; a read that fails throws and the caller keeps the red.
  */
-async function greenContaining(read: StaleRedRead, redSha: string, rules: MainRules | undefined, now: number): Promise<string | undefined> {
+export async function greenContaining(read: StaleRedRead, redSha: string, rules: MainRules | undefined, now: number): Promise<string | undefined> {
   if (read.base === undefined || rules === undefined) return undefined;
   const { port, repo } = read;
   const tip = await port.getHeadSha(repo, await read.base());

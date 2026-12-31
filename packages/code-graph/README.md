@@ -184,7 +184,7 @@ always recomputed over the whole assembled graph, so a heavily-reused run and a
 
 ## Store layout
 
-`openCodeGraph` opens the database with the kit's pragmas and runs four migrations.
+`openCodeGraph` opens the database with the kit's pragmas and runs five migrations.
 
 It refuses a database stamped past `SCHEMA_VERSION` with `SchemaTooNewError`: a code graph
 database belongs to one build, so a higher version means a newer build already moved the
@@ -200,7 +200,8 @@ Domain tables in `schema.ts`: `edge` (snapshot-scoped, keyed
 `(snapshot_id, src_id, dst_id, kind)` — the kit's own edge table is bi-temporal, which is the
 wrong time model for a population re-indexed all at once), `metric`, `id_alias`, and
 `file_fingerprint`. Migration 4 adds `finding` and `verdict`, both keyed
-`(snapshot_id, key)` on a `findingKey` and pruned with their snapshot.
+`(snapshot_id, key)` on a `findingKey` and pruned with their snapshot. Migration 5 adds
+`co_change_window` and `co_change_pair`, also pruned with their snapshot; see [Git history](#git-history).
 
 The symbol layer is hidden by default. `listNodes` drops `symbol` nodes and `listEdges` drops
 `references` and `calls` edges unless you ask for them (`includeReferences` covers both), so a caller reasoning about module structure sees
@@ -562,7 +563,7 @@ drift.newSilos; // [ { nodeId: 'hot.ts', churn: 12 } ]
 Coupling clusters stay in codewatch. Nothing here builds the report's `couplingClusters`
 section, because codewatch's `topCouplingClusters` reads `git log` at report time, which a
 browser cannot do. `computeReportDrift` only diffs the `CouplingRow[]` you pass in, and
-`computeChangeCoupling` on `./history` gives the raw co-change pairs.
+`getCoChange` reads the co-change pairs a snapshot stored.
 
 ### Dashboard derivations
 
@@ -813,7 +814,9 @@ couplingFor(pairs, "packages/code-graph/src/indexer.ts"); // partners by co-edit
 `churn_{w}_authors` and `recency_{w}` for each window, `file_age_days`, and `bus_factor_{w}`
 plus `top_author_share_{w}` for the primary window. Windows default to 30, 90 and 180 days
 plus `churnWindowDays` (the primary, default 30); `churnWindows` replaces the defaults and
-`lifetime: true` adds an all-history window with its own ownership. `computeChurn: false`
+`lifetime: true` adds an all-history window with its own ownership. `loadHistoryMetrics` and
+`buildHistoryMetrics` take the same flag as `HistoryMetricsOptions.includeLifetime`; `indexPaths`
+maps `IndexOptions.lifetime` to it. Both names are public, so neither is renamed. `computeChurn: false`
 turns all of it off. Outside git, or without a git binary, the index simply has no history
 metrics. A git log that overflows its buffer (64 MiB for churn, 128 MiB for first-seen) or makes
 git fail is not "outside git": `loadChurnEntries` and `loadFileFirstSeen` throw a `GitHistoryError`,
@@ -853,8 +856,24 @@ that only an uncommitted edit reaches. `rev` must be a full 40-hex commit id; a 
 throws. Each path is one `git --no-replace-objects cat-file --batch` read, cached. A path
 that is not a blob at `rev` reads as unreadable.
 
-Change coupling is not stored. It is computed on demand from `loadChurnEntries`, as
-codewatch's `graph coupled` command did.
+`indexPaths` also stores change coupling: for each churn window, the indexed file pairs that share
+at least `coChangeMinCount` commits (default `DEFAULT_CO_CHANGE_MIN_COUNT`, 2) and the number of
+distinct commit authors. Commits touching more than 50 indexed files are skipped. Read one window back:
+
+```ts
+import { getCoChange } from "@titan-design/code-graph";
+
+getCoChange(store, snapshotId, 90);
+// { window: 90, minCount: 2, authorCount: 3, pairs: [{ fileA, fileB, count }, …] }, strongest first
+```
+
+It returns null when the snapshot never measured that window (indexed before 0.38.0, without git
+history, or with other windows), and `pairs: []` when it was measured and nothing co-changed.
+The commits behind a pair are not stored; `computeChangeCoupling` over `loadChurnEntries` samples them.
+
+On titan-platform's own index (8,232 files, December 2026) the default three windows store 32,400
+pairs and add 3,272,704 bytes per snapshot: 1.2% on top of 283,496,448 bytes, both measured after
+`VACUUM`. A minimum of 3 would add 1,114,112 bytes.
 
 **The seam.** Nothing under `src/history/` imports the rest of code-graph; the rest may import
 it. The `code-graph-history-seam` rule in `.codewatch/check.json` fails `pnpm dag:check` on

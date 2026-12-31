@@ -5,7 +5,7 @@ import { noCacheSavingUsd } from "./cache-ttl-nocache.js";
 import { GAP_CAUSES, gapCauseOf, type GapCause } from "./cache-ttl-gap-cause.js";
 import { readRequestToolCalls } from "./request-owner.js";
 import { GAP_BANDS, gapBand } from "./bands.js";
-import { readSessionContexts, type ReportWindow } from "./cost-report-queries.js";
+import { inWindowSql, readSessionContexts, type ReportWindow } from "./cost-report-queries.js";
 import { resolveWindow, tagSessions, type CostReportOptions } from "./cost-report.js";
 import { PRICE_TABLE, PRICE_TABLE_VERSION, findPrice, type PriceRow } from "./prices.js";
 import { LIST_PRICE_CAVEAT, table, usd } from "./render-text.js";
@@ -185,7 +185,7 @@ function buckets(rows: readonly TtlRequestRow[], effects: Map<TtlRequestRow, Req
     .sort((a, b) => b.netSavingUsd - a.netSavingUsd || a.key.localeCompare(b.key));
 }
 
-const IN_WINDOW = "(@since IS NULL OR ts >= @since) AND (@until IS NULL OR ts < @until)";
+const IN_WINDOW = inWindowSql("ts");
 
 // The miner leaves `gap_ms` null, so the gap falls back to the session's previous request, even one before the window.
 const TTL_ROWS = `

@@ -110,6 +110,44 @@ it("a closure row already on the base stays without a failure", () => {
   expect(checkRows({ baseRows: [old], headRows: [old] }).failures).toEqual([]);
 });
 
+const branchPath = `${ATTESTATIONS_DIR}/agent-chat~impl-a.json`;
+const branchRow = { step: "ci-wait", closure: CLOSURE_A, branch: "agent-chat/impl-a" };
+
+it("a branch file already on the base stays without a failure", () => {
+  const file = { [branchPath]: JSON.stringify([branchRow]) };
+  const git = gitWithRefs({ "origin/main": file });
+
+  const result = runCheck({ git, ...tree({ [LOCK_PATH]: lock(), ...file }), check: passing, base: "origin/main", prNumber: 8 });
+
+  expect(result).toEqual({ failures: [], notices: [] });
+});
+
+it.each([
+  ["a closure row", branchRow],
+  ["a delta row naming the branch", { ...deltaRow("ci-wait", DELTA_A), branch: "agent-chat/impl-a" }],
+])("an added branch file holding %s fails, names the command and vouches for nothing", (_label, added) => {
+  const result = checkRows({ headFiles: { [branchPath]: JSON.stringify([added]) } });
+
+  expect(result.failures).toEqual([expect.stringMatching(/agent-chat~impl-a\.json adds a closure row.*--attest ci-wait/)]);
+  expect(result.input.added).toEqual([]);
+});
+
+it.each([
+  ["another branch", { ...branchRow, branch: "agent-chat/other" }],
+  ["a PR as well", { ...branchRow, pr: 8 }],
+  ["its branch in pr", { step: "ci-wait", closure: CLOSURE_A, pr: "agent-chat/impl-a" }],
+])("a branch file whose row names %s fails", (_label, content) => {
+  const result = checkRows({ headFiles: { [branchPath]: JSON.stringify([content]) } });
+
+  expect(result.failures).toContainEqual(expect.stringContaining(`${branchPath}: a row names`));
+});
+
+it("a bump file named for a branch fails, since bumps are summed per PR number", () => {
+  const path = `${BUMPS_DIR}/agent-chat~impl-a.json`;
+
+  expect(checkRows({ headFiles: { [path]: "[]" } }).failures).toEqual([`${path}: not a <pr>.json bumps file`]);
+});
+
 const NAMED = `${ATTESTATIONS_DIR}/ci-wait-aaaaaaaaaaaa.json`;
 it.each([
   ["another step", [deltaRow("merge", DELTA_A)]],

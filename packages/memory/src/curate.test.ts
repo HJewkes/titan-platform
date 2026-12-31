@@ -5,6 +5,7 @@ import { memoryMigration } from "./schema.js";
 import { PlaybookStore } from "./store.js";
 
 const T0 = new Date("2026-09-08T12:00:00Z");
+const T = "merge a pull request into the main branch after review when required checks are green on the latest commit";
 const PROVENANCE = { sessionRef: "session:s1", byteOffset: 4096 };
 
 describe("curate", () => {
@@ -99,6 +100,53 @@ describe("curate", () => {
     const bullet = store.add({ content: "x" });
     curate(store, [{ type: "deprecate", bulletId: bullet.id, reason: "no longer true" }]);
     expect(store.get(bullet.id)).toMatchObject({ state: "retired", deprecationReason: "no longer true" });
+  });
+
+  it("folds never T and avoid T", () => {
+    const existing = store.add({ content: `Avoid ${T}` });
+    const report = curate(store, [{ type: "add", content: `Never ${T}` }]);
+    expect(report).toMatchObject({ added: [], reinforced: [existing.id] });
+  });
+
+  it.each([
+    ["never T without owner approval", "never T with owner approval", `Never ${T} without owner approval`, `Never ${T} with owner approval`],
+    ["never T", "never T not", `Never ${T}`, `Never ${T} not`],
+    ["never T", "never T unless asked", `Never ${T}`, `Never ${T} unless asked`],
+    ["don’t T with a curly apostrophe", "T", `Don’t ${T}`, `Do ${T}`],
+  ])("does not fold %s into %s", (_rule, _existing, rule, existingRule) => {
+    const existing = store.add({ content: existingRule });
+    const report = curate(store, [{ type: "add", content: rule }]);
+    expect(report.added).toHaveLength(1);
+    expect(store.feedbackFor(existing.id)).toEqual([]);
+  });
+
+  it.each([
+    ["with and without in a short rule", "Never deploy with a lockfile", "Never deploy without a lockfile"],
+    ["with and without in a long rule", `Never ${T} with owner approval`, `Never ${T} without owner approval`],
+    ["an added with clause in a long rule", `Never ${T}`, `Never ${T} with admin`],
+    ["an added unless clause in a short rule", "Deploy on Fridays", "Deploy on Fridays unless a freeze is on"],
+    ["a leading unless clause", "Deploy on Fridays", "Unless a freeze is on, deploy on Fridays"],
+    ["before and after in a short rule", "Tag the release before the merge", "Tag the release after the merge"],
+    ["before and after in a long rule", `Tag the release before you ${T}`, `Tag the release after you ${T}`],
+  ])("adds and reports as a conflict rules that differ only by %s", (_pair, existingRule, rule) => {
+    const existing = store.add({ content: existingRule });
+    const report = curate(store, [{ type: "add", content: rule }]);
+    expect(report).toMatchObject({ reinforced: [], added: [expect.any(String)] });
+    expect(report.conflicts).toEqual([{ bulletId: report.added[0], otherId: existing.id, reason: "differs only by a with, without, unless, before or after qualifier" }]);
+  });
+
+  it.each([
+    ["their subject differs too", "Run the linter before a push", "Run the formatter after a commit"],
+    ["a short rule gains a with clause", "Run the tests", "Run the tests with coverage"],
+  ])("reports no conflict when %s", (_case, existingRule, rule) => {
+    store.add({ content: existingRule });
+    expect(curate(store, [{ type: "add", content: rule }]).conflicts).toEqual([]);
+  });
+
+  it("reinforces the bullet with equal text over an earlier near-match", () => {
+    store.add({ id: "b-near", content: `Always ${T} today` });
+    store.add({ id: "b-same", content: `Always ${T}` });
+    expect(curate(store, [{ type: "add", content: `Always ${T}` }]).reinforced).toEqual(["b-same"]);
   });
 
   it("warns about similar wording with opposite polarity without blocking", () => {

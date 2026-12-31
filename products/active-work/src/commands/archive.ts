@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import { defineCommand } from '../registry/index.js';
+import { archiveDirFor, archivedName } from '../sessions/archived-initiatives.js';
 
 const ArgsSchema = z.object({
   slug: z.string().min(1),
@@ -57,9 +58,8 @@ export default defineCommand({
       );
     }
 
-    const archiveRoot = path.resolve(ctx.activeRoot, '..');
-    const destDir = path.join(archiveRoot, args.domain, 'archive');
-    const to = path.join(destDir, `${args.slug}-${yearMonth()}`);
+    const destDir = archiveDirFor(ctx.activeRoot, args.domain);
+    const to = path.join(destDir, archivedName(args.slug, yearMonth()));
 
     if (await dirExists(to)) {
       throw new ValidationError(`Archive destination already exists: ${to}`);

@@ -1,6 +1,10 @@
 import { scoreBullet, type FeedbackEvent, type Maturity, type NewBullet, type PlaybookStore, type ScoredBullet } from "@titan-design/memory";
 
-/** The shared domains; a principle that only holds in one initiative uses a per-initiative domain instead. */
+/**
+ * The shared domains; a principle that only holds in one initiative uses a per-initiative domain instead.
+ * They match `DECIDABLE_CATEGORIES` today but are not derived from it, and may differ: a domain says where
+ * a principle is filed, while that list limits what a decider may answer, so a new domain must not widen it.
+ */
 export const PRINCIPLE_DOMAINS = ["agent_ops", "tech_design", "scope_priority", "session_control"] as const;
 export type PrincipleDomain = (typeof PRINCIPLE_DOMAINS)[number];
 

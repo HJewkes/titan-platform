@@ -1,7 +1,7 @@
 import { Extractor as Extractor$1, ParsedFile } from '@titan-design/code-parser';
 export { ParsedFile, getLanguageFromPath, getSupportedLanguages, parseFile, shouldIncludeFile } from '@titan-design/code-parser';
-import { ProfileCategory, Severity, SeverityThresholds } from '@titan-design/style-profile';
-export { Severity, SeverityThresholds, severityForConfidence as mapSeverity } from '@titan-design/style-profile';
+import { ProfileCategory, Stability, Severity, SeverityThresholds } from '@titan-design/style-profile';
+export { Severity, SeverityThresholds, Stability, severityForConfidence as mapSeverity } from '@titan-design/style-profile';
 
 interface IngestConfig {
     repos: string[];
@@ -18,7 +18,7 @@ interface CodeFile {
     repo: string;
     sha: string;
 }
-interface ReviewComment$1 {
+interface ReviewComment {
     body: string;
     path: string;
     line: number | null;
@@ -33,7 +33,7 @@ interface PullRequest {
     repo: string;
     author: string;
     files: PullRequestFile[];
-    comments: ReviewComment$1[];
+    comments: ReviewComment[];
 }
 interface PullRequestFile {
     filename: string;
@@ -45,7 +45,7 @@ interface PullRequestFile {
 interface CodeCorpus {
     files: CodeFile[];
     pullRequests: PullRequest[];
-    reviewComments: ReviewComment$1[];
+    reviewComments: ReviewComment[];
     metadata: IngestMetadata;
 }
 interface IngestMetadata {
@@ -123,6 +123,7 @@ declare class ControlFlowExtractor implements StyleExtractor {
     private detectGuardClause;
     private isFunctionBody;
     private detectElseAfterReturn;
+    private exitsFunction;
     private containsReturn;
     private emit;
 }
@@ -153,6 +154,7 @@ declare class ErrorHandlingExtractor implements StyleExtractor {
     private processDeclaration;
     private processFunctionCheck;
     private analyzeCatchClauses;
+    private exceptTypeName;
     private hasInstanceofCheck;
     private detectCustomErrorClass;
     private pythonBaseNodes;
@@ -223,14 +225,14 @@ declare class IdiomsExtractor implements StyleExtractor {
     private summarizeClone;
 }
 
-interface ReviewComment {
+interface ReviewCommentText {
     body: string;
     file?: string;
 }
 declare class ReviewVoiceExtractor implements StyleExtractor {
     readonly name = "reviewVoice";
     extract(_file: ParsedFile): Observation[];
-    extractFromComments(comments: ReviewComment[]): Observation[];
+    extractFromComments(comments: ReviewCommentText[]): Observation[];
     private categorizeTopics;
     private countTopics;
     private matchTopics;
@@ -243,7 +245,6 @@ declare class ReviewVoiceExtractor implements StyleExtractor {
  */
 declare function createStyleExtractors(): StyleExtractor[];
 
-type Stability = "high" | "medium" | "low";
 declare function lookupStability(type: string): Stability;
 
 interface StabilityWeights {
@@ -263,7 +264,7 @@ interface FrequencyDistribution {
 interface AggregatedFeature {
     type: string;
     category: ObservationCategory;
-    convention: string | number | boolean | string[];
+    convention: FrequencyDistribution["dominant"];
     distribution: FrequencyDistribution;
     confidence: number;
     stability: Stability;
@@ -346,4 +347,4 @@ declare class Enricher {
     private buildPromptInput;
 }
 
-export { AI_ENRICHED_FEATURES, type AggregatedFeature, Aggregator, type AggregatorConfig, type AggregatorResult, type CodeCorpus, type CodeFile, ComplexityExtractor, ControlFlowExtractor, DocumentationExtractor, Enricher, type EnricherConfig, type EnrichmentEntry, type EnrichmentError, type EnrichmentResult, ErrorHandlingExtractor, type Extractor, FormattingExtractor, type FrequencyDistribution, IdiomsExtractor, type IngestConfig, type IngestMetadata, type LlmMessage, type LlmProvider, type LlmResponse, NamingExtractor, type Observation, type ObservationCategory, type PullRequest, type PullRequestFile, type ReviewComment$1 as ReviewComment, ReviewVoiceExtractor, type Stability, type StabilityWeights, StructureExtractor, type StyleExtractor, computeConfidence, createStyleExtractors, lookupStability, needsAiEnrichment };
+export { AI_ENRICHED_FEATURES, type AggregatedFeature, Aggregator, type AggregatorConfig, type AggregatorResult, type CodeCorpus, type CodeFile, ComplexityExtractor, ControlFlowExtractor, DocumentationExtractor, Enricher, type EnricherConfig, type EnrichmentEntry, type EnrichmentError, type EnrichmentResult, ErrorHandlingExtractor, type Extractor, FormattingExtractor, type FrequencyDistribution, IdiomsExtractor, type IngestConfig, type IngestMetadata, type LlmMessage, type LlmProvider, type LlmResponse, NamingExtractor, type Observation, type ObservationCategory, type PullRequest, type PullRequestFile, type ReviewComment, ReviewVoiceExtractor, type StabilityWeights, StructureExtractor, type StyleExtractor, computeConfidence, createStyleExtractors, lookupStability, needsAiEnrichment };

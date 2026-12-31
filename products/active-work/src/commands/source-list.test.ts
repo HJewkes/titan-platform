@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { CROSS_INITIATIVE_LIMIT } from './_list-page.js';
 import sourceListCmd from './source-list.js';
 import sourceAddCmd from './source-add.js';
 import { withEmptyActiveRoot, withTempActiveRoot } from '../test-support/test-helpers.js';
@@ -129,6 +130,47 @@ describe('source.list', () => {
     });
   });
 
+  it('caps a cross-initiative list by default and the cursor returns every source once', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const count = CROSS_INITIATIVE_LIMIT + 5;
+      const slugs = Array.from({ length: count }, (_, i) => `init-${i}`);
+      await writeSourcesIn(root, slugs);
+      const tied = new Date('2026-01-10T00:00:00Z');
+      for (const slug of slugs) {
+        await fs.utimes(path.join(root, slug, 'sources', `pr-1-${slug}.md`), tied, tied);
+      }
+
+      const first = await sourceListCmd.run({ all_initiatives: true }, ctx);
+      const last = await sourceListCmd.run(
+        { all_initiatives: true, cursor: first.next_cursor ?? undefined },
+        ctx,
+      );
+
+      expect(first).toMatchObject({ total: count, truncated: true });
+      expect(first.sources).toHaveLength(CROSS_INITIATIVE_LIMIT);
+      expect(last).toMatchObject({ total: count, truncated: false, next_cursor: null });
+      const ids = [...first.sources, ...last.sources].map((s) => s.id);
+      expect(ids.sort()).toEqual(slugs.map((slug) => `${slug}:sources:pr-1-${slug}.md`).sort());
+    });
+  });
+
+  it('cuts a long drift row across initiatives but not for one initiative', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      await writeDriftingSourcesIn(root, ['alpha']);
+      const extra = Array.from({ length: 40 }, (_, i) => `deepdive-unlisted-topic-${i}.md`);
+      for (const name of extra) {
+        await fs.writeFile(path.join(root, 'alpha', 'sources', name), '# X\n', 'utf8');
+      }
+
+      const across = await sourceListCmd.run({ all_initiatives: true }, ctx);
+      const single = await sourceListCmd.run({ slug: 'alpha' }, ctx);
+
+      expect(across.drift.at(0)?.path).toMatch(/cut; `active-work source list alpha` has the rest/);
+      expect(across.drift.at(0)?.path.length).toBeLessThan(600);
+      expect(extra.every((name) => single.drift.at(0)?.path.includes(name))).toBe(true);
+    });
+  });
+
   it('picks up a source added by source.add without any index update', async () => {
     await withTempActiveRoot(async (root) => {
       const inbox = path.join(root, '_inbox');
@@ -212,7 +254,7 @@ describe('source.list', () => {
       }
 
       const res = await sourceListCmd.run({ all_initiatives: true }, ctx);
-      expect(res.sources.map((s) => s.id)).toEqual([
+      expect(res.sources.map((s) => s.id).sort()).toEqual([
         'alpha:sources:pr-1-alpha.md',
         'beta:sources:pr-1-beta.md',
       ]);
@@ -231,10 +273,10 @@ describe('source.list', () => {
       const res = await sourceListCmd.run({ all_initiatives: true }, context);
 
       expect(res.human_only_known).toBe(true);
-      expect(res.sources.map((s) => [s.slug, s.human_only])).toEqual([
-        ['alpha', false],
-        ['beta', true],
-      ]);
+      expect(Object.fromEntries(res.sources.map((s) => [s.slug, s.human_only]))).toEqual({
+        alpha: false,
+        beta: true,
+      });
       expect(context.warnings).toEqual([]);
     });
   });

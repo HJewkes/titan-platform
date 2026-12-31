@@ -144,8 +144,13 @@ function formatRegistered(registered: Registered): string {
   const { runId, registration } = registered;
   const target = `${registration.repo}${registration.pr === null ? "" : `#${registration.pr}`}${registration.branch ? ` (${registration.branch})` : ""}`;
   const held = registered.g10Hold === undefined ? "" : `; held ${registered.g10Hold}`;
-  const notes = `${sizeWarning(registered)}${kindHintLine(registered)}`;
+  const notes = `${sizeWarning(registered)}${fixPrLine(registered)}${kindHintLine(registered)}`;
   return `run ${runId} shepherd-pr ${target}: ${registerOutcome(registered)}; policy ${registration.policy.merge}${held}\n${notes}`;
+}
+
+function fixPrLine({ fixPr }: Registered): string {
+  if (fixPr === undefined) return "";
+  return `${fixPr.marked ? "marked" : "not marked"} as the fix of main-red episode ${fixPr.episode}: ${fixPr.detail}\n`;
 }
 
 function kindHintLine({ kindHint }: Registered): string {
@@ -206,7 +211,7 @@ function formatOrder({ cleared, reservations }: OrderResult): string {
 }
 
 function entryLine(entry: TimelineEntry): string {
-  if (entry.kind === "step") return `  step ${entry.stepId} ${entry.status}${entry.completedAt ? ` ${entry.completedAt}` : ""}`;
+  if (entry.kind === "step") return `  step ${entry.stepId} ${entry.status}${entry.note ? ` (${entry.note})` : ""}${entry.completedAt ? ` ${entry.completedAt}` : ""}`;
   if (entry.kind === "ci") return `  ci ${entry.stepId} ${entry.headSha.slice(0, 7)} ${entry.conclusion}`;
   if (entry.kind === "gate") return `  gate ${entry.gateId} ${entry.status}${entry.resolvedBy ? ` by ${entry.resolvedBy}` : ""}`;
   if (entry.kind === "event") return `  ${entry.event} ${entry.at}${entry.reason ? `: ${entry.reason}` : ""}${entry.actor ? ` (by ${entry.actor})` : ""}`;

@@ -1,5 +1,6 @@
 import { prRef } from "@titan-design/session-read";
 import type { Db } from "@titan-design/store-sqlite";
+import { sinceSql } from "./cost-report-queries.js";
 import { roleFromProfile } from "./roles.js";
 import { DEFAULT_ACTIVE_CAP_MINUTES } from "./task-actuals.js";
 import { readOriginsOf, readPrSessions, readSessionPrs, readSessionStats } from "./task-actuals-queries.js";
@@ -64,7 +65,7 @@ type Row = Record<string, unknown>;
 const SPAWN_SQL = `SELECT session_id AS sessionId, profile, COALESCE(task_ids, '[]') AS taskIds, route_mode AS mode,
     route_source AS source, route_prior AS prior, route_table AS "table", route_wanted AS wanted,
     route_facts AS facts, route_candidate_wanted AS candidateWanted
-  FROM session_origin WHERE route_mode IS NOT NULL AND (@since IS NULL OR spawned_at >= @since)`;
+  FROM session_origin WHERE route_mode IS NOT NULL AND ${sinceSql("spawned_at")}`;
 
 export function routeOutcomes(db: Db, options: RouteOutcomesOptions): RouteOutcomeGroup[] {
   const spawns = readRoutedSpawns(db, options.since ?? null);

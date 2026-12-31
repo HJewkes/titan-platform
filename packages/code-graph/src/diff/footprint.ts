@@ -4,7 +4,7 @@ import {
   computeSymbolCoupling,
   type ReferenceEdgeLite,
 } from "../analysis/symbol-coupling.js";
-import { hashText } from "../check/finding-store.js";
+import { hashText } from "../hash.js";
 import type { GraphEdge, GraphNode } from "../types.js";
 
 /**

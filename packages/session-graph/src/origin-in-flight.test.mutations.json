@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a null ended_at has no spawned_at fallback",
+      "file": "packages/session-graph/src/origin.ts",
+      "find": "julianday(COALESCE(s.ended_at, o.spawned_at))",
+      "replace": "julianday(s.ended_at)",
+      "kills": [
+        "offering a session whose execution is in flight (TP-6688) measures a null ended_at from spawned_at"
+      ]
+    }
+  ]
+}

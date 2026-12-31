@@ -35,6 +35,7 @@ export { generateEslintExport } from "./exporters/eslint.js";
 export {
   toEslintSeverity,
   severityRank,
+  buildEslintRuleSet,
   buildNamingConvention,
   buildNamingConventionRule,
   toTsEslintFormat,
@@ -42,6 +43,7 @@ export {
   buildFunctionLengthRule,
   buildFileNamingRule,
   buildJsdocRules,
+  type EslintRuleSet,
   type EslintSkippedRule,
   type NamingConventionResult,
 } from "./exporters/eslint-rules.js";
@@ -60,5 +62,4 @@ export {
   getRulesForCategory,
   detectLanguages,
   type RuleEntry,
-  type ExtractedRule,
 } from "./exporters/template-helpers.js";

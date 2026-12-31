@@ -85,6 +85,9 @@ const note = z.object({ id: z.string(), slug: z.string(), filename: z.string(), 
 
 const source = z.object({ id: z.string(), slug: z.string(), filename: z.string(), type: z.string(), title: z.string(), mtime: z.string().nullable() });
 
+/** Absent from a daemon older than the paged lists, whose answer is whole. */
+const paging = { truncated: z.boolean().optional(), next_cursor: z.string().nullable().optional() };
+
 const searchHit = z.object({
   ref: z.string(),
   class: z.string(),
@@ -105,9 +108,9 @@ const READS = {
   inventory: z.object({ initiatives: z.array(inventoryInitiative), human_only_known: z.boolean() }),
   "session.list": z.object({ sessions: z.array(session) }),
   loops: z.object({ open: z.array(loop) }),
-  "note.list": z.object({ notes: z.array(note) }),
+  "note.list": z.object({ notes: z.array(note), ...paging }),
   "note.read": z.object({ slug: z.string(), filename: z.string(), kind: z.string(), title: z.string(), created: z.string(), body: z.string(), truncated: z.boolean() }),
-  "source.list": z.object({ sources: z.array(source) }),
+  "source.list": z.object({ sources: z.array(source), ...paging }),
   "source.read": z.object({ content: z.string(), truncated: z.boolean() }),
   /** A retriever that failed is named in `degraded`; the hits it would have added are missing. */
   search: z.object({ query: z.string(), hits: z.array(searchHit), degraded: z.array(z.object({ retriever: z.string(), message: z.string() })) }),

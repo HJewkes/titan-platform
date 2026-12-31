@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the task key follows the brief",
+      "file": "products/active-work/src/spawn/run.ts",
+      "find": "for: `${id}\\n\\n${brief}`",
+      "replace": "for: `${brief}\\n\\n${id}`",
+      "kills": ["active-work spawn --task resolves the --task task's files when the brief names five other tasks first"]
+    }
+  ]
+}

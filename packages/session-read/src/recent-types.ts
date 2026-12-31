@@ -68,8 +68,8 @@ export interface ReadRecentSessionTurnsOptions {
 
 export interface RecentFormatResult {
   turns: RecentSessionTurn[];
-  model: RecentObservedValue<string>;
-  branch: RecentObservedValue<string>;
+  /** Absent when no parsed record reported it; the caller decides why. */
+  model: RecentObservedValue<string> | undefined;
+  branch: RecentObservedValue<string> | undefined;
   errors: RecentSessionReadError[];
-  unknown: RecentSessionUnknown[];
 }

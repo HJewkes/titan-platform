@@ -5,7 +5,7 @@ import { FileSystemHost, Project } from 'ts-morph';
 import { FilterLanguage, Extractor, ParsedFile } from '@titan-design/code-parser';
 export { Extractor, ParsedFile, getLanguageFromPath, getSupportedLanguages, parseFile, shouldIncludeFile } from '@titan-design/code-parser';
 import { Node } from 'web-tree-sitter';
-import { C as ChurnEntry, a as ChurnWindow } from './change-coupling.js';
+import { a as ChurnWindow, C as ChurnEntry } from './change-coupling.js';
 export { k as detectGitToplevel } from './change-coupling.js';
 import { HeadMutation, HeadMutantsReport, Exec } from '@titan-design/fix-proof';
 import { Embedder } from '@titan-design/embed';
@@ -140,8 +140,14 @@ declare const DOMAIN_DDL = "\n  CREATE TABLE IF NOT EXISTS edge (\n    snapshot_
  * The whole `Finding` and a verdict's citations live in `attrs`.
  */
 declare const FINDING_DDL = "\n  CREATE TABLE IF NOT EXISTS finding (\n    snapshot_id  INTEGER NOT NULL,\n    key          TEXT NOT NULL,\n    finding_id   TEXT NOT NULL,\n    tool         TEXT NOT NULL,\n    signal       TEXT NOT NULL,\n    path         TEXT NOT NULL,\n    line_start   INTEGER,\n    line_end     INTEGER,\n    severity     TEXT NOT NULL,\n    excerpt_hash TEXT,\n    attrs        TEXT NOT NULL,\n    PRIMARY KEY (snapshot_id, key)\n  );\n  CREATE INDEX IF NOT EXISTS idx_finding_path ON finding(snapshot_id, path);\n\n  CREATE TABLE IF NOT EXISTS verdict (\n    snapshot_id  INTEGER NOT NULL,\n    key          TEXT NOT NULL,\n    verdict      TEXT NOT NULL CHECK (verdict IN ('confirmed', 'justified', 'unclear')),\n    rationale    TEXT NOT NULL,\n    excerpt_hash TEXT NOT NULL,\n    model        TEXT,\n    run_id       TEXT,\n    cost_usd     REAL,\n    provenance   TEXT,\n    control_run  TEXT,\n    carried_from INTEGER,\n    attrs        TEXT NOT NULL,\n    PRIMARY KEY (snapshot_id, key)\n  );\n";
+/**
+ * Files that changed together, per churn window. `co_change_window` has one row per measured window, so a
+ * window with no pairs reads apart from one never measured. WITHOUT ROWID because the key is nearly the whole
+ * row, and a rowid table would store both paths twice.
+ */
+declare const CO_CHANGE_DDL = "\n  CREATE TABLE IF NOT EXISTS co_change_window (\n    snapshot_id  INTEGER NOT NULL,\n    churn_window TEXT NOT NULL,\n    min_count    INTEGER NOT NULL,\n    author_count INTEGER NOT NULL,\n    PRIMARY KEY (snapshot_id, churn_window)\n  ) WITHOUT ROWID;\n\n  CREATE TABLE IF NOT EXISTS co_change_pair (\n    snapshot_id  INTEGER NOT NULL,\n    churn_window TEXT NOT NULL,\n    file_a       TEXT NOT NULL,\n    file_b       TEXT NOT NULL,\n    count        INTEGER NOT NULL,\n    PRIMARY KEY (snapshot_id, churn_window, file_a, file_b)\n  ) WITHOUT ROWID;\n";
 /** Every table keyed by `snapshot_id`. No DDL above declares a foreign key, so dropping a snapshot walks this list. */
-declare const SNAPSHOT_SCOPED_TABLES: readonly ["node", "edge", "metric", "id_alias", "file_fingerprint", "finding", "verdict"];
+declare const SNAPSHOT_SCOPED_TABLES: readonly ["node", "edge", "metric", "id_alias", "file_fingerprint", "finding", "verdict", "co_change_window", "co_change_pair"];
 declare const MIGRATIONS: Migration[];
 /** The top of this package's schema. A code graph database is never shared, so this is the top of one. */
 declare const SCHEMA_VERSION$1: number;
@@ -198,7 +204,7 @@ declare function workingTreeSource(): IndexSource;
  * index version is never reused, so a change to node/edge shape or to a metric's
  * value for the same bytes can never be carried forward from an incompatible graph.
  */
-declare const INDEX_VERSION = "0.37.0";
+declare const INDEX_VERSION = "0.38.0";
 interface IndexOptions {
     /** Roots to walk. Node ids are still rooted at the git toplevel, so importers across roots share an id space. */
     paths: string[];
@@ -222,6 +228,8 @@ interface IndexOptions {
     churnWindows?: number[];
     /** Also store an all-time `lifetime` churn and ownership window over full git history. */
     lifetime?: boolean;
+    /** Fewest shared commits for a co-change pair to be stored (default 2). */
+    coChangeMinCount?: number;
     /** Where files are listed and read from. Defaults to {@link workingTreeSource}. */
     source?: IndexSource;
 }
@@ -548,7 +556,7 @@ declare function pruneDanglingReferences(nodes: ReadonlyMap<string, GraphNode>, 
  * Resolve edges that land on a barrel (`role="barrel"` — a bare `index.*`
  * re-export file) onto the files the barrel actually re-exports from, so
  * downstream signals measure the real dependency surface instead of the
- * re-export plumbing. A cross-package `import … from "@codewatch/graph"`
+ * re-export plumbing. A cross-package `import … from "@titan-design/code-graph"`
  * resolves to the barrel; without this every such import piles onto the barrel
  * as an artificial hub while the module that truly does the work is
  * under-credited.
@@ -798,6 +806,30 @@ declare const SYMBOL_METRIC_NAMES: readonly string[];
  */
 declare const EXCEPTION_METRIC_NAMES: readonly string[];
 
+/** Two files, `fileA` before `fileB` by path, and the commits in the window that changed both. */
+interface CoChangePair {
+    fileA: string;
+    fileB: string;
+    count: number;
+}
+/** One churn window's co-change measurement. */
+interface CoChangeWindow {
+    window: ChurnWindow;
+    /** Pairs below this many shared commits were not kept. */
+    minCount: number;
+    /** Distinct commit authors in the window, over every path under the id root, indexed or not. */
+    authorCount: number;
+    /** Most shared commits first, then by path. */
+    pairs: CoChangePair[];
+}
+/** One shared commit is usually coincidence; two is the floor codewatch's coupling report already used. */
+declare const DEFAULT_CO_CHANGE_MIN_COUNT = 2;
+/**
+ * The stored co-change of one churn window, or null when the snapshot never measured it: indexed before
+ * 0.38.0, without git history, or with other windows. A measured window with no pairs returns `pairs: []`.
+ */
+declare function getCoChange(store: CodeGraphStore, snapshotId: number, window: ChurnWindow): CoChangeWindow | null;
+
 interface HistoryMetricsOptions {
     /** Primary window: scopes ownership. Default 30. */
     churnWindowDays?: number;
@@ -813,6 +845,8 @@ interface HistoryMetricsOptions {
     accretionWindows?: number[];
     /** Task ids read from commit subjects for `symbol_task_ids_{w}`; default `DEFAULT_TASK_ID_PATTERN`. */
     taskIdPattern?: RegExp;
+    /** Fewest shared commits for a co-change pair to be kept; default `DEFAULT_CO_CHANGE_MIN_COUNT` (2). */
+    coChangeMinCount?: number;
 }
 /** Re-edits of one function across distinct tasks within a week is the accretion signal the slop audit asked for. */
 declare const DEFAULT_ACCRETION_WINDOWS: number[];
@@ -824,6 +858,8 @@ interface LoadedHistory {
     metrics: GraphMetric[];
     /** Churn entries inside the primary window, which also scopes test-coverage linking and ownership. */
     primaryEntries: readonly ChurnEntry[];
+    /** Co-change pairs and author count per churn window; empty when the churn log did not load. */
+    coChange: readonly CoChangeWindow[];
     /**
      * Why history is missing or partial: the churn log overflowed or git failed (no metrics, no entries),
      * or the first-seen log did (metrics without age discount). Empty when everything loaded.
@@ -882,6 +918,8 @@ interface AssembledIndexerMetrics {
     metrics: GraphMetric[];
     /** Why git-history metrics are missing or partial; empty when history loaded or the root is not git. */
     warnings: readonly string[];
+    /** Co-change per churn window; empty when history is off or did not load. */
+    coChange: readonly CoChangeWindow[];
 }
 /** {@link buildIndexerMetrics} plus the history warnings it would otherwise drop. */
 declare function assembleIndexerMetrics(input: IndexerMetricsInput): AssembledIndexerMetrics;
@@ -918,9 +956,11 @@ declare const GROWTH_RISK_METRIC_NAMES: ReadonlySet<string>;
  * - `loop_depth` — max *lexical* loop nesting (triple-nested → 3), emitted at
  *   depth ≥ 2 (depth-2 loops over two *different* collections are actually linear).
  * - `recursive_functions` — named functions that call themselves directly.
+ *   Matches TypeScript call nodes only.
  * - `search_in_loop` — linear-scan method calls (`.includes`/`.find`/…) inside a
- *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)).
- * All emitted sparsely (only when present). Non-TS/Python files are skipped.
+ *   loop (an O(n) scan per iteration; `.includes` on a `Set` is O(1)). Matches
+ *   TypeScript call nodes only.
+ * All emitted sparsely (only when present), so Python files get `loop_depth` alone.
  */
 declare function computeGrowthRiskMetrics(files: readonly ParsedFile[], fileIdOf: (filePath: string) => string): GraphMetric[];
 
@@ -1640,6 +1680,9 @@ declare function runChecks(store: CodeGraphStore, options: RunChecksOptions): Ch
 /** Every rule's violations in one snapshot with no baseline; needs only the three whole-snapshot reads. */
 declare function snapshotViolations(store: RuleStore, snapshotId: number, rules: readonly CheckRule[]): CheckViolation[];
 
+/** Short sha256 of a text; stored finding keys and footprints depend on the exact 16 hex chars. */
+declare function hashText(text: string): string;
+
 type VerdictLabel = "confirmed" | "justified" | "unclear";
 interface VerdictCitation {
     path: string;
@@ -1681,7 +1724,7 @@ interface FindingKeyInput {
 }
 /** Whitespace-insensitive, so reindenting or reflowing the flagged lines keeps the key. */
 declare function normalizeFlaggedText(text: string): string;
-declare function hashText(text: string): string;
+
 /**
  * A finding's identity across snapshots: no line number, so an inserted line above it
  * keeps the key, and a collision ordinal separates same-rule findings on the same text.
@@ -2139,7 +2182,7 @@ declare function getConventionMap(store: CodeGraphStore, snapshotId: number, mod
  */
 declare function findConventions(store: CodeGraphStore, snapshotId: number, query: string, embedder: Embedder, model: string, opts?: FindConventionsOptions): Promise<ConventionQueryResult>;
 
-export { ALIAS_BASE_ATTR, ALL_ROLES, type AliasChain, type AliasChainInput, type AliasChainOptions, type AliasLoader, type AliasResolution, type AnnotateRolesOptions, type AssembledIndexerMetrics, BUNDLE_SCHEMA_VERSION, BlastRadiusEntry, type BodyDeletePlan, type BodyDeleteSkip, type BodyDeleteTarget, type BundleBuildInput, type BundleEdge, type BundleEdges, COMMENT_RATIO_MIN_BODY_LINES, COMMUNITY_SUMMARY_NAMESPACE, SCHEMA_VERSION as CONTEXT_SCHEMA_VERSION, COVERAGE_METRIC_NAME, type CachedEmbedResult, type CallPathOptions, type CheckDiff, CheckResult, CheckRule, type CheckSnapshotOptions, type CheckSnapshotResult, CheckViolation, CodeGraphStore, type Consumers, type ContextBuildInput, type ContextBundle, type ContextDossier, type ConventionArea, type ConventionCorpus, type ConventionCoverage, type ConventionMap, type ConventionMatch, type ConventionOptions, type ConventionQueryResult, type ConventionSymbol, type Coverage, DEAD_CODE_METRIC_NAMES, DEFAULT_ACCRETION_WINDOWS, DEFAULT_CHURN_WINDOWS, DEFAULT_MAX_LINE_CHARS, DEFAULT_OUTLIER_MIN_SAMPLE, DELETION_CANDIDATE_SIGNAL, DOMAIN_DDL, type DeepAst, type DeepAstInput, type DiffCheckResultsOptions, type DiffFootprintsOptions, type DiffSnapshotsOptions, ELISION_MARKER, EXCEPTION_METRIC_NAMES, EdgeKind, type EmbedAttempt, type EmbedCoverage, type EmbedSnapshotResult, type EmbeddableSymbol, type ExternalDiagnostic, type ExtremeFindingsInput, type ExtremeMutationOptions, type ExtremeMutationResult, type ExtremeSummary, FINDING_DDL, type FileDossier, FileFingerprint, type FileOwnership, type FindConventionsOptions, type FindSimilarOptions, type Finding, type FindingKeyInput, type FootprintChange, type FootprintChangeReason, type FootprintDiff, type FootprintGraph, type FootprintOptions, type FootprintParts, type FootprintUnit, GROWTH_RISK_METRIC_NAMES, type GateResult, type GateUnitsInput, type GraphDiff, type GraphDiffSummary, GraphEdge, GraphFragment, GraphMetric, GraphNode, type HistoryMetricsOptions, INDEX_VERSION, IdAlias, IdAliasReason, type IndexOptions, type IndexResult, type IndexSource, type IstanbulCoverage, KIT, LanguageExtractor, type LanguageExtractorOptions, type LevelEdge, type LineSpan, type Lineage, type LineageSnapshot, type LineageStep, type LoadedHistory, MAX_BODY_DELETES, METRIC_CATALOGUE, MIGRATIONS, MOCK_MASK_CAP, type MaskedReach, type MemberInfo, type MetricAbsence, type MetricAggregate, type MetricDelta, type MetricDescriptor, type MetricDirection, type MetricRollup, type MetricSource, type MetricUnit, type MinifiedSource, type MinifyLanguage, type MockProfiles, NO_PROTOCOL_SOURCE, NodeKind, NodeMetrics, type NodeRename, NodeRole, PSEUDO_TESTED_SIGNAL, type PageRankOptions, type PageRankResult, type PageRankRow, type ParamInfo, type PlanBodyDeletesInput, type PriorSnapshotOptions, type ProjectedHop, type ProtocolDiagnostic, type ProtocolEdge, type ProtocolEdgeResult, type ProtocolEndpoint, type ProtocolKind, type ProtocolSourceFile, type Provenance, type PruneOptions, type PrunePlan, type PruneResult, type PruneStaleResult, PythonGraphExtractor, type ReadFile, ReferenceEdgeLite, type RegenerateReason, type RelevanceOptions, type ResolveAliasOptions, type ReuseBasis, type RoleGlobs, type RoleHints, type RuleStore, type RunChecksOptions, SCHEMA_VERSION$1 as SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES, SOURCE_METRIC_NAMES, SYMBOL_EMBEDDING_NAMESPACE, SYMBOL_ID_SEP, SYMBOL_METRIC_NAMES, Severity, type SignatureTreeOptions, type SimilarCandidate, type SimilarResult, type SnapshotInsert, SnapshotRow, type SnapshotSpec, type SourceChunk, type SourceLanguage, type SourceMetricOptions, type StoredFinding, type StoredVerdict, type SummarizeConventionsResult, type Summarizer, SymbolConsumers, SymbolCouplingOptions, SymbolCouplingPair, type SymbolDossier, type SymbolFootprint, type SymbolLine, type SymbolSpan, TRUNCATION_SUFFIX, type TestCoverageOwnershipOptions, TestSourceLink, type TopMetricRow, TsMorphGraphExtractor, type TsMorphGraphExtractorOptions, UNIMPORTED_ROLES, type UnitProvenance, type UnitProvenanceInput, type UnitRegeneration, type UnmaskedTest, type ValidateRulesOptions, type VerdictCitation, type VerdictLabel, ViolationBuckets, aggregateMetrics, aliasChain, annotateRoles, assembleIndexerMetrics, attributeCoverage, buildAliases, buildContextBundle, buildContextDossier, buildConventionAreas, buildEmbedText, buildFileModuleNodes, buildIndexerMetrics, buildLineage, canonicalEdgeKind, canonicalMetricName, canonicalRole, carryForwardVerdicts, checkSnapshot, classifyRole, cognitiveComplexityOf, cognitiveSplitOf, collectDeclaredNames, collectDeclaredSpans, compilePatterns, computeDeadCodeMetrics, computeDeepAst, computeFootprints, computeGrowthRiskMetrics, computeLcomMetrics, computeMetrics, computePageRank, computeRecencyWindows, computeRelevance, computeRoleHints, computeSourceMetrics, computeTestCoverageOwnership, coveredFunctionStarts, createAliasChain, defaultTargetCount, describeMetric, describeMetrics, detectCommunities, detectGitHead, detectRenames, diffCheckResults, diffFootprints, diffSnapshots, edgeWeight, embedSnapshot, embedTextsCached, externalId, externalToFinding, extractProtocolEdges, extremeFindings, fileId, fileTestReach, findCallPath, findConventions, findSimilarCapability, findingKey, gateUnits, getConventionMap, getEdgeWeight, gitTreeSource, hashContent, hashEmbedText, hashText, importMarker, indexPaths, isGeneratedByHeuristic, isGeneratedFile, isInsideGitRepo, isMinifyLanguage, keyFindings, lineagePath, listEdges, listEdgesTouching, listEmbeddableSymbols, listFindings, listMetrics, listMetricsForNode, listNodes, listVerdicts, loadCheckRules, loadGeneratedPatterns, loadHistoryMetrics, loadLineage, loadRoleGlobs, matchesAny, minifySource, moduleId, normalizeFlaggedText, openCodeGraph, originalLine, packageEntryFileIds, packageId, parentModuleId, parseSymbolId, patternToRegex, percentileOf, planBodyDeletes, planPrune, priorSnapshotForRef, projectCallPath, pruneDanglingReferences, pruneStaleSymbolVectors, readSourceFiles, renderBundleText, renderContextMarkdown, renderSignatureTree, resolveAlias, resolveBarrelEdges, resolveChurnWindows, resolveGitRef, resolveSnapshot, runChecks, runExtremeMutation, runPrune, saveFindings, saveVerdicts, snapshotCallPath, snapshotPageRank, snapshotReferenceEdges, snapshotRelevance, snapshotSymbolConsumers, snapshotSymbolCoupling, snapshotViolations, structuralSignature, summarizeConventions, symbolId, symbolSetHash, testsReachingMasked, toFindings, tryEmbedSnapshot, unitProvenance, validateRules, walkSourceFiles, windowSuffix, workingTreeSource };
+export { ALIAS_BASE_ATTR, ALL_ROLES, type AliasChain, type AliasChainInput, type AliasChainOptions, type AliasLoader, type AliasResolution, type AnnotateRolesOptions, type AssembledIndexerMetrics, BUNDLE_SCHEMA_VERSION, BlastRadiusEntry, type BodyDeletePlan, type BodyDeleteSkip, type BodyDeleteTarget, type BundleBuildInput, type BundleEdge, type BundleEdges, COMMENT_RATIO_MIN_BODY_LINES, COMMUNITY_SUMMARY_NAMESPACE, SCHEMA_VERSION as CONTEXT_SCHEMA_VERSION, COVERAGE_METRIC_NAME, CO_CHANGE_DDL, type CachedEmbedResult, type CallPathOptions, type CheckDiff, CheckResult, CheckRule, type CheckSnapshotOptions, type CheckSnapshotResult, CheckViolation, type CoChangePair, type CoChangeWindow, CodeGraphStore, type Consumers, type ContextBuildInput, type ContextBundle, type ContextDossier, type ConventionArea, type ConventionCorpus, type ConventionCoverage, type ConventionMap, type ConventionMatch, type ConventionOptions, type ConventionQueryResult, type ConventionSymbol, type Coverage, DEAD_CODE_METRIC_NAMES, DEFAULT_ACCRETION_WINDOWS, DEFAULT_CHURN_WINDOWS, DEFAULT_CO_CHANGE_MIN_COUNT, DEFAULT_MAX_LINE_CHARS, DEFAULT_OUTLIER_MIN_SAMPLE, DELETION_CANDIDATE_SIGNAL, DOMAIN_DDL, type DeepAst, type DeepAstInput, type DiffCheckResultsOptions, type DiffFootprintsOptions, type DiffSnapshotsOptions, ELISION_MARKER, EXCEPTION_METRIC_NAMES, EdgeKind, type EmbedAttempt, type EmbedCoverage, type EmbedSnapshotResult, type EmbeddableSymbol, type ExternalDiagnostic, type ExtremeFindingsInput, type ExtremeMutationOptions, type ExtremeMutationResult, type ExtremeSummary, FINDING_DDL, type FileDossier, FileFingerprint, type FileOwnership, type FindConventionsOptions, type FindSimilarOptions, type Finding, type FindingKeyInput, type FootprintChange, type FootprintChangeReason, type FootprintDiff, type FootprintGraph, type FootprintOptions, type FootprintParts, type FootprintUnit, GROWTH_RISK_METRIC_NAMES, type GateResult, type GateUnitsInput, type GraphDiff, type GraphDiffSummary, GraphEdge, GraphFragment, GraphMetric, GraphNode, type HistoryMetricsOptions, INDEX_VERSION, IdAlias, IdAliasReason, type IndexOptions, type IndexResult, type IndexSource, type IstanbulCoverage, KIT, LanguageExtractor, type LanguageExtractorOptions, type LevelEdge, type LineSpan, type Lineage, type LineageSnapshot, type LineageStep, type LoadedHistory, MAX_BODY_DELETES, METRIC_CATALOGUE, MIGRATIONS, MOCK_MASK_CAP, type MaskedReach, type MemberInfo, type MetricAbsence, type MetricAggregate, type MetricDelta, type MetricDescriptor, type MetricDirection, type MetricRollup, type MetricSource, type MetricUnit, type MinifiedSource, type MinifyLanguage, type MockProfiles, NO_PROTOCOL_SOURCE, NodeKind, NodeMetrics, type NodeRename, NodeRole, PSEUDO_TESTED_SIGNAL, type PageRankOptions, type PageRankResult, type PageRankRow, type ParamInfo, type PlanBodyDeletesInput, type PriorSnapshotOptions, type ProjectedHop, type ProtocolDiagnostic, type ProtocolEdge, type ProtocolEdgeResult, type ProtocolEndpoint, type ProtocolKind, type ProtocolSourceFile, type Provenance, type PruneOptions, type PrunePlan, type PruneResult, type PruneStaleResult, PythonGraphExtractor, type ReadFile, ReferenceEdgeLite, type RegenerateReason, type RelevanceOptions, type ResolveAliasOptions, type ReuseBasis, type RoleGlobs, type RoleHints, type RuleStore, type RunChecksOptions, SCHEMA_VERSION$1 as SCHEMA_VERSION, SNAPSHOT_SCOPED_TABLES, SOURCE_METRIC_NAMES, SYMBOL_EMBEDDING_NAMESPACE, SYMBOL_ID_SEP, SYMBOL_METRIC_NAMES, Severity, type SignatureTreeOptions, type SimilarCandidate, type SimilarResult, type SnapshotInsert, SnapshotRow, type SnapshotSpec, type SourceChunk, type SourceLanguage, type SourceMetricOptions, type StoredFinding, type StoredVerdict, type SummarizeConventionsResult, type Summarizer, SymbolConsumers, SymbolCouplingOptions, SymbolCouplingPair, type SymbolDossier, type SymbolFootprint, type SymbolLine, type SymbolSpan, TRUNCATION_SUFFIX, type TestCoverageOwnershipOptions, TestSourceLink, type TopMetricRow, TsMorphGraphExtractor, type TsMorphGraphExtractorOptions, UNIMPORTED_ROLES, type UnitProvenance, type UnitProvenanceInput, type UnitRegeneration, type UnmaskedTest, type ValidateRulesOptions, type VerdictCitation, type VerdictLabel, ViolationBuckets, aggregateMetrics, aliasChain, annotateRoles, assembleIndexerMetrics, attributeCoverage, buildAliases, buildContextBundle, buildContextDossier, buildConventionAreas, buildEmbedText, buildFileModuleNodes, buildIndexerMetrics, buildLineage, canonicalEdgeKind, canonicalMetricName, canonicalRole, carryForwardVerdicts, checkSnapshot, classifyRole, cognitiveComplexityOf, cognitiveSplitOf, collectDeclaredNames, collectDeclaredSpans, compilePatterns, computeDeadCodeMetrics, computeDeepAst, computeFootprints, computeGrowthRiskMetrics, computeLcomMetrics, computeMetrics, computePageRank, computeRecencyWindows, computeRelevance, computeRoleHints, computeSourceMetrics, computeTestCoverageOwnership, coveredFunctionStarts, createAliasChain, defaultTargetCount, describeMetric, describeMetrics, detectCommunities, detectGitHead, detectRenames, diffCheckResults, diffFootprints, diffSnapshots, edgeWeight, embedSnapshot, embedTextsCached, externalId, externalToFinding, extractProtocolEdges, extremeFindings, fileId, fileTestReach, findCallPath, findConventions, findSimilarCapability, findingKey, gateUnits, getCoChange, getConventionMap, getEdgeWeight, gitTreeSource, hashContent, hashEmbedText, hashText, importMarker, indexPaths, isGeneratedByHeuristic, isGeneratedFile, isInsideGitRepo, isMinifyLanguage, keyFindings, lineagePath, listEdges, listEdgesTouching, listEmbeddableSymbols, listFindings, listMetrics, listMetricsForNode, listNodes, listVerdicts, loadCheckRules, loadGeneratedPatterns, loadHistoryMetrics, loadLineage, loadRoleGlobs, matchesAny, minifySource, moduleId, normalizeFlaggedText, openCodeGraph, originalLine, packageEntryFileIds, packageId, parentModuleId, parseSymbolId, patternToRegex, percentileOf, planBodyDeletes, planPrune, priorSnapshotForRef, projectCallPath, pruneDanglingReferences, pruneStaleSymbolVectors, readSourceFiles, renderBundleText, renderContextMarkdown, renderSignatureTree, resolveAlias, resolveBarrelEdges, resolveChurnWindows, resolveGitRef, resolveSnapshot, runChecks, runExtremeMutation, runPrune, saveFindings, saveVerdicts, snapshotCallPath, snapshotPageRank, snapshotReferenceEdges, snapshotRelevance, snapshotSymbolConsumers, snapshotSymbolCoupling, snapshotViolations, structuralSignature, summarizeConventions, symbolId, symbolSetHash, testsReachingMasked, toFindings, tryEmbedSnapshot, unitProvenance, validateRules, walkSourceFiles, windowSuffix, workingTreeSource };
 
 // ./dist/browser.d.ts
 import { a as ChurnWindow, c as CoEditPair } from './change-coupling.js';
@@ -3109,10 +3152,9 @@ declare function pairKey(a: string, b: string): string;
  * Per-package and per-pair structural quality metrics, plus an overall
  * Newman-Girvan modularity Q for the package partition.
  *
- * Operates on a barrel-resolved edge set by default: edges that land on a
- * file with role="barrel" are rewritten to land on the underlying files
- * the barrel re-exports from (transitively). The intent is to measure the
- * real dependency surface, not the re-export plumbing.
+ * Barrel resolution happens only with `resolveBarrels: true` (default false):
+ * edges that land on a file with role="barrel" are then rewritten to land on
+ * the underlying files the barrel re-exports from (transitively).
  *
  * See C-8 task notes for the design rationale and empirical calibration
  * data from the 2026-05-21 codewatch dogfood.

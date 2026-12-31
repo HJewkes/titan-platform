@@ -3,7 +3,7 @@ import type { FileSystemHost } from "ts-morph";
 import { fileId } from "./ids.js";
 
 /** Source/compiled extensions a relative specifier may resolve to, in priority order. */
-export const RESOLVABLE_EXTS = [
+const RESOLVABLE_EXTS = [
   ".ts",
   ".tsx",
   ".mts",
@@ -27,8 +27,12 @@ export function isRelativeSpecifier(specifier: string): boolean {
  * Candidate on-disk paths for a resolved relative import base, in priority
  * order: an explicit extension already present, then the source extensions,
  * then a NodeNext `.js`→`.ts` remap, then `index.*` for directory imports.
+ * Incremental reuse passes `path.posix.join` to resolve in file-id space.
  */
-function* relativeResolutionCandidates(base: string): Iterable<string> {
+export function* relativeResolutionCandidates(
+  base: string,
+  join: (dir: string, file: string) => string = path.join,
+): Iterable<string> {
   yield base;
   for (const ext of RESOLVABLE_EXTS) yield base + ext;
   const jsExt = /\.(?:jsx?|mjs|cjs)$/.exec(base);
@@ -36,7 +40,7 @@ function* relativeResolutionCandidates(base: string): Iterable<string> {
     const stem = base.slice(0, base.length - jsExt[0].length);
     for (const ext of RESOLVABLE_EXTS) yield stem + ext;
   }
-  for (const ext of RESOLVABLE_EXTS) yield path.join(base, "index" + ext);
+  for (const ext of RESOLVABLE_EXTS) yield join(base, "index" + ext);
 }
 
 /**

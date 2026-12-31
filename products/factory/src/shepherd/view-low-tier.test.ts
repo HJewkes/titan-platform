@@ -9,6 +9,7 @@ import { OWNER_GATE_POLICY } from "./policy.js";
 import { applyRegistrationHold } from "./registration-hold.js";
 import { holdSlotsMigration } from "./store-migrations.js";
 import { ShepherdStore, holdReviewerMigration, holdSatisfiedMigration, lineageMigration, shepherdMigration, sliceMigration } from "./store.js";
+import { TimelineEntrySchema } from "./view-schema.js";
 import { timelineEntries } from "./view.js";
 
 const HEAD = fakeSha("view-low-tier-head");
@@ -41,8 +42,14 @@ describe("the low-tier decision on the timeline", () => {
     expect(timelineEntries(completedWith(RELEASE_STEP, released), [])).toEqual([{ kind: "decision", stepId: RELEASE_STEP, rule: LOW_TIER_RULE, head: HEAD, reviewer: "rev-1", profile: "bd-reviewer" }]);
   });
 
-  it("a release that was refused stays a plain step", () => {
-    expect(timelineEntries(completedWith(RELEASE_STEP, { released: false, head: HEAD }), [])).toEqual([expect.objectContaining({ kind: "step", stepId: RELEASE_STEP })]);
+  it.each([
+    ["with its reason", { released: false, head: HEAD, refused: "authority-widened" }, { status: "refused", note: "authority-widened" }],
+    ["with no reason on a record from before refusals had one", { released: false, head: HEAD }, { status: "refused" }],
+  ])("a release that was refused reads refused, never done, %s", (_case, result, shown) => {
+    const [entry] = timelineEntries(completedWith(RELEASE_STEP, result), []);
+
+    expect(entry).toEqual({ kind: "step", stepId: RELEASE_STEP, iteration: 0, startedAt: null, completedAt: AT, signal: null, ...shown });
+    expect(TimelineEntrySchema.parse(entry)).toEqual(entry);
   });
 
   it("the timeline shows the kept reason when a policy touch stays adversary", async () => {

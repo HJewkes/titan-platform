@@ -98,6 +98,10 @@ quantiles of agent-hours and cost. [`memory`](/reference/memory) keeps a decayin
 playbook that such mining can feed. [Case study: the session miner](/guides/session-miner)
 runs the first two end to end.
 
+- `session-layout` (private): the save file for an iTerm2 layout of Claude sessions, the builder that
+  writes one, the planner that says which panes a restore may open, and the store for each session's
+  marks and the recently closed sessions.
+
 ## Code audit
 
 - [`code-parser`](/reference/code-parser): tree-sitter WASM parsing for TypeScript, TSX,

@@ -821,8 +821,20 @@ history engine's repo-relative paths, so `nodes` and `repoRoot` must share a roo
 `rev`, never the working tree. `rev` must be a full 40-hex commit id; a ref name throws. A
 path that is not a blob at `rev` reads as unreadable.
 
-Change coupling is not stored. It is computed on demand from `loadChurnEntries`, as
-codewatch's `graph coupled` command did.
+`indexPaths` also stores change coupling: for each churn window, the indexed file pairs that share
+at least `coChangeMinCount` commits (default `DEFAULT_CO_CHANGE_MIN_COUNT`, 2) and the number of
+distinct commit authors. Commits touching more than 50 indexed files are skipped. Read one window back:
+
+```ts
+import { getCoChange } from "@titan-design/code-graph";
+
+getCoChange(store, snapshotId, 90);
+// { window: 90, minCount: 2, authorCount: 3, pairs: [{ fileA, fileB, count }, …] }, strongest first
+```
+
+It returns null when the snapshot never measured that window (indexed before 0.38.0, without git
+history, or with other windows), and `pairs: []` when it was measured and nothing co-changed.
+The commits behind a pair are not stored; `computeChangeCoupling` over `loadChurnEntries` samples them.
 
 **The seam.** Nothing under `src/history/` imports the rest of code-graph; the rest may import
 it. The `code-graph-history-seam` rule in `.codewatch/check.json` fails `pnpm dag:check` on

@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the gate opens with the reservation still held",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  await releaseUnlandable(run);\n",
+      "replace": "",
+      "kills": [
+        "the owner's gate on a widened verdict gives up the run's merge-order reservation before it asks"
+      ]
+    },
+    {
+      "name": "the gate leaves out what the adversary says widens",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "what it says widens: ${finding}`",
+      "replace": "read the review`",
+      "kills": [
+        "the owner's gate on a widened verdict carries the adversary's finding and the reviewed head, and pins the answer to the owner"
+      ]
+    },
+    {
+      "name": "a head that moved under the gate still goes on to the merge",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  if (done.head !== headSha) throw new LeaveLand();\n",
+      "replace": "",
+      "kills": [
+        "the owner's gate on a widened verdict starts a new round after the release when the head moved while the gate waited"
+      ]
+    },
+    {
+      "name": "the gate takes an answer from a delegate",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "{ schema, brief, ...(rule && { rule }) }",
+      "replace": "{ schema, brief }",
+      "kills": [
+        "the owner's gate on a widened verdict carries the adversary's finding and the reviewed head, and pins the answer to the owner"
+      ]
+    }
+  ]
+}

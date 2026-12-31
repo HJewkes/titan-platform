@@ -1,10 +1,10 @@
 /**
- * The one place the daemon shells out to another program — shared by P3's
- * `initiative.ts` today and step 6d's `spawn.ts` later, so the discipline
- * sources/agent-runner-plan.md's P3 section demands is stated once, not
- * duplicated: absolute binary paths only (never resolved via `PATH`, which
- * launchd does not populate the way a login shell does), and an explicit
- * minimal environment (never `...process.env` — T7/M8 forbid it).
+ * The one place this package shells out to another program, so the discipline
+ * is stated once rather than at each call site: absolute binary paths only
+ * (never resolved via `PATH`, which a service manager such as launchd does not
+ * populate the way a login shell does), and an explicit minimal environment
+ * (never `...process.env`, which would hand every variable the caller holds,
+ * credentials included, to the child).
  */
 declare class ExecError extends Error {
 }
@@ -12,13 +12,11 @@ declare class ExecError extends Error {
 declare class ExecTimeoutError extends ExecError {
 }
 /**
- * Meant to be called once, wherever a caller owns config loading (config.ts
- * for daemon-wide binaries; today, once per `resolveInitiative` call, since
- * that resolution isn't yet wired through config.ts) — so a binary path
- * that is relative, missing, a directory, or not executable throws
+ * Meant to be called once, wherever the caller loads its config, so a binary
+ * path that is relative, missing, a directory, or not executable throws
  * immediately rather than becoming a `spawn ENOENT`/`EISDIR` (or worse, a
  * same-named program found on whatever `PATH` happens to be) the first time
- * an item needs it. `X_OK` alone accepts directories (POSIX: a directory is
+ * the binary is needed. `X_OK` alone accepts directories (POSIX: a directory is
  * "executable" meaning traversable), so a regular-file check comes first.
  */
 declare function resolveBinaryPath(path: string, purpose: string): string;
@@ -55,8 +53,8 @@ declare function minimalEnv(): Record<string, string>;
 interface SafeExecResult {
     stdout: string;
     /**
-     * Captured rather than inherited, because the two programs relay shells out to
-     * split their failures across both streams: agent-chat prints a broker refusal
+     * Captured rather than inherited, because a program this shells out to may
+     * split its failures across both streams: agent-chat prints a broker refusal
      * on stdout but a usage error — an unknown flag, a bad argument — through
      * `fail()` on stderr. A caller reading only stdout turns the entire second
      * category into a bare "exited 1" with the reason nowhere it can report it.
@@ -66,21 +64,20 @@ interface SafeExecResult {
 }
 /**
  * Runs `bin` with `args` and `env`, no shell involved at any point. Does not
- * throw on a non-zero exit — that is the callee's business to interpret
- * (P4: some non-zero exits are a refusal, not a crash) — but does throw
+ * throw on a non-zero exit — that is the caller's business to interpret
+ * (some non-zero exits are a refusal, not a crash) — but does throw
  * `ExecError` if the process could not be started at all, or timed out.
  *
- * `cwd` is optional because only one call site needs it and it must not be
- * settable by accident: `dispatch.ts` runs the `agent-chat` CLI, which sends
- * its OWN `process.cwd()` to the broker as the spawn location, so the child's
- * working directory is the only channel relay has for saying where the agent
- * should run. Everywhere else, inheriting this process's cwd is correct and
- * passing one would just be an unreviewed way to widen where a subprocess
- * reads from.
+ * `cwd` is optional because it must not be settable by accident. The
+ * `agent-chat` CLI sends its OWN `process.cwd()` to the broker as the spawn
+ * location, so the child's working directory is the only channel a spawning
+ * caller has for saying where the agent should run. Everywhere else,
+ * inheriting this process's cwd is correct and passing one would just be an
+ * unreviewed way to widen where a subprocess reads from.
  *
  * `input` is stdin for the child, and exists for exactly one reason: argv is
- * world-readable via `ps`, so anything relay did not author itself — an item
- * body captured by voice — must not travel that way (R-68). It is the same
+ * world-readable via `ps`, so text the caller did not author itself, such as a
+ * brief built from a task body, must not travel that way. It is the same
  * opt-in rule as `cwd`; a caller with nothing to hide passes nothing.
  */
 declare function execSafe(bin: string, args: string[], env: Record<string, string>, timeoutMs: number, cwd?: string, input?: string): SafeExecResult;
@@ -95,65 +92,53 @@ declare function execSafe(bin: string, args: string[], env: Record<string, strin
 declare function execSafeAsync(bin: string, args: string[], env: Record<string, string>, timeoutMs: number, input?: string, cwd?: string, signal?: AbortSignal): Promise<SafeExecResult>;
 
 /**
- * R-61: hand a claimed item to agent-chat's own agent machinery instead of
- * spawning Claude ourselves.
+ * Hands a unit of work to agent-chat's own agent machinery instead of spawning
+ * Claude from this package.
  *
  * ## Why this shells out instead of importing
  *
- * agent-chat exposes exactly one subpath (`./spawn-kernel`), and that file
- * states the rule this module has to live with: "Nothing that spawns.
- * `run-agent.ts` in particular must never be exported from here — it builds
- * `env: { ...process.env }`, which is precisely what relay's own threat model
- * (T7/M8) forbids." There is no library equivalent of the `agent_spawn` MCP
- * tool, and the broker serves no spawn route over HTTP. The supported
- * programmatic surface is the CLI, which forwards a `{t:'spawn'}` frame over
- * the broker's 0600 unix socket.
+ * agent-chat exposes no library entry that spawns: what it exports builds
+ * launch data only, and its launcher passes the whole process env on, which is
+ * what `minimalEnv` exists to prevent. The broker serves no spawn route over
+ * HTTP either. The supported programmatic surface is the CLI, which forwards a
+ * `{t:'spawn'}` frame over the broker's 0600 unix socket.
  *
  * So: `execSafeAsync` against an absolute `agent-chat` path, argv array, minimal
- * env, exactly like `initiative.ts` already shells out to `active-work`.
+ * env.
  *
- * ## M8, and why the brief is not in argv (R-68)
+ * ## Why the brief is not in argv
  *
- * M8 (sources/agent-runner-threat-model.md) says nothing from an item body ever
- * reaches argv, and it closes T7 STRUCTURALLY. R-61 briefly downgraded that to
- * "practically safe": agent-chat's CLI took the brief as variadic argv, so a
- * body was world-readable via `ps` to any local process — a disclosure surface,
- * never an injection one, since `execFile` with `shell: false` and an argv
- * ARRAY never lets body content become a token another program parses.
+ * A brief may carry text the caller did not author, and argv is world-readable
+ * via `ps` to any local process. `execFile` with `shell: false` and an argv
+ * array already stops that text becoming a token another program parses, so the
+ * risk is disclosure, not injection. The brief therefore goes to the child on
+ * stdin under `--brief-stdin`: `buildSpawnArgs` returns an argv that carries no
+ * brief, and `execSafeAsync`'s `input` carries it instead. The CLI sends it to
+ * the broker over the unix socket, and agent-chat gives a HEADLESS agent its
+ * brief on stdin rather than in `claude`'s argv.
  *
- * R-68 restored the structural version rather than leaving it a practice. The
- * brief goes to the child on stdin under `--brief-stdin`, added to agent-chat's
- * CLI following R-59's resume primitive; `buildSpawnArgs` returns an argv
- * carrying no item BODY, and `execSafeAsync`'s `input` carries it instead. The
- * remaining hops were already clean: the CLI sends the brief to the broker over
- * a 0600 unix socket, and `launch-plan.ts` gives a HEADLESS agent its brief on
- * stdin rather than in `claude`'s argv.
- *
- * Two things that are deliberately NOT claimed here, because a reviewer found
- * both overstated on 2026-08-10:
+ * Two things are deliberately NOT claimed here:
  *
  * - Headless is checked, not guaranteed. `assertInstalledHeadless` reads the
- *   installed profile just before the spawn (R-71 slice A), but the broker
- *   re-reads it afterwards, so a write in between still reaches
- *   `launch-plan.ts`'s interactive branch until agent-chat's surface lock lands.
- * - The initiative SLUG still travels in argv behind `--briefing`. It derives
- *   from an item tag, so it is item-derived text — bounded to a strict slug by
- *   `initiative.ts` before it gets here, but not nothing.
+ *   installed profile just before the spawn, but the broker re-reads it
+ *   afterwards, so a write in between can still give an interactive launch.
+ * - The `briefing` slug still travels in argv behind `--briefing`. A caller that
+ *   derives it from untrusted text must bound it to a strict slug first.
  *
- * This makes the daemon require an agent-chat new enough to know the flag. An
- * older one exits non-zero on the unknown option, which surfaces as a dispatch
- * refusal rather than a silent spawn with a missing brief.
+ * An agent-chat too old to know `--brief-stdin` exits non-zero on the unknown
+ * option, which surfaces as a dispatch refusal rather than a silent spawn with a
+ * missing brief.
  *
  * ## Privilege note
  *
- * The CLI reaches the broker as the HUMAN, and `supervisor.ts` exempts the
- * human from BOTH `checkSpawnCwd`'s location policy and the spawn-rate budget.
- * Those two controls do not apply to anything this module starts; the caller
- * must bound spawn volume itself (relay does it with a single-flight loop).
+ * The CLI reaches the broker as the HUMAN, and the broker exempts the human from
+ * BOTH its spawn-cwd location policy and its spawn-rate budget. Those two
+ * controls do not apply to anything this module starts; the caller must bound
+ * spawn volume itself, for example with a single-flight loop.
  *
- * ## What stayed in relay
+ * ## What the caller owns
  *
- * Profile names, peer-name derivation and profile installation are relay
+ * Profile names, peer-name derivation and profile installation are caller
  * policy, so the profile allowlist is the caller's `allowedProfiles` argument.
  */
 
@@ -224,13 +209,12 @@ interface DispatchResult {
 }
 /**
  * Built as an array and returned rather than run, so a test can assert the
- * exact argv without starting anything — the same seam R-59's `resumeWithMessage`
- * uses on agent-chat's side.
+ * exact argv without starting anything.
  *
  * The brief is deliberately ABSENT from what this returns. It travels on the
- * child's stdin under `--brief-stdin` instead (R-68), because argv is
- * world-readable via `ps` and the brief is an item body relay did not author.
- * That makes "no item text in argv" a property this function's return value
+ * child's stdin under `--brief-stdin` instead, because argv is
+ * world-readable via `ps` and the brief may hold text the caller did not author.
+ * That makes "no brief text in argv" a property this function's return value
  * demonstrates on its own, rather than one that depends on how carefully the
  * caller quotes — which is the whole difference between a structural guarantee
  * and a practice.
@@ -257,9 +241,8 @@ interface SpawnPlacement {
  *
  * Fire-and-forget by construction: the CLI exits as soon as the broker has
  * accepted the spawn, so a zero exit means "the agent was started", NOT "the
- * work is done". That is why `executor.ts` reports a non-terminal
- * `run_progress` rather than a terminal event — the run stays open for R-62 to
- * close from agent-chat's own event stream.
+ * work is done". A caller should record progress, not completion, and close its
+ * run from agent-chat's own event stream.
  */
 declare function dispatchToAgentChat(req: DispatchRequest, timeoutMs: number, allowedProfiles: readonly string[]): Promise<DispatchResult>;
 

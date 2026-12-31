@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectReport, writeReport } from "./codewatch-report.mjs";
-import { MACHINE_SEED, openSeededWorkGraph, refreshSeed, removeDb, runWithColdRetry, seedArgs, seedKeep, usesMachineSeed } from "./dag-check-seed.mjs";
+import { machineSeed, openSeededWorkGraph, refreshSeed, removeDb, runWithColdRetry, seedArgs, seedKeep, usesMachineSeed } from "./dag-check-seed.mjs";
 import { BUSY_EXIT_CODE, DEFAULT_LOCK_DIR, INDEXER_HEAP_CAP_MB, LockTimeoutError, acquire, lockSlots, lockWaitMs, cleanupOnSignal, release, runCappedWorker, runCleanups } from "./dag-check-lock.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -166,9 +166,9 @@ export function keepDb({ workDb, dbPath, code }) {
 }
 
 // A seed that cannot be written costs the next run a cold index, never this run's result.
-function refreshMachineSeed(workDb, code) {
+function refreshMachineSeed(workDb, seedPath, code) {
   try {
-    if (refreshSeed({ workDb, seedPath: MACHINE_SEED, code })) console.error(`refreshed the machine seed ${MACHINE_SEED}`);
+    if (refreshSeed({ workDb, seedPath, code })) console.error(`refreshed the machine seed ${seedPath}`);
   } catch (err) {
     console.error(`machine seed not refreshed: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -181,7 +181,8 @@ function resetWorkDir(work) {
 
 async function indexUnderLock(cleanups, dbPath, work) {
   resetWorkDir(work);
-  const argv = seedArgs(process.argv.slice(2), process.env, existsSync);
+  const seedPath = machineSeed();
+  const argv = seedArgs(process.argv.slice(2), process.env, existsSync, seedPath);
   const seed = seedDbPath(argv);
   if (seed && existsSync(seed)) {
     copyFileSync(seed, work.db);
@@ -196,7 +197,7 @@ async function indexUnderLock(cleanups, dbPath, work) {
   };
   const code = await runWithColdRetry({ argv, runWorker, clearWork: () => resetWorkDir(work), log });
   if (dbPath) keepDb({ workDb: work.db, dbPath, code });
-  if (usesMachineSeed(process.argv.slice(2), process.env)) refreshMachineSeed(work.db, code);
+  if (usesMachineSeed(process.argv.slice(2), process.env)) refreshMachineSeed(work.db, seedPath, code);
   return code;
 }
 

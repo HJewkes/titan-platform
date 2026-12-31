@@ -969,10 +969,9 @@ declare function pairKey(a: string, b: string): string;
  * Per-package and per-pair structural quality metrics, plus an overall
  * Newman-Girvan modularity Q for the package partition.
  *
- * Operates on a barrel-resolved edge set by default: edges that land on a
- * file with role="barrel" are rewritten to land on the underlying files
- * the barrel re-exports from (transitively). The intent is to measure the
- * real dependency surface, not the re-export plumbing.
+ * Barrel resolution happens only with `resolveBarrels: true` (default false):
+ * edges that land on a file with role="barrel" are then rewritten to land on
+ * the underlying files the barrel re-exports from (transitively).
  *
  * See C-8 task notes for the design rationale and empirical calibration
  * data from the 2026-05-21 codewatch dogfood.

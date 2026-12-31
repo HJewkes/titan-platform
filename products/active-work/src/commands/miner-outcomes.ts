@@ -90,7 +90,7 @@ export default defineCommand<Args, Result>({
     const db = openGraphReadOnly(defaultGraphPath());
     try {
       const full = { ...costPerOutcome(db, assignments, window), skipped };
-      const report = redactOutcomeReport(full, await minerKeys(ctx), await minerNames(ctx));
+      const report = redactOutcomeReport(full, await minerKeys(ctx), await minerNames(ctx, full.byInitiative));
       if (ctx.format !== 'json') {
         process.stderr.write(renderCostPerOutcomeText(report) + skippedLine(skipped));
       }

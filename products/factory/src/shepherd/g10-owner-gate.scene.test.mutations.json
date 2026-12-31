@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the release does not record the owner as its actor",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "const OWNER_GATE_ACTOR = \"owner:approve-merge\";",
+      "replace": "const OWNER_GATE_ACTOR = \"shepherd\";",
+      "kills": [
+        "an adversary MERGE that widens authority asks the owner once at the head, and the approve lifts that hold and merges there"
+      ]
+    },
+    {
+      "name": "a clean merge-up takes the gate back",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "if (head === undefined || (await isMergeUpOf(services, runId, asked, head))) return undefined;",
+      "replace": "if (head === undefined) return undefined;",
+      "kills": [
+        "the sweep over a widened gate keeps the same gate across a clean merge-up someone else pushed"
+      ]
+    },
+    {
+      "name": "a gate stays open after a seat lifts the hold",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  if (!registration.held || !isAdversaryHold(registration.holdReason)) return \"the g10-adversary hold was lifted\";\n",
+      "replace": "",
+      "kills": [
+        "the sweep over a widened gate takes the gate back once a seat lifts the hold at the head, and the PR merges"
+      ]
+    },
+    {
+      "name": "the owner's release never judges the hold it uncovers",
+      "file": "products/factory/src/shepherd/g10-owner-gate.ts",
+      "find": "  await judgeUncovered(run, done.gating);\n",
+      "replace": "",
+      "kills": [
+        "an adversary MERGE that widens authority judges a g10-review hold the approve uncovers at once on the MERGE in hand"
+      ]
+    }
+  ]
+}

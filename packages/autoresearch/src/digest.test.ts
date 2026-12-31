@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDigest, implementerBrief, type EvidenceRow } from "./digest.js";
+import { buildDigest, evidenceRow, implementerBrief, type EvidenceRow } from "./digest.js";
 import { toIdea } from "./queue.js";
 import { EMPTY_REGISTRIES, recordOutcome, REGISTRY_TAIL } from "./registry.js";
 import { proposal } from "./test-support/fake-ports.js";
@@ -24,6 +24,21 @@ describe("planner digest", () => {
     const cells = buildDigest({ round: 2, evidence, registries: EMPTY_REGISTRIES, queue: [] }).cells;
 
     expect(cells.map(({ cell, flag }) => [cell, flag])).toEqual([["a:new", "explore"], ["b:weak", "demote"]]);
+  });
+
+  describe("micro numbers of a stopped idea", () => {
+    const stopped = { ideaId: "i-1", lineage: "l", cell: "a:x", verdict: "stopped" as const, reason: "no-micro-signal", rungReached: "L1" as const, runs: [], lesson: "tried" };
+    const micro = { schema: "ar-micro/v1" as const, rung: "L1-replay", predicted_direction_met: false, usd: 0, base: { gain: 1, needed: 2, only_base: 3 }, idea: { gain: 4, needed: 5, per_case: 6 } };
+
+    it("carries only the allow-listed keys, with the idea's values and never the base's", () => {
+      expect(evidenceRow(1, { ...stopped, micro }, ["gain", "needed", "only_base", "absent"]).micro).toEqual({ gain: 4, needed: 5 });
+    });
+
+    it.each([["no list", undefined], ["an empty list", []], ["a list that matches nothing", ["absent"]]])("leaves the row byte for byte as before with %s", (_, keys) => {
+      const before = '{"round":1,"ideaId":"i-1","cell":"a:x","rung":"L1","verdict":"neutral","reason":"no-micro-signal","usd":0,"lesson":"tried","source":"training"}';
+
+      expect(JSON.stringify(evidenceRow(1, { ...stopped, micro }, keys))).toBe(before);
+    });
   });
 
   it("caps each registry tail in the brief and puts the idea after the stable prefix", () => {

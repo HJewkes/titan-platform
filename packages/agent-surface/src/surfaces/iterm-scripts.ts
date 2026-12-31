@@ -33,7 +33,7 @@ export const GONE = "@@gone@@";
 /** Kill-line in zsh and bash, for a prompt that already holds stray keys. */
 const CTRL_U = 21;
 
-const asString = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+export const asString = (value: string): string => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
 /**
  * One pass for both sessions we might target. `columnUuid` is empty when there is
@@ -74,12 +74,12 @@ const findSessions = (uuid: string, columnUuid: string): string => `
  * window is `makeKeyAndOrderFront`, which does not activate iTerm2 when some
  * other app is in front.
  */
-const rememberFocus = `  set priorWindow to missing value
+export const rememberFocus = `  set priorWindow to missing value
   try
     set priorWindow to current window
   end try`;
 
-const restoreFocus = `  if priorWindow is not missing value then
+export const restoreFocus = `  if priorWindow is not missing value then
     try
       select priorWindow
     end try
@@ -217,6 +217,98 @@ export const sessionField = (uuid: string, field: "tty" | "contents"): string =>
     repeat with t in tabs of w
       repeat with s in sessions of t
         if (unique ID of s) is ${asString(uuid)} then return ${field} of s
+      end repeat
+    end repeat
+  end repeat
+  return ${asString(GONE)}
+end tell`;
+
+/** Focus answer, and the last line of a layout: an answer without it was cut short. */
+export const FOCUSED = "@@focused@@";
+export const LAYOUT_END = "@@end@@";
+
+export const FIELD_SEPARATOR = "|";
+
+/**
+ * Names are free text, so what would end a field or a record is percent-escaped
+ * inside iTerm2's answer. `%` comes first, or it would escape the others twice.
+ */
+export const FIELD_ESCAPES = [
+  ["%", "%25"],
+  [FIELD_SEPARATOR, "%7C"],
+  ["\n", "%0A"],
+  ["\r", "%0D"],
+] as const;
+
+const asCharacter = (char: string): string => `(character id ${char.charCodeAt(0)})`;
+
+export const escapeHandlers = `on swapText(raw, target, replacement)
+  set AppleScript's text item delimiters to target
+  set parts to text items of raw
+  set AppleScript's text item delimiters to replacement
+  set swapped to parts as text
+  set AppleScript's text item delimiters to ""
+  return swapped
+end swapText
+
+on escaped(raw)
+  if raw is missing value then return ""
+  set field to raw as text
+${FIELD_ESCAPES.map(([char, code]) => `  set field to swapText(field, ${asCharacter(char)}, ${asString(code)})`).join("\n")}
+  return field
+end escaped`;
+
+/**
+ * Every window, tab and session, one record a line: `w|left|top|right|bottom`,
+ * `t|selected`, `s|uuid|tty|columns|rows|profile|name`. A record belongs to the
+ * nearest `w` and `t` above it. The selected tab is matched by index, because two
+ * references to one tab do not reliably compare equal.
+ */
+export const readLayout = (): string => `${escapeHandlers}
+
+tell application "iTerm2"
+  set answer to ""
+  repeat with w in windows
+    set {leftEdge, topEdge, rightEdge, bottomEdge} to bounds of w
+    set answer to answer & "w|" & leftEdge & "|" & topEdge & "|" & rightEdge & "|" & bottomEdge & linefeed
+    set selectedIndex to index of (current tab of w)
+    repeat with t in tabs of w
+      set selectedFlag to "0"
+      if (index of t) is selectedIndex then set selectedFlag to "1"
+      set answer to answer & "t|" & selectedFlag & linefeed
+      repeat with s in sessions of t
+        set answer to answer & "s|" & (unique ID of s) & "|" & my escaped(tty of s) & "|" & (columns of s) & "|" & (rows of s) & "|" & my escaped(profile name of s) & "|" & my escaped(name of s) & linefeed
+      end repeat
+    end repeat
+  end repeat
+  return answer & ${asString(LAYOUT_END)}
+end tell`;
+
+/** Answered when no pane has the human's attention: another app is in front, or no window is open. */
+export const UNFOCUSED = "@@unfocused@@";
+
+/** iTerm2 keeps a current session while it is behind another app, so being in front is checked first. */
+export const focusedSession = (): string => `tell application "iTerm2"
+  if not frontmost then return ${asString(UNFOCUSED)}
+  if current window is missing value then return ${asString(UNFOCUSED)}
+  return unique ID of (current session of current window)
+end tell`;
+
+/**
+ * Bring one session to the human. The window is selected last: `w` is a
+ * position in front-to-back order, so selecting it moves what `t` and `s` name.
+ */
+export const focusSession = (uuid: string): string => `tell application "iTerm2"
+  repeat with w in windows
+    repeat with t in tabs of w
+      repeat with s in sessions of t
+        if (unique ID of s) is ${asString(uuid)} then
+          select t
+          select s
+          select w
+          activate
+          return ${asString(FOCUSED)}
+        end if
       end repeat
     end repeat
   end repeat

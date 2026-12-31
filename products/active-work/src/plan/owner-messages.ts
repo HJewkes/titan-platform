@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { ValidationError } from '../errors.js';
+import { withFileLock } from '../utils/fs-atomic.js';
 
 /*
  * The owner-message extract: one JSON row per message the owner typed, the raw record intent lines quote from. It
@@ -68,13 +69,17 @@ export async function readOwnerMessages(activeRoot: string): Promise<OwnerMessag
   return readOwnerMessageFile(legacyOwnerMessagesPath(activeRoot));
 }
 
-/** Appends the rows whose ids the factory extract lacks; the file is append-only, so nothing already there changes. */
+/**
+ * Appends the rows whose ids the factory extract lacks; the file is append-only, so nothing already there changes.
+ * The lock spans the read and the append, or two concurrent imports both miss an id and write it twice.
+ */
 export async function appendOwnerMessages(activeRoot: string, rows: readonly OwnerMessage[]): Promise<{ added: number; total: number }> {
   const file = ownerMessagesPath(activeRoot);
-  const existing = await readOwnerMessageFile(file);
-  const seen = new Set(existing.map((row) => row.id));
-  const fresh = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  if (fresh.length > 0) await fs.appendFile(file, fresh.map((row) => `${JSON.stringify(row)}\n`).join(''));
-  return { added: fresh.length, total: existing.length + fresh.length };
+  return withFileLock(path.join(path.dirname(file), '.lock'), async () => {
+    const existing = await readOwnerMessageFile(file);
+    const seen = new Set(existing.map((row) => row.id));
+    const fresh = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+    if (fresh.length > 0) await fs.appendFile(file, fresh.map((row) => `${JSON.stringify(row)}\n`).join(''));
+    return { added: fresh.length, total: existing.length + fresh.length };
+  });
 }

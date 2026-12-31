@@ -5,7 +5,8 @@
 // `--write` refreshes the committed lock. `--attest <step>` writes the row for this change's delta; commit the change first.
 // The closure walk is TypeScript, so this runs the factory's built products/factory/dist/registry/closure-main.js: build first.
 // A delta row lives in attestations/<step>-<first 12 hex>.json and names no PR, so it can be committed before one opens. Only
-// a row the base lacks counts. attestations/<pr>.json holds the closure rows from before lock v2: they stay, and none may be added.
+// a row the base lacks counts. attestations/<pr>.json and <branch>.json, each "/" written "~", hold the closure rows from before
+// lock v2: they stay, and none may be added.
 // Version bumps are rows too, bumps/<pr>.json of { step, pr }, counted on top of the lock's declared bump, so two PRs
 // bumping one step both count when either lands (TP-5705). They are append-only, and an added one must name this PR or a
 // parent PR the branch is stacked on (TP-4840).
@@ -23,6 +24,8 @@ const REGISTRY_DIR = dirname(LOCK_PATH);
 /** The one file every PR appended to before TP-4745; read only at a base that predates the directory, refused in the tree. */
 export const LEGACY_ATTESTATIONS_PATH = "products/factory/src/registry/attestations.json";
 const PR_FILE = /^([1-9][0-9]*)\.json$/;
+/** A branch file's name always holds a "~", so it is never a PR number or a delta file (TP-6970). */
+const BRANCH_FILE = /^([A-Za-z0-9._-]+(?:~[A-Za-z0-9._-]+)+)\.json$/;
 const DELTA_FILE = /^([a-z0-9-]+)-([0-9a-f]{12})\.json$/;
 const DELTA = /^[0-9a-f]{64}$/;
 const CLOSURE_MAIN = join(ROOT, "products/factory/dist/registry/closure-main.js");
@@ -36,11 +39,16 @@ function readBaseLock(git, base) {
   return filesUnder(git, base, LOCK_PATH).length > 0 ? JSON.parse(git(["show", `${base}:${LOCK_PATH}`])) : undefined;
 }
 
-/** The rows of one `<pr>.json`, with a failure for each row naming another PR. */
-function prFileRows(name, read, dir) {
-  const pr = Number(PR_FILE.exec(name)[1]);
+/** What a closure or bump row says wrote it: its head branch, a string, or its PR number. */
+const ownerOf = (row) => row.branch ?? row.pr;
+const ownerName = (owner) => (typeof owner === "string" ? `branch ${owner}` : `PR ${owner}`);
+const ownerFile = (owner) => `${String(owner).replaceAll("/", "~")}.json`;
+
+/** The rows of a file named for `owner`, with a failure for each row naming another owner or both kinds. */
+function ownerFileRows(name, read, dir, owner) {
   const rows = JSON.parse(read(`${dir}/${name}`));
-  return { rows, failures: rows.filter((row) => row.pr !== pr).map((row) => `${dir}/${name}: a row names PR ${row.pr}; it belongs in ${row.pr}.json`) };
+  const isOwn = (row) => (typeof owner === "string" ? row.branch === owner && row.pr === undefined : row.pr === owner && row.branch === undefined);
+  return { rows, failures: rows.filter((row) => !isOwn(row)).map((row) => `${dir}/${name}: a row names ${ownerName(ownerOf(row))}; it belongs in ${ownerFile(ownerOf(row))}`) };
 }
 
 /** The one row of a `<step>-<delta12>.json`; any other content fails and holds no row, as Shepherd reads the same shape strictly. */
@@ -58,12 +66,14 @@ function joined(reads) {
 }
 
 const bumpRowsOf = (names, read) =>
-  joined(names.map((name) => (PR_FILE.test(name) ? prFileRows(name, read, BUMPS_DIR) : { rows: [], failures: [`${BUMPS_DIR}/${name}: not a <pr>.json bumps file`] })));
+  joined(names.map((name) => (PR_FILE.test(name) ? ownerFileRows(name, read, BUMPS_DIR, Number(PR_FILE.exec(name)[1])) : { rows: [], failures: [`${BUMPS_DIR}/${name}: not a <pr>.json bumps file`] })));
 
 const attestationRowsOf = (names, read) =>
   joined(
     names.map((name) => {
-      if (PR_FILE.test(name)) return prFileRows(name, read, ATTESTATIONS_DIR);
+      const branch = BRANCH_FILE.exec(name)?.[1].replaceAll("~", "/");
+      if (branch) return ownerFileRows(name, read, ATTESTATIONS_DIR, branch);
+      if (PR_FILE.test(name)) return ownerFileRows(name, read, ATTESTATIONS_DIR, Number(PR_FILE.exec(name)[1]));
       if (DELTA_FILE.test(name)) return deltaFileRows(name, read);
       return { rows: [], failures: [`${ATTESTATIONS_DIR}/${name}: not a <step>-<delta12>.json or <pr>.json attestations file`] };
     }),
@@ -96,30 +106,32 @@ export function readPrNumber(env, readFile) {
 }
 
 /**
- * Whether PR `pr` is a parent this branch is stacked on: every commit in base..HEAD that touched `<pr>.json` is in
- * that PR's own head, fetched from GitHub's refs/pull/<pr>/head. Resolved from git, not the PR body, so it is the
- * same on every run; a commit of this branch's own that writes the file, or a fetch that fails, judges it foreign.
+ * Whether PR `pr` is a parent this branch is stacked on: the commit in base..HEAD that last wrote its bump file is in
+ * that PR's own head, fetched from GitHub's refs/pull/<pr>/head. Resolved from git, not the PR body, so it is the same
+ * on every run; a commit of this branch's own that writes the file, or a fetch that fails, judges it foreign.
  */
 function isStackedParent(git, base, pr) {
   const parentHead = `refs/closure-parent/${pr}`;
   try {
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${pr}/head:${parentHead}`]);
-    const commits = git(["log", "--format=%H", `${base}..HEAD`, "--", `${BUMPS_DIR}/${pr}.json`]).split("\n").filter(Boolean);
-    for (const commit of commits) git(["merge-base", "--is-ancestor", commit, parentHead]);
-    return commits.length > 0;
+    const writer = git(["log", "-1", "--topo-order", "--format=%H", `${base}..HEAD`, "--", `${BUMPS_DIR}/${pr}.json`]).trim();
+    if (!writer) return false;
+    git(["merge-base", "--is-ancestor", writer, parentHead]);
+    return true;
   } catch {
     return false;
   }
 }
 
-const rowKey = ({ step, delta, closure, pr }) => JSON.stringify([step, delta, closure, pr]);
+const rowKey = ({ step, delta, closure, pr, branch }) => JSON.stringify([step, delta, closure, pr, branch]);
+const isDeltaRow = (row) => "delta" in row && !("pr" in row) && !("branch" in row);
 
 /** The attestation rows the tree adds over the base. Only a delta row can vouch for a change; an added closure row fails. */
 export function judgeAddedRows(baseRows, rows) {
   const landed = new Set(baseRows.map(rowKey));
   const added = rows.filter((row) => !landed.has(rowKey(row)));
-  const failures = added.filter((row) => !("delta" in row) || "pr" in row).map((row) => `${row.step}: ${ATTESTATIONS_DIR}/${row.pr}.json adds a closure row, a form that no longer counts; delete it and run \`pnpm registry:closure --attest ${row.step}\``);
-  const deltas = added.filter((row) => "delta" in row && !("pr" in row));
+  const failures = added.filter((row) => !isDeltaRow(row)).map((row) => `${row.step}: ${ATTESTATIONS_DIR}/${ownerFile(ownerOf(row))} adds a closure row, a form that no longer counts; delete it and run \`pnpm registry:closure --attest ${row.step}\``);
+  const deltas = added.filter(isDeltaRow);
   return { deltas, failures, notices: deltas.map((row) => `attest required: ${row.step}@${row.delta.slice(0, 12)}`) };
 }
 

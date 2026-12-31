@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the watch counts a run its own timer ended",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": " - carriedSince(atRestart, end).length;",
+      "replace": ";",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait give-up that began before the deploy does not roll it back",
+        "the deploy health watch over a ci-wait (TP-7011) a ci-wait timeout on a check that never reported, due at the restart, does not roll it back"
+      ]
+    },
+    {
+      "name": "a deadline long past at the restart is carried",
+      "file": "products/factory/src/carried-timeouts.ts",
+      "find": "due >= openedAt - DUE_ALLOWANCE_MS && ",
+      "replace": "",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a 60 min backlogged ci-wait the new build no longer reads as a backlog rolls back"
+      ]
+    },
+    {
+      "name": "a deadline still ahead is carried",
+      "file": "products/factory/src/carried-timeouts.ts",
+      "find": " && due <= Date.now()",
+      "replace": "",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a new build that ends a ci-wait before its timer has run rolls back"
+      ]
+    },
+    {
+      "name": "a timer shorter than the old serve's is carried",
+      "file": "products/factory/src/deploy-watch-window.ts",
+      "find": " && afterMs >= bound",
+      "replace": "",
+      "kills": [
+        "the deploy health watch over a ci-wait (TP-7011) a new build that shortens the ci-wait timer rolls back when the short deadline was due at the restart"
+      ]
+    }
+  ]
+}
