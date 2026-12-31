@@ -148,9 +148,14 @@ export function recordingSource(inner: DataSource): DataSource & { calls: Record
 /**
  * jsdom replaces `AbortSignal`, and Node's fetch refuses a foreign one. This fetch keeps the
  * abort semantics a browser has: the promise rejects with the reason and an open body is cancelled.
+ *
+ * It also never reuses a connection. After a daemon restart, Node's pool can hand out a socket the
+ * old daemon closed before the close has been read, and unlike a browser it does not resend a POST.
  */
 const jsdomSafeFetch: typeof fetch = (input, init) => {
   const { signal, ...rest } = init ?? {};
+  rest.headers = new Headers(rest.headers);
+  rest.headers.set("connection", "close");
   if (!signal) return fetch(input, rest);
   return new Promise<Response>((resolve, reject) => {
     const abort = (response?: Response): void => {
@@ -167,6 +172,6 @@ const jsdomSafeFetch: typeof fetch = (input, init) => {
   });
 };
 
-export function testLiveSource(daemon: TestDaemon): DataSource {
+export function testLiveSource(daemon: Pick<TestDaemon, "origin">): DataSource {
   return liveSource({ origin: daemon.origin, fetch: jsdomSafeFetch, reconnectDelayMs: 20, maxReconnectDelayMs: 50 });
 }

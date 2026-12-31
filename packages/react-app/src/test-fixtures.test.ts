@@ -1,6 +1,7 @@
-import { createServer, type Server } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { describe, expect, it } from "vitest";
-import { createTestRegistry, startTestDaemon } from "./test-fixtures.js";
+import { createTestRegistry, startTestDaemon, testLiveSource } from "./test-fixtures.js";
 
 /**
  * Holds the port briefly. A parallel test's socket can take the freed port before the squatter
@@ -31,6 +32,42 @@ describe("startTestDaemon", () => {
       expect((await fetch(`${daemon.origin}/health`)).ok).toBe(true);
     } finally {
       await daemon.close();
+    }
+  });
+});
+
+/**
+ * Resets a connection that carries a second request, which is what a pooled socket meets when its
+ * daemon restarted and the client has not yet read the close.
+ */
+async function startStaleSocketServer(): Promise<{ origin: string; close(): Promise<void> }> {
+  const used = new WeakSet<Socket>();
+  const server = createHttpServer((req, res) => {
+    if (used.has(req.socket)) return void req.socket.resetAndDestroy();
+    used.add(req.socket);
+    req.resume().on("end", () => res.end(JSON.stringify({ ok: true, data: null })));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise<void>((resolve) => (server.close(() => resolve()), server.closeAllConnections())),
+  };
+}
+
+describe("testLiveSource", () => {
+  it("never sends a call over a connection an earlier call used", async () => {
+    const server = await startStaleSocketServer();
+    try {
+      const source = testLiveSource(server);
+
+      const first = await source.call("note.list", {});
+      // fetch returns a finished socket to its pool a tick after the response, so let that happen.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const second = await source.call("note.list", {});
+
+      expect([first.ok, second.ok]).toEqual([true, true]);
+    } finally {
+      await server.close();
     }
   });
 });
