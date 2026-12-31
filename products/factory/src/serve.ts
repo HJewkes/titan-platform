@@ -25,7 +25,7 @@ import { startUnlessLive, type HealthProbe } from "./serve-beside-live.js";
 import { startLoopDelayWatch } from "./serve-loop-delay.js";
 import { SHUTDOWN_SWEEP_GRACE_MS, closeServer } from "./serve-shutdown.js";
 import { untilStopped } from "./serve-signal.js";
-import { startDeployWatch, startFollowUpExpirySweep, sweepFixers, type FollowUpExpiryOptions } from "./serve-sweeps.js";
+import { startDeployWatch, startFollowUpExpirySweep, sweepFixers, type ServeSweepOptions } from "./serve-sweeps.js";
 import { logAgentChatCalls } from "./serve-agent-chat-timing.js";
 import type { ServeReconciler } from "./reconciler/bot-ports.js";
 import { startServeReconciler, type ReconcilerHealth } from "./serve-reconciler.js";
@@ -62,7 +62,7 @@ import { digestPacer } from "./shepherd/seat-digest-pace.js";
 import { startCiTimingFallback, type CiTimingFallbackPorts } from "./ci-timing-fallback.js";
 import { bindCarryStateDir } from "./shepherd/carry-cache-adapter.js";
 import { sweepReviewCheckouts, type ReviewCheckoutSweepDeps } from "./shepherd/review-checkout-sweep.js";
-import { startPackageSweeps, type PackageSweepOptions } from "./shepherd/package-sweeps.js";
+import { startPackageSweeps } from "./shepherd/package-sweeps.js";
 import { readPath } from "./narrow.js";
 
 export type { FactoryContext } from "./context.js";
@@ -78,7 +78,7 @@ const CHECKOUT_SWEEP_MS = 3_600_000;
 const DEFAULT_SOURCES: SourcesReader = () => resolveSources({});
 const FACTORY_VERSION = String(readPath(createRequire(import.meta.url)("../package.json"), "version"));
 
-export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, FollowUpExpiryOptions, Pick<FactoryContext, "needsAllowed"> {
+export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, ServeSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
   /** Holds the daemon pid file, the one-server-per-directory lock; defaults to the database's directory. */
   stateDir?: string;
   /** Defaults to 7410; 0 binds an ephemeral port. */
