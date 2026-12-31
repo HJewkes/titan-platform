@@ -271,26 +271,18 @@ describe("bumpConsumers", () => {
     expect(fake.files.get(`${branch}:pnpm-lock.yaml`)!.content).toContain(REGENERATED_MARK);
   });
 
-  it("a leftover branch is reused when its lockfile is too large for the contents API to inline", async () => {
+  it.each(["fresh", "leftover"])("opens the PR on a %s branch when the lockfile is over 1 MB", async (kind) => {
     const w = world();
     const fake = w.fakes.get(CONSUMER_A)!;
-    const lock = fake.files.get("main:pnpm-lock.yaml")!;
-    fake.files.set("main:pnpm-lock.yaml", { ...lock, blobSha: gitBlobId(Buffer.from(lock.content, "utf8")) });
-    const branch = await leftoverWith(w, { authorLogin: fake.actor, message: bumpCommitMessage("package.json") }, { "package.json": "{}\n" });
-    const port = new Proxy(w.port, {
-      get: (target, method) =>
-        method === "getFile"
-          ? async (repo: RepoSlug, path: string, ref: string) => {
-              if (path === "pnpm-lock.yaml") throw new Error(`${path} is none-encoded; only files GitHub returns inline are supported`);
-              return target.getFile(repo, path, ref);
-            }
-          : Reflect.get(target, method),
-    });
+    const lock = `${fake.files.get("main:pnpm-lock.yaml")!.content}${"# synthetic padding\n".repeat(60_000)}`;
+    fake.files.set("main:pnpm-lock.yaml", { content: lock, blobSha: gitBlobId(Buffer.from(lock, "utf8")) });
+    if (kind === "leftover") await leftoverWith(w, { authorLogin: fake.actor, message: bumpCommitMessage("package.json") }, { "package.json": "{}\n" });
 
-    const notes = await bumpConsumers(w.host, { ...w.services, port }, ports(w));
+    const notes = await bumpConsumers(w.host, w.services, ports(w));
 
     expect(notes[0]).toMatchObject({ repo: CONSUMER_A, pr: expect.any(Number) });
-    expect(fake.files.get(`${branch}:pnpm-lock.yaml`)!.content).toContain(REGENERATED_MARK);
+    const written = fake.files.get(`${fake.pr(notes[0]!.pr!).headRef}:pnpm-lock.yaml`)!.content;
+    expect(written === `${lock}${REGENERATED_MARK}`).toBe(true);
   });
 
   it("sweep-only leftover branch is reused after a sweep crashed before its PR opened", async () => {
