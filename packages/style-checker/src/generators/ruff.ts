@@ -1,4 +1,4 @@
-import type { Profile } from "@titan-design/style-profile";
+import { buildRuffRuleSet, type Profile } from "@titan-design/style-profile";
 
 export interface RuffConfig {
   lint?: {
@@ -17,67 +17,17 @@ export interface RuffConfig {
   preview?: boolean;
 }
 
-type RuffLint = NonNullable<RuffConfig["lint"]> & { select: string[] };
-
-function addNaming(profile: Profile, lint: RuffLint): void {
-  const hasNamingRules = Object.values(profile.naming).some(
-    (rule) => rule.confidence >= profile.severityThresholds.info,
-  );
-  if (hasNamingRules) lint.select.push("N");
-}
-
-function addImportOrder(profile: Profile, lint: RuffLint): void {
-  const importOrder = profile.structure.importOrder;
-  if (importOrder && importOrder.confidence >= profile.severityThresholds.info) {
-    lint.select.push("I");
-    if (Array.isArray(importOrder.convention)) {
-      lint.isort = {
-        "section-order": importOrder.convention,
-      };
-    }
-  }
-}
-
-function addFunctionDocs(profile: Profile, lint: RuffLint): void {
-  const functionDocs = profile.documentation.functionDocs;
-  if (functionDocs && functionDocs.confidence >= profile.severityThresholds.info) {
-    lint.select.push("D");
-    const conv = functionDocs.convention;
-    if (
-      typeof conv === "string" &&
-      conv !== "jsdoc-selective" &&
-      conv !== "jsdoc-all"
-    ) {
-      lint.pydocstyle = { convention: conv };
-    }
-  }
-}
-
-function addComplexity(profile: Profile, lint: RuffLint): void {
-  const maxLines = profile.structure.functionMaxLines;
-  if (
-    maxLines &&
-    maxLines.confidence >= profile.severityThresholds.info &&
-    typeof maxLines.convention === "number"
-  ) {
-    lint.select.push("C90");
-    lint.mccabe = { "max-complexity": maxLines.convention };
-  }
-}
-
 export function generateRuffConfig(profile: Profile): RuffConfig {
-  const lint: RuffLint = { select: [] };
+  const rules = buildRuffRuleSet(profile);
+  const lint: NonNullable<RuffConfig["lint"]> = { select: rules.select };
   const config: RuffConfig = { lint };
 
-  addNaming(profile, lint);
-  addImportOrder(profile, lint);
-  addFunctionDocs(profile, lint);
-  addComplexity(profile, lint);
-
-  const lineLength = profile.formatting.lineLength;
-  if (lineLength && typeof lineLength.convention === "number") {
-    config["line-length"] = lineLength.convention;
+  if (rules.sectionOrder) lint.isort = { "section-order": rules.sectionOrder };
+  if (rules.docstringConvention !== undefined) {
+    lint.pydocstyle = { convention: rules.docstringConvention };
   }
+  if (rules.maxComplexity !== undefined) lint.mccabe = { "max-complexity": rules.maxComplexity };
+  if (rules.lineLength !== undefined) config["line-length"] = rules.lineLength;
 
   return config;
 }

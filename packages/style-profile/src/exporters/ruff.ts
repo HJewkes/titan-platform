@@ -1,5 +1,5 @@
 import type { Profile } from "../schema/profile.js";
-import type { StyleRule } from "../schema/style-rule.js";
+import { buildRuffRuleSet } from "./ruff-rules.js";
 import type { GeneratedFile } from "./types.js";
 
 interface RuffLintSubsections {
@@ -19,99 +19,17 @@ interface RuffConfig {
   lint: RuffLint;
 }
 
-interface RuffAccumulator extends RuffLintSubsections {
-  select: Set<string>;
-}
-
-const CATEGORY_KEYS = [
-  "naming",
-  "structure",
-  "documentation",
-  "errorHandling",
-  "formatting",
-  "patterns",
-] as const;
-
-function addExtensionCodes(rule: StyleRule, select: Set<string>): void {
-  if (!rule.extensions?.ruff) return;
-  const ext = rule.extensions.ruff as { codes?: string[] };
-  if (!ext.codes) return;
-  for (const code of ext.codes) {
-    select.add(code.replace(/\d+$/, ""));
-  }
-}
-
-function applyFunctionMaxLines(
-  category: string,
-  name: string,
-  rule: StyleRule,
-  acc: RuffAccumulator,
-): void {
-  if (category !== "structure" || name !== "functionMaxLines") return;
-  acc.select.add("C90");
-  if (typeof rule.convention === "number") {
-    acc.mccabe = { maxComplexity: rule.convention };
-  }
-}
-
-function applyRule(
-  category: string,
-  name: string,
-  rule: StyleRule,
-  acc: RuffAccumulator,
-): void {
-  addExtensionCodes(rule, acc.select);
-
-  if (category === "naming") {
-    acc.select.add("N");
-  }
-
-  if (category === "structure" && name === "importOrder") {
-    acc.select.add("I");
-    if (Array.isArray(rule.convention)) {
-      acc.isort = { sectionOrder: rule.convention };
-    }
-  }
-
-  if (category === "documentation" && name === "functionDocs") {
-    acc.select.add("D");
-    if (typeof rule.convention === "string") {
-      acc.pydocstyle = { convention: rule.convention };
-    }
-  }
-
-  applyFunctionMaxLines(category, name, rule, acc);
-}
-
-function lineLengthOf(profile: Profile): number | undefined {
-  const lineLengthRule = profile.formatting.lineLength;
-  if (lineLengthRule && typeof lineLengthRule.convention === "number") {
-    return lineLengthRule.convention;
-  }
-  return undefined;
-}
-
 function buildRuffConfig(profile: Profile): RuffConfig {
-  const thresholds = profile.severityThresholds;
-  const acc: RuffAccumulator = { select: new Set<string>() };
-  const fixable = new Set<string>(["ALL"]);
-
-  for (const category of CATEGORY_KEYS) {
-    for (const [name, rule] of Object.entries(profile[category])) {
-      if (rule.confidence < thresholds.info) continue;
-      applyRule(category, name, rule, acc);
-    }
-  }
-
+  const rules = buildRuffRuleSet(profile);
   return {
-    lineLength: lineLengthOf(profile),
+    lineLength: rules.lineLength,
     lint: {
-      select: [...acc.select].sort(),
+      select: rules.select,
       ignore: [],
-      fixable: [...fixable],
-      mccabe: acc.mccabe,
-      pydocstyle: acc.pydocstyle,
-      isort: acc.isort,
+      fixable: ["ALL"],
+      mccabe: rules.maxComplexity === undefined ? undefined : { maxComplexity: rules.maxComplexity },
+      pydocstyle: rules.docstringConvention === undefined ? undefined : { convention: rules.docstringConvention },
+      isort: rules.sectionOrder === undefined ? undefined : { sectionOrder: rules.sectionOrder },
     },
   };
 }

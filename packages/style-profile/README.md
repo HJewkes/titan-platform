@@ -81,6 +81,10 @@ out of the rule and reported there with a reason instead of making ESLint reject
 in an `extensions.eslint` entry, which wins over a derived rule of the same name. The export
 and style-checker's `generateEslintConfig` both use it, so they enforce the same rules.
 
+`buildRuffRuleSet(profile)` is the same for ruff: `select`, line length, max complexity,
+docstring convention and isort section order. The TOML export and style-checker's
+`generateRuffConfig` both use it. Every `extensions.ruff.codes` entry selects its prefix.
+
 The exported `eslint.config.js` loads on its own under ESLint 9 and covers TypeScript and
 JavaScript files. Its `Requires:` header line lists the packages to install. A rule from a
 plugin outside `@typescript-eslint`, `perfectionist`, `unicorn` and `jsdoc` is left out and

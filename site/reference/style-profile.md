@@ -45,6 +45,7 @@ codewatch).
 | `severityForConfidence(confidence, thresholds?)` | the one confidence ladder: `error`, `warn`, `info` or `off` |
 | `toEslintLevel(severity)`, `EslintSeverity` | the ESLint level for a tier; `info` becomes `warn`, since ESLint has no info level |
 | `buildEslintRuleSet(profile)`, `EslintRuleSet` | every ESLint rule the profile implies plus `skippedRules`; the one mapping behind the export and style-checker |
+| `buildRuffRuleSet(profile)`, `RuffRuleSet` | every ruff setting the profile implies; the one mapping behind the export and style-checker |
 | `toEslintSeverity`, `severityRank`, `build*Rule`, `buildJsdocRules` | single ESLint rules derived from a profile; they emit `error` or `warn`, never `info` |
 | `extractAllRules`, `getTopRules`, `getRulesByCategory`, `getRulesForCategory`, `detectLanguages` | flatten and group a profile's rules |
 
@@ -158,7 +159,9 @@ section-order = ["builtin", "external", "relative"]
 
 It is a port of codewatch's `@codewatch/profile` and keeps the original's output exactly,
 including the quirks listed below, except for the hooks export, which now follows Claude
-Code's settings schema, and the ESLint export, which now loads under ESLint 9. It does not analyze code, run
+Code's settings schema, the ESLint export, which now loads under ESLint 9, and the ruff
+export, which writes no JSDoc pydocstyle convention and selects `C90` only for a numeric
+`functionMaxLines`. It does not analyze code, run
 linters, or write files: every exporter returns `{ path, content }` and the caller decides
 where it goes.
 
