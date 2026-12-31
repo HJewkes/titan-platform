@@ -247,11 +247,11 @@ describe("titan sessions restore", () => {
     expect(mac.opened.map(({ plan }) => plan.args[1])).toEqual([SESSION_B]);
   });
 
-  it("still skips an agent that was saved while agent-chat could not be asked", async () => {
+  it("still skips an agent that was saved with --skip-agent-check", async () => {
     openThreePanes();
     mac.agents.push({ name: "alice", sessionId: SESSION_A });
     mac.agentChatAnswers = false;
-    expect((await mac.run("save", "example")).err).toContain("agent-chat could not be asked");
+    expect((await mac.run("save", "example", "--skip-agent-check")).code).toBe(0);
     mac.agentChatAnswers = true;
     reboot();
 
@@ -399,6 +399,86 @@ describe("titan sessions resume", () => {
 
   it("exits 1 for a session it does not know", async () => {
     expect(await mac.run("resume", "nobody")).toMatchObject({ code: 1, err: expect.stringContaining('matches "nobody"') });
+  });
+});
+
+describe("titan sessions when agent-chat is installed but cannot be asked", () => {
+  async function savedThenRebooted(): Promise<void> {
+    openThreePanes();
+    await mac.run("save", "example");
+    reboot();
+    mac.agentChatAnswers = false;
+  }
+
+  it("save writes nothing, and leaves an earlier save alone", async () => {
+    openThreePanes();
+    await mac.run("save", "example");
+    const before = mac.readSave("example");
+    mac.agentChatAnswers = false;
+    later(60_000);
+
+    const { code, out, err } = await mac.run("save", "example", "--force");
+
+    expect({ code, out }).toEqual({ code: 1, out: "" });
+    expect(err).toContain("agent roster unavailable");
+    expect(err).toContain("--skip-agent-check");
+    expect(mac.readSave("example")).toEqual(before);
+  });
+
+  it("save goes ahead when no pane holds a session", async () => {
+    mac.panes.set("PANE-A", "ttys101");
+    mac.agentChatAnswers = false;
+
+    expect(await mac.run("save", "example")).toMatchObject({ code: 0, err: "" });
+  });
+
+  it("save warns and goes on with --skip-agent-check", async () => {
+    openThreePanes();
+    mac.agentChatAnswers = false;
+
+    const { code, err } = await mac.run("save", "example", "--skip-agent-check");
+
+    expect(code).toBe(0);
+    expect(err).toContain("agent roster unavailable");
+    expect(mac.readSave("example")).toHaveProperty("panes.p1.kind", "claude");
+  });
+
+  it("restore skips each session and opens none", async () => {
+    await savedThenRebooted();
+
+    const { out } = await mac.run("restore", "example");
+
+    expect(out).toMatch(/^skip +p1 +first +agent roster unavailable$/m);
+    expect(out).toMatch(/^skip +p2 +second +agent roster unavailable$/m);
+    expect(out).toContain("--skip-agent-check");
+    expect(out).toContain("Nothing to open.\n");
+    expect(mac.opened).toEqual([]);
+  });
+
+  it("restore warns and resumes with --skip-agent-check", async () => {
+    await savedThenRebooted();
+
+    const { code, err } = await mac.run("restore", "example", "--skip-agent-check");
+
+    expect(code).toBe(0);
+    expect(err).toContain("agent roster unavailable");
+    expect(mac.opened.map(({ plan }) => plan.args[1])).toEqual([SESSION_A, SESSION_B]);
+  });
+
+  it("resume opens nothing, and with --skip-agent-check warns and resumes", async () => {
+    openThreePanes();
+    await mac.run("ls");
+    reboot();
+    mac.agentChatAnswers = false;
+
+    const refused = await mac.run("resume", SESSION_A);
+
+    expect(refused).toMatchObject({ code: 1, out: "", err: expect.stringContaining("agent roster unavailable") });
+    expect(mac.opened).toEqual([]);
+    const { code, err } = await mac.run("resume", SESSION_A, "--skip-agent-check");
+    expect(code).toBe(0);
+    expect(err).toContain("agent roster unavailable");
+    expect(mac.opened.map(({ plan }) => plan.args)).toEqual([["--resume", SESSION_A]]);
   });
 });
 

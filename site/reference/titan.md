@@ -183,10 +183,10 @@ titan sessions ls [--filter <words>] [--json]
 titan sessions jump <session>
 titan sessions mark <session> [edits]
 titan sessions closed
-titan sessions save <name> [--force]
+titan sessions save <name> [--force] [--skip-agent-check]
 titan sessions saves
-titan sessions restore <name> [--dry-run] [--shells]
-titan sessions resume <session>
+titan sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
+titan sessions resume <session> [--skip-agent-check]
 titan sessions fork <session>
 ```
 
@@ -239,8 +239,13 @@ command exits 2 and writes nothing. Control characters in names, notes and paths
 - `fork` opens a copy of a running or recently closed session with `--fork-session`.
 
 Limits: splits are rebuilt from pane sizes, so they are approximate. A new tab gets the launcher's own
-colour, not the session's mark. When agent-chat is installed but cannot be asked, a warning says that an
-agent may be treated as a plain session.
+colour, not the session's mark.
+
+When agent-chat is installed but cannot be asked which sessions are its agents, resuming one as a plain
+session could run its conversation twice. So `restore` skips every session with "agent roster
+unavailable", and `resume` and `save` exit 1 (`save` only when a pane holds a session, and it writes
+nothing). `--skip-agent-check` warns and goes on instead. Without agent-chat installed there is nothing to
+check, and `fork` never needs to, because a fork gets its own id.
 
 ## What it deliberately does not do
 

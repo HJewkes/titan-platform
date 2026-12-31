@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudePane, SESSION_A, SESSION_B, saveOf, shellPane } from "./fixture.js";
+import { claudePane, SESSION_A, SESSION_B, SESSION_C, saveOf, shellPane } from "./fixture.js";
 import { type PaneFacts, planRestore, type RestoreFacts } from "./plan-restore.js";
 import type { SavedPane, SessionLayout } from "./schema.js";
 
@@ -114,6 +114,15 @@ describe("planRestore", () => {
       { pane: "p2", reason: "shell", detail: expect.any(String) },
       { pane: "p3", reason: "shell", detail: expect.stringContaining("example-host") },
     ]);
+  });
+
+  it("resumes no session when nobody could say which are agents, and still names the known ones", () => {
+    const save = saveOf({ p1: claudePane(SESSION_A), p2: claudePane(SESSION_B), p3: { ...agentPane, session: { ...claudePane().session, id: SESSION_C } }, p4: shellPane() });
+    const plan = planRestore(save, factsFor(save, {}, [SESSION_B]), { agentsUnknown: true });
+
+    expect([...plan.launches.keys()]).toEqual(["p4"]);
+    expect(plan.skipped.map(({ pane, reason }) => [pane, reason])).toEqual([["p1", "agents-unknown"], ["p2", "live"], ["p3", "agent-chat"]]);
+    expect(plan.skipped[0]?.detail).toBe("agent roster unavailable");
   });
 
   it("closes the gap a skipped pane leaves and drops a tab left empty", () => {

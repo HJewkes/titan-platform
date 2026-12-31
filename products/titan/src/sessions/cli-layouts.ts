@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import { readItermLayout, type OpenedItermLayout } from "@titan-design/agent-surface";
 import { buildSave, planRestore, sessionLayoutSchema, type MarksStore, type SessionLayout, type SessionMarks } from "@titan-design/session-layout";
 import type { LiveClaudeSession } from "@titan-design/session-read/live";
-import { agentsBySession } from "./agents.js";
+import { agentsBySession, SKIP_AGENT_CHECK_HINT } from "./agents.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { findOccupants } from "./occupants.js";
 import { onMac, warn, withStore, type SessionsIo } from "./on-mac.js";
@@ -15,6 +15,7 @@ import { clean } from "./text.js";
 import type { TranscriptOwner } from "./transcripts.js";
 
 const SESSION_ARGUMENT = "session id, the start of one, or a session name";
+const SKIP_AGENT_CHECK = "--skip-agent-check";
 const EXIT_INCOMPLETE = 1;
 
 export function registerLayouts(sessions: Command, io: SessionsIo): void {
@@ -23,7 +24,8 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .description("Save the open iTerm2 windows and the sessions in them under a name")
     .argument("<name>", "name of the save")
     .option("--force", "replace a save of the same name")
-    .action((name: string, opts: { force?: boolean }) => onMac(io, () => save(name, opts.force ?? false, io)));
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
+    .action((name: string, opts: SaveFlags) => onMac(io, () => save(name, opts, io)));
   sessions
     .command("saves")
     .description("List the saves, newest first")
@@ -34,12 +36,14 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .argument("<name>", "name of the save")
     .option("--dry-run", "print the plan and open nothing")
     .option("--shells", "open plain shells and remote panes too; each restore opens them again")
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
     .action((name: string, opts: RestoreFlags) => onMac(io, () => restore(name, opts, io)));
   sessions
     .command("resume")
     .description("Reopen a recently closed session in a new window")
     .argument("<session>", SESSION_ARGUMENT)
-    .action((wanted: string) => onMac(io, () => resume(wanted, io)));
+    .option(SKIP_AGENT_CHECK, "go on, with a warning, when agent-chat cannot say which sessions are its agents")
+    .action((wanted: string, opts: AgentCheckFlag) => onMac(io, () => resume(wanted, opts, io)));
   sessions
     .command("fork")
     .description("Open a copy of a running or recently closed session in a new window")
@@ -47,7 +51,15 @@ export function registerLayouts(sessions: Command, io: SessionsIo): void {
     .action((wanted: string) => onMac(io, () => fork(wanted, io)));
 }
 
-interface RestoreFlags {
+interface AgentCheckFlag {
+  skipAgentCheck?: boolean;
+}
+
+interface SaveFlags extends AgentCheckFlag {
+  force?: boolean;
+}
+
+interface RestoreFlags extends AgentCheckFlag {
   dryRun?: boolean;
   shells?: boolean;
 }
@@ -58,7 +70,7 @@ function marksOf(store: MarksStore, live: readonly LiveClaudeSession[]): Map<str
   return new Map(store.list().flatMap(({ configDir, sessionId, marks }) => (isLive(configDir, sessionId) ? [[sessionId, marks]] : [])));
 }
 
-async function save(wanted: string, force: boolean, io: SessionsIo): Promise<void> {
+async function save(wanted: string, { force = false, skipAgentCheck = false }: SaveFlags, io: SessionsIo): Promise<void> {
   const name = checkSaveName(wanted);
   const { live, marks } = await withStore(io, async (store) => {
     const running = await syncStore(store, io);
@@ -66,7 +78,11 @@ async function save(wanted: string, force: boolean, io: SessionsIo): Promise<voi
   });
   const layout = await readItermLayout(itermAccess(io));
   if (layout === undefined) throw new SessionsRefused("could not ask iTerm2 what is open, so nothing was saved");
-  const { occupants, unplaced } = await findOccupants(layout, live, await agentsBySession(io), io.ports);
+  const agents = await agentsBySession(io, skipAgentCheck);
+  const { occupants, unplaced } = await findOccupants(layout, live, agents ?? new Map(), io.ports);
+  if (agents === null && unplaced.length < live.length) {
+    throw new SessionsRefused(`agent roster unavailable, so an agent could be saved as a plain session; nothing was saved; ${SKIP_AGENT_CHECK_HINT}`);
+  }
   if (occupants.size === 0) throw new SessionsRefused("iTerm2 has no open pane, so nothing was saved");
   const [versions, savedAt, host] = [await io.ports.readVersions(), io.ports.now(), io.ports.hostName()];
   const built = buildSave({ name, savedAt, host, versions, layout, occupants, marks, defaultConfigDir: defaultConfigDir(io) });
@@ -90,9 +106,9 @@ async function applyMarks(saved: SessionLayout, { opened }: OpenedItermLayout, i
   });
 }
 
-async function restore(name: string, { dryRun = false, shells = false }: RestoreFlags, io: SessionsIo): Promise<void> {
+async function restore(name: string, { dryRun = false, shells = false, skipAgentCheck = false }: RestoreFlags, io: SessionsIo): Promise<void> {
   const saved = readSave(io, name);
-  const plan = await planFor(saved, await agentsBySession(io), { shells }, io);
+  const plan = await planFor(saved, await agentsBySession(io, skipAgentCheck), { shells }, io);
   io.stdout(renderPlan(saved, plan));
   if (dryRun) return;
   if (plan.launches.size === 0) return io.stdout("Nothing to open.\n");
@@ -121,6 +137,7 @@ function soloSave({ sessionId, configDir, cwd, name }: Reopened, host: SessionsH
 
 async function openSolo(plan: ReturnType<typeof planRestore>, options: { fork: boolean }, io: SessionsIo): Promise<void> {
   const [skipped] = plan.skipped;
+  if (skipped?.reason === "agents-unknown") throw new SessionsRefused(`${skipped.detail}; ${SKIP_AGENT_CHECK_HINT}`);
   if (skipped !== undefined) throw new SessionsRefused([skipped.detail, ...(skipped.command ? [`use: ${skipped.command}`] : [])].join("; "));
   const { failed, unknown } = await openPlan(plan, options, io);
   const [failure] = failed;
@@ -131,14 +148,14 @@ async function openSolo(plan: ReturnType<typeof planRestore>, options: { fork: b
 
 const labelOf = ({ name, sessionId }: Reopened): string => clean(name ?? sessionId);
 
-async function resume(wanted: string, io: SessionsIo): Promise<void> {
+async function resume(wanted: string, { skipAgentCheck = false }: AgentCheckFlag, io: SessionsIo): Promise<void> {
   const session = await withStore(io, async (store) => {
     const running = findSession(wanted, await syncStore(store, io));
     if (running !== null) throw new SessionsRefused(`${running[0].sessionId} is already running; use: titan sessions jump ${running[0].sessionId}`);
     return findSession(wanted, store.recentlyClosed(Number.MAX_SAFE_INTEGER))?.[0];
   });
   if (session === undefined) throw new SessionsRefused(`no recently closed session matches "${wanted}"`);
-  await openSolo(await planFor(soloSave(session, io), await agentsBySession(io), {}, io), { fork: false }, io);
+  await openSolo(await planFor(soloSave(session, io), await agentsBySession(io, skipAgentCheck), {}, io), { fork: false }, io);
   io.stdout(`Resumed ${labelOf(session)} in a new window\n`);
 }
 

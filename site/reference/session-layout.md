@@ -81,6 +81,7 @@ marks onto each, once. The old session keeps its marks and is listed as closed w
 |---|---|
 | `live` | The session is already running |
 | `agent-chat` | The session belongs to an agent-chat agent, whichever pane shows it; `command` holds the `agent-chat agent resume` line |
+| `agents-unknown` | `planRestore` was given `{ agentsUnknown: true }`, so any session might be an agent's |
 | `repeated-session` | An earlier pane in the save already resumes this session |
 | `missing-account` | The session's config dir is gone |
 | `missing-transcript` | No transcript under the account it was saved with |

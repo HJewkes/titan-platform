@@ -17,7 +17,15 @@ export interface RestoreFacts {
   panes: ReadonlyMap<string, PaneFacts>;
 }
 
-export type SkipReason = "live" | "repeated-session" | "agent-chat" | "missing-account" | "missing-transcript" | "missing-cwd" | "shell";
+export type SkipReason =
+  | "live"
+  | "repeated-session"
+  | "agent-chat"
+  | "agents-unknown"
+  | "missing-account"
+  | "missing-transcript"
+  | "missing-cwd"
+  | "shell";
 
 export interface SkippedPane {
   pane: string;
@@ -31,6 +39,8 @@ export interface SkippedPane {
 export interface RestoreOptions {
   /** Plan plain shells and remote panes too. A shell has no identity, so each restore would open it again. Default true. */
   shells?: boolean;
+  /** Nobody could say which sessions are agent-chat's, so resume none: a bare resume would run an agent's conversation twice. */
+  agentsUnknown?: boolean;
 }
 
 interface PaneShape {
@@ -81,7 +91,7 @@ const withoutShells = (verdict: Verdict): Verdict => {
 
 const shapeOf = ({ profile, columns, rows }: SavedPane): PaneShape => ({ profile, columns, rows });
 
-function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>): Verdict {
+function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>, agentsUnknown: boolean): Verdict {
   const { session, cwd } = pane;
   const holder = taken.get(session.id.toLowerCase());
   if (holder === "live") return skip("live", `session ${session.id} is already running`);
@@ -89,6 +99,7 @@ function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<st
   if (holder !== undefined) {
     return skip("agent-chat", `${holder.agent} is an agent-chat agent, which only agent-chat can resume`, `agent-chat agent resume ${holder.agent}`);
   }
+  if (agentsUnknown) return skip("agents-unknown", "agent roster unavailable");
   if (session.configDir !== null && !facts.configDirExists) return skip("missing-account", `account directory ${session.configDir} is gone`);
   if (!facts.transcriptExists) return skip("missing-transcript", `session ${session.id} has no transcript on disk`);
   if (cwd === null) return skip("missing-cwd", "the working directory was not known when this was saved");
@@ -96,8 +107,8 @@ function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<st
   return { launch: { kind: "resume", ...shapeOf(pane), cwd, session } };
 }
 
-function judge(pane: SavedPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>): Verdict {
-  if ("session" in pane) return judgeSession(pane, facts, taken);
+function judge(pane: SavedPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>, agentsUnknown: boolean): Verdict {
+  if ("session" in pane) return judgeSession(pane, facts, taken, agentsUnknown);
   if (pane.cwd !== null && !facts.cwdExists) return skip("missing-cwd", `working directory ${pane.cwd} is gone`);
   return { launch: { kind: "shell", ...shapeOf(pane), cwd: pane.cwd, ...(pane.kind === "remote" ? { was: pane.title } : {}) } };
 }
@@ -118,12 +129,16 @@ function claims(save: SessionLayout, live: RestoreFacts["live"]): Map<string, Ho
 }
 
 /** Which panes of a save to open, and why each of the others is left out. Opens nothing itself. */
-export function planRestore(save: SessionLayout, facts: RestoreFacts, { shells = true }: RestoreOptions = {}): RestorePlan {
+export function planRestore(
+  save: SessionLayout,
+  facts: RestoreFacts,
+  { shells = true, agentsUnknown = false }: RestoreOptions = {},
+): RestorePlan {
   const taken = claims(save, facts.live);
   const launches: RestorePlan["launches"] = new Map();
   const skipped: SkippedPane[] = [];
   for (const [id, pane] of Object.entries(save.panes)) {
-    const judged = judge(pane, facts.panes.get(id) ?? {}, taken);
+    const judged = judge(pane, facts.panes.get(id) ?? {}, taken, agentsUnknown);
     const verdict = shells ? judged : withoutShells(judged);
     if ("skip" in verdict) {
       skipped.push({ pane: id, ...verdict.skip });

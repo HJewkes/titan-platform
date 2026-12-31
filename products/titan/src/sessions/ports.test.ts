@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { basename } from "node:path";
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { realSessionsPorts } from "./ports.js";
 
 describe("listTtys", () => {
@@ -31,5 +32,29 @@ describe("launcher", () => {
 describe("listProcesses", () => {
   it("gives a running pid with its terminal, state and command", async () => {
     expect(await realSessionsPorts.listProcesses()).toMatch(new RegExp(`^\\s*${process.pid}\\s+\\S+\\s+\\S+\\s+\\S`, "m"));
+  });
+});
+
+describe("listAgents", () => {
+  let bin: string;
+
+  beforeEach(() => {
+    bin = mkdtempSync(join(tmpdir(), "titan-agents-"));
+    vi.stubEnv("PATH", bin);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true, force: true });
+  });
+
+  it("knows no agents, without an error, when agent-chat is not installed", async () => {
+    expect(await realSessionsPorts.listAgents()).toEqual([]);
+  });
+
+  it("rejects when agent-chat is installed and fails", async () => {
+    writeFileSync(join(bin, "agent-chat"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+    await expect(realSessionsPorts.listAgents()).rejects.toThrow();
   });
 });

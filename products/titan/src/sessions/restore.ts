@@ -49,7 +49,7 @@ function factsOf(pane: SavedPane, host: SessionsHost): PaneFacts {
 export const restoreFacts = (save: SessionLayout, host: SessionsHost): Map<string, PaneFacts> =>
   new Map(Object.entries(save.panes).map(([id, pane]) => [id, factsOf(pane, host)]));
 
-/** A save made while agent-chat could not be asked lists its agents as plain sessions. */
+/** A save made with --skip-agent-check may list agents as plain sessions. */
 function withAgents(save: SessionLayout, agents: ReadonlyMap<string, string>): SessionLayout {
   const relabel = (pane: SavedPane): SavedPane => {
     const agent = pane.kind === "claude" ? agents.get(pane.session.id.toLowerCase()) : undefined;
@@ -58,10 +58,10 @@ function withAgents(save: SessionLayout, agents: ReadonlyMap<string, string>): S
   return { ...save, panes: Object.fromEntries(Object.entries(save.panes).map(([id, pane]) => [id, relabel(pane)])) };
 }
 
-/** Reads what is running and on disk, and writes nothing. */
+/** Reads what is running and on disk, and writes nothing. Null `agents` means the roster is unavailable, so no session is resumed. */
 export async function planFor(
   save: SessionLayout,
-  agents: ReadonlyMap<string, string>,
+  agents: ReadonlyMap<string, string> | null,
   options: RestoreOptions,
   host: SessionsHost,
 ): Promise<RestorePlan> {
@@ -70,7 +70,11 @@ export async function planFor(
   const starting = startingSessions(host);
   const live = await liveSessions(host, configDirs);
   const taken = [...live, ...[...starting].map((sessionId) => ({ sessionId }))];
-  const plan = planRestore(withAgents(save, agents), { live: taken, panes: restoreFacts(save, host) }, options);
+  const plan = planRestore(
+    withAgents(save, agents ?? new Map()),
+    { live: taken, panes: restoreFacts(save, host) },
+    { ...options, agentsUnknown: agents === null },
+  );
   const running = new Set(live.map(({ sessionId }) => sessionId.toLowerCase()));
   const explained = (skipped: SkippedPane): SkippedPane => {
     const pane = save.panes[skipped.pane];

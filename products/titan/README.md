@@ -22,10 +22,10 @@ node products/titan/dist/bin.js sessions ls [--filter <words>] [--json]
 node products/titan/dist/bin.js sessions jump <session>
 node products/titan/dist/bin.js sessions mark <session> [--group <name>] [--order <n>] [--star] [--colour <#rrggbb>] [--note <text>] [--tag <tag>] [--untag <tag>]
 node products/titan/dist/bin.js sessions closed
-node products/titan/dist/bin.js sessions save <name> [--force]
+node products/titan/dist/bin.js sessions save <name> [--force] [--skip-agent-check]
 node products/titan/dist/bin.js sessions saves
-node products/titan/dist/bin.js sessions restore <name> [--dry-run] [--shells]
-node products/titan/dist/bin.js sessions resume <session>
+node products/titan/dist/bin.js sessions restore <name> [--dry-run] [--shells] [--skip-agent-check]
+node products/titan/dist/bin.js sessions resume <session> [--skip-agent-check]
 node products/titan/dist/bin.js sessions fork <session>
 ```
 
