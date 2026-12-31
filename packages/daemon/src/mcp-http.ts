@@ -7,6 +7,7 @@ import type { ServerType } from "@hono/node-server";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { EXIT, errorEnvelope, type BaseContext } from "@titan-design/registry";
 import { CLIENT_HEADER, type GuardRefusal, type RequestGuard } from "./guards.js";
+import { parseJsonBody, type JsonBody } from "./json-body.js";
 import { createMcpServer, type McpServerOptions } from "./mcp.js";
 
 /**
@@ -27,11 +28,11 @@ export async function handleMcpRequest<Ctx extends BaseContext>(
 
   let body: unknown;
   if (req.method === "POST") {
-    try {
-      body = await readJsonBody(req);
-    } catch {
-      return respondJson(res, 400, "Invalid JSON body");
-    }
+    // A request that errors mid-read is refused the same way as one that is not JSON.
+    const parsed = await readJsonBody(req).catch((): JsonBody => ({ kind: "invalid" }));
+    if (parsed.kind === "invalid") return respondJson(res, 400, "Invalid JSON body");
+    // An empty body stays undefined, which the transport rejects as a parse error.
+    if (parsed.kind === "value") body = parsed.value;
   }
   const server = createMcpServer(options);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -63,19 +64,11 @@ function respondJson(res: ServerResponse, status: number, error: string, code: n
   res.end(JSON.stringify(errorEnvelope(error, code)));
 }
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
+function readJsonBody(req: IncomingMessage): Promise<JsonBody> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
-      if (raw.length === 0) return resolve(undefined);
-      try {
-        resolve(JSON.parse(raw));
-      } catch (err) {
-        reject(err);
-      }
-    });
+    req.on("end", () => resolve(parseJsonBody(Buffer.concat(chunks).toString("utf8"))));
     req.on("error", reject);
   });
 }
