@@ -120,6 +120,25 @@ export const decimalStep: NormalizeStep = {
     ),
 };
 
+const YEAR = /\b(19|20)(\d{2})\b/g;
+
+function yearWords(century: string, tail: string): string {
+  const pair = Number(tail);
+  if (century === "20" && pair < 10) return pair === 0 ? "two thousand" : `two thousand ${numberToWords(pair)}`;
+  const head = numberToWords(Number(century));
+  if (pair === 0) return `${head} hundred`;
+  return `${head} ${pair < 10 ? `oh ${numberToWords(pair)}` : numberToWords(pair)}`;
+}
+
+/**
+ * "1999" reads as "nineteen ninety-nine" and "2009" as "two thousand nine"; run it before `cardinalStep`. It is not
+ * in the default list. It cannot tell a year from a count, so a bare "2048 requests" is also read as a year.
+ */
+export const yearStep: NormalizeStep = {
+  name: "years",
+  apply: (text) => text.replace(YEAR, (_match, century: string, tail: string) => yearWords(century, tail)),
+};
+
 function largeCardinal(match: string): string {
   const digits = match.replace(/,/g, "");
   return Number(digits) >= 100 ? cardinal(digits) : match;
