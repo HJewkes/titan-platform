@@ -241,7 +241,10 @@ classification) consume a whole session at once and can be built over this event
 ## Storage-free session views
 
 `findClaudeSessionSource({ cwd, conversation, configDir? })` returns an explicit
-found/not-written/unavailable result. `readSessionObservations(source)` dispatches
+found/not-written/unavailable result. Without `configDir` it searches the one dir named by
+`CLAUDE_CONFIG_DIR` (singular), else `~/.claude`. `claudeTranscriptRoots` differs: it reads
+`CLAUDE_CONFIG_DIRS` (plural), else `~/.claude` and every profile, and ignores the singular
+variable. `readSessionObservations(source)` dispatches
 to Claude or Codex normalization, preserving exact line evidence and native fields.
 Both whole-source readers may replay the prefix to recover context and validate a
 resume boundary. They do not establish execution liveness.
