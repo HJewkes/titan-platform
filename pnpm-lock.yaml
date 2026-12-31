@@ -357,6 +357,9 @@ importers:
 
   packages/agent-dispatch:
     dependencies:
+      '@titan-design/agent-protocol':
+        specifier: workspace:^
+        version: link:../agent-protocol
       '@titan-design/rpc-protocol':
         specifier: workspace:^
         version: link:../rpc-protocol

@@ -119,6 +119,7 @@ graph TD
   agent --> agentLifecycle
   agent --> agentProtocol
   agent --> rpcProtocol
+  agentDispatch --> agentProtocol
   agentDispatch --> rpcProtocol
   agentDispatch --> storeSqlite
   agentDispatch --> worktree
