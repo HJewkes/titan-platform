@@ -66,6 +66,9 @@ export class FakeMac {
   unloadLag = 0;
   bootstrapError: string | undefined;
 
+  /** What a running panel waits for before it stops. */
+  stopSignal: Promise<void> = Promise.resolve();
+
   constructor() {
     mkdirSync(join(this.configDir, "sessions"), { recursive: true });
   }
@@ -142,6 +145,7 @@ export class FakeMac {
       readVersions: async () => ({ claude: "0.0.0", iterm2: null }),
       launchctl: async (args) => this.launchctl(args),
       sleep: async () => undefined,
+      stopSignal: () => this.stopSignal,
       hostName: () => "example-mac",
       launcher: () => ["/opt/example/node", "/opt/example/launch.js"],
       now: () => this.now,
