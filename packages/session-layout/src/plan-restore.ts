@@ -17,7 +17,7 @@ export interface RestoreFacts {
   panes: ReadonlyMap<string, PaneFacts>;
 }
 
-export type SkipReason = "live" | "repeated-session" | "agent-chat" | "missing-account" | "missing-transcript" | "missing-cwd";
+export type SkipReason = "live" | "repeated-session" | "agent-chat" | "missing-account" | "missing-transcript" | "missing-cwd" | "shell";
 
 export interface SkippedPane {
   pane: string;
@@ -26,6 +26,11 @@ export interface SkippedPane {
   detail: string;
   /** A command that brings the pane back another way. */
   command?: string;
+}
+
+export interface RestoreOptions {
+  /** Plan plain shells and remote panes too. A shell has no identity, so each restore would open it again. Default true. */
+  shells?: boolean;
 }
 
 interface PaneShape {
@@ -68,6 +73,12 @@ type Holder = "live" | "planned" | { agent: string };
 
 type SessionPane = Extract<SavedPane, { session: SavedSession }>;
 
+const withoutShells = (verdict: Verdict): Verdict => {
+  if ("skip" in verdict || verdict.launch.kind !== "shell") return verdict;
+  const { was } = verdict.launch;
+  return skip("shell", was === undefined ? "plain shells were not asked for" : `the remote pane "${was}" would open as a plain shell, and those were not asked for`);
+};
+
 const shapeOf = ({ profile, columns, rows }: SavedPane): PaneShape => ({ profile, columns, rows });
 
 function judgeSession(pane: SessionPane, facts: PaneFacts, taken: ReadonlyMap<string, Holder>): Verdict {
@@ -107,12 +118,13 @@ function claims(save: SessionLayout, live: RestoreFacts["live"]): Map<string, Ho
 }
 
 /** Which panes of a save to open, and why each of the others is left out. Opens nothing itself. */
-export function planRestore(save: SessionLayout, facts: RestoreFacts): RestorePlan {
+export function planRestore(save: SessionLayout, facts: RestoreFacts, { shells = true }: RestoreOptions = {}): RestorePlan {
   const taken = claims(save, facts.live);
   const launches: RestorePlan["launches"] = new Map();
   const skipped: SkippedPane[] = [];
   for (const [id, pane] of Object.entries(save.panes)) {
-    const verdict = judge(pane, facts.panes.get(id) ?? {}, taken);
+    const judged = judge(pane, facts.panes.get(id) ?? {}, taken);
+    const verdict = shells ? judged : withoutShells(judged);
     if ("skip" in verdict) {
       skipped.push({ pane: id, ...verdict.skip });
       continue;

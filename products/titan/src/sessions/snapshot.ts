@@ -16,11 +16,13 @@ export interface SessionsHost {
 const readLive = (configDirs: readonly string[], { ports }: SessionsHost): Promise<LiveClaudeSession[]> =>
   readLiveClaudeSessions(configDirs, { onUnreadable: "throw", ...(ports.probes ? { probes: ports.probes } : {}) });
 
-const configDirsOf = ({ env, home }: SessionsHost): string[] => [
-  ...new Set(discoverProfiles({ env, home }).map(({ configDir }) => resolve(configDir))),
+const configDirsOf = ({ env, home }: SessionsHost, extra: readonly string[] = []): string[] => [
+  ...new Set([...discoverProfiles({ env, home }).map(({ configDir }) => configDir), ...extra].map((dir) => resolve(dir))),
 ];
 
-export const liveSessions = (host: SessionsHost): Promise<LiveClaudeSession[]> => readLive(configDirsOf(host), host);
+/** `extraConfigDirs` adds accounts that this shell's environment does not list. */
+export const liveSessions = (host: SessionsHost, extraConfigDirs: readonly string[] = []): Promise<LiveClaudeSession[]> =>
+  readLive(configDirsOf(host, extraConfigDirs), host);
 
 /** Copies marks from the session this one was branched, forked or cleared from, unless it has its own. */
 export function carryMarks(store: MarksStore, session: TranscriptOwner): void {

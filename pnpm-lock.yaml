@@ -2011,6 +2011,9 @@ importers:
 
   products/titan:
     dependencies:
+      '@titan-design/agent-dispatch':
+        specifier: workspace:^
+        version: link:../../packages/agent-dispatch
       '@titan-design/agent-surface':
         specifier: workspace:^
         version: link:../../packages/agent-surface
@@ -2026,6 +2029,9 @@ importers:
       '@titan-design/health':
         specifier: workspace:^
         version: link:../../packages/health
+      '@titan-design/rpc-protocol':
+        specifier: workspace:^
+        version: link:../../packages/rpc-protocol
       '@titan-design/session-layout':
         specifier: workspace:^
         version: link:../../packages/session-layout

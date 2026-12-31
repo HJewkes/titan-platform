@@ -105,6 +105,17 @@ describe("planRestore", () => {
     expect(planRestore(save, { live: [], panes: new Map() }).launches.get("p1")).toMatchObject({ kind: "shell", cwd: null, was: "example-host" });
   });
 
+  it("skips plain shells and remote panes when shells are not wanted", () => {
+    const save = saveOf({ p1: claudePane(), p2: shellPane(), p3: { ...shellPane(null), kind: "remote", title: "example-host" } });
+    const plan = planRestore(save, factsFor(save), { shells: false });
+
+    expect(plan.windows.map(({ tabs }) => tabs)).toEqual([[{ selected: true, root: { pane: "p1" } }]]);
+    expect(plan.skipped).toEqual([
+      { pane: "p2", reason: "shell", detail: expect.any(String) },
+      { pane: "p3", reason: "shell", detail: expect.stringContaining("example-host") },
+    ]);
+  });
+
   it("closes the gap a skipped pane leaves and drops a tab left empty", () => {
     const save = saveOf({ p1: claudePane(SESSION_A), p2: shellPane() }, { p3: claudePane(SESSION_B) });
     const plan = planRestore(save, factsFor(save, {}, [SESSION_A, SESSION_B]));

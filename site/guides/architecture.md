@@ -360,11 +360,13 @@ graph TD
   sessionMiner --> storeSqlite
   sessionMiner --> throughput
   sessionMiner --> workflow
+  titan --> agentDispatch
   titan --> agentSurface
   titan --> anthropicAccount
   titan --> appPaths
   titan --> daemon
   titan --> health
+  titan --> rpcProtocol
   titan --> sessionLayout
   titan --> sessionRead
   ytScout --> agent
