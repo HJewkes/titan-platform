@@ -7,6 +7,13 @@
       "find": "return DECLARED_PLACEHOLDER.test(opt.long) ?",
       "replace": "return false ?",
       "kills": ["CLI consumer metadata keeps a placeholder the long option already declares"]
+    },
+    {
+      "name": "ensureGroup never reuses an existing group",
+      "file": "packages/registry/src/cli-options.ts",
+      "find": "const existing = current.commands.find((c) => c.name() === part);",
+      "replace": "const existing = current.commands.find(() => false);",
+      "kills": ["flag key mapping creates a missing group chain once and reuses it"]
     }
   ]
 }
