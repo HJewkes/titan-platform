@@ -22,6 +22,7 @@ import { busyRuns } from "./restart-drain.js";
 import { gateQueuedRun, heldRun } from "./serve-holds.js";
 import { timestampConsole } from "./serve-log.js";
 import { startUnlessLive, type HealthProbe } from "./serve-beside-live.js";
+import { assertHostLease } from "./serve-host-lease.js";
 import { startLoopDelayWatch } from "./serve-loop-delay.js";
 import { SHUTDOWN_SWEEP_GRACE_MS, closeServer } from "./serve-shutdown.js";
 import { untilStopped } from "./serve-signal.js";
@@ -132,10 +133,7 @@ export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweep
   shutdownGraceMs?: number;
 }
 
-interface OwnerProofs {
-  keys: OwnerKeys;
-  aud: string;
-}
+type OwnerProofs = ReturnType<typeof ownerProofs>;
 
 export interface FactoryServer {
   readonly port: number;
@@ -147,6 +145,7 @@ export interface FactoryServer {
 
 /** Owns the factory database for as long as it runs, so runs outlive the shell that started them. */
 export async function startFactoryServer(options: FactoryServerOptions): Promise<FactoryServer> {
+  assertHostLease();
   const stateDir = stateDirOf(options);
   const log = options.logger ?? consoleLogger;
   const bot = openServeBot(options.bot, log, stateDir);
@@ -246,7 +245,7 @@ async function startCountedDaemon(host: FactoryHost, options: FactoryServerOptio
 }
 
 /** Keys are read once at start, so /health and the route always agree; installing or rotating a key means a restart. */
-function ownerProofs(options: FactoryServerOptions): OwnerProofs {
+function ownerProofs(options: FactoryServerOptions): { keys: OwnerKeys; aud: string } {
   return { keys: loadOwnerKeys(), aud: options.aud ?? hostname() };
 }
 
