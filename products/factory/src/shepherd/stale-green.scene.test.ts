@@ -143,6 +143,14 @@ describe("what main's delta shares with a PR", () => {
     expect(sharedWithMain([NEW_IMPORTER], ["tsconfig.base.json"])).toEqual(["tsconfig.base.json"]);
   });
 
+  it.each(["pnpm-lock.yaml", "package.json"])("names root %s main changed, whatever units the PR touches", (path) => {
+    expect(sharedWithMain(["products/widget/src/x.test.ts"], [path])).toEqual([path]);
+  });
+
+  it("ignores a nested package.json of a unit the PR leaves alone", () => {
+    expect(sharedWithMain(["products/widget/src/x.test.ts"], ["packages/a/package.json"])).toEqual([]);
+  });
+
   it("ignores markdown, so a release's CHANGELOG rewrite shares nothing with a PR", () => {
     expect(sharedWithMain(["products/widget/README.md"], ["products/widget/CHANGELOG.md"])).toEqual([]);
     expect(sharedWithMain([NEW_IMPORTER], ["products/widget/CHANGELOG.md", ".changeset/note.md", "site/guide.md"])).toEqual([]);
