@@ -87,6 +87,11 @@ export class FakeMac {
     return { code, out, err };
   }
 
+  private startTimes(): string {
+    const helper = "Thu Jan  1 11:59:59 2026 /Applications/iTerm.app/Contents/MacOS/iTermServer";
+    return this.itermStart === undefined ? helper : `${helper}\n${this.itermStart} /Applications/iTerm.app/Contents/MacOS/iTerm2`;
+  }
+
   private ports(): SessionsPorts {
     return {
       runAppleScript: async (script, args = []) => this.answer(script, args),
@@ -102,11 +107,7 @@ export class FakeMac {
         const programs = [...this.programs].map(([tty, program], at) => `${800 + at} ${tty} S+ ${program}`);
         return [...idle, ...sessions, ...programs].join("\n");
       },
-      listStartTimes: async () =>
-        [
-          "Thu Jan  1 11:59:59 2026 /Applications/iTerm.app/Contents/MacOS/iTermServer",
-          ...(this.itermStart === undefined ? [] : [`${this.itermStart} /Applications/iTerm.app/Contents/MacOS/iTerm2`]),
-        ].join("\n"),
+      listStartTimes: async () => this.startTimes(),
       listCwds: async (pids) => pids.map((pid) => `p${pid}\nfcwd\nn${this.home}\n`).join(""),
       listAgents: async () => {
         if (!this.agentChatAnswers) throw new Error("no broker");

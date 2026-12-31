@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -36,18 +36,19 @@ describe("listProcesses", () => {
 });
 
 describe("listStartTimes", () => {
-  it("gives each start in English and UTC, whatever this shell uses", async () => {
-    vi.stubEnv("TZ", "Asia/Tokyo");
-    const child = spawn("sleep", ["30"]);
-    try {
-      const starts = [...(await realSessionsPorts.listStartTimes()).matchAll(/^\s*(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}) +(?:.*\/)?sleep$/gm)];
+  afterEach(() => vi.unstubAllEnvs());
 
-      const newest = Math.max(...starts.map(([, start]) => Date.parse(`${start} UTC`)));
-      expect(Math.abs(Date.now() - newest)).toBeLessThan(60_000);
-    } finally {
-      child.kill();
-      vi.unstubAllEnvs();
-    }
+  /** The newest process in either listing is its own `ps`, so two taken together agree unless their time zones differ. */
+  const newestStart = (listing: string): number =>
+    Math.max(...[...listing.matchAll(/^\s*(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}) /gm)].map(([, start]) => Date.parse(`${start} UTC`)));
+
+  it("gives each start in UTC, whatever zone this shell uses", async () => {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+
+    const listing = await realSessionsPorts.listStartTimes();
+
+    const utc = spawnSync("ps", ["-A", "-o", "lstart=", "-o", "comm="], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, encoding: "utf8" }).stdout;
+    expect(newestStart(listing)).toBeCloseTo(newestStart(utc), -5);
   });
 });
 
