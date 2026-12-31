@@ -1,10 +1,10 @@
 /**
- * The one place the daemon shells out to another program — shared by P3's
- * `initiative.ts` today and step 6d's `spawn.ts` later, so the discipline
- * sources/agent-runner-plan.md's P3 section demands is stated once, not
- * duplicated: absolute binary paths only (never resolved via `PATH`, which
- * launchd does not populate the way a login shell does), and an explicit
- * minimal environment (never `...process.env` — T7/M8 forbid it).
+ * The one place this package shells out to another program, so the discipline
+ * is stated once rather than at each call site: absolute binary paths only
+ * (never resolved via `PATH`, which a service manager such as launchd does not
+ * populate the way a login shell does), and an explicit minimal environment
+ * (never `...process.env`, which would hand every variable the caller holds,
+ * credentials included, to the child).
  */
 
 import { execFile, execFileSync } from "node:child_process";
@@ -19,13 +19,11 @@ export class ExecTimeoutError extends ExecError {}
 export class ExecAbortedError extends ExecError {}
 
 /**
- * Meant to be called once, wherever a caller owns config loading (config.ts
- * for daemon-wide binaries; today, once per `resolveInitiative` call, since
- * that resolution isn't yet wired through config.ts) — so a binary path
- * that is relative, missing, a directory, or not executable throws
+ * Meant to be called once, wherever the caller loads its config, so a binary
+ * path that is relative, missing, a directory, or not executable throws
  * immediately rather than becoming a `spawn ENOENT`/`EISDIR` (or worse, a
  * same-named program found on whatever `PATH` happens to be) the first time
- * an item needs it. `X_OK` alone accepts directories (POSIX: a directory is
+ * the binary is needed. `X_OK` alone accepts directories (POSIX: a directory is
  * "executable" meaning traversable), so a regular-file check comes first.
  */
 export function resolveBinaryPath(path: string, purpose: string): string {
@@ -88,8 +86,8 @@ export function minimalEnv(): Record<string, string> {
 export interface SafeExecResult {
   stdout: string;
   /**
-   * Captured rather than inherited, because the two programs relay shells out to
-   * split their failures across both streams: agent-chat prints a broker refusal
+   * Captured rather than inherited, because a program this shells out to may
+   * split its failures across both streams: agent-chat prints a broker refusal
    * on stdout but a usage error — an unknown flag, a bad argument — through
    * `fail()` on stderr. A caller reading only stdout turns the entire second
    * category into a bare "exited 1" with the reason nowhere it can report it.
@@ -126,21 +124,20 @@ function readFailure(err: unknown): SyncFailure {
 
 /**
  * Runs `bin` with `args` and `env`, no shell involved at any point. Does not
- * throw on a non-zero exit — that is the callee's business to interpret
- * (P4: some non-zero exits are a refusal, not a crash) — but does throw
+ * throw on a non-zero exit — that is the caller's business to interpret
+ * (some non-zero exits are a refusal, not a crash) — but does throw
  * `ExecError` if the process could not be started at all, or timed out.
  *
- * `cwd` is optional because only one call site needs it and it must not be
- * settable by accident: `dispatch.ts` runs the `agent-chat` CLI, which sends
- * its OWN `process.cwd()` to the broker as the spawn location, so the child's
- * working directory is the only channel relay has for saying where the agent
- * should run. Everywhere else, inheriting this process's cwd is correct and
- * passing one would just be an unreviewed way to widen where a subprocess
- * reads from.
+ * `cwd` is optional because it must not be settable by accident. The
+ * `agent-chat` CLI sends its OWN `process.cwd()` to the broker as the spawn
+ * location, so the child's working directory is the only channel a spawning
+ * caller has for saying where the agent should run. Everywhere else,
+ * inheriting this process's cwd is correct and passing one would just be an
+ * unreviewed way to widen where a subprocess reads from.
  *
  * `input` is stdin for the child, and exists for exactly one reason: argv is
- * world-readable via `ps`, so anything relay did not author itself — an item
- * body captured by voice — must not travel that way (R-68). It is the same
+ * world-readable via `ps`, so text the caller did not author itself, such as a
+ * brief built from a task body, must not travel that way. It is the same
  * opt-in rule as `cwd`; a caller with nothing to hide passes nothing.
  */
 export function execSafe(

@@ -484,14 +484,16 @@ interface RunAgentOptions {
     label?: string;
     /**
      * Called once with the spawned child, right after spawn and before the brief is written, so a host can attach its own handlers.
-     * A throw aborts the launch: the child is killed and the error propagates out of `runAgent`.
+     * A throw aborts the launch: the child is killed and the error propagates out of `runLaunchPlan`.
      */
     onSpawn?: (child: ChildProcess) => void;
 }
 /** Reads a plan the host wrote; the host owns its shape, so only the fields the launcher execs are checked. */
 declare function readLaunchPlan(file: string): LaunchPlan;
 /** Writes the pane escapes and execs the plan; this process exits the way the launched one did. */
-declare function runAgent(plan: LaunchPlan, options: RunAgentOptions): void;
+declare function runLaunchPlan(plan: LaunchPlan, options: RunAgentOptions): void;
+/** @deprecated Use `runLaunchPlan`; this name collides with `runAgent` in `@titan-design/agent`. */
+declare const runAgent: typeof runLaunchPlan;
 
 declare const LAUNCH_USAGE = "usage: titan-agent-launch [--launcher-pid-env NAME] <plan.json>";
 interface LaunchArgs {
@@ -525,4 +527,4 @@ declare function readOutputTail(agentDir: string): string | undefined;
 /** The login diagnosis when `output` carries claude's not-logged-in signature, else undefined. */
 declare function loginGap(output: string | undefined, configDir: string | undefined): string | undefined;
 
-export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermBounds, type ItermLayout, type ItermLayoutNode, type ItermPaneNode, type ItermSessionLayout, type ItermSplitNode, type ItermSurfaceName, type ItermTabLayout, type ItermWindowLayout, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, type OpenedItermLayout, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SavedItermLayout, type SavedItermTab, type SavedItermWindow, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, type UnopenedPane, clearOutputTail, coordinatorOf, focusItermSession, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, openItermLayout, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readFocusedItermSession, readItermLayout, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };
+export { type AppleScriptRunner, type CloseOutcome, HEADLESS_STDIO, type ItermBounds, type ItermLayout, type ItermLayoutNode, type ItermPaneNode, type ItermSessionLayout, type ItermSplitNode, type ItermSurfaceName, type ItermTabLayout, type ItermWindowLayout, LAUNCHER_PID_ENV, LAUNCH_CHECK_TIMING, LAUNCH_USAGE, type LaunchArgs, LaunchBinUnresolved, type LaunchCheckTiming, type LaunchHandle, type LaunchMarker, type LaunchPlan, type Launcher, NO_PANE_SOURCES, OUTPUT_TAIL_BYTES, type OpenedItermLayout, PANE_PALETTE, type PaneColourConfig, type PaneReader, type PaneSources, type ProcessProbe, type Rgb, type RunAgentOptions, SURFACE_NAMES, type SavedItermLayout, type SavedItermTab, type SavedItermWindow, type SeatPrefix, type SpawnFn, type SpawnedChild, type Surface, type SurfaceName, type SurfaceOptions, SurfaceRefused, TMUX_SESSION, type UnopenedPane, clearOutputTail, coordinatorOf, focusItermSession, hashedColour, headlessSurface, isHexColour, isITerm, isInteractiveSurface, itermIdentity, itermSessionPresent, itermSurface, launchCommand, launchEnv, loginGap, openItermLayout, oscTitle, outputTailPath, paneColour, paneCommand, paneEscapes, parseHex, parseLaunchArgs, psProbe, readFocusedItermSession, readItermLayout, readLaunchPlan, readOutputTail, relaunchCommand, relaunchScript, runAgent, runLaunchPlan, shellQuote, surfaceFor, tailKeeper, tmuxSurface, tmuxWindowPresent, watchLaunch, writeOutputTail };

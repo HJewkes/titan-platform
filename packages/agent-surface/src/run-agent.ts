@@ -47,7 +47,7 @@ export interface RunAgentOptions {
   label?: string;
   /**
    * Called once with the spawned child, right after spawn and before the brief is written, so a host can attach its own handlers.
-   * A throw aborts the launch: the child is killed and the error propagates out of `runAgent`.
+   * A throw aborts the launch: the child is killed and the error propagates out of `runLaunchPlan`.
    */
   onSpawn?: (child: ChildProcess) => void;
 }
@@ -103,10 +103,13 @@ export function readLaunchPlan(file: string): LaunchPlan {
 }
 
 /** Writes the pane escapes and execs the plan; this process exits the way the launched one did. */
-export function runAgent(plan: LaunchPlan, options: RunAgentOptions): void {
+export function runLaunchPlan(plan: LaunchPlan, options: RunAgentOptions): void {
   process.stdout.write(paneEscapes(plan, process.env, options.paneSources ?? NO_PANE_SOURCES));
   exec(plan, options);
 }
+
+/** @deprecated Use `runLaunchPlan`; this name collides with `runAgent` in `@titan-design/agent`. */
+export const runAgent = runLaunchPlan;
 
 function resolvedBin(bin: string, options: RunAgentOptions, label: string): string {
   try {
