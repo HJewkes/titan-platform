@@ -1,15 +1,14 @@
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EXIT, createRegistry, invokeCommand, type BaseContext } from "@titan-design/registry";
+import { EXIT, createRegistry, invokeCommand, type BaseContext, type JsonEnvelope } from "@titan-design/registry";
 import { EVENTS_TABLE_DDL } from "@titan-design/session-analytics";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { agentsCommands } from "./agents.js";
 import { brokerReader } from "./broker.js";
-import { closedPort, startFakeBroker, type FakeBroker } from "./test-support.js";
+import { closedPort, dataWith, portOf, startFakeBroker, type FakeBroker } from "./test-support.js";
 
 const TOKEN = "synthetic-token";
 
@@ -91,9 +90,6 @@ const CONVERSATION: EventSeed[] = [
   { kind: "message", actor: "coord", target: "coord-impl", body: "done?" },
 ];
 
-type Data<T> = { data: T };
-const dataOf = <T>(envelope: unknown): T => (envelope as Data<T>).data;
-
 async function writeToken(token: string, mode = 0o600): Promise<void> {
   const file = path.join(dir, "ui.token");
   await writeFile(file, token);
@@ -118,14 +114,14 @@ async function redirectingServer(targetPort: number): Promise<number> {
     server.closeAllConnections();
     return new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  return (server.address() as AddressInfo).port;
+  return portOf(server);
 }
 
 describe("agents.roster", () => {
   it("lists live sessions with spawn facts, then history-only agents with their exit cost", async () => {
     const { envelope } = await invoke("agents.roster", await liveBroker());
     expect(envelope.ok).toBe(true);
-    const agents = (envelope as { data: { agents: Array<Record<string, unknown>> } }).data.agents;
+    const agents = dataWith<{ agents: Array<Record<string, unknown>> }>(envelope, "agents").agents;
     expect(agents.map((a) => [a.name, a.state, a.stateSource])).toEqual([
       ["coord", "working", "presence"],
       ["coord-impl", "blocked", "presence"],
@@ -188,7 +184,7 @@ describe("agents.roster", () => {
 describe("agents.graph", () => {
   it("returns the spawn tree with counted message edges keyed by roster ids", async () => {
     const { envelope } = await invoke("agents.graph", await liveBroker());
-    const data = (envelope as { data: { nodes: Array<{ id: string; name: string }>; edges: unknown[] } }).data;
+    const data = dataWith<{ nodes: Array<{ id: string; name: string }>; edges: unknown[] }>(envelope, "nodes", "edges");
     expect(data.nodes.map((n) => [n.name, n.id])).toEqual([
       ["coord", "sess-coord"],
       ["coord-impl", "coord-impl@2000"],
@@ -207,11 +203,13 @@ interface Messages {
   history: { events: number; limit: number; oldestAt: number | null } | null;
 }
 
+const messagesOf = (envelope: JsonEnvelope<unknown>): Messages => dataWith<Messages>(envelope, "messages", "source");
+
 describe("agents.messages", () => {
   it("pages an agent's conversation from events.db, newest first, without lifecycle rows", async () => {
     seedEventsDb(CONVERSATION);
     const { envelope } = await invoke("agents.messages", await closedPort(), undefined, undefined, { agent: "coord-impl" });
-    const data = dataOf<Messages>(envelope);
+    const data = messagesOf(envelope);
     expect(data).toMatchObject({ source: "events-db", partial: false, nextCursor: null, history: null });
     expect(data.messages.map((m) => [m.id, m.from, m.to, m.text])).toEqual([
       [6, "coord", "coord-impl", "done?"],
@@ -225,22 +223,22 @@ describe("agents.messages", () => {
   it("narrows to a pair and walks older pages through the id cursor", async () => {
     seedEventsDb(CONVERSATION);
     const port = await closedPort();
-    const first = dataOf<Messages>((await invoke("agents.messages", port, undefined, undefined, { agent: "coord", peer: "coord-impl", limit: 2 })).envelope);
+    const first = messagesOf((await invoke("agents.messages", port, undefined, undefined, { agent: "coord", peer: "coord-impl", limit: 2 })).envelope);
     expect(first.messages.map((m) => m.id)).toEqual([6, 3]);
     expect(first.nextCursor).toBe(3);
-    const second = dataOf<Messages>((await invoke("agents.messages", port, undefined, undefined, { agent: "coord", peer: "coord-impl", limit: 2, before: 3 })).envelope);
+    const second = messagesOf((await invoke("agents.messages", port, undefined, undefined, { agent: "coord", peer: "coord-impl", limit: 2, before: 3 })).envelope);
     expect(second.messages.map((m) => m.id)).toEqual([1]);
     expect(second.nextCursor).toBeNull();
   });
 
   it("lists every agent's messages without an agent, still without lifecycle rows", async () => {
     seedEventsDb(CONVERSATION);
-    const data = dataOf<Messages>((await invoke("agents.messages", await closedPort(), undefined, undefined, {})).envelope);
+    const data = messagesOf((await invoke("agents.messages", await closedPort(), undefined, undefined, {})).envelope);
     expect(data.messages.map((m) => m.id)).toEqual([6, 5, 4, 3, 1]);
   });
 
   it("lists every agent's messages from the history fallback without an agent", async () => {
-    const data = dataOf<Messages>((await invoke("agents.messages", await liveBroker(), undefined, undefined, {})).envelope);
+    const data = messagesOf((await invoke("agents.messages", await liveBroker(), undefined, undefined, {})).envelope);
     expect(data.messages.map((m) => m.msgId)).toEqual(["m2", "m1"]);
   });
 
@@ -262,7 +260,7 @@ describe("agents.messages", () => {
 
   it("falls back to the broker's history window, flagged partial, when events.db is absent", async () => {
     const port = await liveBroker();
-    const data = dataOf<Messages>((await invoke("agents.messages", port, undefined, undefined, { agent: "coord-impl" })).envelope);
+    const data = messagesOf((await invoke("agents.messages", port, undefined, undefined, { agent: "coord-impl" })).envelope);
     expect(data).toMatchObject({ source: "history", partial: true, nextCursor: null, history: { events: ITEMS.length, limit: 1000, oldestAt: 2_000 } });
     expect(data.messages.map((m) => [m.id, m.msgId, m.to])).toEqual([
       [null, "m2", "coord-impl"],
@@ -272,7 +270,7 @@ describe("agents.messages", () => {
   });
 
   it("returns no fallback page for a cursor, since history has no ids to place it", async () => {
-    const data = dataOf<Messages>((await invoke("agents.messages", await liveBroker(), undefined, undefined, { agent: "coord-impl", before: 5 })).envelope);
+    const data = messagesOf((await invoke("agents.messages", await liveBroker(), undefined, undefined, { agent: "coord-impl", before: 5 })).envelope);
     expect(data).toMatchObject({ source: "history", partial: true, messages: [] });
   });
 
@@ -300,9 +298,11 @@ interface Queue {
   open: number;
 }
 
+const queueOf = (envelope: JsonEnvelope<unknown>): Queue => dataWith<Queue>(envelope, "items", "hidden", "open");
+
 describe("agents.queue", () => {
   it("lists questions first with asker and age, and counts the broker's own notices instead of listing them", async () => {
-    const data = dataOf<Queue>((await invoke("agents.queue", await liveBroker())).envelope);
+    const data = queueOf((await invoke("agents.queue", await liveBroker())).envelope);
     expect(data.items.map((i) => [i.msgId, i.asker, i.ageMs])).toEqual([
       ["q1", "coord", 5_000],
       ["q2", "coord-impl", 4_000],
@@ -315,7 +315,7 @@ describe("agents.queue", () => {
   });
 
   it("lists the broker's notices too when asked, still questions first, and only ever GETs /api/queue", async () => {
-    const data = dataOf<Queue>((await invoke("agents.queue", await liveBroker(), undefined, undefined, { include_system: true })).envelope);
+    const data = queueOf((await invoke("agents.queue", await liveBroker(), undefined, undefined, { include_system: true })).envelope);
     expect(data.items.map((i) => i.msgId)).toEqual(["q1", "q2", "e1", "e2", "m9", "n1"]);
     expect(data.hidden).toEqual({});
     expect(broker!.requests).toEqual(["GET /api/queue"]);

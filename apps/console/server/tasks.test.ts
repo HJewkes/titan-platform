@@ -9,7 +9,7 @@ import { activeWorkClient } from "./active-work.js";
 import type { BranchInput, BranchStates } from "./branch-prs.js";
 import type { RepoEvidence } from "./repo-evidence.js";
 import { tasksCommands, type TaskArtifacts, type TaskDetail, type TaskMentions, type TasksResult, type TasksSource } from "./tasks.js";
-import { startFakeDaemon, type FakeDaemon } from "./test-support.js";
+import { dataWith, startFakeDaemon, type FakeDaemon } from "./test-support.js";
 
 // Synthetic records in active-work's wire shapes; nothing here comes from a real workspace.
 const task = (slug: string, id: string, fields: Record<string, unknown> = {}) => ({
@@ -152,9 +152,17 @@ async function source(fields: Partial<TasksSource> = {}): Promise<TasksSource> {
   return { activeWork: activeWorkClient(daemon.port), sessions: { graphPath }, evidence: async () => EVIDENCE, branches: fakeBranches, ...fields };
 }
 
+const RESULT_KEY = { "work.tasks": "fetchedAt", "work.task": "task", "work.taskMentions": "mentions", "work.taskArtifacts": "branches" };
+
 async function invoke<T>(name: "work.tasks" | "work.task" | "work.taskMentions" | "work.taskArtifacts", args: Record<string, unknown>, fields: Partial<TasksSource> = {}) {
   const { envelope, exitCode } = await invokeCommand(tasksCommands(await source(fields))[name], args, { warnings: [], format: "json" });
-  return { envelope, exitCode, data: (envelope as { data?: T }).data as T };
+  return {
+    envelope,
+    exitCode,
+    get data() {
+      return dataWith<T>(envelope, RESULT_KEY[name]);
+    },
+  };
 }
 
 describe("work.tasks", () => {

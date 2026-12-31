@@ -29,21 +29,21 @@
       ]
     },
     {
-      "name": "an unlisted slug is no longer withheld",
-      "file": "apps/console/server/decision-log.ts",
-      "find": "known.shown && subject.initiative !== null && !known.shown.has(subject.initiative)",
-      "replace": "false",
-      "kills": [
-        "the decision log's visibility reader excludes a row that carries no withheld field, and a slug the inventory never listed"
-      ]
-    },
-    {
       "name": "a field-less inventory reads as known",
       "file": "apps/console/server/upstreams.ts",
       "find": "inventory === null || !inventory.initiatives.some((entry) => entry.withheld_from_agents !== undefined)",
       "replace": "inventory === null",
       "kills": [
         "the decision log's visibility reader reads as unknown when no row carries the field, or the daemon is down"
+      ]
+    },
+    {
+      "name": "a non-object health body reaches the identity checks",
+      "file": "apps/console/server/upstreams.ts",
+      "find": "if (!isHealthObject(payload)) return",
+      "replace": "if (payload === undefined) return",
+      "kills": [
+        "a daemon upstream answering /health with a body that is not an object reads a string as unreachable and does not throw"
       ]
     }
   ]

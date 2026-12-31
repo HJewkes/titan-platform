@@ -1,6 +1,6 @@
 // Synthetic active-work answers for tests and screenshots. Nothing here is copied from a real workspace.
 import { EXIT } from "@titan-design/registry";
-import { failure, type ActiveWork } from "./active-work.js";
+import { activeWorkFrom, failure, type ActiveWork } from "./active-work.js";
 
 type Args = Record<string, unknown>;
 
@@ -263,6 +263,5 @@ export function fixtureAnswer(command: string, args: Args, options: FixtureOptio
 
 /** The fixture as an in-process source, for a test that needs no socket. */
 export function fixtureActiveWork(options: FixtureOptions = {}): ActiveWork {
-  const answer = async (command: string, args: Args = {}) => fixtureAnswer(command, args, options) as never;
-  return { read: answer, write: answer };
+  return activeWorkFrom(async (command, args) => fixtureAnswer(command, args, options));
 }

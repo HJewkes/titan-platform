@@ -101,7 +101,7 @@ function renderConsole(hash: string, data: Snapshot, { inApp = false } = {}): vo
   renderPage(pageDataSource({ doc: page }), hash, { inApp });
 }
 
-const cells = (testId: string): string[] => within(screen.getByTestId(testId)).getAllByRole("cell").map((cell) => cell.textContent ?? "");
+const cells = (testId: string): string[] => within(screen.getByTestId(testId)).getAllByRole("cell").map((cell) => cell.textContent);
 
 describe("the sessions list", () => {
   it("shows each session's agent, tasks, PR, duration, tokens and cost", async () => {

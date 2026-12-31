@@ -147,8 +147,9 @@ async function readTasks(source: TasksSource, reader: EvidenceReader, args: Task
   return { fetchedAt: new Date().toISOString(), ...listPage(rows, args), evidence: summary(repos) };
 }
 
-// readEdges and taskTree read only id, title, status, estimate, tags, parent and dep, which a wire task carries.
-const asPmTask = (task: WireTask): Task => task as unknown as Task;
+/** readEdges and taskTree read only the wire fields copied here; the wire answer has no dates to fill `created` or `done_at`. */
+const asPmTask = ({ id, title, priority, status, estimate, tags, parent, dep, updated }: WireTask): Task =>
+  ({ id, title, priority, status, estimate, tags, parent, dep, updated, created: updated, done_at: null });
 
 function stagedRow(task: WireTask, evidence: StageEvidence): TaskRow {
   const { parent, dep } = readEdges(asPmTask(task));
@@ -275,7 +276,7 @@ async function joinDeliverables(activeWork: ActiveWork, ids: readonly string[]):
     const registry = new Map((await activeWork.read("deliverable.list")).map((record) => [record.id, record]));
     return { deliverables: ids.map((id) => ({ id, record: registry.get(id) ?? null })), deliverablesDegraded: null };
   } catch (error) {
-    return { deliverables: ids.map((id) => ({ id, record: null })), deliverablesDegraded: `Deliverables unread: ${(error as Error).message}` };
+    return { deliverables: ids.map((id) => ({ id, record: null })), deliverablesDegraded: `Deliverables unread: ${messageOf(error)}` };
   }
 }
 

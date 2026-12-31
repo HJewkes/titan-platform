@@ -6,6 +6,7 @@ import { EXIT, invokeCommand } from "@titan-design/registry";
 import { openSessionGraph, type SessionGraph } from "@titan-design/session-graph";
 import { clearRepoCache } from "@titan-design/session-read";
 import { sessionsCommands, sessionsForTask, type SessionsListResult, type SessionsSource, type SessionTimelineResult } from "./sessions.js";
+import { dataWith } from "./test-support.js";
 
 const FINISHED = "0a1b2c3d-0000-4000-8000-000000000001";
 const OLDER = "0a1b2c3d-0000-4000-8000-000000000002";
@@ -118,13 +119,13 @@ async function invoke(name: "sessions.list" | "sessions.timeline", args: Record<
 async function list(args: Record<string, unknown> = {}): Promise<SessionsListResult> {
   const { envelope } = await invoke("sessions.list", args);
   expect(envelope.ok).toBe(true);
-  return (envelope as { data: SessionsListResult }).data;
+  return dataWith<SessionsListResult>(envelope, "sessions", "nextBefore");
 }
 
 async function timeline(sessionId: string): Promise<SessionTimelineResult> {
   const { envelope } = await invoke("sessions.timeline", { sessionId });
   expect(envelope.ok).toBe(true);
-  return (envelope as { data: SessionTimelineResult }).data;
+  return dataWith<SessionTimelineResult>(envelope, "status", "sessionId");
 }
 
 describe("sessions.list", () => {

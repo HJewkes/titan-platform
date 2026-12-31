@@ -2,12 +2,13 @@
   "v": 1,
   "mutations": [
     {
-      "name": "the owner is capped like any seat",
+      "name": "neither the owner nor an exempt asker escapes the cap",
       "file": "apps/console/server/inbox.ts",
       "find": "OWNER_ASKERS.has(asker) || exempt.includes(asker)",
-      "replace": "OWNER_ASKERS.size < 0 || exempt.includes(asker)",
+      "replace": "OWNER_ASKERS.size < 0",
       "kills": [
-        "the open-deposit cap never caps the owner, whether filed as the owner login or the owner actor"
+        "the open-deposit cap never caps the owner, whether filed as the owner login or the owner actor",
+        "the open-deposit cap accepts a sixth open deposit from an automation asker on the exempt list"
       ]
     },
     {
@@ -41,12 +42,12 @@
       ]
     },
     {
-      "name": "an exempt automation asker is capped like any seat",
+      "name": "a deposit follows a redirect",
       "file": "apps/console/server/inbox.ts",
-      "find": "OWNER_ASKERS.has(asker) || exempt.includes(asker)",
-      "replace": "OWNER_ASKERS.has(asker)",
+      "find": "redirect: \"error\",",
+      "replace": "redirect: \"follow\",",
       "kills": [
-        "the open-deposit cap accepts a sixth open deposit from an automation asker on the exempt list"
+        "fileDeposit dials 127.0.0.1 only, and refuses a redirect rather than re-send the body elsewhere"
       ]
     }
   ]
