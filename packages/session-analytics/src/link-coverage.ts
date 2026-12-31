@@ -1,6 +1,6 @@
 import { KIT } from "@titan-design/session-graph";
 import type { Db } from "@titan-design/store-sqlite";
-import type { ReportWindow } from "./cost-report-queries.js";
+import { inWindowSql, type ReportWindow } from "./cost-report-queries.js";
 import { roleFromProfile } from "./roles.js";
 
 export interface ImplementerCoverage {
@@ -48,7 +48,7 @@ const SESSIONS = `
   FROM session_origin o
   WHERE o.profile IS NOT NULL AND EXISTS (
     SELECT 1 FROM request q WHERE q.session_id = o.session_id
-      AND (@since IS NULL OR q.ts >= @since) AND (@until IS NULL OR q.ts < @until))
+      AND ${inWindowSql("q.ts")})
 `;
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);

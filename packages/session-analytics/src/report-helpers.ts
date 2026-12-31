@@ -19,6 +19,7 @@ export function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<s
 /** A finding is in scope when any of its names is a named seat (or none are named) and it falls in the window; with no time it is judged on names alone. */
 export function scopeTest(seats: readonly string[] | undefined, window: TimeWindow) {
   const named = seats ? new Set(seats) : null;
+  // Not `inWindow`: these bounds are optional flags, so an empty string means open rather than a value to compare.
   return (names: readonly string[], at?: string): boolean =>
     (!named || names.some((n) => named.has(n))) && (at === undefined || ((!window.since || at >= window.since) && (!window.until || at < window.until)));
 }
