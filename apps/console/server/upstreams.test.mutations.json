@@ -45,6 +45,15 @@
       "kills": [
         "the decision log's visibility reader reads as unknown when no row carries the field, or the daemon is down"
       ]
+    },
+    {
+      "name": "a non-object health body reaches the identity checks",
+      "file": "apps/console/server/upstreams.ts",
+      "find": "if (!isHealthObject(payload)) return",
+      "replace": "if (payload === undefined) return",
+      "kills": [
+        "a daemon upstream answering /health with a body that is not an object reads a string as unreachable and does not throw"
+      ]
     }
   ]
 }

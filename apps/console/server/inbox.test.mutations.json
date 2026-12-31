@@ -48,6 +48,15 @@
       "kills": [
         "the open-deposit cap accepts a sixth open deposit from an automation asker on the exempt list"
       ]
+    },
+    {
+      "name": "a deposit follows a redirect",
+      "file": "apps/console/server/inbox.ts",
+      "find": "redirect: \"error\",",
+      "replace": "redirect: \"follow\",",
+      "kills": [
+        "fileDeposit dials 127.0.0.1 only, and refuses a redirect rather than re-send the body elsewhere"
+      ]
     }
   ]
 }
