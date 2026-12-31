@@ -1,4 +1,4 @@
-import { fakeGitHub, fakeSha, githubPort, type BranchCommit, type FakeGitHub, type GitHubPort, type GitHubWire, type PrFile, type RepoSlug } from "@titan-design/github";
+import { fakeGitHub, fakeSha, ghCliWire, githubPort, rateBudget, type BranchCommit, type FakeGitHub, type GitHubPort, type GitHubWire, type PrFile, type RepoSlug } from "@titan-design/github";
 import type { LatestRegistry } from "../shepherd/consumer-bump.js";
 import type { LockfileRegen, LockfileTree } from "../shepherd/lockfile-regen.js";
 import { MERGE_ON_GREEN_GRANT, type SeatBook } from "../shepherd/seats.js";
@@ -132,6 +132,7 @@ function appendBranchCommit(fake: FakeGitHub, branch: string, commit: BranchComm
 function branchingWire(fake: FakeGitHub): GitHubWire {
   return {
     ...fake.wire,
+    getContent: (repo, path, ref) => refusingLarge(fake, repo, path, ref),
     putContent: async (repo, request) => {
       const written = await fake.wire.putContent(repo, request);
       appendBranchCommit(fake, request.branch, { sha: fakeSha(`${request.branch}:${written.blobSha}`), authorLogin: fake.actor, committerLogin: fake.actor, message: request.message });
@@ -151,6 +152,15 @@ function branchingWire(fake: FakeGitHub): GitHubWire {
       return pr;
     },
   };
+}
+
+/** The fake inlines any size; past 1 MB the real REST wire is asked instead, so the refusal is the one production raises. */
+async function refusingLarge(fake: FakeGitHub, repo: RepoSlug, path: string, ref: string) {
+  const file = await fake.wire.getContent(repo, path, ref);
+  if (file === null || Buffer.byteLength(file.content) <= 1024 * 1024) return file;
+  const entry = { type: "file", path, sha: file.blobSha, encoding: "none", content: "" };
+  const wire = ghCliWire(async () => ({ code: 0, stdout: `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify(entry)}`, stderr: "" }), { budget: rateBudget() });
+  return wire.getContent(repo, path, ref);
 }
 
 function changedFiles(fake: FakeGitHub, branch: string): PrFile[] {

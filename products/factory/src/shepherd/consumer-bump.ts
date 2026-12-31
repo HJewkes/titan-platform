@@ -3,6 +3,7 @@ import { findNodeAtLocation, parseTree } from "jsonc-parser";
 import type { GitHubPort, RepoFile, RepoSlug } from "@titan-design/github";
 import { parse as parseYaml, parseAllDocuments } from "yaml";
 import { z } from "zod";
+import { gitBlobId } from "../approved-set.js";
 import { manifestPins, pinReaches, record, workspacePins, type OverridePin } from "./consumer-bump-pins.js";
 import { registryGet } from "./registry-get.js";
 import type { Registration } from "./store.js";
@@ -71,10 +72,24 @@ export async function readConsumerTree(port: GitHubPort, repo: RepoSlug, ref: st
   const lockfile = await readLockfile(port, repo, ref);
   const manifests = [root];
   for (const dir of lockfile ? workspaceDirs(lockfile) : []) manifests.push(await requiredFile(port, repo, `${dir}/package.json`, ref));
-  const workspaceYaml = await port.getFile(repo, "pnpm-workspace.yaml", ref);
-  const npmrc = await port.getFile(repo, ".npmrc", ref);
+  const workspaceYaml = await readRepoFile(port, repo, "pnpm-workspace.yaml", ref);
+  const npmrc = await readRepoFile(port, repo, ".npmrc", ref);
   const patches = await readPatches(port, repo, ref, root, workspaceYaml);
   return { repo, ref, manifests, lockfile, workspaceYaml, npmrc, patches };
+}
+
+/** How `getFile` refuses a file the contents API does not inline, which is any file over 1 MB. */
+const NOT_INLINE = /-encoded; only files GitHub returns inline are supported$/;
+
+/** `getFile` that also reads a file over 1 MB, through git/blobs; `blobSha` is the id of the bytes read, so a write can still expect it. */
+export async function readRepoFile(port: GitHubPort, repo: RepoSlug, path: string, ref: string): Promise<RepoFile | null> {
+  try {
+    return await port.getFile(repo, path, ref);
+  } catch (error) {
+    if (!(error instanceof Error && NOT_INLINE.test(error.message))) throw error;
+    const bytes = await port.fileBytes(repo, path, ref);
+    return bytes === null ? null : { path, content: Buffer.from(bytes).toString("utf8"), blobSha: gitBlobId(bytes) };
+  }
 }
 
 const PatchedDependencies = z.record(z.string(), z.string()).optional();
@@ -86,22 +101,22 @@ async function readPatches(port: GitHubPort, repo: RepoSlug, ref: string, root: 
   const patches: RepoFile[] = [];
   for (const path of paths) {
     if (path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "" || part === ".")) throw new Error(`patchedDependencies names ${JSON.stringify(path)} outside the repo`);
-    const patch = await port.getFile(repo, path, ref);
+    const patch = await readRepoFile(port, repo, path, ref);
     if (patch !== null) patches.push(patch);
   }
   return patches;
 }
 
 async function requiredFile(port: GitHubPort, repo: RepoSlug, path: string, ref: string): Promise<RepoFile> {
-  const file = await port.getFile(repo, path, ref);
+  const file = await readRepoFile(port, repo, path, ref);
   if (file === null) throw new Error(`${repo}@${ref} has no ${path}`);
   return file;
 }
 
 async function readLockfile(port: GitHubPort, repo: RepoSlug, ref: string): Promise<ConsumerTree["lockfile"]> {
-  const pnpm = await port.getFile(repo, "pnpm-lock.yaml", ref);
+  const pnpm = await readRepoFile(port, repo, "pnpm-lock.yaml", ref);
   if (pnpm) return { kind: "pnpm", file: pnpm };
-  const npm = await port.getFile(repo, "package-lock.json", ref);
+  const npm = await readRepoFile(port, repo, "package-lock.json", ref);
   return npm ? { kind: "npm", file: npm } : null;
 }
 

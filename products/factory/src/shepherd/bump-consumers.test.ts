@@ -1,5 +1,6 @@
 import { fakeSha, type RepoSlug } from "@titan-design/github";
 import { afterEach, describe, expect, it } from "vitest";
+import { gitBlobId } from "../approved-set.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { CONSUMER_A, CONSUMER_B, CONSUMER_C, CONSUMER_DENIED, CONSUMER_SEATS, REGENERATED_MARK, consumerBumpWorld, pushBranchCommit, seedLeftoverBranch, type ConsumerBumpWorld } from "../test-support/consumer-bump.js";
 import { shepherdFixture } from "../test-support/shepherd.js";
@@ -268,6 +269,20 @@ describe("bumpConsumers", () => {
     expect(fake.pr(notes[0]!.pr!).headRef).toBe(branch);
     expect(fake.files.get(`${branch}:package.json`)!.content).toContain('"@titan-design/example-a": "^1.4.0"');
     expect(fake.files.get(`${branch}:pnpm-lock.yaml`)!.content).toContain(REGENERATED_MARK);
+  });
+
+  it.each(["fresh", "leftover"])("opens the PR on a %s branch when the lockfile is over 1 MB", async (kind) => {
+    const w = world();
+    const fake = w.fakes.get(CONSUMER_A)!;
+    const lock = `${fake.files.get("main:pnpm-lock.yaml")!.content}${"# synthetic padding\n".repeat(60_000)}`;
+    fake.files.set("main:pnpm-lock.yaml", { content: lock, blobSha: gitBlobId(Buffer.from(lock, "utf8")) });
+    if (kind === "leftover") await leftoverWith(w, { authorLogin: fake.actor, message: bumpCommitMessage("package.json") }, { "package.json": "{}\n" });
+
+    const notes = await bumpConsumers(w.host, w.services, ports(w));
+
+    expect(notes[0]).toMatchObject({ repo: CONSUMER_A, pr: expect.any(Number) });
+    const written = fake.files.get(`${fake.pr(notes[0]!.pr!).headRef}:pnpm-lock.yaml`)!.content;
+    expect(written === `${lock}${REGENERATED_MARK}`).toBe(true);
   });
 
   it("sweep-only leftover branch is reused after a sweep crashed before its PR opened", async () => {
