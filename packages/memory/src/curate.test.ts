@@ -120,6 +120,29 @@ describe("curate", () => {
     expect(store.feedbackFor(existing.id)).toEqual([]);
   });
 
+  it.each([
+    ["with and without in a short rule", "Never deploy with a lockfile", "Never deploy without a lockfile"],
+    ["with and without in a long rule", `Never ${T} with owner approval`, `Never ${T} without owner approval`],
+    ["an added with clause in a long rule", `Never ${T}`, `Never ${T} with admin`],
+    ["an added unless clause in a short rule", "Deploy on Fridays", "Deploy on Fridays unless a freeze is on"],
+    ["a leading unless clause", "Deploy on Fridays", "Unless a freeze is on, deploy on Fridays"],
+    ["before and after in a short rule", "Tag the release before the merge", "Tag the release after the merge"],
+    ["before and after in a long rule", `Tag the release before you ${T}`, `Tag the release after you ${T}`],
+  ])("adds and reports as a conflict rules that differ only by %s", (_pair, existingRule, rule) => {
+    const existing = store.add({ content: existingRule });
+    const report = curate(store, [{ type: "add", content: rule }]);
+    expect(report).toMatchObject({ reinforced: [], added: [expect.any(String)] });
+    expect(report.conflicts).toEqual([{ bulletId: report.added[0], otherId: existing.id, reason: "differs only by a with, without, unless, before or after qualifier" }]);
+  });
+
+  it.each([
+    ["their subject differs too", "Run the linter before a push", "Run the formatter after a commit"],
+    ["a short rule gains a with clause", "Run the tests", "Run the tests with coverage"],
+  ])("reports no conflict when %s", (_case, existingRule, rule) => {
+    store.add({ content: existingRule });
+    expect(curate(store, [{ type: "add", content: rule }]).conflicts).toEqual([]);
+  });
+
   it("reinforces the bullet with equal text over an earlier near-match", () => {
     store.add({ id: "b-near", content: `Always ${T} today` });
     store.add({ id: "b-same", content: `Always ${T}` });
