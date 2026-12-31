@@ -17,7 +17,8 @@ export function checkSaveName(name: string): string {
   return parsed.data;
 }
 
-function writeWhole(file: string, text: string): void {
+/** Creates an owner-only file; one that exists is an error. */
+export function writeWhole(file: string, text: string): void {
   const handle = openSync(file, "wx", 0o600);
   try {
     writeFileSync(handle, text);

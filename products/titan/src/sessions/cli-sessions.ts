@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { jumpToSession } from "./actions.js";
 import { registerLayouts } from "./cli-layouts.js";
+import { registerPanel } from "./cli-panel.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { marksPatch, withMarkOptions, type MarkOptions } from "./mark-options.js";
 import { onMac, withStore, type SessionsIo } from "./on-mac.js";
@@ -34,6 +35,7 @@ export function registerSessions(program: Command, io: SessionsIo): void {
     .description("List the sessions that closed in the last week, newest first")
     .action(() => onMac(io, () => closed(io)));
   registerLayouts(sessions, io);
+  registerPanel(sessions, io);
 }
 
 interface ListOptions {

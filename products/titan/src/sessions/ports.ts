@@ -30,6 +30,8 @@ export interface SessionsPorts {
   /** Rejects only when launchctl cannot be started; a failure is an exit code. */
   launchctl: (args: string[]) => Promise<ExecResult>;
   sleep: (ms: number) => Promise<void>;
+  /** Resolves when the user or the system asks this process to stop. */
+  stopSignal: () => Promise<void>;
   hostName: () => string;
   /** The command that runs a launch plan, before the plan's path. */
   launcher: () => string[];
@@ -77,6 +79,12 @@ async function readVersions(): Promise<SessionLayout["versions"]> {
   return { claude, iterm2 };
 }
 
+/** Closing the terminal window sends SIGHUP. */
+const stopSignal = (): Promise<void> =>
+  new Promise((stop) => {
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => stop());
+  });
+
 /** `titan-agent-launch` is the bin beside agent-surface's entry point. */
 const launcher = (): string[] => [process.execPath, fileURLToPath(new URL("./bin.js", import.meta.resolve("@titan-design/agent-surface")))];
 
@@ -89,6 +97,7 @@ export const realSessionsPorts: SessionsPorts = {
   readVersions,
   launchctl: (args) => realHostPorts(process.env).exec("launchctl", args),
   sleep: async (ms) => void (await delay(ms)),
+  stopSignal,
   hostName: hostname,
   launcher,
   now: () => new Date(),
