@@ -37,6 +37,6 @@ export function splitNames(to: string | null): string[] {
   return (to ?? "").split(",").map((name) => name.trim()).filter((name) => name.length > 0);
 }
 
-export function minutesBetween(from: string, to: string): number {
+export function roundedMinutesBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / 6_000) / 10;
 }

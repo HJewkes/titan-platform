@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { costReport, type CostReport } from "./cost-report.js";
 import { WAKE_WINDOW, createFixtureGraph, insertInbound, insertOrigin, insertPrices, insertRequest, insertSession, seedWakeScenario, type FixtureGraph } from "./fixture.js";
+import * as barrel from "./index.js";
 import { priceRequest } from "./price-request.js";
-import { buildWakeEpisodes, episodeNames, fromKindOf, summarizeWakeEpisodes, type WakeEpisode, type WakeEpisodes } from "./wake-episodes.js";
+import { buildWakeEpisodes, fromKindOf, summarizeWakeEpisodes, wakeNames, type WakeEpisode, type WakeEpisodes } from "./wake-episodes.js";
 
 let fixture: FixtureGraph;
 let episodes: WakeEpisodes;
@@ -115,7 +116,7 @@ describe("broadcast flag", () => {
 });
 
 describe("episode names", () => {
-  const names = episodeNames([
+  const names = wakeNames([
     { sessionId: "s1", agentName: "seat-top", originKind: "adopted", profile: null },
     { sessionId: "s2", agentName: "seat-spawned", originKind: "spawned", profile: "opus-coordinator" },
     { sessionId: "s3", agentName: "worker-1", originKind: "spawned", profile: "implementer" },
@@ -151,5 +152,12 @@ describe("pair ordering", () => {
 
     expect(kindsFor([seat, broadcast])).toEqual(["broadcast", "seat"]);
     expect(kindsFor([broadcast, seat])).toEqual(["broadcast", "seat"]);
+  });
+});
+
+describe("deprecated wake names", () => {
+  it("keeps the old barrel names pointing at the Wake ones", () => {
+    expect(barrel.episodeNames).toBe(barrel.wakeNames);
+    expect(barrel.DEFAULT_EPISODE_ROLES).toBe(barrel.DEFAULT_WAKE_ROLES);
   });
 });
