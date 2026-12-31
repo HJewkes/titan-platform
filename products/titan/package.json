@@ -47,5 +47,8 @@
   "private": true,
   "bin": {
     "titan": "./dist/bin.js"
+  },
+  "devDependencies": {
+    "jsdom": "^30.1.0"
   }
 }
