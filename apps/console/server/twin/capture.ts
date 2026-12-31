@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { launch, settleFonts, type Viewport } from "@titan-design/frame-capture";
+import { launch, retryScreenshot, settleFonts, type Viewport } from "@titan-design/frame-capture";
 import type { Browser, Page } from "playwright-core";
 import { SECOND_SHOT_SKEW_MS, TWIN_NOW, frozenClockScript } from "./clock.js";
 import type { TwinRoute } from "./routes.js";
@@ -112,9 +112,14 @@ async function onSettledPage<T>(browser: Browser, url: string, viewport: Viewpor
   }
 }
 
-/** One shot, animations stopped at capture. */
+/** The page's PNG, animations stopped at capture. */
+export function shootTwinPage(page: Page): Promise<Buffer> {
+  return retryScreenshot(() => page.screenshot({ type: "png", caret: "hide", animations: "disabled" }));
+}
+
+/** One shot of `url` in a context of its own. */
 function shoot(browser: Browser, url: string, viewport: Viewport, nowMs: number, where: string): Promise<Buffer> {
-  return onSettledPage(browser, url, viewport, nowMs, where, (page) => page.screenshot({ type: "png", caret: "hide", animations: "disabled" }));
+  return onSettledPage(browser, url, viewport, nowMs, where, shootTwinPage);
 }
 
 interface Job {

@@ -9,6 +9,15 @@
       "kills": [
         "a twin capture fails when a page asks Google Fonts for a face, as react-ui ships its own"
       ]
+    },
+    {
+      "name": "a twin shot Chromium could not capture is not asked again",
+      "file": "apps/console/server/twin/capture.ts",
+      "find": "return retryScreenshot(() => page.screenshot({ type: \"png\", caret: \"hide\", animations: \"disabled\" }));",
+      "replace": "return page.screenshot({ type: \"png\", caret: \"hide\", animations: \"disabled\" });",
+      "kills": [
+        "a twin shot asks again when Chromium answers that it could not capture"
+      ]
     }
   ]
 }
