@@ -4,6 +4,7 @@ import { join } from "node:path";
 /**
  * A fake `agent-chat`: logs each call, serves `agent ls --json` from `roster.json`, and on a spawn or resume plays the
  * agent scripted in `behave/<name>.json`: an optional commit in its cwd, then transcript turns naming the commit.
+ * With `hang` it never answers and leaves the roster as it was, like a broker that is slow to start the agent.
  */
 const FAKE = `
 const fs = require("fs"), path = require("path"), cp = require("child_process");
@@ -15,6 +16,7 @@ const log = (extra) => fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.str
 if (args[1] === "ls") { log({}); process.stdout.write(JSON.stringify(roster)); process.exit(0); }
 const name = args[2];
 const behave = JSON.parse(fs.readFileSync(path.join(dir, "behave", name + ".json"), "utf8"));
+if (behave.hang) { log({}); setTimeout(() => {}, 60_000); return; }
 let row = roster.find((r) => r.name === name);
 let brief;
 if (args[1] === "spawn") {

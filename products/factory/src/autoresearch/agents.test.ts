@@ -35,7 +35,7 @@ function assistantLine(requestId: string, text: string, cache: { read: number; w
 
 const final = (requestId: string, body: string, cache = { read: 0, w5m: 0, w1h: 0 }) => assistantLine(requestId, "Done.\n```json\n" + body + "\n```", cache);
 const implemented = (requestId = "r-final") => final(requestId, '{"head": "{HEAD}", "lesson": "smaller is better"}');
-const behave = (name: string, script: { commit?: boolean; pending?: boolean; turns?: string[] }) => writeFileSync(join(dir, "behave", `${name}.json`), JSON.stringify(script));
+const behave = (name: string, script: { commit?: boolean; pending?: boolean; hang?: boolean; turns?: string[] }) => writeFileSync(join(dir, "behave", `${name}.json`), JSON.stringify(script));
 
 const calls = (): { args: string[]; head?: string; brief?: string }[] =>
   existsSync(join(dir, "calls.jsonl")) ? readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
@@ -327,6 +327,80 @@ describe("implementers", () => {
 });
 
 const QUOTA = { keptLastRound: [], minPool: 12, queuedBefore: 0 };
+
+describe("a tree whose agent is not confirmed exited", () => {
+  const until = (condition: () => boolean) => vi.waitFor(() => expect(condition()).toBe(true), WAIT);
+  const breakRoster = () => writeFileSync(join(dir, "roster.json"), "not json");
+
+  async function resumedWinner(home: (tree: string) => string, behaviour: Parameters<typeof behave>[1]) {
+    const warnings: string[] = [];
+    const p = ports({ warn: (message) => warnings.push(message), agentChat: { bin: join(dir, "agent-chat"), timeoutMs: 1_500, pollMs: 5 } });
+    const { tree, branch } = await p.allocTree({ runId: "run-1", ideaId: "i-bbb", base: bases[1]!, lane: 1 }, signal);
+    const at = home(tree);
+    setRoster([row("ar-winner", at)]);
+    behave("ar-winner", behaviour);
+    const turn = p.implement(request(tree, "i-bbb", { fork: "exploit", resumeFrom: "ar-winner", round: 2 }), signal);
+    return { p, tree, branch, at, turn, warnings };
+  }
+
+  it("is not released when a roster read fails while the resumed winner is live at its old home", async () => {
+    const { p, tree, branch, at, turn, warnings } = await resumedWinner(() => join(dir, "winner-tree"), { pending: true });
+    const failed = expect(turn).rejects.toThrow();
+    await until(() => roster()[0]?.presence === "live");
+    const live = roster();
+    writeFileSync(join(at, "scratch.txt"), "unsaved");
+    breakRoster();
+    await failed;
+    setRoster(live);
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("[tree-live]");
+
+    expect(readFileSync(join(at, "scratch.txt"), "utf8")).toBe("unsaved");
+    expect(warnings).toContainEqual(expect.stringContaining("[tree-held]"));
+
+    appendFileSync(join(dir, "t-ar-winner.jsonl"), implemented().replace("{HEAD}", bases[1]!) + "\n");
+    setRoster([row("ar-winner", at)]);
+    await p.releaseTree({ tree }, signal);
+    expect([existsSync(at), existsSync(tree)]).toEqual([false, false]);
+    expect(git(clone, "rev-parse", "--verify", branch)).toBe(bases[1]);
+  });
+
+  it.each([
+    ["at its old home", () => join(dir, "winner-tree")],
+    ["in the idea tree it adopted", (tree: string) => tree],
+  ])("is not released on a stale exited row after the resume timed out, with the winner %s", async (_where, home) => {
+    const { p, tree, at, turn } = await resumedWinner(home, { hang: true });
+    await expect(turn).rejects.toThrow();
+    writeFileSync(join(at, "scratch.txt"), "unsaved");
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(readFileSync(join(at, "scratch.txt"), "utf8")).toBe("unsaved");
+  });
+
+  it("is not released after a spawn timed out before the agent reached the roster", async () => {
+    const p = ports({ warn: () => {}, agentChat: { bin: join(dir, "agent-chat"), timeoutMs: 1_500, pollMs: 5 } });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[0]!, lane: 1 }, signal);
+    behave(nameFor(tree, 1, "i-aaa"), { hang: true });
+    await expect(p.implement(request(tree, "i-aaa"), signal)).rejects.toThrow();
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(existsSync(tree)).toBe(true);
+  });
+
+  it("goes back to the idea's path and is released when the resume was refused outright", async () => {
+    const p = ports({ limits: { pool: "agents", read: () => parseLimits({ version: 1, pools: {} }) } });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-bbb", base: bases[1]!, lane: 1 }, signal);
+    setRoster([row("ar-winner", join(dir, "winner-tree"))]);
+    await expect(p.implement(request(tree, "i-bbb", { fork: "exploit", resumeFrom: "ar-winner", round: 2 }), signal)).rejects.toThrow("[limits]");
+    expect(existsSync(tree)).toBe(true);
+
+    await p.releaseTree({ tree }, signal);
+
+    expect(existsSync(tree)).toBe(false);
+  });
+});
 
 describe("the planner", () => {
   it("is spawned in round 1 and resumed in round 2", async () => {

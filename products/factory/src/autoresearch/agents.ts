@@ -14,6 +14,7 @@ import { ANSWER_FENCE, awaitAgent, awaitTurn, finalOf, hasResponded, rosterRow, 
 import { loadWaitPort, staggerLatch, type LoadWaitOptions } from "./load-wait.js";
 import { plannerResumeBrief, plannerSpawnBrief } from "./planner-brief.js";
 import { execGit } from "./ratchet.js";
+import { heldTree, moveHeld, sendTurn, turnEnded, whileHeld, type HeldTree, type Hold } from "./tree-hold.js";
 
 export interface ArAgentsOptions {
   /** The target repo checkout idea trees are cut from. */
@@ -93,7 +94,7 @@ async function spawnOrJoin(host: Host, name: string, profile: string, cwd: strin
   admit(host, profile);
   const { options, chat } = host;
   const request = { agentChatBinPath: chat.bin, peerName: name, profile, brief, cwd, configDir: options.configDir, ...(await adoptable(host, name, worktree)) };
-  await dispatchToAgentChat(request, chat.timeoutMs, [options.profiles.implementer, options.profiles.planner]);
+  await sendTurn(() => dispatchToAgentChat(request, chat.timeoutMs, [options.profiles.implementer, options.profiles.planner]));
 }
 
 /** A live row is a resume a restarted host already sent, so it is joined rather than resumed twice. */
@@ -103,7 +104,7 @@ async function resumeOrJoin(host: Host, name: string, profile: string, message: 
   const from = transcriptEnd(row);
   if (row.presence !== "exited") return from;
   admit(host, profile);
-  await resumeAgent(host.chat.bin, name, message, host.chat.timeoutMs);
+  await sendTurn(() => resumeAgent(host.chat.bin, name, message, host.chat.timeoutMs));
   return from;
 }
 
@@ -116,36 +117,40 @@ function implementBrief(input: ImplementRequest): string {
   return `${input.brief}\n\nWork in ${input.tree}, on top of ${input.base}. Commit there, then end with ${ANSWER_FENCE}: {"head": "<commit sha>", "lesson": "<one line>"}.`;
 }
 
+const holding = <T>(host: Host, hold: Hold, at: string, work: () => Promise<T>): Promise<T> =>
+  whileHeld({ clone: host.options.clone, chat: host.chat, warn: (message) => warn(host, message) }, hold, at, work);
+
 async function explore(host: Host, input: ImplementRequest, signal: AbortSignal): Promise<Done> {
   const tag = runTag(input.runId);
   const name = implementerName(tag, input.round, input.idea.id);
-  return host.stagger(tag)(input.round, async (responded) => {
+  return holding(host, { agent: name, tree: input.tree, from: { offset: 0 } }, input.tree, () => host.stagger(tag)(input.round, async (responded) => {
     // The implementer profile isolates in a worktree, which ignores cwd and cuts from the clone's default branch; adopting the tree keeps the work at the ratchet head.
     await spawnOrJoin(host, name, host.options.profiles.implementer, input.tree, implementBrief(input), input.tree);
     await untilResponded(host, name, responded, signal);
     return { name, ...(await awaitAgent(host.chat, name, signal)) };
+  }));
+}
+
+/** An agent that adopted the idea tree already sits in it; one with another home has the tree, already at the ratchet head, moved there for the turn and back once it has exited. */
+async function exploit(host: Host, input: ImplementRequest & { resumeFrom: string }, signal: AbortSignal): Promise<Done> {
+  const name = input.resumeFrom;
+  const row = await rosterRow(host.chat, name);
+  if (row === undefined) throw new Error(`[resume] ${name} is not on the roster`);
+  const at = existsSync(input.tree) ? input.tree : row.cwd;
+  return holding(host, { agent: name, tree: input.tree, from: transcriptEnd(row) }, at, async () => {
+    if (at !== row.cwd) await moveHome(host, name, at, row.cwd);
+    const from = await host.stagger(runTag(input.runId))(input.round, async (responded) => {
+      const end = await resumeOrJoin(host, name, host.options.profiles.implementer, implementBrief(input));
+      await untilResponded(host, name, responded, signal);
+      return end;
+    });
+    return { name, ...(await awaitAgent(host.chat, name, signal, from)) };
   });
 }
 
-/** An agent that adopted the idea tree already sits in it; one with another home has the tree, already at the ratchet head, moved there for the turn and back after. */
-async function exploit(host: Host, input: ImplementRequest & { resumeFrom: string }, signal: AbortSignal): Promise<Done> {
-  const name = input.resumeFrom;
-  const home = (await rosterRow(host.chat, name))?.cwd;
-  if (home === undefined) throw new Error(`[resume] ${name} is not on the roster`);
-  if (home !== input.tree && existsSync(input.tree)) {
-    if (existsSync(home)) throw new Error(`[tree-occupied] ${home} exists, so ${name}'s tree cannot be re-created there`);
-    await execGit(["worktree", "move", input.tree, home], host.options.clone);
-  }
-  try {
-    const from = await host.stagger(runTag(input.runId))(input.round, async (responded) => {
-      const at = await resumeOrJoin(host, name, host.options.profiles.implementer, implementBrief(input));
-      await untilResponded(host, name, responded, signal);
-      return at;
-    });
-    return { name, ...(await awaitAgent(host.chat, name, signal, from)) };
-  } finally {
-    if (existsSync(home) && !existsSync(input.tree)) await execGit(["worktree", "move", home, input.tree], host.options.clone);
-  }
+async function moveHome(host: Host, name: string, tree: string, home: string): Promise<void> {
+  if (existsSync(home)) throw new Error(`[tree-occupied] ${home} exists, so ${name}'s tree cannot be re-created there`);
+  await moveHeld(host.options.clone, tree, home);
 }
 
 async function implement(host: Host, input: ImplementRequest, signal: AbortSignal) {
@@ -195,29 +200,39 @@ async function allocTree(host: Host, input: Parameters<ArPorts["allocTree"]>[0])
   return { tree: worktree, branch };
 }
 
-const holderOf = async ({ chat }: Host, tree: string) =>
-  (await listAgents(chat.bin, chat.timeoutMs)).find((row) => row.presence !== "exited" && inside(row.cwd, tree));
+/** Why the tree may not go: a live agent in it by path, or the agent it is held for by name, wherever its row says it is. */
+async function heldBy({ chat }: Host, tree: string, held: HeldTree | undefined): Promise<string | undefined> {
+  const rows = await listAgents(chat.bin, chat.timeoutMs);
+  const paths = [tree, ...(held === undefined ? [] : [held.path])];
+  const holder = rows.find((row) => row.presence !== "exited" && (row.name === held?.hold.agent || paths.some((path) => inside(row.cwd, path))));
+  if (holder !== undefined) return `[tree-live] ${tree} is the cwd of live agent ${holder.name}`;
+  if (held === undefined || turnEnded(rows.find((row) => row.name === held.hold.agent), held.hold)) return undefined;
+  return `[tree-held] ${tree} is held at ${held.path} for ${held.hold.agent}, whose turn is not confirmed ended`;
+}
 
 /** The roster can lag an agent that has just exited, so a held tree is read once more before it is refused. */
-async function assertUnheld(host: Host, tree: string, signal: AbortSignal): Promise<void> {
-  if ((await holderOf(host, tree)) === undefined) return;
+async function assertUnheld(host: Host, tree: string, held: HeldTree | undefined, signal: AbortSignal): Promise<void> {
+  if ((await heldBy(host, tree, held)) === undefined) return;
   await sleep(host.chat.pollMs, undefined, { signal });
-  const holder = await holderOf(host, tree);
-  if (holder !== undefined) throw new Error(`[tree-live] ${tree} is the cwd of live agent ${holder.name}`);
+  const refusal = await heldBy(host, tree, held);
+  if (refusal !== undefined) throw new Error(refusal);
 }
 
 /** Only committed work was judged, so files a blocked implementer left uncommitted go with the checkout. */
-async function removeCheckout(host: Host, tree: string): Promise<void> {
-  const dirty = (await execGit(["status", "--porcelain"], tree)).split("\n").filter(Boolean).length;
-  if (dirty > 0) warn(host, `[release] ${tree} is removed with ${dirty} uncommitted path(s) discarded`);
-  await execGit(["worktree", "remove", "--force", tree], host.options.clone);
+async function removeCheckout(host: Host, path: string): Promise<void> {
+  const dirty = (await execGit(["status", "--porcelain"], path)).split("\n").filter(Boolean).length;
+  if (dirty > 0) warn(host, `[release] ${path} is removed with ${dirty} uncommitted path(s) discarded`);
+  await execGit(["worktree", "remove", "--force", path], host.options.clone);
 }
 
 /** Parks the tree: never while a live agent works in it, and the branch is always kept. */
 async function parkTree(host: Host, tree: string, signal: AbortSignal): Promise<void> {
-  await assertUnheld(host, tree, signal);
   const { clone } = host.options;
-  if (existsSync(tree)) await removeCheckout(host, tree);
+  const held = await heldTree(clone, tree);
+  await assertUnheld(host, tree, held, signal);
+  if (held !== undefined) await execGit(["worktree", "unlock", held.path], clone);
+  const path = held?.path ?? tree;
+  if (existsSync(path)) await removeCheckout(host, path);
   const ref = { branch: `${BRANCH_PREFIX}${basename(tree)}`, worktree: tree, gitRoot: await execGit(["rev-parse", "--show-toplevel"], clone) };
   const released = await host.allocator.release({}, { ref }, { keepBranch: true });
   if (!released.released) throw new Error(`[release] ${released.refusal}`);
