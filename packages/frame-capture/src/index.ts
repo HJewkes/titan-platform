@@ -5,6 +5,7 @@ export {
   FontLoadError,
   launch,
   openCapturePage,
+  retryScreenshot,
   screenshotFrame,
   settleFonts,
   withBrowser,
