@@ -322,7 +322,7 @@ describe("build-surface on a toy two-slice spec with every agent step stubbed", 
   describe("what the workflow refuses before the repo's own validator", () => {
     const BRANCH = "build-surface/shell";
     const oneSlice = (overrides: Record<string, unknown> = {}) => demoSpec({ preview: undefined, deploy: undefined, slices: [{ id: "shell", title: "Shell", brief: "b" }], ...overrides });
-    const reportAt = (head: string) => ({ agent: "bs-demo-repo-shell", agentId: "a", sessionId: "s", report: { head, targetsCovered: [], newPrimitivesRequested: [], deviations: [], ideas: [] } });
+    const reportAt = (head: string) => ({ agent: "bs-demo-repo-shell", agentId: "a", sessionId: "s", report: { head, targetsCovered: [], newPrimitivesRequested: [], deviations: [], ideas: [] }, usage: { costUsd: 0 } });
     const gatedHead = (brief: string) => /at exactly head ([0-9a-f]{40})/.exec(brief)![1]!;
 
     /** The real implement, fix and review routes over whatever implementer the test put on the ports. */
@@ -360,7 +360,7 @@ describe("build-surface on a toy two-slice spec with every agent step stubbed", 
       let pushes = 0;
       const push = async () => (fake.branches.set(BRANCH, shaOf(++pushes)), reportAt(shaOf(pushes)));
       fake.ports.implementer = {
-        start: async ({ role, brief }) => (role === "reviewer" ? (briefs.push(brief), { agent: "reviewer", agentId: "r", sessionId: "s2", report: answer(gatedHead(brief)) }) : push()),
+        start: async ({ role, brief }) => (role === "reviewer" ? (briefs.push(brief), { agent: "reviewer", agentId: "r", sessionId: "s2", report: answer(gatedHead(brief)), usage: { costUsd: 0 } }) : push()),
         resume: push,
       };
       return { ...realAgents(fake), briefs };
