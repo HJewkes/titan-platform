@@ -1,9 +1,9 @@
-import { promises as fs, lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
+import { promises as fs, lstatSync, readdirSync, type Dirent } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AccountProfile } from '@titan-design/anthropic-account';
-import { CONFIG_DIRS_ENV, discoverProfiles } from '@titan-design/anthropic-account/node';
 import { isMissing } from './absent.js';
+import { claudeConfigDirs, claudeSidechainId, hasProjectsDir } from './claude-source.js';
 import { expandHome } from './expand-home.js';
 
 export interface DiscoveredTranscript {
@@ -46,17 +46,7 @@ export const TRANSCRIPT_MIRRORS_ENV = 'CLAUDE_TRANSCRIPT_MIRRORS';
 
 const HOST_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-const DEFAULT_ACCOUNT = 'default';
-
 const SUBAGENT_DIR = 'subagents';
-const SUBAGENT_PREFIX = 'agent-';
-
-/** `agent-<id>.jsonl` -> `<id>`; null for anything else in a `subagents/` dir. */
-function subagentIdFrom(entry: string): string | null {
-  if (!entry.startsWith(SUBAGENT_PREFIX) || !entry.endsWith('.jsonl')) return null;
-  const id = entry.slice(SUBAGENT_PREFIX.length, -'.jsonl'.length);
-  return id.length > 0 ? id : null;
-}
 
 /** Root of Claude Code's per-project transcript store for the default account. */
 export function transcriptsRoot(): string {
@@ -96,7 +86,7 @@ async function discoverSubagents(
 
   const found: DiscoveredTranscript[] = [];
   for (const entry of entries.sort()) {
-    const subagentId = subagentIdFrom(entry);
+    const subagentId = claudeSidechainId(entry);
     if (!subagentId) continue;
     const absolutePath = path.join(dir, entry);
     found.push({
@@ -174,7 +164,7 @@ export function transcriptFromPath(
     if (!projectDir || !file.endsWith('.jsonl')) return null;
     const direct = rest.length === 1;
     const sidechain = rest.length === 3 && rest[1] === SUBAGENT_DIR;
-    const subagentId = sidechain ? subagentIdFrom(file) : null;
+    const subagentId = sidechain ? claudeSidechainId(file) || null : null;
     if (!direct && !(sidechain && subagentId)) return null;
     return { projectDir, absolutePath, displayPath: toDisplayPath(absolutePath, home), subagentId, account };
   }
@@ -183,15 +173,6 @@ export function transcriptFromPath(
 
 function rootFor({ configDir, label }: AccountProfile): TranscriptRoot {
   return { root: path.join(configDir, 'projects'), account: label };
-}
-
-function hasProjectsDir(configDir: string): boolean {
-  try {
-    return statSync(path.join(configDir, 'projects')).isDirectory();
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
 }
 
 function parseMirror(entry: string): { host: string; dir: string } {
@@ -228,23 +209,11 @@ function transcriptMirrorRoots(env: NodeJS.ProcessEnv): TranscriptRoot[] {
 }
 
 /**
- * ~/.claude plus every ~/.claude-profiles/<name> that has a projects dir; CLAUDE_CONFIG_DIRS overrides.
- * Mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS` follow either way.
+ * A root per config dir `claudeConfigDirs` lists for transcripts (it documents the env rules),
+ * then the mirrored accounts from `CLAUDE_TRANSCRIPT_MIRRORS`.
  */
 export function claudeTranscriptRoots(env: NodeJS.ProcessEnv = process.env): TranscriptRoot[] {
-  return [...localTranscriptRoots(env), ...transcriptMirrorRoots(env)];
-}
-
-function localTranscriptRoots(env: NodeJS.ProcessEnv): TranscriptRoot[] {
-  const profiles = discoverProfiles({ env });
-  if (env[CONFIG_DIRS_ENV]) return profiles.map(rootFor);
-
-  // The default root is listed even when ~/.claude is missing, so a fresh machine still has it.
-  const defaultDir = path.join(os.homedir(), '.claude');
-  const others = profiles.filter(
-    (profile) => profile.configDir !== defaultDir && hasProjectsDir(profile.configDir),
-  );
-  return [{ root: transcriptsRoot(), account: DEFAULT_ACCOUNT }, ...others.map(rootFor)];
+  return [...claudeConfigDirs(env, 'transcripts').map(rootFor), ...transcriptMirrorRoots(env)];
 }
 
 /**
