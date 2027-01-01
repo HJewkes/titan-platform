@@ -145,6 +145,7 @@ describe('plan intent lanes', () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
       writeAgentVisibleBrief(root, 'beta');
+      await seedRefMessage(root);
 
       const outcome = await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'beta' }, ctx(root)).catch((e: unknown) => e);
 
@@ -202,9 +203,10 @@ describe('owner-message extract', () => {
       writeAgentVisibleBrief(root, 'alpha');
       await writeJsonl(legacyOwnerMessagesPath(root), messages);
 
-      const line = await planIntentAdd.run({ initiative: 'alpha', section: 'Taste', message: diffsMessage.id }, ctx(root));
+      const args = { initiative: 'alpha', section: 'Taste', message: diffsMessage.id };
+      const outcome = await planIntentAdd.run(args, ctx(root)).catch((e: unknown) => e);
 
-      expect(line.ref).toBe(`msg:${diffsMessage.id}`);
+      expect(outcome).toMatchObject({ ref: `msg:${diffsMessage.id}` });
     });
   });
 });
