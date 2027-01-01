@@ -11,6 +11,7 @@ import sessionList from './session-list.js';
 import { RECENT_WRITE_MS, type RecoverTarget } from '../sessions/recover-session.js';
 import wrap from './wrap.js';
 import { RECOVERED_FIRST_LINE } from '../sessions/recovered-body.js';
+import { writeSessionFile } from '../sessions/session-file.js';
 import type { CommandContext } from '../registry/index.js';
 import { resetRunners, setGitRunner } from '../utils/git-gh.js';
 import { parseFrontmatter } from '../utils/gray-matter-io.js';
@@ -188,6 +189,27 @@ describe('session recover', () => {
       expect(result.recovered).toBeNull();
       expect(result.note).toContain(`newest canonical record (${ended})`);
       expect(result.unrecorded).toEqual([{ session_id: OLDER, transcript: expect.any(String) }]);
+    });
+  });
+
+  it('recovers an adhoc session that ended before a newer adhoc ledger record', async () => {
+    await withTempActiveRoot(async (activeRoot) => {
+      transcriptFor(activeRoot, CRASHED, QUIET_MS + 60 * 60_000);
+      const ended = new Date(Date.now() - QUIET_MS).toISOString();
+      await writeSessionFile({
+        slug: SLUG,
+        activeRoot,
+        session_id: 'loop-ledger-entry',
+        started: ended,
+        ended,
+        track: 'adhoc',
+        body: 'A loop filed after the transcript ended.\n',
+        ledger: true,
+      });
+
+      const result = await recoverUnwrapped({ ...target(activeRoot), track: 'adhoc' }, undefined);
+
+      expect(result.recovered?.session_id).toBe(CRASHED);
     });
   });
 
