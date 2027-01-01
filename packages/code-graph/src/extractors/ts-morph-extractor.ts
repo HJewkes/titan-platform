@@ -31,11 +31,11 @@ import { resolveReExportOrigin } from "./reexport-resolve.js";
 import {
   inRepoFileId,
   isRelativeSpecifier,
-  remapDistToSrc,
   repoTypeRoots,
   resolveRelativeAbs,
 } from "./module-resolution.js";
 import { collectTsCallEdges } from "./ts-calls.js";
+import { createSourceMapper } from "../output-mapping.js";
 
 /** Mutable accumulator threaded through one file's edge collection. */
 interface EdgeCollector {
@@ -64,7 +64,7 @@ export class TsMorphGraphExtractor implements Extractor<GraphFragment> {
   private readonly ownsProject: boolean;
   private readonly source: IndexSource;
   private readonly retired: SourceFile[] = [];
-  private readonly fileExists = (abs: string): boolean => this.source.fileExists(abs);
+  private readonly toSource: (abs: string) => string;
 
   constructor(options: TsMorphGraphExtractorOptions) {
     this.repoRoot = options.repoRoot;
@@ -72,6 +72,7 @@ export class TsMorphGraphExtractor implements Extractor<GraphFragment> {
     this.project = options.project;
     this.ownsProject = options.project === undefined;
     this.source = options.source ?? workingTreeSource();
+    this.toSource = createSourceMapper(this.repoRoot, this.source);
   }
 
   extract(file: ParsedFile): GraphFragment[] {
@@ -100,7 +101,7 @@ export class TsMorphGraphExtractor implements Extractor<GraphFragment> {
       repoRoot: this.repoRoot,
       srcFileId: fileId(this.repoRoot, sourceFile.getFilePath()),
       localSymbols: new Set(symbolNodes.map((n) => n.name)),
-      fileExists: this.fileExists,
+      toSource: this.toSource,
     });
     return [{ nodes: [...nodes, ...symbolNodes, ...externalNodes], edges: [...edges, ...calls] }];
   }
@@ -259,7 +260,7 @@ export class TsMorphGraphExtractor implements Extractor<GraphFragment> {
 
   private originSymbolId(targetSf: SourceFile, decls: Node[] | undefined, name: string): string | null {
     const originSf = decls && decls.length > 0 ? decls[0]!.getSourceFile() : targetSf;
-    const originId = this.inRepoFileId(remapDistToSrc(originSf.getFilePath(), this.fileExists));
+    const originId = this.inRepoFileId(this.toSource(originSf.getFilePath()));
     return originId ? symbolId(originId, name) : null;
   }
 
@@ -313,7 +314,7 @@ export class TsMorphGraphExtractor implements Extractor<GraphFragment> {
 
   private resolveInternal(target: SourceFile | undefined): string | null {
     if (!target) return null;
-    return this.inRepoFileId(remapDistToSrc(target.getFilePath(), this.fileExists));
+    return this.inRepoFileId(this.toSource(target.getFilePath()));
   }
 
   /**
