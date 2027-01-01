@@ -1,3 +1,5 @@
+import { MERGE_COMMANDS } from "./merge-commands.js";
+
 export const ACTION_CLASSES = [
   "journal-write",
   "pr-ci-check",
@@ -45,8 +47,7 @@ export const DEFAULT_ACTION_RULES: readonly ActionRule[] = [
   { cls: "pr-ci-check", head: /^git merge-tree\b/ },
   { cls: "pr-ci-check", head: /^gh api GET commits\/check-runs$/ },
   { cls: "pr-ci-check", head: /^gh api GET commits\/status$/ },
-  { cls: "merge", head: /^gh pr merge\b/ },
-  { cls: "merge", head: /^gh api PUT pulls\/merge$/ },
+  ...MERGE_COMMANDS.map(({ head }): ActionRule => ({ cls: "merge", head })),
   { cls: "dispatch", tool: /agent_(spawn|resume)$/ },
   { cls: "retire", head: /^(agent-chat )?agent retire\b/ },
   { cls: "task-state", head: /^active-work task\b/ },
