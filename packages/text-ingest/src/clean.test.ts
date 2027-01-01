@@ -93,4 +93,53 @@ describe("cleanTranscript", () => {
 
     expect(removed).toEqual([{ start: 6, end: 9, kind: "filler" }]);
   });
+
+  const text = "Über café um naïve 😀 end";
+  const size = Buffer.byteLength(text);
+
+  it.each([
+    ["a negative start", { start: -1, end: 3 }],
+    ["an end past the byte length", { start: 0, end: size + 1 }],
+    ["a start after its end", { start: 5, end: 4 }],
+    ["a fractional start", { start: 0.5, end: 3 }],
+    ["a fractional end", { start: 0, end: 2.5 }],
+    ["a NaN start", { start: Number.NaN, end: 3 }],
+  ])("refuses a cut range with %s", (_label, range) => {
+    const clean = () => cleanTranscript(text, { cutRanges: [{ start: 0, end: 0 }, range] });
+
+    expect(clean).toThrow(RangeError);
+    expect(clean).toThrow("cutRanges[1]");
+  });
+
+  it.each([0, -0.5, 1.01, Number.NaN, Number.POSITIVE_INFINITY])(
+    "refuses a nearDuplicateThreshold of %s",
+    (nearDuplicateThreshold) => {
+      const clean = () => cleanTranscript(text, { nearDuplicateThreshold });
+
+      expect(clean).toThrow(RangeError);
+      expect(clean).toThrow("nearDuplicateThreshold");
+    },
+  );
+
+  it("accepts a nearDuplicateThreshold of 1", () => {
+    expect(() => cleanTranscript(text, { nearDuplicateThreshold: 1 })).not.toThrow();
+  });
+
+  it.each([
+    ["the whole source", [{ start: 0, end: size }]],
+    ["a cut starting at 0", [{ start: 0, end: 5 }]],
+    ["a cut ending at the byte length", [{ start: size - 3, end: size }]],
+    ["an empty cut at each bound", [{ start: 0, end: 0 }, { start: size, end: size }]],
+    ["overlapping cuts", [{ start: 0, end: 11 }, { start: 6, end: 18 }]],
+  ])("covers multibyte text exactly with %s", (_label, cutRanges) => {
+    const { kept, removed } = cleanTranscript(text, { cutRanges });
+
+    let cursor = 0;
+    for (const range of [...kept, ...removed].sort((a, b) => a.start - b.start)) {
+      expect(range.start).toBe(cursor);
+      expect(range.end).toBeGreaterThan(range.start);
+      cursor = range.end;
+    }
+    expect(cursor).toBe(size);
+  });
 });

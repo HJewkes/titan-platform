@@ -20,6 +20,8 @@ interface CleanResult {
 /**
  * Cleans a transcript without rewriting it: the result lists byte ranges of `source` to keep and
  * the spans removed, so every surviving byte still points at its original position.
+ *
+ * @throws RangeError when `cutRanges` or `nearDuplicateThreshold` is out of range.
  */
 declare function cleanTranscript(source: string, options?: CleanOptions): CleanResult;
 

@@ -26,14 +26,35 @@ function tagged(kind: RemovalKind, spans: readonly CharSpan[], offsets: Uint32Ar
   return spans.map((s) => ({ start: offsets[s.start]!, end: offsets[s.end]!, kind }));
 }
 
+function assertCutRanges(ranges: readonly ByteRange[], length: number): void {
+  ranges.forEach(({ start, end }, i) => {
+    const integers = Number.isInteger(start) && Number.isInteger(end);
+    if (integers && start >= 0 && start <= end && end <= length) return;
+    throw new RangeError(
+      `cutRanges[${i}] { start: ${start}, end: ${end} } must be integers with 0 <= start <= end <= ${length}`,
+    );
+  });
+}
+
+function assertThreshold(threshold: number | undefined): void {
+  if (threshold === undefined || (threshold > 0 && threshold <= 1)) return;
+  throw new RangeError(`nearDuplicateThreshold must be in (0, 1], got ${threshold}`);
+}
+
 /**
  * Cleans a transcript without rewriting it: the result lists byte ranges of `source` to keep and
  * the spans removed, so every surviving byte still points at its original position.
+ *
+ * @throws RangeError when `cutRanges` or `nearDuplicateThreshold` is out of range.
  */
 export function cleanTranscript(source: string, options: CleanOptions = {}): CleanResult {
   const offsets = byteOffsets(source);
-  const cuts = (options.cutRanges ?? []).map((r) => ({ ...r, kind: "sponsor-cut" as const }));
+  const length = offsets[source.length]!;
+  const cutRanges = options.cutRanges ?? [];
+  assertCutRanges(cutRanges, length);
+  const cuts = cutRanges.map((r) => ({ ...r, kind: "sponsor-cut" as const }));
   const threshold = options.nearDuplicateThreshold;
+  assertThreshold(threshold);
   const duplicates = threshold === undefined ? [] : findNearDuplicates(source, threshold);
   const removed = resolveOverlaps([
     cuts,
@@ -41,5 +62,5 @@ export function cleanTranscript(source: string, options: CleanOptions = {}): Cle
     tagged("filler", findFillers(source), offsets),
     tagged("repeat", findRepeats(source), offsets),
   ]);
-  return { kept: complement(removed, offsets[source.length]!), removed };
+  return { kept: complement(removed, length), removed };
 }
