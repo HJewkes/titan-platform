@@ -25,8 +25,8 @@
     {
       "name": "a reconnected factory skips the finished runs",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.()],",
-      "replace": "factory: () => [inbox.factory?.list(), strips(), inbox.shown(), cards?.()],",
+      "find": "factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.(reader)],",
+      "replace": "factory: () => [inbox.factory?.list(), strips(), inbox.shown(), cards?.(reader)],",
       "kills": [
         "keepWarm serve start reads each whole-tree read once",
         "keepWarm a reconnected factory re-primes needs.list and finished runs",
@@ -44,16 +44,11 @@
       ]
     },
     {
-      "name": "a reconnected factory skips the strips",
+      "name": "the primer frees a slot when the cache serves its kept answer",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "inbox.finished.read(), strips(), inbox.shown(), cards?.()]",
-      "replace": "inbox.finished.read(), inbox.shown(), cards?.()]",
-      "kills": [
-        "keepWarm serve start reads each whole-tree read once",
-        "keepWarm a reconnected factory re-primes needs.list and finished runs",
-        "keepWarm a failed read is logged once per pass and never rejects the pass",
-        "keepWarm a failed active-run list skips the strips and is logged"
-      ]
+      "find": "const upstream = awaitingRefresh(activeWork);",
+      "replace": "const upstream = activeWork;",
+      "kills": []
     }
   ]
 }

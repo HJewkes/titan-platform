@@ -103,7 +103,7 @@ function withKeptInbox(sources: ConsoleSources): KeptSources {
 function relayEvents(hub: DaemonHandle["hub"], sources: KeptSources, config: ConsoleConfig, logger: Logger): EventsRelay {
   const inbox = { ...sources.inboxCache, shown: () => warmShownRows(sources, sources.inboxCache) };
   const evidence = sources.evidence === undefined ? {} : { evidence: sources.evidence };
-  const warm = keepWarm({ activeWork: sources.activeWork, inbox, shepherd: sources.shepherd, ...evidence, cards: () => warmCards(sources), logger });
+  const warm = keepWarm({ activeWork: sources.activeWork, inbox, shepherd: sources.shepherd, ...evidence, cards: (activeWork) => warmCards(sources, activeWork), logger });
   void warm.prime();
   sources.invalidation?.onRefreshed("active-work", () => announceRefreshed(hub, "active-work"));
   return startEventsRelay({

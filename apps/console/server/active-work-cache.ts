@@ -49,6 +49,30 @@ function cacheWith(inner: ActiveWork, times: CacheTimes, invalidation: Invalidat
   });
 }
 
+interface CachedActiveWork extends ActiveWork {
+  /** As `read`, but resolves only once the upstream call behind the answer has. */
+  settled: ActiveWork["read"];
+}
+
+const isCached = (activeWork: ActiveWork): activeWork is CachedActiveWork => "settled" in activeWork;
+
+/** TP-6749: the reads of a caller that counts its upstream calls in flight; an uncached client's reads already wait. */
+export function awaitingRefresh(activeWork: ActiveWork): ActiveWork {
+  return isCached(activeWork) ? { read: activeWork.settled } : activeWork;
+}
+
+/** A write moves the tree, so the next read must not be served the answer from before it. */
+function staleAfter(innerWrite: NonNullable<ActiveWork["write"]>, stale: () => void): NonNullable<ActiveWork["write"]> {
+  async function write(command: "loop.tier", args: Record<string, unknown>): Promise<WriteResult<"loop.tier">>;
+  async function write(command: "task.done" | "task.edit", args: Record<string, unknown>): Promise<WriteResult<"task.done">>;
+  async function write(command: WriteName, args: Record<string, unknown>): Promise<WriteResult<WriteName>> {
+    const answer = command === "loop.tier" ? await innerWrite(command, args) : await innerWrite(command, args);
+    stale();
+    return answer;
+  }
+  return write;
+}
+
 /**
  * Concurrent identical reads share one upstream call, and a recent answer is served while one refresh runs behind it.
  * An active-work frame marks every answer stale rather than dropping it: agents move the tree every few seconds, and a
@@ -62,22 +86,17 @@ export function cachedActiveWork(inner: ActiveWork, invalidation?: Invalidation,
     scoped.stale();
   };
   invalidation?.on("active-work", stale);
-  // The overload keeps the typed signature without asserting a cached `unknown` back to its result.
-  function read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
-  function read(command: ReadName, args: Record<string, unknown> = {}): Promise<unknown> {
-    if (!CACHED.has(command)) return inner.read(command, args);
-    const call = { command, args };
-    return (isKeptLong(call) ? wholeTree : scoped).read(call);
-  }
-  if (inner.write === undefined) return { read };
-  const innerWrite = inner.write.bind(inner);
-  // A write moves the tree, so the next read must not be served the answer from before it.
-  async function write(command: "loop.tier", args: Record<string, unknown>): Promise<WriteResult<"loop.tier">>;
-  async function write(command: "task.done" | "task.edit", args: Record<string, unknown>): Promise<WriteResult<"task.done">>;
-  async function write(command: WriteName, args: Record<string, unknown>): Promise<WriteResult<WriteName>> {
-    const answer = command === "loop.tier" ? await innerWrite(command, args) : await innerWrite(command, args);
-    stale();
-    return answer;
-  }
-  return { read, write };
+  const through = (mode: "read" | "settle"): ActiveWork["read"] => {
+    // The overload keeps the typed signature without asserting a cached `unknown` back to its result.
+    function read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
+    function read(command: ReadName, args: Record<string, unknown> = {}): Promise<unknown> {
+      if (!CACHED.has(command)) return inner.read(command, args);
+      const call = { command, args };
+      return (isKeptLong(call) ? wholeTree : scoped)[mode](call);
+    }
+    return read;
+  };
+  const cached: CachedActiveWork = { read: through("read"), settled: through("settle") };
+  if (inner.write === undefined) return cached;
+  return { ...cached, write: staleAfter(inner.write.bind(inner), stale) };
 }

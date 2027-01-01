@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveWork, ReadName, ReadResult } from "./active-work.js";
+import { cachedActiveWork } from "./active-work-cache.js";
+import { createInvalidation } from "./invalidation.js";
 import { keepWarm } from "./keep-warm.js";
 
 interface Recorded {
@@ -56,6 +58,40 @@ const INBOX: Array<[string, unknown]> = [
   ["inbox.shown", undefined],
   ["strips.warm", { rows: [], limit: 6 }],
 ];
+
+/** The primer over the real cache, with every upstream call held until a step answers it; `peak` counts those held. */
+function cachedWorld() {
+  const held: Array<() => void> = [];
+  let peak = 0;
+  let down = false;
+  const slugs = Array.from({ length: 20 }, (_, index) => ({ slug: `s${index}` }));
+  function read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
+  function read(command: ReadName): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      held.push(() => (down ? reject(new Error("down")) : resolve(command === "list" ? { sections: [{ items: slugs }] } : { items: [] })));
+      peak = Math.max(peak, held.length);
+    });
+  }
+  const invalidation = createInvalidation();
+  const cached = cachedActiveWork({ read }, invalidation);
+  const { inbox, shepherd } = recorded();
+  const warned: string[] = [];
+  const cards = async (activeWork: ActiveWork = cached) => void (await activeWork.read("task.list", { all_initiatives: true, id: "EX-1" }));
+  const warm = keepWarm({ activeWork: cached, inbox, shepherd, cards, logger: { warn: (_fields, message) => void warned.push(message) } });
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  const step = async (count: number) => {
+    for (let done = 0; done < count; done++) {
+      held.shift()?.();
+      await turn();
+    }
+  };
+  /** Answers held calls until none is left, then waits for `pass`; the step cap ends a pass that keeps reading. */
+  const drain = async (pass: Promise<unknown>) => {
+    for (let done = 0; done < 200 && held.length > 0; done++) await step(1);
+    await pass;
+  };
+  return { warm, warned, step, drain, peak: () => peak, frame: () => invalidation.emit("active-work"), fail: () => void (down = true) };
+}
 
 const sorted = (reads: Array<[string, unknown]>): string[] => reads.map((read) => JSON.stringify(read)).sort();
 
@@ -136,6 +172,40 @@ describe("keepWarm", () => {
     expect(peak).toBeLessThanOrEqual(6);
     await pass;
     expect(sources.reads.filter(([name]) => name === "source.read")).toHaveLength(20);
+  }, 2000);
+
+  it("a reconnect after an active-work frame holds the cache's refreshes to six in flight", async () => {
+    const world = cachedWorld();
+    await world.drain(world.warm.prime());
+    world.frame();
+
+    await world.drain(world.warm.reconnected("active-work"));
+
+    expect(world.peak()).toBeGreaterThan(1);
+    expect(world.peak()).toBeLessThanOrEqual(6);
+  }, 2000);
+
+  it("a reconnect that overlaps a prime shares its limit of six with it and the cards", async () => {
+    const world = cachedWorld();
+    const prime = world.warm.prime();
+    await world.step(12);
+    world.frame();
+
+    await world.drain(Promise.all([prime, world.warm.reconnected("active-work")]));
+
+    expect(world.peak()).toBeGreaterThan(1);
+    expect(world.peak()).toBeLessThanOrEqual(6);
+  }, 2000);
+
+  it("a refresh that fails behind a kept answer is logged by the pass that waited for it", async () => {
+    const world = cachedWorld();
+    await world.drain(world.warm.prime());
+    world.frame();
+    world.fail();
+
+    await world.drain(world.warm.reconnected("active-work"));
+
+    expect(world.warned).toHaveLength(1);
   }, 2000);
 
   it("a failed brief read is logged and never rejects the pass", async () => {
