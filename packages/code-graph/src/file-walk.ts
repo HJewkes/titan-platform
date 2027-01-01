@@ -56,7 +56,6 @@ async function collectFiles(
     // faster (found dogfooding on a pnpm monorepo — a whole-repo index hung in
     // node_modules for minutes).
     if (entry.isDirectory()) {
-      // The name alone decides here, so an excluded dir is never even read.
       if (isPrunedDir(entry.name, false)) continue;
       await collectFiles(full, rootDir, languages, seen, out);
     } else if (entry.isFile() && !seen.has(full)) {
