@@ -35,6 +35,9 @@ function setup(
     enabledFor: (spawner) => spawner === "coord",
     lastReport: () => report,
     tracked: () => false,
+    treeHold: () => undefined,
+    presence: () => "none",
+    parking: () => false,
     holds: { shepherd: async () => undefined },
     park,
     retire,
@@ -126,6 +129,45 @@ describe("retire at the final report", () => {
       name: "cc-a",
       reason: "heir (not retired) still works in its worktree",
     });
+  });
+
+  it("keeps a tree that a burndown claim still reads, without parking it", async () => {
+    const { port, park, retire, tree } = setup();
+
+    const out = await run({
+      ...port,
+      treeHold: (held) => (held === tree ? "claim reads it" : undefined),
+    });
+
+    expect(out).toEqual({
+      action: "kept",
+      name: "cc-a",
+      reason: "claim reads it",
+    });
+    expect(park).not.toHaveBeenCalled();
+    expect(retire).not.toHaveBeenCalled();
+  });
+
+  it("keeps an agent whose process is still connected", async () => {
+    const { port, retire } = setup({ presence: () => "self" });
+
+    expect(await run(port)).toEqual({
+      action: "kept",
+      name: "cc-a",
+      reason: "became exited, but its process is still connected before the retire",
+    });
+    expect(retire).not.toHaveBeenCalled();
+  });
+
+  it("keeps an agent that is being parked", async () => {
+    const { port, retire } = setup({ parking: () => true });
+
+    expect(await run(port)).toEqual({
+      action: "kept",
+      name: "cc-a",
+      reason: "being parked",
+    });
+    expect(retire).not.toHaveBeenCalled();
   });
 
   it("keeps the agent with the park's reason when the park refuses", async () => {

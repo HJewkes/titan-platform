@@ -190,7 +190,9 @@ or a park from removing a tree another agent works in.
   the host caches them for a whole plan; the package does not.
 - `retireAtReport(port, agentId)` parks and retires an opted-in spawner's agent after a
   final `Status:` or `Verdict:` report (`isFinishedReport`). `ReportRetirePort` supplies the
-  opt-in, the last report, the Shepherd hold, `park` and `retire`.
+  opt-in, the last report, the Shepherd hold, `treeHold`, `presence`, `parking`, `park` and
+  `retire`. It keeps a tree that a burndown claim still reads, and an agent that is being
+  parked or whose process is still connected.
 - `parkImplementerAtExit` parks a non-reviewer's clean, pushed tree when it exits
   (`ImplementerParkPort` adds the `autoPark.onExit` switch and the burndown `treeHold`).
   `parkReviewerAtReport` parks a reviewer's tree after a final Verdict found in its last
