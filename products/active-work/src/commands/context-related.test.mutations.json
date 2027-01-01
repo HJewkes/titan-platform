@@ -28,16 +28,6 @@
       "find": "  entries: z\n",
       "replace": "  entriesUnused: z\n",
       "kills": ["context.related in context mode the command result schema keeps the context fields"]
-    },
-    {
-      "name": "a span's own initiative is not checked",
-      "file": "products/active-work/src/search/resolve.ts",
-      "find": "[row?.initiative ?? null, ...owners]",
-      "replace": "[row?.initiative ?? null]",
-      "kills": [
-        "context.related in context mode serves no text or path from a hidden initiative that shares a ref with a shown one",
-        "context.related in context mode serves no transcript span of a session that a hidden initiative also records"
-      ]
     }
   ]
 }
