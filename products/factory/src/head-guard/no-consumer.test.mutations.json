@@ -7,7 +7,7 @@
       "find": "such a step writes no marker. */",
       "replace": "such a step writes no marker; readEpoch. */",
       "kills": [
-        "lets only head-guard/, markers/pins.ts and tests mention readEpoch"
+        "head epoch reads lets only head-guard/, markers/pins.ts and tests mention readEpoch"
       ]
     }
   ]
