@@ -143,8 +143,10 @@ function filesPerPackage(
 }
 
 /**
- * For each barrel file, compute its transitive non-barrel re-export targets.
- * Map omits barrels that re-export nothing reachable (or that aren't barrels).
+ * For each barrel file, compute the files its re-export chains end on. A barrel
+ * that re-exports nothing ends a chain, so it maps to itself; importers still
+ * depend on it. A cycle with no way out maps to an empty list. Non-barrels are
+ * not in the map.
  */
 function buildBarrelTargetMap(
   nodes: readonly GraphNode[],
@@ -169,10 +171,12 @@ function buildBarrelTargetMap(
   const resolved = new Map<string, string[]>();
   const resolve = (barrel: string, visiting: Set<string>): string[] => {
     if (resolved.has(barrel)) return resolved.get(barrel)!;
+    const direct = directReExports.get(barrel);
+    if (!direct) return [barrel];
     if (visiting.has(barrel)) return []; // cycle guard
     visiting.add(barrel);
     const out: string[] = [];
-    for (const target of directReExports.get(barrel) ?? []) {
+    for (const target of direct) {
       if (barrelIds.has(target)) {
         for (const inner of resolve(target, visiting)) out.push(inner);
       } else {

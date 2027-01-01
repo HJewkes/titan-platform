@@ -375,6 +375,41 @@ describe("computePartitionQuality — barrel resolution", () => {
     expect(pair.edges).toBe(1);
   });
 
+  it("keeps an import of a barrel that re-exports nothing, counted to its package", () => {
+    const result = computePartitionQuality({
+      packages: pkgs(["a", "b"]),
+      fileByPackage: fbp({ a: ["a/main.ts"], b: ["b/index.ts"] }),
+      nodes: [file("a/main.ts"), file("b/index.ts", "barrel")],
+      edges: [imports("a/main.ts", "b/index.ts")],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([{ from: "a", to: "b", edges: 1 }]);
+    expect(result.totalEdges).toBe(1);
+  });
+
+  it("keeps an import that reaches an empty barrel through another barrel", () => {
+    const result = computePartitionQuality({
+      packages: pkgs(["a", "b", "c"]),
+      fileByPackage: fbp({
+        a: ["a/main.ts"],
+        b: ["b/outer.ts"],
+        c: ["c/empty.ts"],
+      }),
+      nodes: [
+        file("a/main.ts"),
+        file("b/outer.ts", "barrel"),
+        file("c/empty.ts", "barrel"),
+      ],
+      edges: [
+        imports("a/main.ts", "b/outer.ts"),
+        reExports("b/outer.ts", "c/empty.ts"),
+      ],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([{ from: "a", to: "c", edges: 1 }]);
+    expect(result.totalEdges).toBe(1);
+  });
+
   it("default behavior: resolveBarrels=false keeps re-exports as substantive edges", () => {
     // Without resolution, the chain A→barrel + barrel-re-exports→foo
     // produces two real edges (one cross-pkg, one intra-pkg).
