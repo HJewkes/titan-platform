@@ -99,6 +99,38 @@ describe('task timestamps', () => {
     });
   });
 
+  it('task done on an already-done task keeps its done_at', async () => {
+    await withTempActiveRoot(async (root) => {
+      const before = await readTask(root, 'SI-2');
+
+      await taskDone.run({ slug: SLUG, id: 'SI-2' }, ctx(root));
+
+      expect((await readTask(root, 'SI-2')).done_at).toBe(before.done_at);
+    });
+  });
+
+  it('task done with a reason on an already-done task records it and keeps done_at', async () => {
+    await withTempActiveRoot(async (root) => {
+      const before = await readTask(root, 'SI-2');
+
+      await taskDone.run({ slug: SLUG, id: 'SI-2', reason: 'superseded' }, ctx(root));
+
+      const after = await readTask(root, 'SI-2');
+      expect(after.done_at).toBe(before.done_at);
+      expect(after.done_reason).toBe('superseded');
+    });
+  });
+
+  it('task edit to status done on an already-done task keeps its done_at', async () => {
+    await withTempActiveRoot(async (root) => {
+      const before = await readTask(root, 'SI-2');
+
+      await taskEdit.run({ slug: SLUG, id: 'SI-2', field: 'status', value: 'done' }, ctx(root));
+
+      expect((await readTask(root, 'SI-2')).done_at).toBe(before.done_at);
+    });
+  });
+
   it('the first move to in-progress writes started_at, and a later one keeps it', async () => {
     await withTempActiveRoot(async (root) => {
       await writeRegistry(root);

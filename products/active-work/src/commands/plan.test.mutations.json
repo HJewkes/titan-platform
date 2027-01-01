@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a named read leaks the plan store's own error",
+      "file": "products/active-work/src/plan/store.ts",
+      "find": "return mapErrors(() => loadStoredRecords(activeRoot, initiative, kind));",
+      "replace": "return loadStoredRecords(activeRoot, initiative, kind);",
+      "kills": [
+        "an initiative that is not a slug plan freeze list refuses `..` and a non-slug directory as not found"
+      ]
+    },
+    {
+      "name": "a non-slug directory fails the whole listing",
+      "file": "products/active-work/src/plan/store.ts",
+      "find": "loadStoredRecords(ctx.activeRoot, slug, kind).catch(noneWhenRefused)",
+      "replace": "loadStoredRecords(ctx.activeRoot, slug, kind)",
+      "kills": [
+        "an initiative that is not a slug a listing across initiatives skips a non-slug directory rather than failing"
+      ]
+    }
+  ]
+}
