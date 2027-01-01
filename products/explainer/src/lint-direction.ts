@@ -2,6 +2,7 @@ import { drawnBeats, PAGE_KINDS, refusedBeats, screenTokens, type DrawnBeat } fr
 import { drawnTexts, isHeading, isLabel, type DrawnText } from "./drawn-texts.js";
 import type { L0Check } from "./eval-l0.js";
 import { countRow } from "./lint-text.js";
+import { FIRST_MOTION_S, HEADLINE_WORDS, LABEL_WORDS } from "./qa/timing-gates.js";
 import type { ScriptV1 } from "./script-schema.js";
 import { DEFAULT_PADDING } from "./workflow/tts-truing.js";
 
@@ -12,10 +13,8 @@ import { DEFAULT_PADDING } from "./workflow/tts-truing.js";
  */
 
 /** G9: a heading holds at most 10 words and a label at most 3. */
-export const HEADING_MAX_WORDS = 10;
-export const LABEL_MAX_WORDS = 3;
-/** G7: the picture first moves within this long of its cut. */
-const FIRST_MOTION_S = 0.2;
+export const HEADING_MAX_WORDS = HEADLINE_WORDS;
+export const LABEL_MAX_WORDS = LABEL_WORDS;
 /** The chrome's own entrances (Chrome.tsx): the headline rises at 0.05 s, the source line at 0.15 s. */
 const HEADLINE_RISE_S = 0.05;
 const SOURCE_RISE_S = 0.15;
