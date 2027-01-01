@@ -39,7 +39,7 @@ function changeItermAnswer(change: (answer: string) => string): void {
   const host = mac.host.bind(mac);
   vi.spyOn(mac, "host").mockImplementation(() => {
     const { ports, ...rest } = host();
-    return { ...rest, ports: { ...ports, runAppleScript: async (script, args) => change(await ports.runAppleScript(script, args)) } };
+    return { ...rest, ports: { ...ports, runAppleScript: async (script, args) => change((await ports.runAppleScript?.(script, args)) ?? "") } };
   });
 }
 
