@@ -96,14 +96,51 @@ export function AgentFacts({ readBack, readAt }: { readBack: AgentReadBack; read
   );
 }
 
+interface ShownInput {
+  noun: "command" | "input";
+  text: string;
+  /** A command's remaining fields, which must not drop out of sight when the command is pulled out. */
+  other?: string;
+}
+
+const indented = (value: unknown): string => JSON.stringify(value, null, 2);
+
+/** A complete input is the JSON of the tool's fields; a command is shown as itself, so its line breaks are real ones. */
+function shownInput(preview: string): ShownInput {
+  const parsed: unknown = JSON.parse(preview);
+  if (typeof parsed !== "object" || parsed === null || !("command" in parsed) || typeof parsed.command !== "string") return { noun: "input", text: indented(parsed) };
+  const { command, ...rest } = parsed;
+  return { noun: "command", text: command, ...(Object.keys(rest).length > 0 && { other: indented(rest) }) };
+}
+
+const charactersOf = (text: string): string => [...text].length.toLocaleString("en-US");
+
+const INPUT_BLOCK = "max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-raised p-2 font-mono text-sm";
+
+function PermissionInput({ preview, complete }: { preview: string; complete: boolean }): ReactNode {
+  const shown: ShownInput = complete ? shownInput(preview) : { noun: "input", text: preview };
+  const length = complete ? `Whole ${shown.noun}, ${charactersOf(shown.text)} characters` : `${charactersOf(shown.text)} characters shown, possibly shortened. To allow it, answer in that session.`;
+  return (
+    <>
+      <pre className={INPUT_BLOCK} data-testid="inbox-readback-input">
+        {shown.text}
+      </pre>
+      {shown.other === undefined ? null : (
+        <pre className={INPUT_BLOCK} data-testid="inbox-readback-other-input">
+          {shown.other}
+        </pre>
+      )}
+      <Typography variant="caption" color="secondary" testID="inbox-readback-length">{length}</Typography>
+    </>
+  );
+}
+
 /** The tool and its input as the broker's row holds them; the description is the asking agent's own words. */
 function PermissionFacts({ readBack }: { readBack: PermissionReadBack }): ReactNode {
   return (
     <>
       <Typography variant="body2" testID="inbox-readback-tool">{`Tool: ${readBack.tool}`}</Typography>
-      <pre className="max-h-64 overflow-auto rounded bg-surface-raised p-2 font-mono text-sm" data-testid="inbox-readback-input">
-        {readBack.inputPreview}
-      </pre>
+      <PermissionInput preview={readBack.inputPreview} complete={readBack.complete} />
       <Typography variant="caption" color="secondary" testID="inbox-readback-description">{`${readBack.asker ?? "The agent"} says: ${readBack.description}`}</Typography>
     </>
   );
