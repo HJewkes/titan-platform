@@ -7,10 +7,12 @@ const MIN_WAIT_HOURS = 24;
 const timestamp = z.iso.datetime({ offset: true });
 const note = z.string().trim().min(1).max(500);
 
+const EXCLUSION_FIELDS = ["source", "id", "class", "hold", "category", "by", "path", "authority"] as const;
+
 const facts = byRecFactsSchema.shape;
 
 /** Each field is spelled by the schema of the fact it is matched against, so the two cannot drift apart. */
-const exclusionValues = {
+const exclusionValues: Record<(typeof EXCLUSION_FIELDS)[number], z.ZodType<string>> = {
   source: facts.source,
   id: facts.id,
   class: facts.decisionClass.unwrap(),
@@ -21,21 +23,23 @@ const exclusionValues = {
   authority: facts.authority.unwrap().shape.ruleId,
 };
 
-type ExclusionField = keyof typeof exclusionValues;
-
 /** `hold`, `path` and `authority` exclude by prefix, the rest by exact value. */
 const exclusionSchema = z
   .strictObject({
-    field: z.enum(Object.keys(exclusionValues) as [ExclusionField, ...ExclusionField[]]),
+    field: z.enum(EXCLUSION_FIELDS),
     value: z.string().trim().min(1).max(200),
     note: note.optional(),
   })
-  .transform((exclusion, context) => {
-    const spelled = exclusionValues[exclusion.field].safeParse(exclusion.value);
-    if (spelled.success) return { ...exclusion, value: spelled.data };
-    const reason = spelled.error.issues[0]?.message;
-    context.addIssue({ code: "custom", path: ["value"], message: `this ${exclusion.field} exclusion can never match: ${reason}` });
-    return z.NEVER;
+  // A `check`, not a `transform`, so the published type stays the plain object.
+  .check((payload) => {
+    const { field, value } = payload.value;
+    const spelled = exclusionValues[field].safeParse(value);
+    if (spelled.success) {
+      payload.value.value = spelled.data;
+      return;
+    }
+    const message = `this ${field} exclusion can never match: ${spelled.error.issues[0]?.message}`;
+    payload.issues.push({ code: "custom", input: value, path: ["value"], message });
   });
 
 /**

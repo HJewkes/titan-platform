@@ -672,7 +672,7 @@ declare const byRecPolicySchema: z.ZodObject<{
     }>>;
     afterHours: z.ZodDefault<z.ZodNumber>;
     minConfidence: z.ZodOptional<z.ZodNumber>;
-    exclude: z.ZodDefault<z.ZodArray<z.ZodPipe<z.ZodObject<{
+    exclude: z.ZodDefault<z.ZodArray<z.ZodObject<{
         field: z.ZodEnum<{
             authority: "authority";
             by: "by";
@@ -685,15 +685,7 @@ declare const byRecPolicySchema: z.ZodObject<{
         }>;
         value: z.ZodString;
         note: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>, z.ZodTransform<{
-        value: string;
-        field: "id" | "path" | "authority" | "by" | "class" | "category" | "source" | "hold";
-        note?: string | undefined;
-    }, {
-        field: "id" | "path" | "authority" | "by" | "class" | "category" | "source" | "hold";
-        value: string;
-        note?: string | undefined;
-    }>>>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 /** One auto-by-rec decision as logged: the facts read, what shadow mode would have done and why. */
 declare const byRecRowSchema: z.ZodObject<{
