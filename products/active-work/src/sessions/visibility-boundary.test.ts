@@ -20,6 +20,7 @@ const CHARTER_READ = /\bloadHumanOnlyInitiatives\b/;
 const WIRE_FIELD = /\b(withheld_from_agents)\b/;
 const CALLER_READ = /\.caller\b/;
 const CALLER_WRITE = /\bcaller:\s*(?!CommandContext\b)\S/;
+const UNRESTRICTED_SCAN = /\bunrestrictedScan\b/;
 const ROOT_READDIR = /readdir\((root|activeRoot|getActiveRoot\(\)|ctx\.activeRoot)[,)]/;
 
 const RAW_ENUMERATORS: Record<string, string> = {
@@ -64,6 +65,10 @@ const CALLER_READERS: Record<string, string> = {
   'commands/task-add.ts': 'agent-filed tasks must be drafts: a write gate',
   'commands/task-apply.ts': 'passes the caller to the draft-promotion write gate',
   'commands/task-list.ts': 'only the owner prunes missing initiatives from the listing cache: a write gate',
+};
+
+const UNRESTRICTED_SCANNERS: Record<string, string> = {
+  'commands/task-done.ts': 'finds what a close unblocks across initiatives; splitByShown filters what it names',
 };
 
 const SURFACES: Record<string, string> = {
@@ -128,6 +133,10 @@ describe('the visibility boundary in active-work', () => {
 
   it('reads the caller only for provenance and write gates', () => {
     expect(filesMatching(CALLER_READ)).toEqual(Object.keys(CALLER_READERS).sort());
+  });
+
+  it('borrows the owner view for a scan only where the reason is named', () => {
+    expect(filesMatching(UNRESTRICTED_SCAN)).toEqual(Object.keys(UNRESTRICTED_SCANNERS).sort());
   });
 
   it('sets the caller only on the surfaces', () => {
