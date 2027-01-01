@@ -158,6 +158,26 @@ describe("shadow dispatcher fence", () => {
     expect(runner).not.toHaveBeenCalled();
   });
 
+  it("a tick that asks for a lane refill calls refillSend and nothing else outward", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-11-18T12:00:00Z") });
+    childProcess.calls.length = 0;
+    const home = shadowHome();
+    writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home, { lanes: [{ initiative: "alpha", tag: "lane-a", floor: 3 }] })));
+    const rpc = fakeRpc({ tasks: [task(1)], bets: [selectedBet(1, 1, ["alpha/AL-1"])] });
+    const runner = vi.fn(async () => {
+      throw new Error("spawn attempted");
+    });
+    const send = vi.fn(async (_to: string, _text: string) => undefined);
+
+    const { code } = await shadowTickCli(home, rpc.fetch, {}, [], { planner: { run: runner }, refillSend: () => send });
+
+    expect(code).toBe(EXIT.OK);
+    expect(readRows(home.shadowDir)[0]!.rows.map((row) => row.kind)).toEqual(["wake", "would-dispatch"]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(childProcess.calls).toEqual([]);
+    expect(runner).not.toHaveBeenCalled();
+  });
+
   it("a row kind is wake, would-dispatch or refused, and never dispatched", () => {
     expectTypeOf<ShadowRow["kind"]>().toEqualTypeOf<"wake" | "would-dispatch" | "refused">();
   });
