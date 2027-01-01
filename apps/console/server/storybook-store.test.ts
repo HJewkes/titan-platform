@@ -173,6 +173,16 @@ describe("importing a round's Storybook build", () => {
     expect(await stored()).toEqual([]);
   });
 
+  it("refuses a build directory that is a symlink, even to identical bytes", async () => {
+    const outside = path.join(root, "outside-assets");
+    await cp(path.join(staticDir(), "assets"), outside, { recursive: true });
+    await rm(path.join(staticDir(), "assets"), { recursive: true });
+    await symlink(outside, path.join(staticDir(), "assets"));
+
+    await expectRefused(/a directory on the path of assets\/a-hash\.js is a symlink or missing/);
+    expect(await stored()).toEqual([]);
+  });
+
   it("refuses a listed path that climbs out of the build or names a dotfile", async () => {
     for (const bad of ["../round.json", "assets/../../round.json", ".env"]) {
       await writeBuild({ edit: (files) => [...files, { path: bad, sha256: sha256Of(""), bytes: 0 }] });
