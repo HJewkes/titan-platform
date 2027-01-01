@@ -23,8 +23,17 @@ export function refuseAutosaveName(name: string): void {
 const listAutosaves = (host: SessionsHost): SessionLayout[] =>
   listSaves(host).flatMap(({ name, save }) => (save !== null && AUTOSAVE_NAME.test(name) ? [{ ...save, name }] : []));
 
+/** Leaves out the selected tab and remote pane titles, which change with nothing opened or closed. */
+function contentOf({ host, windows, panes, marks }: SessionLayout) {
+  return {
+    host,
+    windows: windows.map(({ bounds, tabs }) => ({ bounds, tabs: tabs.map(({ fidelity, root }) => ({ fidelity, root })) })),
+    panes: Object.entries(panes).map(([id, pane]) => [id, pane.kind === "remote" ? { ...pane, title: null } : pane]),
+    marks,
+  };
+}
+
 function sameLayout(a: SessionLayout, b: SessionLayout): boolean {
-  const contentOf = ({ host, windows, panes, marks }: SessionLayout) => ({ host, windows, panes, marks });
   return isDeepStrictEqual(contentOf(a), contentOf(b));
 }
 

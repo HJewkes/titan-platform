@@ -7,6 +7,23 @@
       "find": "  return withFileLock(path.join(path.dirname(file), '.lock'), async () => {",
       "replace": "  return withFileLock(path.join(path.dirname(file), `${Math.random()}.lock`), async () => {",
       "kills": ["appendOwnerMessages writes each id once when concurrent imports overlap"]
+    },
+    {
+      "name": "an unterminated last row takes the next one onto its line",
+      "file": "products/active-work/src/plan/owner-messages.ts",
+      "find": "raw === '' || raw.endsWith('\\n') ? '' : '\\n'",
+      "replace": "''",
+      "kills": ["appendOwnerMessages keeps both rows readable when the extract lacks a final newline"]
+    },
+    {
+      "name": "a new extract starts with a blank line",
+      "file": "products/active-work/src/plan/owner-messages.ts",
+      "find": "raw === '' || raw.endsWith",
+      "replace": "raw.endsWith",
+      "kills": [
+        "appendOwnerMessages writes no leading blank line when the extract is missing",
+        "appendOwnerMessages writes no leading blank line when the extract is empty"
+      ]
     }
   ]
 }
