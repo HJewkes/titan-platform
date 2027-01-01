@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a spent login code is accepted again",
+      "file": "packages/daemon/src/auth.ts",
+      "find": "  if (ledger.used.has(payload)) return false;\n",
+      "replace": "",
+      "kills": [
+        "mintLoginCode / consumeLoginCode accepts a code once and refuses its replay",
+        "two-step login refuses a replayed code",
+        "two-step login lets exactly one of two concurrent logins with one code through",
+        "sign in by typed code refuses a typed code a second time and says why"
+      ]
+    }
+  ]
+}

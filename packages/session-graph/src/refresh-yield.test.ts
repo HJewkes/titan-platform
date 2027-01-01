@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { DiscoveredTranscript } from "@titan-design/session-read";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openSessionGraph, type SessionGraph } from "./graph.js";
+import { syncPrices, type PriceInput } from "./prices.js";
 import { indexTranscript, refreshCorpus } from "./refresh.js";
 
 const EXCHANGES = 400;
@@ -112,5 +113,58 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
 
     expect(count(graph, "SELECT COUNT(*) AS n FROM turn WHERE ended_at IS NULL")).toBe(0);
     expect(ended()).toBe(6);
+  });
+});
+
+const PRICE: PriceInput = { modelPrefix: "m", effectiveFrom: "2025-01-01", input: 5, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10, output: 25 };
+
+/** One more response in the turn already open: no new prompt, so a rolled-up turn keeps its `ended_at`. */
+function continueTurn(transcript: DiscoveredTranscript, sessionId: string): void {
+  const line = {
+    sessionId, cwd: "/synthetic", gitBranch: "main", type: "assistant", uuid: `a-${sessionId}-more`, timestamp: "2026-01-02T00:00:00.000Z",
+    requestId: `req-${sessionId}-more`, message: { id: `m-${sessionId}-more`, role: "assistant", model: "m", usage: { input_tokens: 1000, output_tokens: 1000 }, content: [] },
+  };
+  appendFileSync(transcript.absolutePath, `${JSON.stringify(line)}\n`);
+}
+
+describe("session_cost after a pass stopped before its rollup (TP-6949)", () => {
+  const usd = (graph: SessionGraph, table: "session_cost" | "request_cost"): number =>
+    count(graph, `SELECT SUM(${table === "session_cost" ? "usd" : "cost_usd"}) AS n FROM ${table}`);
+
+  async function rolledUpThenContinued() {
+    const graph = openGraph();
+    syncPrices(graph, [PRICE], { tableVersion: 1 });
+    const transcript = writeTranscript("long", 2);
+    await refreshCorpus(graph, [transcript]);
+    continueTurn(transcript, "long");
+    return { graph, transcript };
+  }
+
+  async function expectCurrentAfterCleanPass(graph: SessionGraph, transcript: DiscoveredTranscript) {
+    syncPrices(graph, [PRICE], { tableVersion: 1 });
+    await refreshCorpus(graph, [transcript]);
+
+    expect(count(graph, "SELECT COUNT(*) AS n FROM request")).toBe(3);
+    expect(usd(graph, "session_cost")).toBeCloseTo(usd(graph, "request_cost"), 12);
+  }
+
+  it("is current when a yield throws after the transcript committed", async () => {
+    const { graph, transcript } = await rolledUpThenContinued();
+    const abort = new Error("shutting down");
+    const abortOnceCommitted = async () => {
+      if (!graph.db.inTransaction) throw abort;
+    };
+
+    await expect(refreshCorpus(graph, [transcript], { yieldPoint: abortOnceCommitted })).rejects.toBe(abort);
+
+    await expectCurrentAfterCleanPass(graph, transcript);
+  });
+
+  it("is current when the process dies after the transcript committed", async () => {
+    const { graph, transcript } = await rolledUpThenContinued();
+
+    await indexTranscript(graph, transcript);
+
+    await expectCurrentAfterCleanPass(graph, transcript);
   });
 });

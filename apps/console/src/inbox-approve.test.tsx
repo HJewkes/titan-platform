@@ -34,9 +34,10 @@ const PERMISSION_READBACK = {
   msgId: "msg-perm-1",
   kind: "permission",
   tool: "Bash",
-  inputPreview: "example command --flag\n  second line",
+  inputPreview: JSON.stringify({ command: "example command --flag\n  second line" }),
   description: "Run the example command",
   asker: "agent-1",
+  complete: true,
   choices: ["allow", "deny"],
   effect: "Answer agent-1's permission prompt for Bash; the broker records the verdict as yours, from the console",
 };
@@ -96,6 +97,14 @@ describe("the inbox page, answering an agent's prompt from the console", () => {
     expect(within(sheet).getByTestId("inbox-readback-description").textContent).toBe("agent-1 says: Run the example command");
     expect(within(sheet).getByTestId("inbox-confirm-allow")).toBeTruthy();
     expect(within(sheet).getByTestId("inbox-confirm-deny")).toBeTruthy();
+    expect(within(sheet).queryByTestId("inbox-confirm-ok")).toBeNull();
+  });
+
+  it("draws Deny only for an interactive session's prompt", async () => {
+    renderApprove(PROMPT, { ...PERMISSION_READBACK, complete: false, choices: ["deny"] });
+    const sheet = await openSheet("perm-1");
+    expect(within(sheet).getByTestId("inbox-confirm-deny")).toBeTruthy();
+    expect(within(sheet).queryByTestId("inbox-confirm-allow")).toBeNull();
     expect(within(sheet).queryByTestId("inbox-confirm-ok")).toBeNull();
   });
 
