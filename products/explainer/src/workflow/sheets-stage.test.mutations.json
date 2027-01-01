@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the sidecar lists only the video's first run",
+      "file": "products/explainer/src/workflow/sheets-stage.ts",
+      "find": "runIds: video.runIds, profile,",
+      "replace": "runIds: video.runIds.slice(0, 1), profile,",
+      "kills": [
+        "the sheets stage in a run lists both runs of a video in a repair run's sidecar, oldest first",
+        "explainer stage sheets lists the runs of the video it names, hits the cache on the same runs and misses it once the video has a new run"
+      ]
+    }
+  ]
+}

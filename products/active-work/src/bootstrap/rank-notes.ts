@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { fuseByRRF, meaningfulTerms, orExpression, selectTerms } from '@titan-design/retrieval';
 import type { LoadedNote } from '../notes/note-file.js';
 import type { SpanHit } from '@titan-design/store-sqlite';
@@ -111,7 +112,10 @@ export type NoteRelevance = (terms: string[]) => NoteHit[];
  */
 export function graphNoteRelevance(dbPath?: string, shared?: WorkspaceGraph): NoteRelevance {
   return (terms) => {
-    const graph = shared ?? openGraph(dbPath ?? defaultGraphPath());
+    const file = dbPath ?? defaultGraphPath();
+    // Opening creates the file, and a read must not leave an empty graph behind.
+    if (shared === undefined && !existsSync(file)) return [];
+    const graph = shared ?? openGraph(file);
     try {
       const { df, maxDfFor } = graphTermStatistics(graph);
       const expression = orExpression(selectTerms(terms, df, { maxDf: maxDfFor(['notes']) }));

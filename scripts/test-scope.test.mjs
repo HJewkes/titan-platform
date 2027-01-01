@@ -204,6 +204,14 @@ describe("the root scripts factory's audit test runs", () => {
   });
 });
 
+describe("readWorkspace on this repo, for a fixture only a test reads", () => {
+  it("reaches console from the explainer's golden video sidecar, which console's video-meta test reads", () => {
+    const scope = testScope(["products/explainer/fixtures/video-sidecar.golden.json"], readWorkspace());
+
+    expect(scope.dirs).toEqual(expect.arrayContaining(["products/explainer/", "apps/console/"]));
+  });
+});
+
 describe("readWorkspace on this repo, for an import only a test makes", () => {
   it("reaches coordinator from egress-scan, which coordinator's example test imports", () => {
     expect(testScope(["packages/egress-scan/src/scan.ts"], readWorkspace()).dirs).toContain("packages/coordinator/");

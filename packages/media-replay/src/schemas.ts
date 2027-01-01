@@ -5,13 +5,18 @@ const Micros = z.number().int().nonnegative();
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex characters");
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "expected an ISO date");
 
-const WordLabelSchema = z.object({ word: z.string(), t0_us: Micros, t1_us: Micros });
+const endsAfterStart = (span: { t0_us: number; t1_us: number }): boolean => span.t1_us >= span.t0_us;
+const BACKWARDS_SPAN = { error: "t1_us is before t0_us", path: ["t1_us"] };
 
-const TurnLabelSchema = z.object({
-  t0_us: Micros,
-  t1_us: Micros,
-  end: z.enum(["complete", "pause"]),
-});
+const WordLabelSchema = z.object({ word: z.string(), t0_us: Micros, t1_us: Micros }).refine(endsAfterStart, BACKWARDS_SPAN);
+
+const TurnLabelSchema = z
+  .object({
+    t0_us: Micros,
+    t1_us: Micros,
+    end: z.enum(["complete", "pause"]),
+  })
+  .refine(endsAfterStart, BACKWARDS_SPAN);
 
 const ClipEventSchema = z.object({
   t_us: Micros,
@@ -44,6 +49,9 @@ const VideoFormatSchema = z.object({
   fps: z.number().positive(),
   durationUs: Micros,
 });
+
+// Listed first in the union: a z.object drops unknown keys, so either single-stream schema would strip the other's fields.
+const AvFormatSchema = z.object({ ...AudioFormatSchema.shape, ...VideoFormatSchema.shape });
 
 const GeneratedSourceSchema = z.object({
   type: z.literal("generated"),
@@ -83,17 +91,22 @@ const LicenceSchema = z.object({
   attribution: z.string().optional(),
 });
 
-export const ClipSchema = z.object({
+const ClipFieldsSchema = z.object({
   id: z.string().min(1),
   set: z.string().min(1),
   kind: z.enum(["audio", "video", "av"]),
   sha256: Sha256Hex,
   bytes: z.number().int().nonnegative(),
   ext: z.string().regex(/^[a-z0-9]+$/, "ext is lowercase alphanumerics with no dot"),
-  format: z.union([AudioFormatSchema, VideoFormatSchema]),
+  format: z.union([AvFormatSchema, AudioFormatSchema, VideoFormatSchema]),
   source: SourceSchema,
   licence: LicenceSchema,
   labels: LabelsSchema,
+});
+
+export const ClipSchema = ClipFieldsSchema.refine((clip) => clip.kind !== "video" || "width" in clip.format, {
+  error: 'kind "video" needs a video format',
+  path: ["format"],
 });
 
 export const ManifestSchema = z.object({
