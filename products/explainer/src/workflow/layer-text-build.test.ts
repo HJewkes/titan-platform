@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { BeatWorker, BuilderRef, LayerBuild } from "../build/beat-worker.js";
@@ -6,7 +6,7 @@ import type { LayerCheckInput, LayerTextCheck } from "../build/layer-text.js";
 import { FontLoadError } from "@titan-design/frame-capture";
 import { ArtifactStore } from "./artifacts.js";
 import { openState, runOneStage } from "./host.js";
-import { CUSTOM_LAYERS, UNBUILT_LAYERS } from "./layer-build.js";
+import { CUSTOM_LAYERS, LAYER_BUILDS_DIR, UNBUILT_LAYERS } from "./layer-build.js";
 import { customBeatInputs } from "./layer-repair.test-helpers.js";
 import { runPaths, readJson } from "./run-dir.js";
 import { StageRecordSchema } from "./records.js";
@@ -20,6 +20,9 @@ const BUILDER: BuilderRef = { id: "claude-print", version: "1", model: "fake-mod
 const NAN_LAYER = "export default () => <span id=\"parcels\">{NaN} parcels held</span>;\n";
 const OWN_FONT_LAYER = "export default () => <span id=\"parcels\" style={{ fontFamily: \"Inter\" }}>12 parcels held</span>;\n";
 const GOOD_LAYER = "export default () => <span id=\"parcels\">12 parcels held</span>;\n";
+const LEDGER_CUE = { cues: [{ action: "V6", target: "scan-card", atCue: "ledger" }] };
+const CUE_TIMED_NAN_LAYER = "export default () => <div id=\"scan-card\" data-at={useCue(\"ledger\")}>{NaN} parcels held</div>;\n";
+const LITERAL_SECOND_LAYER = "export default () => <div id=\"scan-card\" data-at={6.4}>12 parcels held</div>;\n";
 
 /** A fake model that answers its packets with `modules` in turn, keeping each packet it was sent. */
 function scriptedWorker(...modules: string[]) {
@@ -29,7 +32,7 @@ function scriptedWorker(...modules: string[]) {
     build: async ({ packet, json }): Promise<LayerBuild> => {
       packets.push(json);
       const module = modules[Math.min(packets.length, modules.length) - 1]!;
-      return { module, anchors: packet.anchors, elements: [], usage: { usd: 0.01, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, calls: 1 } };
+      return { module, anchors: packet.anchors, elements: ["scan-card"], usage: { usd: 0.01, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, calls: 1 } };
     },
   };
   return { packets, worker };
@@ -180,6 +183,23 @@ describe("the text check on custom-layer builds", () => {
     // Assert
     await expect(run).rejects.toThrow("custom layers not built: b1 (needs repair: the layer still sets its own fonts after one rebuild: line 1 (font family))");
     expect(packets).toHaveLength(2);
+  });
+
+  it.each([
+    ["names its own font", {}, NAN_LAYER, OWN_FONT_LAYER, "the layer sets its own fonts: line 1 (font family)"],
+    ["times a cue with a literal second", LEDGER_CUE, CUE_TIMED_NAN_LAYER, LITERAL_SECOND_LAYER, 'the layer times cue words without useCue: "ledger" (scan-card)'],
+  ])("fails resolve and caches nothing when the text-rule rebuild %s", async (_case, visualPatch, first, again, reason) => {
+    // Arrange
+    fx = fixture();
+    const { packets, worker } = scriptedWorker(first, again);
+
+    // Act
+    const run = runOneStage({ stage: "resolve", inputs: customBeatInputs(fx.dataDir, visualPatch) }, hostWith(worker, nanCheck().check));
+
+    // Assert
+    await expect(run).rejects.toThrow(`b1 (needs repair: rebuilt to pass qa's text rules, ${reason})`);
+    expect(packets).toHaveLength(2);
+    expect(existsSync(path.join(fx.dataDir, LAYER_BUILDS_DIR))).toBe(false);
   });
 
   it("builds a layer with no font of its own in one model call", async () => {

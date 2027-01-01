@@ -21,13 +21,13 @@
       ]
     },
     {
-      "name": "the host never hands the text check to the layer routes",
-      "file": "products/explainer/src/workflow/host.ts",
-      "find": "...(textCheck ? { textCheck } : {}) };",
-      "replace": "};",
+      "name": "a rebuild is not held to the rules of earlier gates",
+      "file": "products/explainer/src/workflow/layer-build.ts",
+      "find": "REBUILD_GATES.indexOf(rule) < REBUILD_GATES.indexOf(gate);",
+      "replace": "rule === gate;",
       "kills": [
-        "the text check on custom-layer builds rebuilds once a layer that draws NaN, naming the element and rule, and stores the rebuild",
-        "the text check on custom-layer builds stores a layer that passes the check with one model call and no rebuild"
+        "the text check on custom-layer builds fails resolve and caches nothing when the text-rule rebuild names its own font",
+        "the text check on custom-layer builds fails resolve and caches nothing when the text-rule rebuild times a cue with a literal second"
       ]
     },
     {
