@@ -43,7 +43,7 @@
       "find": "const since = now.getTime() - ATTEST_DAYS * 24 * 60 * 60 * 1000;",
       "replace": "const since = now.getTime() - 360 * 60 * 1000;",
       "kills": [
-        "owner gates passed on a demotion rule attestations merged in the last 7 days are listed, older ones are not"
+        "attestations merged in the last 7 days are listed, older ones are not"
       ]
     }
   ]

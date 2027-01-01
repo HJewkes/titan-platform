@@ -7,7 +7,7 @@
       "find": "sha256(canonicalJson({ packet, builder }))",
       "replace": "sha256(canonicalJson({ beat: packet.beat_id, builder }))",
       "kills": [
-        "custom-layer packet key gives two packets for the same beat id that differ in one source line different keys"
+        "gives two packets for the same beat id that differ in one source line different keys"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "sha256(canonicalJson({ packet, builder }))",
       "replace": "sha256(canonicalJson({ packet }))",
       "kills": [
-        "custom-layer packet key re-keys every packet when the base prompt changes"
+        "re-keys every packet when the base prompt changes"
       ]
     }
   ]

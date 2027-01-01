@@ -7,7 +7,7 @@
       "find": "if (!(filled instanceof FillError)) return cueTargetFaults(draft, filled, specs);",
       "replace": "if (!(filled instanceof FillError)) return [];",
       "kills": [
-        "cue targets at the script stage's template fill faults a verdict card with no reasons that falls back to a list, naming the fallback's cause, the cues it orphans and the list's elements",
+        "cue targets at the script stage's template fill faults a verdict card that falls back to a list, naming the fallback's cause, the cues it orphans and the list's elements",
         "every fallback the registry allows, at the script stage leaves no cue the original kind would light orphaned on its fallback without a script-stage fault, but a sim resolve cuts"
       ]
     },

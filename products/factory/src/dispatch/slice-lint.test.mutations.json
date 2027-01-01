@@ -7,7 +7,7 @@
       "find": "    ...slices.flatMap(frozenRootOwns),\n",
       "replace": "",
       "kills": [
-        "the titan-platform old-path warning warns once, and refuses nothing, for a titan-platform slice owning products/factory/src/shepherd with no carve-out"
+        "warns once, and refuses nothing, for a titan-platform slice owning products/factory/src/shepherd with no carve-out"
       ]
     }
   ]

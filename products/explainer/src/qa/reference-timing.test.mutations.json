@@ -7,7 +7,7 @@
       "find": "    earlyReveal(input), holdThroughReference(input),",
       "replace": "    holdThroughReference(input),",
       "kills": [
-        "timing report reports early-reveal and hold-through-reference without gating the qa stage on them"
+        "reports early-reveal and hold-through-reference without gating the qa stage on them"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "    earlyReveal(input), holdThroughReference(input),",
       "replace": "    earlyReveal(input),",
       "kills": [
-        "timing report reports early-reveal and hold-through-reference without gating the qa stage on them"
+        "reports early-reveal and hold-through-reference without gating the qa stage on them"
       ]
     },
     {

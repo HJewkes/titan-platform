@@ -7,7 +7,7 @@
       "find": "; ${meeters(line)})`;",
       "replace": ")`;",
       "kills": [
-        "Attestations the attestations line names step, closure, PR and meeters in one line"
+        "the attestations line names step, closure, PR and meeters in one line"
       ]
     }
   ]

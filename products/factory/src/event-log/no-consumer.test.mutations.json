@@ -7,7 +7,7 @@
       "find": "such a step writes no marker. */",
       "replace": "such a step writes no marker; newestSeq. */",
       "kills": [
-        "event log reads lets only event-log/, markers/pins.ts and tests mention readEvents, headSeq or newestSeq"
+        "lets only event-log/, markers/pins.ts and tests mention readEvents, headSeq or newestSeq"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "such a step writes no marker. */",
       "replace": "such a step writes no marker; headSeq. */",
       "kills": [
-        "event log reads lets only event-log/, markers/pins.ts and tests mention readEvents, headSeq or newestSeq"
+        "lets only event-log/, markers/pins.ts and tests mention readEvents, headSeq or newestSeq"
       ]
     }
   ]

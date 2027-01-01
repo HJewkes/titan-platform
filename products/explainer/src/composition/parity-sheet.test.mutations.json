@@ -7,7 +7,7 @@
       "find": "const fade = Object.hasOwn(FADES_OUT_S, beat.kind) ? FADES_OUT_S[beat.kind]! : 0;",
       "replace": "const fade = 0;",
       "kills": [
-        "the kind sheet's cells settle a hook before its 0.3 s exit, and an outro, which holds to its end, at its end less 0.1 s"
+        "settle a hook before its 0.3 s exit, and an outro, which holds to its end, at its end less 0.1 s"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "return typeof variant === \"string\" ? `${beat.kind}-${variant}` : beat.kind;",
       "replace": "return beat.kind;",
       "kills": [
-        "the kind sheet's cells draw a bar chart and a line chart each on their own row"
+        "draw a bar chart and a line chart each on their own row"
       ]
     }
   ]
