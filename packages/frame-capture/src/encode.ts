@@ -27,17 +27,21 @@ export interface Encoder {
   finish(): Promise<void>
 }
 
-/** Input 2 is the plate: it is the base layer and the PNG frames (input 0) go over it. */
-function plateArgs(plate: string | undefined): string[] {
+/**
+ * Input 2 is the plate: it is the base layer and the PNG frames (input 0) go over it.
+ * overlay emits frames at its base's timestamps, so the plate is resampled first or its rate becomes the output's.
+ */
+function plateArgs(plate: string | undefined, fps: number): string[] {
   if (plate === undefined) return ['-map', '0:v', '-map', '1:a']
-  return ['-i', plate, '-filter_complex', '[2:v][0:v]overlay=format=auto[v]', '-map', '[v]', '-map', '1:a']
+  const graph = `[2:v]fps=${fps}[plate];[plate][0:v]overlay=format=auto[v]`
+  return ['-i', plate, '-filter_complex', graph, '-map', '[v]', '-map', '1:a']
 }
 
 function encoderArgs(out: string, fps: number, audio: string, plate: string | undefined): string[] {
   return [
     '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-',
     '-i', audio,
-    ...plateArgs(plate),
+    ...plateArgs(plate, fps),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18',
     '-c:a', 'aac', '-shortest',
     '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-flags:a', '+bitexact',
