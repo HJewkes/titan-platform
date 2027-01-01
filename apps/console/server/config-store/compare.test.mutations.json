@@ -2,13 +2,14 @@
   "v": 1,
   "mutations": [
     {
-      "name": "an fs error reaches the caller with its raw message",
+      "name": "the rpc command answers with unfiltered values",
       "file": "apps/console/server/config-store/compare.ts",
-      "find": "  return new Error(`cannot read ${file || \".\"}: ${error.code}`);\n",
-      "replace": "  return error;\n",
+      "find": "      run: () => compareTreeForCaller(source),\n",
+      "replace": "      run: () => compareTree(source),\n",
       "kills": [
-        "compare-tree read errors reaching a LAN caller names the revision log relative to the state dir when its directory is a file (ENOTDIR)",
-        "compare-tree read errors reaching a LAN caller names the revision log relative to the state dir when it cannot be read (EACCES)"
+        "compare-tree values reaching a LAN caller names a changed seat key outside the seat surface without its values",
+        "compare-tree values reaching a LAN caller names a seat added after the import without its contents",
+        "compare-tree values reaching a LAN caller shows charter fields and a repo's remote, but no other repo key"
       ]
     },
     {
