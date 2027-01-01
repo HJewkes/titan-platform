@@ -47,8 +47,13 @@ export interface SyncPricesOptions {
   source?: string;
 }
 
-/** Replace every `price` row with `rows` in one transaction, so `request_cost` never reads a half-written table. */
+/**
+ * Replace every `price` row with `rows` in one transaction, so `request_cost` never reads a half-written table.
+ * A table already stored is not written: refilling `session_cost` scans every request, and ingest keeps it current.
+ */
 export function syncPrices(graph: SessionGraph, rows: readonly PriceInput[], options: SyncPricesOptions): number {
+  // Read outside the transaction: upgrading a read to a write can fail busy instead of waiting.
+  if (isStored(graph, rows, options.tableVersion, options.source ?? null)) return rows.length;
   const insert = graph.db.prepare(INSERT_PRICE);
   const source = options.source ?? null;
   graph.db.transaction(() => {
@@ -73,6 +78,21 @@ function matchesRow(stored: StoredPrice, r: PriceInput, version: number, source:
   const expected = rates(r);
   return stored.table_version === version && stored.source === source
     && RATE_COLUMNS.every((column, i) => stored[column] === expected[i]);
+}
+
+const priceKey = (model: unknown, effectiveFrom: unknown) => `${model}\u0000${effectiveFrom}`;
+
+/** Each stored row is claimed once, so a duplicate key in `rows` is not a match and still fails on insert. */
+function isStored(graph: SessionGraph, rows: readonly PriceInput[], version: number, source: string | null): boolean {
+  const all = graph.db.prepare<[], StoredPrice>("SELECT * FROM price").all();
+  if (all.length !== rows.length) return false;
+  const unclaimed = new Map(all.map((stored) => [priceKey(stored.model, stored.effective_from), stored]));
+  return rows.every((r) => {
+    const key = priceKey(r.modelPrefix, r.effectiveFrom);
+    const stored = unclaimed.get(key);
+    unclaimed.delete(key);
+    return stored !== undefined && matchesRow(stored, r, version, source);
+  });
 }
 
 /**
@@ -107,11 +127,11 @@ export function reconcilePrices(graph: SessionGraph, rows: readonly PriceInput[]
 function pruneAbsent(graph: SessionGraph, rows: readonly PriceInput[], source: string, tableVersion: number): number {
   const owned = graph.db.prepare<[string], { model: string; effective_from: string; table_version: number }>("SELECT model, effective_from, table_version FROM price WHERE source = ?").all(source);
   if (owned.some((o) => o.table_version > tableVersion)) return 0;
-  const keep = new Set(rows.map((r) => `${r.modelPrefix}\u0000${r.effectiveFrom}`));
+  const keep = new Set(rows.map((r) => priceKey(r.modelPrefix, r.effectiveFrom)));
   const drop = graph.db.prepare("DELETE FROM price WHERE model = ? AND effective_from = ?");
   let pruned = 0;
   for (const o of owned) {
-    if (keep.has(`${o.model}\u0000${o.effective_from}`)) continue;
+    if (keep.has(priceKey(o.model, o.effective_from))) continue;
     drop.run(o.model, o.effective_from);
     pruned++;
   }
