@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { readDispatchJournal, scorecardJournalRows, scorecardRowText, type DispatchRecord, type ScorecardRow } from "@titan-design/session-analytics";
+import { journalInstant, readDispatchJournal, scorecardJournalRows, scorecardRowText, type DispatchRecord, type ScorecardRow } from "@titan-design/session-analytics";
 import { openDatabase, type Db } from "@titan-design/store-sqlite";
 import type { Command } from "commander";
 import { parse as parseYaml } from "yaml";
@@ -103,11 +103,6 @@ function query<T extends z.ZodType>(db: Db | null, sql: string, schema: T): z.in
   }
 }
 
-function parseTs(text: string): number {
-  const iso = text.replace(/Z$/, "+00:00").replace(/([+-]\d\d)(\d\d)$/, "$1:$2");
-  return Date.parse(/[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
-}
-
 function pct(part: number, whole: number): string {
   return `${((100 * part) / whole).toFixed(1)} percent (${part} of ${whole})`;
 }
@@ -140,7 +135,7 @@ function shepherdMerge(id: string, params: string, steps: string, win: Window): 
   }
   const merged = Object.entries(s).flatMap(([key, v]) => (key.startsWith("merge:") && mergeDone(v.data) && v.completedAt ? [v.completedAt] : []));
   if (!merged.length) return null;
-  const at = parseTs(merged.sort().at(-1)!);
+  const at = journalInstant(merged.sort().at(-1)!);
   if (at < win.since || at > win.now) return null;
   return { run: id, at, pr: normPr(p.repo, p.pr), task: p.task, human: Object.keys(s).some((key) => stepIdMatches("approve-merge", key)) };
 }
@@ -189,7 +184,7 @@ function readyToMerged(shep: readonly ShepherdMerge[], tasksDir: string): string
 
 function registerToMerge(db: Db | null, shep: readonly ShepherdMerge[]): string | null {
   const created = new Map(query(db, "SELECT run_id, created_at FROM shepherd_registration", z.object({ run_id: z.string(), created_at: z.string() })).map((r) => [r.run_id, r.created_at]));
-  const mins = shep.flatMap((m) => (created.has(m.run) ? [(m.at - parseTs(created.get(m.run)!)) / MINUTE_MS] : []));
+  const mins = shep.flatMap((m) => (created.has(m.run) ? [(m.at - journalInstant(created.get(m.run)!)) / MINUTE_MS] : []));
   return mins.length ? `median ${median(mins).toFixed(1)} min (n=${mins.length})` : null;
 }
 
@@ -198,8 +193,8 @@ type Freeze = [frozen: number, thawed: number | null];
 function freezes(db: Db | null, win: Window): Freeze[] {
   const rows = query(db, "SELECT frozen_at, thawed_at FROM shepherd_freeze", z.object({ frozen_at: z.string(), thawed_at: z.string().nullable() }));
   return rows.flatMap((r): Freeze[] => {
-    const frozen = parseTs(r.frozen_at);
-    return frozen >= win.since && frozen <= win.now ? [[frozen, r.thawed_at ? parseTs(r.thawed_at) : null]] : [];
+    const frozen = journalInstant(r.frozen_at);
+    return frozen >= win.since && frozen <= win.now ? [[frozen, r.thawed_at ? journalInstant(r.thawed_at) : null]] : [];
   });
 }
 
@@ -226,7 +221,7 @@ function seatShare(shep: readonly ShepherdMerge[], records: readonly DispatchRec
 /** Pending approve-merge gates, the whole backlog rather than the window, as an owner queue is read. */
 function waitingApproved(db: Db | null, now: number): string | null {
   const gates = query(db, "SELECT id, created_at FROM hitl_gate WHERE status = 'pending'", z.object({ id: z.string(), created_at: z.string() }));
-  const waiting = gates.filter((g) => stepIdMatches("approve-merge", g.id.slice(g.id.lastIndexOf("/") + 1))).map((g) => parseTs(g.created_at));
+  const waiting = gates.filter((g) => stepIdMatches("approve-merge", g.id.slice(g.id.lastIndexOf("/") + 1))).map((g) => journalInstant(g.created_at));
   if (!waiting.length) return null;
   const old = waiting.filter((c) => (now - c) / MINUTE_MS > WAIT_MIN);
   const oldest = old.length ? `, oldest ${((now - Math.min(...old)) / 3_600_000).toFixed(0)} hours` : "";

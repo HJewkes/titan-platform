@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import type { Assignment } from '@titan-design/session-analytics';
+import { journalInstant, type Assignment } from '@titan-design/session-analytics';
 
 /**
  * Seat dispatch logs (`<logsDir>/<seat>/dispatch.jsonl`) folded into
@@ -85,7 +85,7 @@ function parseLine(seat: string, line: string): Parsed {
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { skip: 'badLines' };
   const rec = raw as Record<string, unknown>;
-  const at = typeof rec.ts === 'string' ? Date.parse(rec.ts) : NaN;
+  const at = typeof rec.ts === 'string' ? journalInstant(rec.ts) : NaN;
   if (Number.isNaN(at)) return { skip: 'badLines' };
   const agent = text(rec.agent);
   if (!agent) return { skip: 'noAgent' };
