@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Link, TASK_STAGE_META, Typography } from "@titan-design/react-ui";
+import { Link, TASK_STAGE_META, TASK_STAGE_ORDER, Typography } from "@titan-design/react-ui";
 import type { TaskStage } from "../../server/task-stage.js";
 import { refToRoute } from "../refs.js";
 import { open } from "../router.js";
 
 /** Stage groups in board order; a list of open tasks has no done group, but a done task's detail still shows its stage. */
-export const STAGE_ORDER: readonly TaskStage[] = ["blocked", "ready", "in-progress", "review", "done"];
+export const STAGE_ORDER: readonly TaskStage[] = TASK_STAGE_ORDER;
 
 /** A stage the console does not know (newer server, untrusted input) shows its raw text. */
 export function stageLabel(stage: string): string {

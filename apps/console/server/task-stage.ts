@@ -1,10 +1,9 @@
+import type { TaskStage } from "@titan-design/react-ui";
 import type { WireTask } from "./active-work.js";
 
-// A copy of titan-design's `TaskStage` (packages/ui/src/components/custom/ActiveWork/task-stage.ts), which no released
-// @titan-design/react-ui exports yet. Swap this for `import type { TaskStage } from "@titan-design/react-ui"` once the
-// console's pinned react-ui carries it; task-stage.test.ts fails while the two lists differ.
-export const TASK_STAGES = ["blocked", "ready", "in-progress", "review", "done"] as const;
-export type TaskStage = (typeof TASK_STAGES)[number];
+// Listed here because react-ui exports its list only from the main entry, which pulls React into node.
+export const TASK_STAGES = ["blocked", "ready", "in-progress", "review", "done"] as const satisfies readonly TaskStage[];
+export type { TaskStage };
 
 /** Which rule produced a stage. Only `default` is a guess: it means no evidence was found either way. */
 export type StageRule = "status-done" | "open-pr" | "live-ref" | "dependency" | "unresolved-dependency" | "hold" | "open-slices" | "merged-commit" | "default";
