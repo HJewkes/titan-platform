@@ -7,7 +7,7 @@
       "find": ", { lead: leadLines(timeline), sweep: true, ",
       "replace": ", { lead: leadLines(timeline), ",
       "kills": [
-        "an off-frame card seen only on sweep samples between cue moments is refused by render"
+        "render's qa gate before capture an off-frame card seen only on sweep samples between cue moments is refused by render"
       ]
     },
     {
@@ -16,8 +16,8 @@
       "find": "if (failedQaGates(checks).length > 0) throw",
       "replace": "if (failedQaGates(checks).length < 0) throw",
       "kills": [
-        "refuses an MP4 that fails a qa gate row the page-only gate cannot see, naming the row",
-        "render's kept qa.json equals the qa stage's on the same inputs"
+        "render's qa gate after encode refuses an MP4 that fails a qa gate row the page-only gate cannot see, naming the row",
+        "render's qa gate after encode render's kept qa.json equals the qa stage's on the same inputs"
       ]
     },
     {
@@ -26,7 +26,7 @@
       "find": "({ ...gate, sweep: true,",
       "replace": "({ ...gate, sweep: false,",
       "kills": [
-        "render's kept qa.json equals the qa stage's on the same inputs"
+        "render's qa gate after encode render's kept qa.json equals the qa stage's on the same inputs"
       ]
     },
     {
@@ -35,7 +35,7 @@
       "find": "const checks = [...(result.qaChecks ?? []).map(qaCheck), ...twoRun];",
       "replace": "const checks = [...twoRun];",
       "kills": [
-        "render evaluates every qa gate row"
+        "render's qa gate after encode render evaluates every qa gate row"
       ]
     }
   ]

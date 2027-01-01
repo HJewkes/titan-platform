@@ -7,7 +7,7 @@
       "find": "if (held > 0) throw new QaRefused(input.stem, qaJson, held);",
       "replace": "if (held > 999) throw new QaRefused(input.stem, qaJson, held);",
       "kills": [
-        "fails on held QA errors, reporting each row's kind and beat, and renders no second time"
+        "the real-run render smoke fails on held QA errors, reporting each row's kind and beat, and renders no second time"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "\"code\", \"custom-layers\"] as const;",
       "replace": "\"code\"] as const;",
       "kills": [
-        "draws a custom beat's layer from the run's custom-layers artifact"
+        "the real-run render smoke draws a custom beat's layer from the run's custom-layers artifact"
       ]
     }
   ]
