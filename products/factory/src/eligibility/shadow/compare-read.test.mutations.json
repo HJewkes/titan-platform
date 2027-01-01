@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "reject a shadow row whose bet is null",
+      "file": "products/factory/src/eligibility/shadow/compare-read.ts",
+      "find": "bet: z.string().nullable().optional(),",
+      "replace": "bet: z.string().optional(),",
+      "kills": [
+        "readShadowDays reads a backlog would-dispatch row holding a null bet as a pick, not a bad line"
+      ]
+    }
+  ]
+}

@@ -7,7 +7,9 @@
       "find": "prime: () => warm([\"active-work\", \"factory\"])",
       "replace": "prime: () => warm([\"factory\"])",
       "kills": [
-        "keepWarm serve start reads each whole-tree read once"
+        "keepWarm a failed read is logged once per pass and never rejects the pass",
+        "keepWarm serve start reads each whole-tree read once",
+        "keepWarm serve start reads the task page's git and GitHub evidence for every repo the artifacts name"
       ]
     },
     {
@@ -16,37 +18,42 @@
       "find": "reconnected: (source) => warm([source])",
       "replace": "reconnected: () => warm([\"active-work\", \"factory\"])",
       "kills": [
-        "keepWarm a reconnected factory re-primes needs.list and finished runs",
-        "keepWarm a reconnected active-work re-primes only the whole-tree reads"
+        "keepWarm a reconnected active-work re-primes only the whole-tree reads",
+        "keepWarm a reconnected factory re-primes needs.list and finished runs"
       ]
     },
     {
       "name": "a reconnected factory skips the finished runs",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.()],",
-      "replace": "factory: () => [inbox.factory?.list(), strips(), inbox.shown(), cards?.()],",
+      "find": "factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.(reader)],",
+      "replace": "factory: () => [inbox.factory?.list(), strips(), inbox.shown(), cards?.(reader)],",
       "kills": [
-        "keepWarm serve start reads each whole-tree read once",
-        "keepWarm a reconnected factory re-primes needs.list and finished runs"
+        "keepWarm a failed read is logged once per pass and never rejects the pass",
+        "keepWarm a reconnected factory re-primes needs.list and finished runs",
+        "keepWarm serve start reads each whole-tree read once"
       ]
     },
     {
-      "name": "the brief reads are unbounded",
+      "name": "the primer's active-work reads are unbounded",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "settleBounded(slugs, MAX_IN_FLIGHT,",
-      "replace": "settleBounded(slugs, slugs.length,",
+      "find": "inFlightLimit(MAX_IN_FLIGHT)",
+      "replace": "inFlightLimit(Number.POSITIVE_INFINITY)",
       "kills": [
+        "keepWarm a reconnect after an active-work frame holds the cache's refreshes to six in flight",
+        "keepWarm a reconnect that overlaps a prime shares its limit of six with it and the cards",
+        "keepWarm the brief and whole-tree reads share one limit of six in flight",
         "keepWarm the portfolio's brief reads never exceed six in flight"
       ]
     },
     {
-      "name": "a reconnected factory skips the strips",
+      "name": "the primer frees a slot when the cache serves its kept answer",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "inbox.finished.read(), strips(), inbox.shown(), cards?.()]",
-      "replace": "inbox.finished.read(), inbox.shown(), cards?.()]",
+      "find": "const upstream = awaitingRefresh(activeWork);",
+      "replace": "const upstream = activeWork;",
       "kills": [
-        "keepWarm serve start reads each whole-tree read once",
-        "keepWarm a reconnected factory re-primes needs.list and finished runs"
+        "keepWarm a reconnect after an active-work frame holds the cache's refreshes to six in flight",
+        "keepWarm a reconnect that overlaps a prime shares its limit of six with it and the cards",
+        "keepWarm a refresh that fails behind a kept answer is logged by the pass that waited for it"
       ]
     }
   ]
