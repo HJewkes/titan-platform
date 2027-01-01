@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the replaced stage is removed with the older ones",
+      "file": "scripts/aw-reinstall.sh",
+      "find": "[ \"$dir\" = \"$replaced\" ] || ",
+      "replace": "",
+      "kills": ["aw-reinstall.sh with a fake corepack and systemctl keeps the linked stage and the one it replaced, and removes older sha directories only"]
+    },
+    {
+      "name": "a directory that is not a sha is removed",
+      "file": "scripts/aw-reinstall.sh",
+      "find": "=~ ^[0-9a-f]{40}$ ]] || continue\n",
+      "replace": "=~ . ]] || continue\n",
+      "kills": ["aw-reinstall.sh with a fake corepack and systemctl keeps the linked stage and the one it replaced, and removes older sha directories only"]
+    },
+    {
+      "name": "a failed daemon restart is not retried",
+      "file": "scripts/aw-reinstall.sh",
+      "find": "  step systemctl --user restart active-work.service\n}\n",
+      "replace": "  exit 1\n}\n",
+      "kills": ["aw-reinstall.sh with a fake corepack and systemctl retries a failed daemon restart once and finishes the reinstall"]
+    }
+  ]
+}

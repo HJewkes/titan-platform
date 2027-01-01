@@ -73,6 +73,7 @@ const EXCLUDED = {
   "products/factory/src/shepherd/reviewer-reader.test.ts": "ls-files is only a command string it classifies",
   "products/factory/src/required-checks-policy-file.test.ts": "reads .github/workflows, not the source tree",
   "scripts/active-work-pack.test.mjs": SCRATCH,
+  "scripts/aw-reinstall.test.mjs": SCRATCH,
   "scripts/closure-lock-merge.test.mjs": SCRATCH,
   "scripts/dag-check-lock.test.mjs": SCRATCH,
   "scripts/dag-check-seed.test.mjs": SCRATCH,

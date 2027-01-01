@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Reinstalls active-work from origin/main: build in a staging dir, re-point the bins, restart the daemon, log timings.
+# Reinstalls active-work from origin/main: build in a staging dir, re-point the bins, restart the daemon, log timings,
+# and remove stages older than the one replaced.
 # Usage: aw-reinstall.sh [--dry-run]   (--dry-run prints each step and changes nothing)
-# Env: AW_REPO (checkout to fetch from, default ~/projects/titan-platform), AW_STAGE_ROOT, AW_BIN_DIR, AW_LOG.
+# Env: AW_REPO (checkout to fetch from, default ~/projects/titan-platform), AW_STAGE_ROOT, AW_BIN_DIR, AW_LOG,
+# AW_RETRY_DELAY (seconds before the one daemon restart retry).
 set -euo pipefail
 
 DRY=0
@@ -39,6 +41,17 @@ pinned_pnpm() {
   if [ -n "$pm" ]; then echo "$pm"; elif [ "$DRY" = 1 ]; then echo "pnpm@<packageManager pin>"; else echo "no pnpm packageManager pin in origin/main" >&2; return 1; fi
 }
 
+# The running daemon and older clients may still load from the replaced stage, so it outlives one reinstall.
+prune_stages() {
+  local dir
+  if [ "$DRY" = 1 ]; then echo "[dry-run] remove stages under $STAGE_ROOT except the linked and replaced ones"; return; fi
+  for dir in "$STAGE_ROOT"/*/; do
+    dir="${dir%/}"
+    [[ "${dir##*/}" =~ ^[0-9a-f]{40}$ ]] || continue
+    [ "$dir" = "$stage" ] || [ "$dir" = "$replaced" ] || step rm -rf "$dir"
+  done
+}
+
 note_open
 before=$(time_open)
 step git -C "$REPO" fetch origin main
@@ -57,12 +70,20 @@ step corepack "$PNPM" --dir "$stage" install --frozen-lockfile
 step corepack "$PNPM" --dir "$stage" --filter "@titan-design/active-work..." build
 step chmod +x "$stage/$PRODUCT/dist/cli.js" "$stage/$PRODUCT/dist/aw.js"
 step mkdir -p "$BIN_DIR"
+replaced=$(readlink "$BIN_DIR/active-work" 2>/dev/null || true)
+replaced="${replaced%"/$PRODUCT/dist/cli.js"}"
 step ln -sfn "$stage/$PRODUCT/dist/cli.js" "$BIN_DIR/active-work"
 step ln -sfn "$stage/$PRODUCT/dist/aw.js" "$BIN_DIR/aw"
-step systemctl --user restart active-work.service
+# The bins already point at the new build here, so the staleness check would not retry a failed restart.
+step systemctl --user restart active-work.service || {
+  echo "daemon restart failed; retrying once"
+  sleep "${AW_RETRY_DELAY:-10}"
+  step systemctl --user restart active-work.service
+}
 note_open
 after=$(time_open)
 
 line="$(date -u +%FT%TZ) sha=$sha before=$before after=$after"
 echo "$line"
 if [ "$DRY" = 1 ]; then echo "[dry-run] append to $LOG"; else mkdir -p "$(dirname "$LOG")"; echo "$line" >> "$LOG"; fi
+prune_stages
