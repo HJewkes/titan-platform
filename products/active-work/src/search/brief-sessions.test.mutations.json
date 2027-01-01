@@ -26,11 +26,18 @@
       "kills": ["briefSessions a session cwd under a non-default activeRoot maps to its initiative"]
     },
     {
-      "name": "a cwd never maps to an initiative",
+      "name": "the code section drops its refs",
+      "file": "products/active-work/src/search/brief-code.ts",
+      "find": "refs: [...block.refs, ...refs]",
+      "replace": "refs: block.refs",
+      "kills": ["context.brief with named files returns a ref for each code neighbour and recent session it shows"]
+    },
+    {
+      "name": "the sessions section drops its refs",
       "file": "products/active-work/src/search/brief-sessions.ts",
-      "find": "return shown(cwdInitiative(row.cwd, activeRoot));",
-      "replace": "return false;",
-      "kills": ["briefSessions a session cwd under a non-default activeRoot maps to its initiative"]
+      "find": "refs: [...block.refs, ...refs]",
+      "replace": "refs: block.refs",
+      "kills": ["context.brief with named files returns a ref for each code neighbour and recent session it shows"]
     }
   ]
 }

@@ -170,4 +170,29 @@ describe('context.brief with named files', () => {
     }
     expect(result.bytes).toBeLessThanOrEqual(2600);
   });
+
+  it('returns a ref for each code neighbour and recent session it shows', async () => {
+    const neighbour = 'packages/demo/src/view.ts';
+    const repoRoot = path.join(dir, 'repo');
+    writeFile(repoRoot, FILE, "import { view } from './view.js';\nexport const app = view;\n");
+    writeFile(repoRoot, neighbour, 'export const view = 1;\n');
+    // A refused codewatch sends the brief to the checkout's own imports; the clock never reaches a deadline.
+    const code = {
+      fetch: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      sleep: () => new Promise<void>(() => {}),
+    };
+
+    const result = await runBrief(
+      { for: ASSIGNMENT, initiative: 'alpha', repoRoot },
+      { activeRoot: root, dbPath, now: NOW, hitLog: async () => null, ensureFresh: async () => 'fresh', code },
+    );
+
+    expect(result.refs.filter((ref) => ref.source === 'code')).toEqual([{ ref: neighbour, source: 'code' }]);
+    expect(result.refs.filter((ref) => ref.source === 'sessions')).toEqual([
+      { ref: 'alpha-cwd-session', source: 'sessions' },
+      { ref: 'alpha-task-session', source: 'sessions' },
+    ]);
+  });
 });
