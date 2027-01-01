@@ -37,6 +37,36 @@ describe("byRecPolicySchema", () => {
   it("a policy file that tries to allow something does not parse", () => {
     expect(policy({ allow: ["money"] }).success).toBe(false);
   });
+
+  it("a policy file with a well-formed exclusion parses", () => {
+    expect(policy({ exclude: [{ field: "class", value: "money", note: "ask me" }] }).success).toBe(true);
+  });
+
+  it.each([
+    ["an unknown field", { field: "title", value: "money" }],
+    ["an unknown key", { field: "class", value: "money", allow: true }],
+    ["an empty value", { field: "class", value: "" }],
+    ["a blank value", { field: "class", value: "   " }],
+  ])("an exclusion with %s does not parse", (_case, entry) => {
+    expect(policy({ exclude: [entry] }).success).toBe(false);
+  });
+
+  it.each([0, 1])("minConfidence %s parses", (minConfidence) => {
+    expect(policy({ minConfidence }).success).toBe(true);
+  });
+
+  it("minConfidence below 0 does not parse", () => {
+    expect(policy({ minConfidence: -0.01 }).success).toBe(false);
+  });
+
+  it("minConfidence above 1 does not parse", () => {
+    expect(policy({ minConfidence: 1.01 }).success).toBe(false);
+  });
+
+  it("afterHours above 720 does not parse", () => {
+    expect(policy({ afterHours: 721 }).success).toBe(false);
+    expect(policy({ afterHours: 720 }).success).toBe(true);
+  });
 });
 
 describe("byRecRowSchema", () => {

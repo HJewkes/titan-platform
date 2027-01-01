@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an exclusion entry is no longer strict",
+      "file": "packages/owner-queue/src/by-rec-schema.ts",
+      "find": "const exclusionSchema = z.strictObject({",
+      "replace": "const exclusionSchema = z.object({",
+      "kills": ["byRecPolicySchema an exclusion with an unknown key does not parse"]
+    },
+    {
+      "name": "an exclusion accepts an empty value",
+      "file": "packages/owner-queue/src/by-rec-schema.ts",
+      "find": "value: z.string().trim().min(1).max(200),",
+      "replace": "value: z.string().trim().max(200),",
+      "kills": [
+        "byRecPolicySchema an exclusion with an empty value does not parse",
+        "byRecPolicySchema an exclusion with a blank value does not parse"
+      ]
+    },
+    {
+      "name": "minConfidence loses its lower bound",
+      "file": "packages/owner-queue/src/by-rec-schema.ts",
+      "find": "minConfidence: z.number().min(0).max(1)",
+      "replace": "minConfidence: z.number().max(1)",
+      "kills": ["byRecPolicySchema minConfidence below 0 does not parse"]
+    },
+    {
+      "name": "minConfidence loses its upper bound",
+      "file": "packages/owner-queue/src/by-rec-schema.ts",
+      "find": "minConfidence: z.number().min(0).max(1)",
+      "replace": "minConfidence: z.number().min(0)",
+      "kills": ["byRecPolicySchema minConfidence above 1 does not parse"]
+    },
+    {
+      "name": "afterHours loses its upper bound",
+      "file": "packages/owner-queue/src/by-rec-schema.ts",
+      "find": ".min(MIN_WAIT_HOURS).max(720)",
+      "replace": ".min(MIN_WAIT_HOURS)",
+      "kills": ["byRecPolicySchema afterHours above 720 does not parse"]
+    }
+  ]
+}
