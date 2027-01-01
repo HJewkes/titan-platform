@@ -329,6 +329,18 @@ describe("SpanFtsTables trigram twin", () => {
     expect(fts.orphanRatio()).toBe(0);
   });
 
+  it.each(["search", "SEARCH"])("never reuses a twin's rowid when reopened as %s without the trigram option", (name) => {
+    const { db, fts } = setupTrigram();
+    fts.index(span("session:a", 0), "pgTextRetriever", { trigram: true });
+
+    const withoutTwin = new SpanFtsTables(db, { name });
+    withoutTwin.purgeOwner("session:a");
+    withoutTwin.clearIndex();
+    withoutTwin.index(span("session:b", 1), "unrelated replacement");
+
+    expect(new SpanFtsTables(db, { trigram: true }).searchTrigram('"Retriever"')).toEqual([]);
+  });
+
   it("rejects a twin write on a table built without the trigram option", () => {
     const { fts } = setup();
     expect(() => fts.index(span("session:a", 0), "alpha", { trigram: true })).toThrow(/trigram/);
