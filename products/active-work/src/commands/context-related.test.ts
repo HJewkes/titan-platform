@@ -36,7 +36,15 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function recorder(): { writer: HitLogWriter; entries: HitLogEntry[]; calls: number } {
+function hideFromAgents(slug: string): void {
+  writeFile(
+    root,
+    'claude-channels/sources/autonomy/charter.md',
+    `---\nhuman_only_initiatives: [${slug}]\n---\n`,
+  );
+}
+
+function recorder():{ writer: HitLogWriter; entries: HitLogEntry[]; calls: number } {
   const log = {
     entries: [] as HitLogEntry[],
     calls: 0,
@@ -254,6 +262,46 @@ describe('context.related in context mode', () => {
     expect(result.hits.find((hit) => hit.ref === ref)?.path).toBe(`alpha/${record}`);
     expect(entry?.tier).toBe(2);
     expect(entry?.text).toContain('heliotrope');
+  });
+
+  it('serves no text or path from a hidden initiative that shares a ref with a shown one', async () => {
+    const record = `sessions/2026-07-13-2316-${SHARED_SESSION_ID}.md`;
+    const original = readFileSync(path.join(root, 'beta', record), 'utf8');
+    writeFile(root, `beta/${record}`, original.replace('The indexer was written.', 'The heliotrope was pruned.'));
+    (await refreshInto(dbPath, root)).db.close();
+    hideFromAgents('beta');
+
+    const result = await runRelated(
+      { for: 'heliotrope pruned', mode: 'context', tokens: 2000 },
+      { activeRoot: root, dbPath, hitLog: recorder().writer },
+    );
+
+    const served = JSON.stringify([result.hits, result.entries]);
+    expect(served).not.toContain('heliotrope');
+    expect(served).not.toContain('beta/');
+  });
+
+  it('serves no transcript span of a session that a hidden initiative also records', async () => {
+    const transcript = path.join(dir, 'transcript.jsonl');
+    const text = 'The heliotrope was pruned.';
+    writeFile(dir, 'transcript.jsonl', text);
+    const graph = await refreshInto(dbPath, root);
+    const { sourceId } = graph.transcripts.ensure(transcript);
+    const ownerRef = `session:${SHARED_SESSION_ID}`;
+    graph.spans.index({ ownerRef, field: 'prompt', sourceId, byteOffset: 0, byteLength: text.length }, text);
+    graph.db.close();
+    const run = () =>
+      runRelated(
+        { for: 'heliotrope pruned', mode: 'context', tokens: 2000, classes: ['transcripts'] },
+        { activeRoot: root, dbPath, hitLog: recorder().writer },
+      );
+
+    expect(JSON.stringify((await run()).entries)).toContain('heliotrope');
+    hideFromAgents('beta');
+    const result = await run();
+
+    expect(result.hits).toEqual([]);
+    expect(result.entries).toEqual([]);
   });
 
   it('the command result schema keeps the context fields', async () => {

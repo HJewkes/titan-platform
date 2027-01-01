@@ -60,6 +60,7 @@ const HitSchema = z.object({
   initiative: z.string().nullable(),
   title: z.string().nullable(),
   path: z.string().nullable(),
+  spanFile: z.string().nullable().optional(),
   excerpt: z.string().nullable(),
   byteOffset: z.number().nullable(),
   byteLength: z.number().nullable(),
