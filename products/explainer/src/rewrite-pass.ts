@@ -362,7 +362,6 @@ function checkRounds(rounds: number): number {
  */
 export async function rewriteScript(script: ScriptV1, deps: RewriteDeps): Promise<RewriteResult> {
   const rounds = checkRounds(deps.rounds ?? MAX_REWRITE_ROUNDS);
-  // With a verdict, a vetted long sentence is no Q-V9 error.
   const checks = deps.speechClean ? withSpeechVerdict(L0_CHECKS, deps.speechClean) : L0_CHECKS;
   const spelledInput = spellScript(script);
   const before = runL0(spelledInput, undefined, checks);
