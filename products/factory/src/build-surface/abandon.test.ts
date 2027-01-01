@@ -2,6 +2,7 @@ import { partialFake } from "@titan-design/test-kit";
 import type { GitHubPort, PullRequest } from "@titan-design/github";
 import { openGate } from "@titan-design/hitl";
 import { afterEach, describe, expect, it } from "vitest";
+import { defineWorkflow } from "../definition.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { DEMO_REPO, demoSpec, fakeBuild, stubbedRoutes } from "../test-support/build-surface.js";
 import { gateId, gateOpened } from "../test-support/land.js";
@@ -23,6 +24,22 @@ async function gatedRun(): Promise<{ host: FactoryHost; runId: string }> {
 
 const github = (state: "open" | "closed", merged = state === "closed"): Pick<GitHubPort, "getPr"> => ({ getPr: async () => partialFake<PullRequest>({ state, merged }) });
 const ACTOR = "seat-coordinator";
+
+/** A run parked on slice `shell`'s device check, which is asked before any PR is opened. */
+async function deviceCheckRun(): Promise<{ host: FactoryHost; runId: string }> {
+  const spec = demoSpec({ preview: { command: ["make", "preview"], deviceStep: "Open the app on the device" } });
+  const host = openFactoryHost({ dbPath: ":memory:", workflows: [buildSurfaceWorkflow()], routes: stubbedRoutes(fakeBuild({ spec })), gatePollMs: 5 });
+  hosts.push(host);
+  const runId = host.runtime.start(BUILD_SURFACE_WORKFLOW, { repo: DEMO_REPO, spec });
+  await gateOpened(host, gateId(runId, "device-check:shell"));
+  return { host, runId };
+}
+
+const otherWorkflow = defineWorkflow({
+  name: "not-build-surface",
+  steps: [{ id: "approve", kind: "assisted" }],
+  run: async (ctx) => void (await ctx.assisted("approve", "Approve?", { brief: { summary: "Approve?", evidenceRef: "$ git log -1" } })),
+});
 
 /** The owner's second gate beside the deploy gate, opened as the run's own final walk is. */
 function openFinalWalk(host: FactoryHost, runId: string): string {
@@ -69,6 +86,27 @@ describe("abandoning a build-surface run", () => {
     await expect(abandonBuildSurface(host, undefined, { runId, reason: "x", actor: ACTOR })).rejects.toThrow(AbandonRefused);
 
     expect(host.pendingGates()).toHaveLength(1);
+  });
+
+  it("refuses a run that recorded no PR and leaves its device-check gate pending", async () => {
+    const { host, runId } = await deviceCheckRun();
+
+    await expect(abandonBuildSurface(host, github("closed"), { runId, reason: "x", actor: ACTOR })).rejects.toThrow(/recorded no PR/);
+
+    expect(host.gates.get(gateId(runId, "device-check:shell"))?.status).toBe("pending");
+    expect(host.runtime.status(runId)?.status).toBe("paused");
+  });
+
+  it("refuses a live run of another workflow and does not cancel it", async () => {
+    const host = openFactoryHost({ dbPath: ":memory:", workflows: [otherWorkflow], routes: [], gatePollMs: 5 });
+    hosts.push(host);
+    const runId = host.runtime.start(otherWorkflow.name, {});
+    await gateOpened(host, gateId(runId, "approve"));
+
+    await expect(abandonBuildSurface(host, github("closed"), { runId, reason: "x", actor: ACTOR })).rejects.toThrow(`no build-surface run ${runId}`);
+
+    expect(host.gates.get(gateId(runId, "approve"))?.status).toBe("pending");
+    expect(host.runtime.status(runId)?.status).toBe("paused");
   });
 
   it("refuses a run that already ended", async () => {
