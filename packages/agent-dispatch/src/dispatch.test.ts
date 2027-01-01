@@ -94,9 +94,13 @@ describe("profile allowlist", () => {
     // Installed and headless, so the installed-profile guard would let it through: only the allowlist can refuse.
     const profilesDir = installProfiles(dir, { implementer: "headless" });
 
-    await expect(dispatchToAgentChat(request(bin, { profile: "implementer", profilesDir }), 10_000)).rejects.toThrow(
-      /unknown profile: .implementer./,
+    // Settled to a string so a dispatch that goes through fails as an AssertionError, which fix-proof needs to count a kill.
+    const outcome = await dispatchToAgentChat(request(bin, { profile: "implementer", profilesDir }), 10_000).then(
+      () => "dispatched",
+      String,
     );
+
+    expect(outcome).toMatch(/^DispatchError: unknown profile: .implementer./);
     expect(existsSync(join(dir, "argv"))).toBe(false);
   });
 });
