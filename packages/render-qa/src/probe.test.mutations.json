@@ -7,8 +7,8 @@
       "find": "return value > 0.05",
       "replace": "return true",
       "kills": [
-        "a display-p3 fill paints opaque and at alpha 0.5, and not at alpha 0",
-        "an oklch fill with a percentage lightness paints at alpha 0.5, and not at alpha 0"
+        "probeMoments on the paint fixture a display-p3 fill paints opaque and at alpha 0.5, and not at alpha 0",
+        "probeMoments on the paint fixture an oklch fill with a percentage lightness paints at alpha 0.5, and not at alpha 0"
       ]
     },
     {
@@ -17,9 +17,9 @@
       "find": "return Number.parseFloat(legacy[3] ?? '') > 0.05",
       "replace": "return true",
       "kills": [
-        "boxes are the elements that hold text or paint, with decor marked; empty layout wrappers are left out",
-        "before the stage fills, only the chrome holds content, and each moment keeps its beat and time",
-        "rgb and rgba fills paint unless their alpha is 0"
+        "probeMoments on the probe fixture boxes are the elements that hold text or paint, with decor marked; empty layout wrappers are left out",
+        "probeMoments on the probe fixture before the stage fills, only the chrome holds content, and each moment keeps its beat and time",
+        "probeMoments on the paint fixture rgb and rgba fills paint unless their alpha is 0"
       ]
     }
   ]
