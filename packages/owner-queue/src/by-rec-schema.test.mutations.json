@@ -4,8 +4,8 @@
     {
       "name": "an exclusion entry is no longer strict",
       "file": "packages/owner-queue/src/by-rec-schema.ts",
-      "find": "const exclusionSchema = z.strictObject({",
-      "replace": "const exclusionSchema = z.object({",
+      "find": ".strictObject({\n    field:",
+      "replace": ".object({\n    field:",
       "kills": ["byRecPolicySchema an exclusion with an unknown key does not parse"]
     },
     {
