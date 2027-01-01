@@ -71,6 +71,14 @@ describe("the build spec", () => {
     expect(() => parseBuildSpec("# just prose\n")).toThrow(/no YAML front matter/);
   });
 
+  it.each(["GITHUB_TOKEN", "client_secret", "API_KEY", "DbPassword", "AWS_CREDENTIALS"])("refuses to pass %s through, since its name says it holds a secret", (name) => {
+    expect(() => parseBuildSpec(demoSpec({ passEnv: ["TMPDIR", name] }))).toThrow(`passEnv.1: "${name}" looks like a secret`);
+  });
+
+  it("refuses a passEnv entry that is not a variable name", () => {
+    expect(() => parseBuildSpec(demoSpec({ passEnv: ["TMPDIR=/tmp"] }))).toThrow(/passEnv.0: must be an environment variable name/);
+  });
+
   it("holds a slice back until every dependency has merged", () => {
     const spec = parseBuildSpec(demoSpec());
 

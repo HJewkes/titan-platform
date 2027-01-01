@@ -679,6 +679,10 @@ preflight and deploy commands, optional validator commands for targets, reports 
 reviewer profiles, the run and slice budgets, the fix-round caps and the slices with their dependencies. The
 workflow itself names no repo.
 
+A spec command gets `PATH`, `HOME`, `USER` and the build's `BS_*` names. The spec's optional `passEnv` lists more
+variables of serve's env to hand every spec command, e.g. `passEnv: [TMPDIR]`; one serve does not have stays unset.
+A name containing `TOKEN`, `SECRET`, `KEY`, `PASSWORD` or `CREDENTIAL`, in any case, fails the spec at parse.
+
 ```
 titan-factory build-surface start owner/repo --spec docs/BUILD-SPEC.md
 titan-factory build-surface status owner/repo

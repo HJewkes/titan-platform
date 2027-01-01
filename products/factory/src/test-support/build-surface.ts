@@ -37,7 +37,7 @@ export type GateScript = (slice: string, head: string, round: number) => { statu
 
 export interface FakeBuild {
   ports: BuildSurfacePorts;
-  commands: { argv: readonly string[]; env: Record<string, string>; input?: string }[];
+  commands: { argv: readonly string[]; env: Record<string, string>; passEnv?: readonly string[]; input?: string }[];
   branches: Map<string, string>;
   registered: { repo: string; pr: number; task: string; implementer: string }[];
   /** Agent-step calls in order, as `<step id>`. */
@@ -79,7 +79,7 @@ const allGreen: GateScript = () => ({ status: 0, records: [{ gate: "G1", pass: t
 
 function commandRunner(fake: FakeBuild, evidence: Map<string, unknown[]>, options: FakeOptions, rounds: Map<string, number>) {
   return async (argv: readonly string[], request: { env: Record<string, string>; input?: string }): Promise<CommandRun> => {
-    fake.commands.push({ argv, env: request.env, ...(request.input !== undefined && { input: request.input }) });
+    fake.commands.push({ argv, env: request.env, ...(request.passEnv && { passEnv: request.passEnv }), ...(request.input !== undefined && { input: request.input }) });
     if (argv[0] === "git" && argv[1] === "merge-base") return { status: options.ancestors?.includes(argv[3] ?? "") ? 0 : 1, stdout: "", stderr: "" };
     if (argv[1] === "gates") {
       const { BS_SLICE: slice = "", BS_HEAD: head = "", BS_EVIDENCE: dir = "" } = request.env;
