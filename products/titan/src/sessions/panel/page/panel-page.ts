@@ -62,8 +62,11 @@ class PanelPage {
     controls.addEventListener("submit", (event) => event.preventDefault());
     controls.addEventListener("input", () => this.drawAfterControl());
     sessions.addEventListener("toggle", () => this.draw(), { capture: true });
-    // A redraw between press and release would swallow the click.
-    sessions.addEventListener("pointerdown", () => (this.pressing = true));
+    // A redraw between press and release would swallow the click. A press that opens the context
+    // menu (right button, or ctrl-click on a Mac) may never be released to the page, so it holds nothing.
+    sessions.addEventListener("pointerdown", ({ button, ctrlKey }) => {
+      if (button === 0 && !ctrlKey) this.pressing = true;
+    });
     for (const ended of ["pointerup", "pointercancel"]) document.addEventListener(ended, () => (this.pressing = false));
     for (const moved of ["click", "focusin"]) document.addEventListener(moved, ({ target }) => this.closeMenus(target));
     document.addEventListener("keydown", ({ key }) => key === "Escape" && this.dismissMenu());
