@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codexExecCapabilities, type AgentInit, type AgentRunConfig, type AgentRunResult, type AgentUsage, type CodexRunRequest, type HarnessAdapter, type HarnessRunFailure, type HarnessRunResult, type runAgent } from "@titan-design/agent";
 import { partialFake } from "@titan-design/test-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { codexUnavailable, createJudgeHarness, JudgeConfigSchema } from "./eval-harness.js";
 
@@ -132,5 +132,20 @@ describe("codexUnavailable", () => {
       rmSync(binary);
       expect(await codexUnavailable({}, { PATH: home, CODEX_HOME: home })).toContain("could not verify Codex CLI version");
     } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it("treats an empty CODEX_HOME as unset and finds the login under the home directory", async () => {
+    const home = mkdtempSync(join(tmpdir(), "codex-home-"));
+    const help = readFileSync(new URL("../../../packages/agent/src/fixtures/codex-0.162.1/exec-help.txt", import.meta.url), "utf8");
+    try {
+      writeFileSync(join(home, "codex"), `#!${process.execPath}\nconsole.log(process.argv.includes('--version') ? 'codex-cli 0.162.1' : ${JSON.stringify(help)});\n`, { mode: 0o700 });
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(join(home, ".codex", "auth.json"), "{}");
+      vi.stubEnv("HOME", home);
+      expect(await codexUnavailable({}, { PATH: home, CODEX_HOME: "" })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
