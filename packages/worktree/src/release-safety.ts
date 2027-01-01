@@ -3,12 +3,13 @@ import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { gitOrNull } from "./git.js";
 import { readMergedTipProof } from "./gh-landing.js";
+import { prepareObserver, type IgnoredFilesObserver, type ParkIgnoredFilesPolicy } from "./park-ignored-files.js";
 import { DEFAULT_GH_TIMEOUT_MS, type ReleaseProof } from "./options.js";
 import { observeUnsavedWork, type IgnoredFilesPolicy, type UnsavedObservation } from "./unsaved-work.js";
 
 const execFileAsync = promisify(execFile);
 
-interface ProofPolicy { mode: ReleaseProof; ghTimeoutMs: number; ignoredFiles?: IgnoredFilesPolicy }
+interface ProofPolicy { mode: ReleaseProof; ghTimeoutMs: number; observe: IgnoredFilesObserver }
 
 export type { IgnoredFilesPolicy };
 
@@ -109,7 +110,7 @@ async function inspectReleaseSafety(
   proof: ProofPolicy,
   observations: UnsavedObservation[]
 ): Promise<WorktreeReleaseSafety> {
-  const unsaved = await recordUnsaved(worktreePath, observations, proof.ignoredFiles);
+  const unsaved = await recordUnsaved(worktreePath, observations, proof.observe);
   const dirty = unsaved !== undefined;
   const checked = [dirtyCheck(unsaved)];
 
@@ -134,19 +135,30 @@ async function withPostProofFileSafety(
   safety: WorktreeReleaseSafety,
   worktreePath: string,
   observations: UnsavedObservation[],
-  ignoredFiles: IgnoredFilesPolicy | undefined
+  observe: IgnoredFilesObserver
 ): Promise<WorktreeReleaseSafety> {
-  const afterProof = safety.landed ? await recordUnsaved(worktreePath, observations, ignoredFiles) : undefined;
+  const afterProof = safety.landed ? await recordUnsaved(worktreePath, observations, observe) : undefined;
   if (afterProof !== undefined) safety.checked.push(dirtyCheck(afterProof));
   return { ...safety, dirty: safety.dirty || afterProof !== undefined };
+}
+
+/** A `protectedEntries` hook is applied as park applies it; `disposable` globs go to the built-in check. */
+function fileObserver(
+  worktree: string,
+  ignoredFiles: IgnoredFilesPolicy | ParkIgnoredFilesPolicy | undefined
+): IgnoredFilesObserver {
+  if (ignoredFiles === undefined || !("protectedEntries" in ignoredFiles))
+    return () => observeUnsavedWork(worktree, ignoredFiles);
+  const prepared = prepareObserver(ignoredFiles, worktree);
+  return "reason" in prepared ? async () => ({ detail: prepared.reason, kind: "other" }) : prepared;
 }
 
 async function recordUnsaved(
   worktree: string,
   observations: UnsavedObservation[],
-  ignoredFiles: IgnoredFilesPolicy | undefined
+  observe: IgnoredFilesObserver
 ): Promise<string | undefined> {
-  const observation = existsSync(worktree) ? await observeUnsavedWork(worktree, ignoredFiles) : undefined;
+  const observation = existsSync(worktree) ? await observe() : undefined;
   if (observation !== undefined) observations.push(observation);
   return observation?.detail;
 }
@@ -161,7 +173,7 @@ async function withExternalLanding(
     const proof = await readMergedTipProof(ref.gitRoot, ref.branch, policy.ghTimeoutMs);
     if (proof !== null) {
       safety.checked.push(proof.check);
-      return withPostProofFileSafety({ ...safety, unmerged: !proof.merged, landed: proof.merged }, ref.worktreePath, observations, policy.ignoredFiles);
+      return withPostProofFileSafety({ ...safety, unmerged: !proof.merged, landed: proof.merged }, ref.worktreePath, observations, policy.observe);
     }
   } else {
     const state = await ghPrState(ref.gitRoot, ref.branch, policy.ghTimeoutMs);
@@ -178,10 +190,10 @@ export async function inspectReleaseDetails(
   baseRef: string,
   proofMode: ReleaseProof = "git",
   ghTimeoutMs = DEFAULT_GH_TIMEOUT_MS,
-  ignoredFiles?: IgnoredFilesPolicy
+  ignoredFiles?: IgnoredFilesPolicy | ParkIgnoredFilesPolicy
 ): Promise<{ safety: WorktreeReleaseSafety; refusalCode?: "unsaved-changes" }> {
   const observations: UnsavedObservation[] = [];
-  const policy = { mode: proofMode, ghTimeoutMs, ...(ignoredFiles ? { ignoredFiles } : {}) };
+  const policy = { mode: proofMode, ghTimeoutMs, observe: fileObserver(worktreePath, ignoredFiles) };
   const safety = await inspectReleaseSafety(gitRoot, worktreePath, branch, baseRef, policy, observations);
   const ordinaryOnly = safety.dirty && !safety.unmerged && observations.every(observation => observation.kind === "changes");
   return { safety, ...(ordinaryOnly ? { refusalCode: "unsaved-changes" as const } : {}) };
@@ -211,7 +223,7 @@ export async function inspectForRelease(
   baseRef: string,
   releaseProof: ReleaseProof = "git",
   ghTimeoutMs = DEFAULT_GH_TIMEOUT_MS,
-  ignoredFiles?: IgnoredFilesPolicy
+  ignoredFiles?: IgnoredFilesPolicy | ParkIgnoredFilesPolicy
 ): Promise<WorktreeReleaseSafety> {
   return (await inspectReleaseDetails(gitRoot, worktreePath, branch, baseRef, releaseProof, ghTimeoutMs, ignoredFiles)).safety;
 }

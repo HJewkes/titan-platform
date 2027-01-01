@@ -175,9 +175,9 @@ or a park from removing a tree another agent works in.
   over `@titan-design/worktree`. Budgets are readers, called on every spawn; implementer and
   reviewer trees draw on separate pools (`DEFAULT_REVIEWER_WORKTREE_BUDGET` is 8), and a
   refusal says who holds them. `reattachWorktree` and `recreateWorktree` bring a removed tree back.
-- `unsavedWork(tree, action)` and `dispatchIgnoredFiles` are the one ignored-file policy for
-  release and park. `inspectForRelease` applies it over the package's commit checks, and it
-  lets go of everything the package does, plus a few more build outputs, an index-only
+- `dispatchIgnoredFiles` is the one ignored-file policy for release, sweep and park, handed to
+  `@titan-design/worktree`, which observes the tree. `inspectForRelease` applies it with release
+  wording. It lets go of everything the package does, plus a few more build outputs, an index-only
   `.codewatch/graph.db` and paths a committed `.agent-chat/generated` lists. Any failed read refuses.
 - `workBlocker(target, git?)` reports uncommitted or unpushed work in a tree, or in its
   branch when the tree is gone. `heldBranches` lists every branch whose open PR holds an
@@ -228,9 +228,9 @@ or a park from removing a tree another agent works in.
   over `@titan-design/worktree`. Budgets are readers, called on every spawn; implementer and
   reviewer trees draw on separate pools (`DEFAULT_REVIEWER_WORKTREE_BUDGET` is 8), and a
   refusal says who holds them. `reattachWorktree` and `recreateWorktree` bring a removed tree back.
-- `unsavedWork(tree, action)` and `dispatchIgnoredFiles` are the one ignored-file policy for
-  release and park. `inspectForRelease` applies it over the package's commit checks, and it
-  lets go of everything the package does, plus a few more build outputs, an index-only
+- `dispatchIgnoredFiles` is the one ignored-file policy for release, sweep and park, handed to
+  `@titan-design/worktree`, which observes the tree. `inspectForRelease` applies it with release
+  wording. It lets go of everything the package does, plus a few more build outputs, an index-only
   `.codewatch/graph.db` and paths a committed `.agent-chat/generated` lists. Any failed read refuses.
 - `parkWorktree(target, recheck, listCwds?, mergedPr?)` removes a tree and keeps its branch.
   `lsofCwds` finds a process still in the tree; `readMergedPrs` backs a squash merge whose head

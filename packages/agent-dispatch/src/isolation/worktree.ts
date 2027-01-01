@@ -16,7 +16,6 @@ import {
   runGit,
   setupWorktree,
   type GitRunner,
-  type ReleaseCheck,
   type ReleaseProof,
   type SetupRunner,
   type WorktreeAddRunner,
@@ -35,7 +34,7 @@ import type {
   ReleaseOptions,
   TreeHolders,
 } from "./strategy.js";
-import { unsavedWork } from "./unsaved-work.js";
+import { releaseIgnoredFiles } from "./unsaved-work.js";
 import { warn } from "./warnings.js";
 import {
   holdingsOf,
@@ -200,12 +199,10 @@ async function productAllocationError(
   return new WorktreeBudgetExhaustedError(err.allocated, err.budget, err.pool, holdings);
 }
 
-const UNCOMMITTED = "uncommitted changes in the worktree";
-
 /**
- * Is it safe to destroy this worktree and its branch? Commits are judged by the package; the
- * tree's files by dispatch's own ignored-file policy, the one park uses, since the package's
- * list misses build outputs such as `*.tsbuildinfo` and would hold every built tree.
+ * Is it safe to destroy this worktree and its branch? The tree's files are judged by dispatch's
+ * ignored-file policy, the one park uses, since the package's own list misses build outputs such as
+ * `*.tsbuildinfo` and would hold every built tree.
  */
 export async function inspectForRelease(
   gitRoot: string,
@@ -215,13 +212,7 @@ export async function inspectForRelease(
   releaseProof: ReleaseProof = "git",
   ghTimeoutMs?: number,
 ): Promise<WorktreeReleaseSafety> {
-  const safety = await inspectWithPackage(gitRoot, worktreePath, branch, baseRef, releaseProof, ghTimeoutMs);
-  const unsaved = existsSync(worktreePath) ? await unsavedWork(worktreePath, "release") : undefined;
-  const detail =
-    unsaved === undefined ? "worktree clean" : unsaved.kind === "changes" ? UNCOMMITTED : unsaved.detail;
-  const dirty: ReleaseCheck = { name: "dirty", ok: unsaved === undefined, detail };
-  const rest = safety.checked.filter((check) => check.name !== "dirty");
-  return { ...safety, dirty: unsaved !== undefined, checked: [dirty, ...rest] };
+  return inspectWithPackage(gitRoot, worktreePath, branch, baseRef, releaseProof, ghTimeoutMs, releaseIgnoredFiles);
 }
 
 interface TreeRef {
