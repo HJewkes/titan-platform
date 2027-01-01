@@ -1,6 +1,4 @@
 import { readLocatorText } from '@titan-design/locator';
-import path from 'node:path';
-import { toAbsolute } from '../workspace-index/refs.js';
 import type { RelatedHit } from './related.js';
 
 const SPAN_TEXT_MAX_CHARS = 2000;
@@ -27,12 +25,11 @@ async function readSpan(
 }
 
 /** Renderings cheapest first: see-line, plus excerpt, plus span text when the span reads. */
-export async function hitTiers(hit: RelatedHit, activeRoot: string): Promise<string[]> {
+export async function hitTiers(hit: RelatedHit): Promise<string[]> {
   const base = seeLine(hit);
   const line = hit.readIf === undefined ? base : `${base} (read if: ${hit.readIf})`;
   const tiers = [line, hit.excerpt === null ? line : `${line}\n${hit.excerpt}`];
-  if (hit.path === null || hit.byteOffset === null || hit.byteLength === null) return tiers;
-  const file = path.isAbsolute(hit.path) ? hit.path : toAbsolute(activeRoot, hit.path);
-  const span = await readSpan(file, hit.byteOffset, hit.byteLength);
+  if (!hit.spanFile || hit.byteOffset === null || hit.byteLength === null) return tiers;
+  const span = await readSpan(hit.spanFile, hit.byteOffset, hit.byteLength);
   return span === null ? tiers : [...tiers, `${line}\n${span}`];
 }
