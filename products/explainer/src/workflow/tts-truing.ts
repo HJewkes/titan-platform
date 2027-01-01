@@ -1,3 +1,4 @@
+import type { SpeechBand } from "../beat-schema.js";
 import { BEAT_SECONDS } from "../lint-flow.js";
 
 /** Silence before and after a beat's speech; the defaults are the ported bridge's (`gen_audio.py`), so lengths compare one to one. */
@@ -11,6 +12,9 @@ const FPS = 30;
 /** How long the picture holds after the tail before the next beat, so the last reveal is seen settled. */
 export const SETTLE_S = 1;
 const [BEAT_FLOOR_S] = BEAT_SECONDS;
+
+/** A beat still on purpose: resolve gave it the held band, or the script holds it by `heldS`. */
+export const isStillBeat = (band: SpeechBand | undefined, heldS: number | undefined): boolean => band === "held" || (heldS ?? 0) > 0;
 
 /**
  * A beat lasts what the voice needs: the lead, the speech and the tail, longer than planned when the voice runs long.

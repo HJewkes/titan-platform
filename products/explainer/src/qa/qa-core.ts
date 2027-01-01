@@ -6,6 +6,7 @@ import { RENDER_FPS } from "../render/render-video.js";
 import { ResolvedSchema } from "../resolve-stage.js";
 import { citedIdNumbers } from "../spoken-ids.js";
 import { readTiming } from "../timing.js";
+import { isStillBeat } from "../workflow/tts-truing.js";
 import { captionReport } from "./caption-check.js";
 import { contrastReport } from "./contrast-check.js";
 import { cueGate, type CueGateResult } from "./cue-gate.js";
@@ -18,7 +19,7 @@ import { speechRateReport } from "./speech-rate.js";
 import { narrationFactsReport } from "./narration-facts.js";
 import { INLINE_MAX_BYTES, mediaScanByBeat, qaReport, type QaReport } from "./qa-report.js";
 import { timelineFromArtifact, timelineS, type QaTimeline } from "./qa-timeline.js";
-import { timingProfile, timingReport, type TimingProfile } from "./timing-gates.js";
+import { timingProfile, timingReport, type TimingInput, type TimingProfile } from "./timing-gates.js";
 
 export interface QaConfig extends QaGate {
   /** The run's video type, recorded in qa.json. */
@@ -59,15 +60,18 @@ interface Occupancy {
   tables: OccupancyTable[];
 }
 
-/** What the timing gates read of the script: the beats it declares held, by `heldS` or the held speech band. */
-const HeldScriptSchema = z.object({ beats: z.array(z.object({ id: z.string(), band: z.string().optional(), heldS: z.number().optional() })) });
+/** What the timing gates read of the script: each beat's `heldS`. */
+const HeldScriptSchema = z.object({ beats: z.array(z.object({ id: z.string(), heldS: z.number().optional() })) });
 
 /** words.json and the script name beats by script id, the render's timeline by storyboard id. */
 const timelineIds = (sources: QaSources): Map<string, string> => storyboardIds(HeldScriptSchema.parse(sources.script), ResolvedSchema.parse(sources.resolved));
 
-function heldBeats(sources: QaSources, ids: ReadonlyMap<string, string>): Set<string> {
+/** The beats still on purpose, and those among them the script holds by `heldS`, by storyboard id. */
+function heldBeats(sources: QaSources, ids: ReadonlyMap<string, string>): Pick<TimingInput, "held" | "declaredHeld"> {
   const { beats } = HeldScriptSchema.parse(sources.script);
-  return new Set(beats.filter((beat) => beat.band === "held" || (beat.heldS ?? 0) > 0).flatMap((beat) => ids.get(beat.id) ?? []));
+  const bands = new Map(ResolvedSchema.parse(sources.resolved).beats.map((beat) => [beat.id, beat.band]));
+  const where = (keep: (beat: (typeof beats)[number]) => boolean) => new Set(beats.filter(keep).flatMap((beat) => ids.get(beat.id) ?? []));
+  return { held: where((beat) => isStillBeat(bands.get(beat.id), beat.heldS)), declaredHeld: where((beat) => (beat.heldS ?? 0) > 0) };
 }
 
 const CitingScriptSchema = z.object({ beats: z.array(z.object({ id: z.string(), fact_ids: z.array(z.string()).default([]), new_terms: z.array(z.string()).default([]) })) });
@@ -102,7 +106,7 @@ async function measure(sources: QaSources, engine: QaEngine, timeline: QaTimelin
   const ids = timelineIds(sources);
   const words = readTiming(renameWordsBeats(sources.words, ids));
   const cited = citedIdsByBeat(sources, ids);
-  const timing = timingReport({ timeline, words, held: heldBeats(sources, ids), diffs, fps: RENDER_FPS, probed, profile: config.timing ?? timingProfile() });
+  const timing = timingReport({ timeline, words, ...heldBeats(sources, ids), diffs, fps: RENDER_FPS, probed, profile: config.timing ?? timingProfile() });
   const stage = { width: options.W, height: options.H };
   return {
     occupancy: { stage, tables: settledOccupancy({ timeline, moments, probed, stage }) },

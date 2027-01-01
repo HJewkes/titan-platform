@@ -1,6 +1,8 @@
 import type { ProbedMoment } from "@titan-design/render-qa";
 import { describe, expect, it } from "vitest";
+import { buildLayerPacket } from "../build/layer-packet.js";
 import { layerTextHint, voicedBeat } from "../build/layer-text.js";
+import { oneBeat, resolvedOne, visual } from "../resolve-fixtures.test-helpers.js";
 import { LAYER_DIFF_FPS, LAYER_TIMING_RULES, layerDiffTimes, layerTimingRows, QA_TIMING_GATE_COVER, shareAfterPrevious } from "./layer-timing.js";
 import type { QaBeat } from "./qa-timeline.js";
 import { staticWindow, TIMING_GATES, timingProfile, type TimingInput } from "./timing-gates.js";
@@ -192,6 +194,21 @@ describe("the voice clock the layer check plays a beat on", () => {
     const voiced = voicedBeat(held, 180);
 
     // Assert
+    expect(voiced.durationS).toBe(20);
+  });
+
+  // catches: a check that reads only the resolved band, so a beat the script holds is trued short of its plan (TP-6000)
+  it("keeps the plan of a beat the script holds by heldS, whatever its band", () => {
+    // Arrange
+    const custom = { visual: visual({ layer: "custom", anchors: ["B2:E5"] }) };
+    const beat = { ...oneBeat("WHAT", custom), plannedS: 20, heldS: 2 };
+    const { packet: heldPacket } = buildLayerPacket({ beat, resolved: resolvedOne("WHAT", custom), facts: new Map() });
+
+    // Act
+    const voiced = voicedBeat(heldPacket, 180);
+
+    // Assert
+    expect(heldPacket.band).not.toBe("held");
     expect(voiced.durationS).toBe(20);
   });
 
