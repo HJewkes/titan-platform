@@ -197,6 +197,39 @@ describe('task.show', () => {
       });
     });
 
+    it('includes archived: true in the JSON of an archived task, through the result schema', async () => {
+      await withTempActiveRoot(async (root) => {
+        await archive(root, SLUG, 'SI-2');
+
+        const task = await taskShow.run({ slug: SLUG, id: 'SI-2' }, ctx(root));
+
+        expect(taskShow.result.parse(task)).toMatchObject({ id: 'SI-2', archived: true });
+      });
+    });
+
+    it('omits the archived key from the JSON of a live task', async () => {
+      await withTempActiveRoot(async (root) => {
+        const task = await taskShow.run({ slug: SLUG, id: 'SI-1' }, ctx(root));
+
+        expect(task).not.toHaveProperty('archived');
+      });
+    });
+
+    it.each([
+      { state: 'an archived', id: 'SI-2', archived: true },
+      { state: 'a live', id: 'SI-1', archived: false },
+    ])('prints --fields id,archived for $state task in both formats', async ({ id, archived }) => {
+      await withTempActiveRoot(async (root) => {
+        if (archived) await archive(root, SLUG, id);
+        const args = { slug: SLUG, id, fields: 'id,archived' };
+        const attempt = (format: 'human' | 'json') =>
+          taskShow.run(args, ctx(root, format)).catch((error: unknown) => error);
+
+        expect(await attempt('json')).toEqual({ id, archived });
+        expect(await attempt('human')).toBe(`id: ${id}\narchived: ${archived}\n`);
+      });
+    });
+
     it('does not print an archived line for a live task', async () => {
       await withTempActiveRoot(async (root) => {
         const out = await taskShow.run({ slug: SLUG, id: 'SI-1' }, ctx(root, 'human'));
