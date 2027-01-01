@@ -234,6 +234,15 @@ describe("work.tasks", () => {
     expect(data.tasks.map((row) => row.slug)).not.toContain("garden-plan");
   });
 
+  it("leaves out a task whose initiative the inventory does not list, for an export", async () => {
+    extraTasks = [task("moon-lab", "ML-1")];
+
+    const { data } = await invoke<TasksResult>("work.tasks", {}, { work: { excludePersonal: true } });
+
+    expect(data.tasks.map((row) => row.id)).toContain("OR-1");
+    expect(data.tasks.map((row) => row.id)).not.toContain("ML-1");
+  });
+
   it("reports GitHub as degraded instead of failing when open pull requests cannot be read", async () => {
     const evidence = async (): Promise<RepoEvidence[]> => [{ ...EVIDENCE[0]!, openPrs: null, degraded: "Open pull requests in example/orbit unread: offline" }];
     const { data } = await invoke<TasksResult>("work.tasks", {}, { evidence });
