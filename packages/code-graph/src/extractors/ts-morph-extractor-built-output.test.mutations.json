@@ -4,9 +4,19 @@
     {
       "name": "a tsconfig's outDir and rootDir are ignored",
       "file": "packages/code-graph/src/output-mapping.ts",
-      "find": "return mappings.length > 0 ? mappings : [distToSrc(dir)];",
-      "replace": "return [distToSrc(dir)];",
-      "kills": ["imports of a workspace package's built types point at the source under the outDir a tsconfig names"]
+      "find": "const configured = configuredMappings(repoRoot, dir, source);",
+      "replace": "const configured: OutputMapping[] = [];",
+      "kills": [
+        "imports of a workspace package's built types point at the source under the outDir a tsconfig names",
+        "imports of a workspace package's built types point at the tsconfig's rootDir source over a src file of the same name"
+      ]
+    },
+    {
+      "name": "a configured mapping drops the dist-to-src fallback",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "return (named ? [configured] : [configured, [fallback]]).filter((tier) => tier.length > 0);",
+      "replace": "return [configured.length > 0 ? configured : [fallback]];",
+      "kills": ["imports of a workspace package's built types point at src when the tsconfig's rootDir holds no source for a bundled dist file"]
     },
     {
       "name": "only .d.ts declaration files are mapped",
