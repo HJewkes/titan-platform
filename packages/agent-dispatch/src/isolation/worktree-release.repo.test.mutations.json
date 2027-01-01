@@ -2,11 +2,14 @@
   "v": 1,
   "mutations": [
     {
-      "name": "release judges files by the package's narrower list",
+      "name": "release judges files by the package's narrower list and gives no reasons",
       "file": "packages/agent-dispatch/src/isolation/worktree.ts",
       "find": "ghTimeoutMs, releaseIgnoredFiles);",
-      "replace": "ghTimeoutMs);",
-      "kills": ["worktree release fails closed releases a built tree whose only ignored files are tsbuildinfo"]
+      "replace": "ghTimeoutMs).then((safety) => ({ ...safety, checked: [] }));",
+      "kills": [
+        "worktree release fails closed releases a built tree whose only ignored files are tsbuildinfo",
+        "worktree release after the work landed names the dirty worktree when that is what refuses"
+      ]
     },
     {
       "name": "the grace window is skipped",
