@@ -4,7 +4,7 @@
     {
       "name": "you know is no longer a filler",
       "file": "packages/text-ingest/src/detectors.ts",
-      "find": "|you know)",
+      "find": "|${SET_OFF_YOU_KNOW})",
       "replace": ")",
       "kills": ["cleanTranscript removes um, uh and you know as filler spans"]
     },
