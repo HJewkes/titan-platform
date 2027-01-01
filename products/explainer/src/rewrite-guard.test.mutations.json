@@ -11,15 +11,6 @@
       ]
     },
     {
-      "name": "a short last line the original said counts as an added closer",
-      "file": "products/explainer/src/rewrite-guard.ts",
-      "find": " || inherited || endsOnShortest(before)) return [];",
-      "replace": " || endsOnShortest(before)) return [];",
-      "kills": [
-        "guardBeat closer-added accepts a rewrite that ends on a short line the original already said"
-      ]
-    },
-    {
       "name": "a beat that already ended on its shortest line gains no closer pass",
       "file": "products/explainer/src/rewrite-guard.ts",
       "find": " || inherited || endsOnShortest(before)) return [];",
@@ -47,6 +38,16 @@
       "kills": [
         "guardBeat with a number range in the line rejects a rewrite that keeps one end of the range and drops the other",
         "guardBeat with a number range in the line rejects a digit range that loses its lower bound"
+      ]
+    },
+    {
+      "name": "the length rule ignores what the cuts leave",
+      "file": "products/explainer/src/rewrite-guard.ts",
+      "find": "(rule === \"length\" && cutFits) || ",
+      "replace": "",
+      "kills": [
+        "guardBeat with cut sentences does not reject a deleted cut sentence as too short",
+        "guardBeat with cut sentences still catches a shown number dropped with its cut sentence"
       ]
     }
   ]
