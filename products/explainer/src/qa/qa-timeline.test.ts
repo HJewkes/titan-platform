@@ -72,7 +72,7 @@ describe("qa on a render's storyboard ids", () => {
     const { report, checks } = await stillBeat(undefined, "held");
 
     expect(checks["static-window"]).toMatchObject({ gate: true, pass: true });
-    expect(report.timing?.gates.find((gate) => gate.id === "G12")).toMatchObject({ value: 0, beats: [] });
+    expect(report.timing.gates.find((gate) => gate.id === "G12")).toMatchObject({ value: 0, beats: [] });
   });
 
   /** "Parcel desk" on screen for half a second, under 1.5 s reading time, on a beat whose words.json says it, or not. */
