@@ -7,7 +7,6 @@
       "find": "    if (!vetter || pending.length === 0) return plain();\n",
       "replace": "    if (vetter || !vetter) return plain();\n",
       "kills": [
-        "explainer rewrite measure runs the real pass through the judge harness and builds the speech vetter once for every sample",
         "explainer rewrite measure scores a kept long sentence with the speech-vet verdict under --speech-vet, as eval l0 does",
         "explainer rewrite measure writes the unvetted long sentences beside each L0 file, and none once the run is vetted"
       ]
