@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeMac, SESSION_A } from "./fixture.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeMac, SESSION_A, SESSION_B } from "./fixture.js";
 
 const FIRST = "autosave-20260101T120000000Z";
 
@@ -32,6 +32,15 @@ function restartIterm(): void {
   mac.now = new Date("2026-01-01T13:00:30.000Z");
   mac.panes.clear();
   mac.panes.set("PANE-A", "ttys101");
+}
+
+/** Edits what iTerm2 answers here, not in fixture.ts, which the fix proof does not copy to the merge base. */
+function changeItermAnswer(change: (answer: string) => string): void {
+  const host = mac.host.bind(mac);
+  vi.spyOn(mac, "host").mockImplementation(() => {
+    const { ports, ...rest } = host();
+    return { ...rest, ports: { ...ports, runAppleScript: async (script, args) => change((await ports.runAppleScript?.(script, args)) ?? "") } };
+  });
 }
 
 describe("titan sessions autosave", () => {
@@ -85,6 +94,37 @@ describe("titan sessions autosave", () => {
     expect(saves()).toEqual([FIRST]);
     await mac.run("mark", SESSION_A, "--star");
     await mac.run("autosave");
+    expect(saves()).toHaveLength(2);
+  });
+
+  it.each([
+    ["the selected tab", (answer: string) => answer.replace("\nt|1\n", "\nt|0\n")],
+    ["a remote pane's title", (answer: string) => answer.replaceAll("|Default|zsh", "|Default|user@example-host: ~")],
+  ])("writes nothing when only %s changed", async (_case, change) => {
+    mac.panes.set("REMOTE", "ttys200");
+    mac.programs.set("ttys200", "ssh");
+    await mac.run("autosave");
+    mac.now = new Date(mac.now.getTime() + 60_000);
+    changeItermAnswer(change);
+
+    expect(await mac.run("autosave")).toEqual({ code: 0, out: `Nothing changed since "${FIRST}".\n`, err: "" });
+    expect(saves()).toEqual([FIRST]);
+    expect(mac.readSave(FIRST)).toMatchObject({ windows: [{ tabs: [{ selected: true }] }], panes: { p2: { kind: "remote", title: "zsh" } } });
+  });
+
+  it.each([
+    ["a pane opens", () => mac.panes.set("SHELL", "ttys201")],
+    ["a pane closes", () => mac.panes.delete("REMOTE")],
+    ["a pane changes kind", () => mac.programs.delete("ttys200")],
+    ["a pane runs another session", () => mac.start({ sessionId: SESSION_B })],
+  ])("saves again when %s", async (_case, arrange) => {
+    mac.panes.set("REMOTE", "ttys200");
+    mac.programs.set("ttys200", "ssh");
+    await mac.run("autosave");
+    mac.now = new Date(mac.now.getTime() + 60_000);
+    arrange();
+
+    expect(await mac.run("autosave")).toMatchObject({ code: 0, err: "" });
     expect(saves()).toHaveLength(2);
   });
 
