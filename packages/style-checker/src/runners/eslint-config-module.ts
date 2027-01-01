@@ -40,8 +40,8 @@ function resolvePlugin(ctx: ModuleContext, namespace: string): ResolvedModule | 
   return ctx.plugins.get(namespace) ?? null;
 }
 
-interface RuleMetaSource {
-  rules?: Record<string, { meta?: { docs?: { requiresTypeChecking?: boolean } } }>;
+function property(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 }
 
 function isOff(value: unknown): boolean {
@@ -52,23 +52,29 @@ function isOff(value: unknown): boolean {
 // naming-convention is flagged as typed, yet only a selector with `types` needs them.
 function runsUntyped(rule: string, value: unknown): boolean {
   if (rule !== "@typescript-eslint/naming-convention") return false;
-  const selectors = Array.isArray(value) ? (value.slice(1) as Array<{ types?: unknown }>) : [];
-  return selectors.every((selector) => selector.types == null);
+  const selectors: unknown[] = Array.isArray(value) ? value.slice(1) : [];
+  return selectors.every((selector) => property(selector, "types") == null);
 }
 
 // A typed rule throws without parser type services, and that ends the whole ESLint run.
 function needsTypes(mod: ResolvedModule, rule: string): boolean {
   const path = fileURLToPath(mod.url);
-  let loaded: Record<string, unknown>;
+  let loaded: unknown;
   try {
     loaded = createRequire(path)(path);
   } catch {
     // ESLint loads the same module and reports why it cannot.
     return false;
   }
-  const exported = (loaded.default ?? loaded) as Record<string, unknown>;
-  const plugin = (mod.member ? exported[mod.member] : exported) as RuleMetaSource;
-  return plugin.rules?.[rule]?.meta?.docs?.requiresTypeChecking === true;
+  const exported = property(loaded, "default") ?? loaded;
+  const plugin = mod.member ? property(exported, mod.member) : exported;
+  const meta = property(property(property(plugin, "rules"), rule), "meta");
+  return property(property(meta, "docs"), "requiresTypeChecking") === true;
+}
+
+function isUnrunnable(mod: ResolvedModule, rule: string, value: unknown): boolean {
+  if (isOff(value) || runsUntyped(rule, value)) return false;
+  return needsTypes(mod, rule.slice(rule.lastIndexOf("/") + 1));
 }
 
 function skipReason(ctx: ModuleContext, namespace: string): string {
@@ -92,7 +98,7 @@ function renderEntry(
       skipped.push({ tool: "eslint", rule, plugin: namespace, reason: skipReason(ctx, namespace) });
       continue;
     }
-    if (namespace !== null && plugin && !isOff(value) && !runsUntyped(rule, value) && needsTypes(plugin, rule.slice(namespace.length + 1))) {
+    if (namespace !== null && plugin && isUnrunnable(plugin, rule, value)) {
       const reason = `"${rule}" needs type information, which this ESLint run does not provide`;
       skipped.push({ tool: "eslint", rule, plugin: namespace, reason });
       continue;
