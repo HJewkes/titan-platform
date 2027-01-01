@@ -41,6 +41,17 @@ describe("audition sampling reply", () => {
     expect(prompt).toContain("state its likelihood");
   });
 
+  it("the prompt states the profile's runtime band and the turn words the sentence needs", () => {
+    const prompt = samplePrompt(ctx);
+    const daily = samplePrompt({ ...ctx, profile: profileFor(set, "daily-overview") });
+    const { minS, maxS } = profileFor(set, "daily-overview").runtime;
+
+    expect(prompt).toContain('the "seconds" of all its blocks must total between 210 and 300 s');
+    expect(daily).toContain(`must total between ${minS} and ${maxS} s`);
+    expect(prompt).toContain("a contrastive word (but, yet, however) and a consequential word (so, therefore, which means)");
+    expect(prompt).not.toContain("SCQA sentence");
+  });
+
   it("a valid reply stands as the candidates", () => {
     expect(check(validReply())).toMatchObject({ issues: [], spines: expect.any(Array) });
   });
