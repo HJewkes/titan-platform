@@ -32,9 +32,10 @@ afterEach(async () => {
 
 /** As active-work does, `task.list` answers one status, and open when none is named. */
 function answer(command: string, args: Record<string, unknown>): unknown {
-  if (command === "task.list") return { tasks: TASKS.filter((entry) => entry.status === (args.status ?? "open")) };
+  if (command === "task.list") return { tasks: TASKS.filter((entry) => args.status === "all" || entry.status === (args.status ?? "open")) };
   if (command === "category.list") return STATUSES;
   if (command === "artifact.list") return { items: [] };
+  if (command === "context.graph") return { references: [] };
   if (command === "list") return { sections: [], parse_errors: [] };
   throw new Error(`No answer for ${command}`);
 }
