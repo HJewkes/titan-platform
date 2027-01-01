@@ -2,7 +2,7 @@ import { emphasisTargets } from "./beat-load.js";
 import { SMALL_MOVE_S } from "./composition/beats/stage/video-timing.js";
 import { cueWord } from "./cues.js";
 import { drawnBeats, screenTokens, type DrawnBeat } from "./drawn-beats.js";
-import { cuelessKind, doctrine, heldBeats, plannedCues, scriptPacing } from "./lint-cadence.js";
+import { cuelessKind, doctrine, heldBeats, plannedCues, scriptPacing, scriptVoiceRate } from "./lint-cadence.js";
 import { stillBeats, targetWords, type StillStretch } from "./lint-still.js";
 import { plainWords, type ScriptBeat, type ScriptV1 } from "./script-schema.js";
 import { spellSpokenNumbers } from "./spoken-numbers.js";
@@ -60,8 +60,8 @@ const FUNCTION_WORDS = new Set(
 const SENTENCE_END = /[.!?]["')\]]*$/;
 
 /** The beat's spoken words in order, each with its cue form (`word#n` past the first) and its planned time. */
-export function spokenWords(beat: ScriptBeat): SpokenWord[] {
-  const clock = plannedCues(beat);
+export function spokenWords(beat: ScriptBeat, voiceRate: number): SpokenWord[] {
+  const clock = plannedCues(beat, voiceRate);
   const seen = new Map<string, number>();
   let sentence = 0;
   return plainWords(beat.spoken).flatMap((raw) => {
@@ -129,9 +129,10 @@ interface BeatView {
 
 function viewsOf(script: ScriptV1): Map<string, BeatView> {
   const drawn = new Map(drawnBeats(script).map((beat) => [beat.filled.id, beat]));
+  const voiceRate = scriptVoiceRate(script);
   return new Map(
     script.beats.map((beat) => {
-      const words = spokenWords(beat);
+      const words = spokenWords(beat, voiceRate);
       const filled = drawn.get(beat.id);
       return [beat.id, { beat, words, elements: filled ? drawnElements(beat, filled, words) : customElements(beat, words), drawn: filled !== undefined }];
     }),
