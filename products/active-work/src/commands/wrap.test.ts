@@ -389,6 +389,28 @@ describe('wrap', () => {
     });
   });
 
+  it.each([
+    [
+      'a ledger flag',
+      { tasks_filed: '["SI-1", ""]' },
+      'Invalid --tasks-filed: 1: Too small: expected string to have >=1 characters',
+    ],
+    [
+      '--facts',
+      { facts: JSON.stringify({ ...WORKER_FACTS, authored: { next_why: 'x'.repeat(1500) } }) },
+      'Invalid --facts: authored: authored must serialize to at most 1500 characters',
+    ],
+  ])('prints a schema failure for %s as field: message', async (_name, flag, message) => {
+    await withTempActiveRoot(async (activeRoot) => {
+      const error: unknown = await wrap
+        .run(baseArgs({ no_loops: true, no_tasks: false, ...flag }), makeCtx(activeRoot))
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toHaveProperty('message', message);
+    });
+  });
+
   it('rejects malformed JSON in --next-steps', async () => {
     await withTempActiveRoot(async (activeRoot) => {
       await expect(

@@ -7,6 +7,8 @@
  */
 export interface CachedRead<T> {
   read(): Promise<T>;
+  /** TP-6749: as `read`, but resolves only once any load running behind it has, so a caller can count loads in flight. */
+  settle(): Promise<T>;
   /** After a write the kept value may be wrong, so the next read waits for a fresh one; a read already running is dropped. */
   invalidate(): void;
   /**
@@ -75,15 +77,20 @@ function servedMs(state: CacheState<unknown>, times: CacheTimes): number {
 /** `onRefreshed` is called when a refresh that a `stale` asked for lands, so a page served the old value can read again. */
 export function cachedRead<T>(load: () => Promise<T>, times: CacheTimes, now: () => number = Date.now, onRefreshed?: () => void): CachedRead<T> {
   const state: CacheState<T> = { generation: 0, moves: 0, owed: false, failed: false };
+  const read = (): Promise<T> => {
+    const { kept } = state;
+    const age = kept === undefined ? Infinity : now() - kept.at;
+    if (kept === undefined || age >= servedMs(state, times)) return refresh(state, load, now, onRefreshed);
+    // A value past `staleMs` may predate an edit no frame announced, so the page hears when its refresh lands.
+    if (kept.stale || age >= times.staleMs) state.owed = true;
+    if (kept.stale || age >= times.freshMs) refresh(state, load, now, onRefreshed).catch(() => undefined);
+    return Promise.resolve(kept.value);
+  };
   return {
-    read() {
-      const { kept } = state;
-      const age = kept === undefined ? Infinity : now() - kept.at;
-      if (kept === undefined || age >= servedMs(state, times)) return refresh(state, load, now, onRefreshed);
-      // A value past `staleMs` may predate an edit no frame announced, so the page hears when its refresh lands.
-      if (kept.stale || age >= times.staleMs) state.owed = true;
-      if (kept.stale || age >= times.freshMs) refresh(state, load, now, onRefreshed).catch(() => undefined);
-      return Promise.resolve(kept.value);
+    read,
+    settle() {
+      const served = read();
+      return state.running ?? served;
     },
     invalidate() {
       state.kept = undefined;
@@ -99,6 +106,8 @@ export function cachedRead<T>(load: () => Promise<T>, times: CacheTimes, now: ()
 
 interface CachedReads<A, T> {
   read(args: A): Promise<T>;
+  /** As `CachedRead.settle`, for the key `args` names. */
+  settle(args: A): Promise<T>;
   /** Drops every key, so each next read waits for a fresh one; reads already running are returned to their callers but never kept. */
   invalidate(): void;
   /** Marks every key stale, as `CachedRead.stale` does for one. */
@@ -118,18 +127,20 @@ interface KeyedOptions<A> {
 /** `cachedRead` for a read that takes arguments: each key has its own value, and all keys share the times. */
 export function cachedReads<A, T>(load: (args: A) => Promise<T>, times: CacheTimes, { keyOf, maxKeys, now = Date.now, onRefreshed }: KeyedOptions<A>): CachedReads<A, T> {
   let entries = new Map<string, CachedRead<T>>();
+  const entryOf = (args: A): CachedRead<T> => {
+    const key = keyOf(args);
+    const entry = entries.get(key) ?? cachedRead(() => load(args), times, now, onRefreshed);
+    entries.delete(key);
+    entries.set(key, entry);
+    for (const oldest of entries.keys()) {
+      if (entries.size <= maxKeys) break;
+      entries.delete(oldest);
+    }
+    return entry;
+  };
   return {
-    read(args) {
-      const key = keyOf(args);
-      const entry = entries.get(key) ?? cachedRead(() => load(args), times, now, onRefreshed);
-      entries.delete(key);
-      entries.set(key, entry);
-      for (const oldest of entries.keys()) {
-        if (entries.size <= maxKeys) break;
-        entries.delete(oldest);
-      }
-      return entry.read();
-    },
+    read: (args) => entryOf(args).read(),
+    settle: (args) => entryOf(args).settle(),
     invalidate() {
       for (const entry of entries.values()) entry.invalidate();
       entries = new Map();
