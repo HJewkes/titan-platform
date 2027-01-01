@@ -900,6 +900,39 @@ describe('wrap', () => {
         expect(await fs.readdir(sessionsDir)).toEqual(before);
       });
     });
+
+    function argsWithNoteTitle(title: string) {
+      return baseArgs({
+        session_id: 'sess-note-title',
+        no_loops: true,
+        no_notes: undefined,
+        notes: JSON.stringify([{ kind: 'fyi', title, body: 'synthetic\n' }]),
+      });
+    }
+
+    it('refuses a title over the note.add bound before writing anything', async () => {
+      await withTempActiveRoot(async (activeRoot) => {
+        const sessionsDir = path.join(activeRoot, SLUG, 'sessions');
+        const before = await fs.readdir(sessionsDir);
+
+        const run = wrap.run(argsWithNoteTitle('a'.repeat(121)), makeCtx(activeRoot));
+
+        await expect(run).rejects.toThrow(ValidationError);
+        await expect(run).rejects.toThrow(/at most 120 characters/);
+        expect(await fs.readdir(sessionsDir)).toEqual(before);
+        await expect(fs.readdir(path.join(activeRoot, SLUG, 'sources', 'notes'))).rejects.toThrow(
+          /ENOENT/,
+        );
+      });
+    });
+
+    it('accepts a title exactly at the note.add bound', async () => {
+      await withTempActiveRoot(async (activeRoot) => {
+        const result = await wrap.run(argsWithNoteTitle('a'.repeat(120)), makeCtx(activeRoot));
+
+        expect(result.filed.notes).toBe(1);
+      });
+    });
   });
 
   describe('auto-recorded git state', () => {
