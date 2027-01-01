@@ -44,7 +44,6 @@ export interface ExtractDeps {
 }
 
 const TranscriptSchema = z.looseObject({ source: z.looseObject({ path: z.string(), namespace: z.string() }) });
-const CLOSER = /^\s*Closer:\s*(.+?)\s*$/m;
 
 interface PrContext {
   git: GitPort | undefined;
@@ -134,7 +133,7 @@ function verdictFields(verdict: HeadVerdict): Pick<CorpusRow, "verdict" | "step"
     step: verdict.step,
     verdictAt: verdict.verdictAt,
     reviewer: { profile: result.reviewerProfile ?? null, agentId: result.reviewer?.agentId ?? null, sessionId: result.reviewer?.sessionId ?? null },
-    closer: CLOSER.exec(text)?.[1] ?? null,
+    closer: result.closer ?? null,
     locator: result.locator ?? null,
     findings: result.verdict === "FIX_FIRST" ? text : null,
   };

@@ -42,6 +42,7 @@ export const VerdictResultSchema = z.looseObject({
   head: z.string(),
   verdict: z.enum(["MERGE", "FIX_FIRST"]),
   text: z.string().optional(),
+  closer: z.enum(["yes", "no"]).optional(),
   reviewerProfile: z.string().nullish(),
   reviewer: z.looseObject({ agentId: z.string().nullish(), sessionId: z.string().nullish() }).nullish(),
   locator: z.looseObject({ source: z.unknown() }).nullish(),
