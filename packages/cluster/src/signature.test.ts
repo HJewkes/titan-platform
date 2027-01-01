@@ -61,6 +61,23 @@ describe("hasErrorSignal", () => {
   });
 });
 
+describe("test-runner summary counts", () => {
+  it.each(["5 passed; 0 failed", "0 failed | 3 passed"])("gives no error signal for a zero-failure summary: %s", (summary) => {
+    const signature = extractSignature("test", `Running...\n${summary}\ndone`);
+
+    expect(signature.anchored).toBe(false);
+    expect(hasErrorSignal("test", summary)).toBe(false);
+  });
+
+  it.each(["5 passed; 1 failed", "5 passed; 10 failed", "20 failed | 3 passed"])("anchors a summary that reports failures: %s", (summary) => {
+    const signature = extractSignature("test", `Running...\n${summary}\ndone`);
+
+    expect(signature.anchorLine).toBe(summary);
+    expect(signature.anchored).toBe(true);
+    expect(hasErrorSignal("test", summary)).toBe(true);
+  });
+});
+
 describe("applyMasks", () => {
   it("masks typed values in rule order and records the first match of each", () => {
     expect(applyMasks("generic", "error TS2304: Cannot find name")).toEqual({

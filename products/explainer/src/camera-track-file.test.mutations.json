@@ -9,6 +9,15 @@
       "kills": [
         "camera track file a track file with an unknown field is refused"
       ]
+    },
+    {
+      "name": "a track sampled at any multiple is accepted",
+      "file": "products/explainer/src/camera-track-file.ts",
+      "find": "if (sampleRateMultiple !== expected) {",
+      "replace": "if (false) {",
+      "kills": [
+        "camera track file a track sampled at another multiple than the doctrine's is refused, naming both"
+      ]
     }
   ]
 }

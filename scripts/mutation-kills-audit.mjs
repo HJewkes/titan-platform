@@ -9,8 +9,8 @@
 // that drifts a target out from under a sidecar fails on that PR instead of on a later unrelated one (TP-4439).
 // `--finds` runs only that check and the spec parse: no test runs, so it is fast enough for every PR.
 //
-//   node scripts/mutation-kills-audit.mjs                            the sidecars of test files changed since origin/main
-//   node scripts/mutation-kills-audit.mjs --base <ref> [sidecar...]  default: the sidecars of test files changed since <ref>
+//   node scripts/mutation-kills-audit.mjs                            the sidecars changed, or beside a changed test file, since origin/main
+//   node scripts/mutation-kills-audit.mjs --base <ref> [sidecar...]  default: the same since <ref>
 //   node scripts/mutation-kills-audit.mjs --all                      every tracked *.test.mutations.json (20+ min)
 //   node scripts/mutation-kills-audit.mjs <sidecar...>               only the named sidecars
 //   node scripts/mutation-kills-audit.mjs --finds [sidecar...]       only the find check; default: every tracked sidecar
@@ -136,15 +136,13 @@ function trackedSidecars() {
   return git("ls-files", "*.test.mutations.json").split("\n").filter(Boolean);
 }
 
-/** The sidecar beside each changed test file that has one; a test file without a sidecar is not audited, as fix-proof treats it. */
+/** Each changed sidecar and the sidecar beside each changed test file, once, if it exists; a test file without a sidecar is not audited, as fix-proof treats it. */
 export function sidecarsOfChanged(changed, exists) {
-  return changed
-    .filter((path) => /\.test\.(ts|tsx|mjs)$/.test(path))
-    .map((path) => `${path.replace(/\.(ts|tsx|mjs)$/, "")}${SUFFIX}`)
-    .filter(exists);
+  const paths = changed.map((path) => path.replace(/\.test\.(ts|tsx|mjs)$/, `.test${SUFFIX}`));
+  return [...new Set(paths)].filter((path) => path.endsWith(`.test${SUFFIX}`) && exists(path));
 }
 
-/** Renames count, so a renamed and edited test file is audited under its new name. */
+/** The sidecars the diff touches, directly or through their test file. Renames count, so a renamed file is audited under its new name. */
 function changedSidecars(base) {
   return sidecarsOfChanged(git("diff", "--name-only", "--diff-filter=AMR", `${base}...HEAD`).split("\n"), existsSync);
 }

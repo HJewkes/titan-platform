@@ -27,6 +27,27 @@
       "kills": [
         "Q-V19 a declared term is spoken and shown together fails a term whose nearest cue lands 3 s from its first spoken word"
       ]
+    },
+    {
+      "name": "the cue window reads the split position instead of the spoken word",
+      "file": "products/explainer/src/lint-terms.ts",
+      "find": "{ word: parts[part]!.word,",
+      "replace": "{ word: part,",
+      "kills": [
+        "hyphenated and multi-word terms are found alike by every term check finds a multi-word term said as two words",
+        "hyphenated and multi-word terms are found alike by every term check finds a multi-word term said with a hyphen",
+        "hyphenated and multi-word terms are found alike by every term check finds a hyphenated term said as two words",
+        "hyphenated and multi-word terms are found alike by every term check finds a hyphenated term said with a hyphen"
+      ]
+    },
+    {
+      "name": "a punctuation-only word is kept as a match for an empty term",
+      "file": "products/explainer/src/lint-terms.ts",
+      "find": ".split(\" \").filter(Boolean).map(",
+      "replace": ".split(\" \").map(",
+      "kills": [
+        "hyphenated and multi-word terms are found alike by every term check never finds a term with no letters or digits"
+      ]
     }
   ]
 }
