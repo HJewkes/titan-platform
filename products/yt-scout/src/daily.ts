@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { addGold } from "./eval-cases.js";
-import { appendRow, VERDICTS, type EvalCase, type StepRow, type Verdict } from "./step-rows.js";
+import { appendRow, VERDICTS, type EvalCase, type Gold, type StepRow, type Verdict } from "./step-rows.js";
 
 const ASKER = "yt-scout";
 const DAILY_KEY = "yt-scout-daily";
@@ -125,8 +125,13 @@ async function filesCasesFromAnswer(deps: DailyDeps, yesterday: string): Promise
   for (const { verdict, id } of parseAnswer(answer)) {
     const card = await deps.findCard(id);
     if (!card) continue;
-    addGold(deps.casesDir, id, { verdict }, () => caseFromReply(card, verdict));
+    addGold(deps.casesDir, id, (prior) => replyGold(verdict, prior), () => caseFromReply(card, verdict));
   }
+}
+
+/** A reply carries no total, so a total the case already holds stays the reference. */
+function replyGold(verdict: Verdict, prior: Gold | undefined): Gold {
+  return { verdict, ...(prior?.total !== undefined && { total: prior.total }) };
 }
 
 function caseFromReply(card: DailyCard, verdict: Verdict): EvalCase {

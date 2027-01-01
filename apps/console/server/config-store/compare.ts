@@ -7,6 +7,8 @@
 import path from "node:path";
 import { z } from "zod";
 import { diffDocuments, documentSha, revisionSha, type ConfigRevision } from "@titan-design/coordinator";
+import { showsValue } from "../config-surfaces/catalog.js";
+import { CHARTER_SURFACE, SEAT_SURFACE } from "../config-surfaces/specs.js";
 import { readCommand } from "../owner-guard.js";
 import { importTree } from "./import.js";
 import { readRevisionLog, revisionLogPath } from "./log.js";
@@ -71,6 +73,31 @@ export async function compareTree(source: ConfigStoreSource | undefined): Promis
   return { state: "compared", head, materialized, limitsFrom: tree.limitsFrom, changes: diffDocuments(log.head.document, tree.document) };
 }
 
+type Change = z.infer<typeof changeSchema>;
+
+const REPO_FIELDS = ["*.path", "*.remote"];
+
+/** A document path as the surface allowlist and file key it came from; undefined when no surface has it. */
+function surfaceField(changePath: string): [safeFields: readonly string[], field: string[]] | undefined {
+  const [root, ...rest] = changePath.split(".");
+  if (root === "seats") return [SEAT_SURFACE.safeFields, rest.slice(1)];
+  if (root === "repos") return [REPO_FIELDS, rest];
+  if (root === "policy" || (root === "limits" && rest[0] === "pools")) return [CHARTER_SURFACE.safeFields, rest];
+  return changePath === "owner.seat" ? [CHARTER_SURFACE.safeFields, ["owner_seat"]] : undefined;
+}
+
+/** The rpc answer reaches a LAN caller, so it carries only the values `config.surfaces` would show. */
+function withShownValues({ before, after, ...change }: Change): Change {
+  const target = surfaceField(change.path);
+  const shows = (value: unknown): boolean => value !== undefined && target !== undefined && showsValue(...target, value);
+  return { ...change, ...(shows(before) ? { before } : {}), ...(shows(after) ? { after } : {}) };
+}
+
+async function compareTreeForCaller(source: ConfigStoreSource | undefined): Promise<CompareTreeResult> {
+  const result = await compareTree(source);
+  return result.state === "compared" ? { ...result, changes: result.changes.map(withShownValues) } : result;
+}
+
 export function configStoreCommands(source: ConfigStoreSource | undefined) {
   return {
     "config.compareTree": readCommand({
@@ -78,7 +105,7 @@ export function configStoreCommands(source: ConfigStoreSource | undefined) {
       description: "The coordinator revision log head against a fresh import of the autonomy tree, and whether the materialized document is current",
       args: z.object({}),
       result: compareTreeResult,
-      run: () => compareTree(source),
+      run: () => compareTreeForCaller(source),
     }),
   };
 }

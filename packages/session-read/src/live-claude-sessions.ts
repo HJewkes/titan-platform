@@ -55,8 +55,8 @@ function parsePidFile(file: string, configDir: string, raw: string): LiveClaudeS
   const record = asObject(data);
   const pid = record?.pid;
   const sessionId = record?.sessionId;
-  if (typeof pid !== "number" || typeof sessionId !== "string") {
-    throw new UnreadablePidFileError(file, "has no numeric pid and string sessionId");
+  if (typeof pid !== "number" || typeof sessionId !== "string" || sessionId === "") {
+    throw new UnreadablePidFileError(file, "has no numeric pid and non-empty string sessionId");
   }
   const { statusUpdatedAt, startedAt } = record ?? {};
   return {

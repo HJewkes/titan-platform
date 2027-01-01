@@ -9,6 +9,24 @@
       "kills": [
         "the console update bootstrap rebuilds a release whose build stamp a power loss left empty"
       ]
+    },
+    {
+      "name": "a stale lock another run already moved still counts as stolen",
+      "file": "apps/console/deploy/titan-console-bootstrap.mts",
+      "find": "  if (!ports.rename(file, claimed)) return `another run took ${file} first`;\n",
+      "replace": "  if (!ports.rename(file, claimed)) return undefined;\n",
+      "kills": [
+        "the console update bootstrap stands down as locked when another run moved the stale lock first"
+      ]
+    },
+    {
+      "name": "a fresh lock moved by mistake is not put back",
+      "file": "apps/console/deploy/titan-console-bootstrap.mts",
+      "find": "  if (moved !== undefined) ports.createExclusive(file, String(moved));\n",
+      "replace": "",
+      "kills": [
+        "the console update bootstrap puts back a fresh lock it moved by mistake and stands down"
+      ]
     }
   ]
 }
