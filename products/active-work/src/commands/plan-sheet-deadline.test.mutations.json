@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "defaults apply while the sheet is still open",
+      "file": "products/active-work/src/commands/plan-sheet.ts",
+      "find": "if (day <= sheet.front.deadline) throw",
+      "replace": "if (false) throw",
+      "kills": [
+        "weekly sheet deadline refuses to apply defaults on the deadline day and records no decisions"
+      ]
+    }
+  ]
+}
