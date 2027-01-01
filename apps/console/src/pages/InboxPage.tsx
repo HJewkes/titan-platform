@@ -112,10 +112,12 @@ const isConsoleTap = (action: InboxAction): boolean => CONSOLE_TAPS.has(action.k
 function verdictChoicesOf({ readBack }: InboxReady): readonly TapConfirmChoice[] {
   if (!("kind" in readBack)) return [];
   if (readBack.kind === "endorse") return [{ id: "endorse", label: "Endorse", color: "success", args: { verdict: "endorse" } }];
-  return [
+  const { choices: offered } = readBack as { choices?: readonly string[] };
+  const choices: readonly TapConfirmChoice[] = [
     { id: "allow", label: "Allow", color: "success", args: { verdict: "allow" } },
     { id: "deny", label: "Deny", color: "error", args: { verdict: "deny" } },
   ];
+  return choices.filter((choice) => offered?.includes(choice.id) ?? true);
 }
 
 function readingOf(action: InboxAction): string {

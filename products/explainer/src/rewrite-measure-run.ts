@@ -20,11 +20,17 @@ interface MeasureOptions {
   reportOnly: ReadonlySet<string>;
 }
 
+interface Score {
+  rows: L0Result[];
+  /** The sentences that pass Q-V9 without a speech-vet verdict, for a later hand vet. */
+  unvetted: string[];
+}
+
 /** How a measure reads an input, runs one rewrite of it and scores a script; a test passes a fake runner, so no model is called. */
 interface MeasureEnv {
   read: (file: string) => ScriptV1;
   run: (script: ScriptV1) => Promise<RewriteResult>;
-  score: (script: ScriptV1) => Promise<L0Result[]>;
+  score: (script: ScriptV1) => Promise<Score>;
   out: (text: string) => void;
   err: (text: string) => void;
 }
@@ -61,16 +67,27 @@ const money = (usd: number): number => Number(usd.toFixed(4));
  */
 export function l0Scorer(vetter: (() => Promise<SentenceVet>) | undefined, err: (text: string) => void): MeasureEnv["score"] {
   return async (script) => {
-    if (!vetter || vettableSentences(script.beats).length === 0) return runL0(script);
+    const pending = vettableSentences(script.beats);
+    const plain = (): Score => ({ rows: runL0(script), unvetted: pending });
+    if (!vetter || pending.length === 0) return plain();
     let vet: SentenceVet;
     try {
       vet = await vetter();
     } catch (error) {
       err(`speech-vet: unavailable (${errorText(error)}); L0 keeps the plain sentence cap\n`);
-      return runL0(script);
+      return plain();
     }
-    return runL0(script, undefined, withSpeechVerdict(L0_CHECKS, speechVerdict(await vetSentences(script, vet))));
+    const checks = withSpeechVerdict(L0_CHECKS, speechVerdict(await vetSentences(script, vet)));
+    return { rows: runL0(script, undefined, checks), unvetted: [] };
   };
+}
+
+/** Writes a script's L0 rows and, beside them, its unvetted sentences; an empty list replaces an earlier run's. */
+async function writeScore(script: ScriptV1, env: MeasureEnv, paths: { l0: string; unvetted: string }): Promise<TargetRow[]> {
+  const { rows, unvetted } = await env.score(script);
+  writeJson(paths.l0, rows);
+  writeJson(paths.unvetted, unvetted);
+  return targetRows(rows);
 }
 
 async function loadInput(file: string, outDir: string, env: MeasureEnv): Promise<Input> {
@@ -78,12 +95,11 @@ async function loadInput(file: string, outDir: string, env: MeasureEnv): Promise
   const dir = join(outDir, name);
   mkdirSync(dir, { recursive: true });
   const script = env.read(file);
-  const rows = await env.score(script);
-  writeJson(join(dir, "before.l0.json"), rows);
-  return { name, dir, script, before: targetRows(rows), samples: [] };
+  const before = await writeScore(script, env, { l0: join(dir, "before.l0.json"), unvetted: join(dir, "before.unvetted.json") });
+  return { name, dir, script, before, samples: [] };
 }
 
-const samplePath = (input: Input, sample: number, kind: "rewrite" | "report" | "l0"): string => join(input.dir, `s${sample}.${kind}.json`);
+const samplePath = (input: Input, sample: number, kind: "rewrite" | "report" | "l0" | "unvetted"): string => join(input.dir, `s${sample}.${kind}.json`);
 
 const StoredSpendSchema = z.object({ usd: z.number() });
 
@@ -114,9 +130,8 @@ async function runSample(input: Input, sample: number, env: MeasureEnv): Promise
   try {
     const stored = storedRun(input, sample);
     const { usd, script } = stored ?? (await freshRun(input, sample, env));
-    const rows = await env.score(script);
-    writeJson(samplePath(input, sample, "l0"), rows);
-    input.samples.push(targetRows(rows));
+    const paths = { l0: samplePath(input, sample, "l0"), unvetted: samplePath(input, sample, "unvetted") };
+    input.samples.push(await writeScore(script, env, paths));
     return { input: input.name, sample, usd, reused: stored !== undefined };
   } catch (error) {
     return { input: input.name, sample, usd: 0, reused: false, error: errorText(error) };

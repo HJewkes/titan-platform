@@ -153,6 +153,8 @@ export interface RunRecord {
   tokens_out: number;
   wall_s: number;
   started_at: string;
+  /** Sentences between the Q-V9 caps that passed without a speech-vet verdict, for a later hand vet. */
+  unvetted_sentences?: string[];
 }
 
 /** What a deterministic (L0) run record is built from. */

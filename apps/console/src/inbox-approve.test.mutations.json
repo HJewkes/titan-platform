@@ -20,7 +20,23 @@
       "file": "apps/console/src/pages/InboxPage.tsx",
       "find": "\"answer-deposit\", \"approve-chat\", \"answer-chat\"]",
       "replace": "\"answer-deposit\", \"answer-chat\"]",
-      "kills": ["the inbox page, answering an agent's prompt from the console offers an approve-chat item as a console tap, not a terminal command"]
+      "kills": [
+        "the inbox page, answering an agent's prompt from the console offers an approve-chat item as a console tap, not a terminal command",
+        "the inbox page, answering an agent's prompt from the console reads back a permission prompt's tool, input and description, offering Allow and Deny in place of Confirm",
+        "the inbox page, answering an agent's prompt from the console draws Deny only for an interactive session's prompt",
+        "the inbox page, answering an agent's prompt from the console sends a permission prompt's allow as the act's verdict, with no text",
+        "the inbox page, answering an agent's prompt from the console sends a permission prompt's deny as the act's verdict, with no text",
+        "the inbox page, answering an agent's prompt from the console renders an endorsement's exact stored text with its whitespace intact, never the item's summary",
+        "the inbox page, answering an agent's prompt from the console sends Endorse as the act's verdict with no text, offering no Allow or Deny",
+        "the inbox page, answering an agent's prompt from the console reaches the broker only through inbox.prepare and inbox.act, so the page never holds the token"
+      ]
+    },
+    {
+      "name": "the sheet offers Allow and Deny whatever the read-back offers",
+      "file": "apps/console/src/pages/InboxPage.tsx",
+      "find": "offered?.includes(choice.id) ?? true",
+      "replace": "offered !== null",
+      "kills": ["the inbox page, answering an agent's prompt from the console draws Deny only for an interactive session's prompt"]
     }
   ]
 }
