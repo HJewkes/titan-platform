@@ -16,7 +16,6 @@ if (!model) throw new Error("TITAN_SMOKE_MODEL must explicitly select the smoke 
 const availability = await checkCodexAvailable({env:prepareCodexEnv(process.env)});
 if (!availability.ok) throw new Error(availability.failure.reason);
 const binaryVersion = availability.versionOutput.trim();
-const codexHome = process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex");
 let observedAuth = "unknown";
 try {
   const status = execFileSync(availability.executablePath,["login","status"], {env:prepareCodexEnv(process.env),encoding:"utf8",timeout:5000,stdio:["ignore","pipe","pipe"]});
@@ -39,7 +38,7 @@ try {
   assert.equal(result.ok, true, result.ok ? "" : JSON.stringify(result.failure));
   assert.equal(result.output.kind, "text");
   assert.equal(result.output.text.trim(), marker);
-  const sources = await discoverCodexSources({ codexHome, namespace });
+  const sources = await discoverCodexSources({ namespace });
   const source = sources.find(s => s.conversation.nativeId === result.conversation.nativeId);
   assert.ok(source, "persisted rollout for the returned native thread must exist");
   ctx = createMinerContext(resolveConfig({ stateDir: path.join(scratch, "miner"), corpusRoot: scratch }, {}));
