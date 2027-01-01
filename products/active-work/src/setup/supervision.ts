@@ -35,8 +35,8 @@ interface Supervisor {
   readonly enableHint: string;
   install(deps: SetupDeps, opts?: { port?: number }): Promise<StepResult>;
   uninstall(deps: SetupDeps): Promise<StepResult>;
-  /** Where the unit/plist is installed for `homeDir`. */
-  definitionPath(homeDir: string): string;
+  /** Where the unit/plist is installed for `homeDir`; only systemd reads `xdgConfigHome`. */
+  definitionPath(homeDir: string, xdgConfigHome?: string): string;
   /** The unit/plist text `install` would write, without touching the host. */
   render(deps: SetupDeps, opts?: { port?: number }): string;
   /** True when the daemon is already supervised (so manual start is skipped). */
