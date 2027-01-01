@@ -7,7 +7,13 @@
       "find": "  stillStretchCheck,\n",
       "replace": "",
       "kills": [
-        "Q-D22 planned still stretches, qa's static-window at script time a beat with a 5 s planned gap between revealing cues fails and names the gap"
+        "Q-D22 planned still stretches, qa's static-window at script time a beat with a planned gap past 3 s between revealing cues fails and names the gap",
+        "Q-D22 planned still stretches, qa's static-window at script time passes once a revealing cue lands inside the stretch, as its hint asks",
+        "Q-D22 planned still stretches, qa's static-window at script time a cue on a word no element reveals or lights on does not close a gap",
+        "Q-D22 planned still stretches, qa's static-window at script time a cue-less claim-card still past its reading hold fails unless held",
+        "Q-D22 planned still stretches, qa's static-window at script time three unheld claim-cards that pass the fill floor and the echo rule pass on the reading time of their unspoken text",
+        "Q-D22 planned still stretches, qa's static-window at script time a failing still stretch reaches the L0 repair prompt with its hint",
+        "Q-D22 reads the picture qa sees: fill reveals, the settle and each kind's own motion an outro holding its line to the end stands within the still limit"
       ]
     },
     {
@@ -16,6 +22,9 @@
       "find": "  \"Q-D22\": stillHint,\n",
       "replace": "",
       "kills": [
+        "Q-D22 planned still stretches, qa's static-window at script time a beat with a planned gap past 3 s between revealing cues fails and names the gap",
+        "Q-D22 planned still stretches, qa's static-window at script time a cue on a word no element reveals or lights on does not close a gap",
+        "Q-D22 planned still stretches, qa's static-window at script time a cue-less claim-card still past its reading hold fails unless held",
         "Q-D22 planned still stretches, qa's static-window at script time a failing still stretch reaches the L0 repair prompt with its hint"
       ]
     },
