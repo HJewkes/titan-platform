@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { git, makeRepo, removeTempDirs, tempDir } from "./fixtures/git-repo.js";
-import { unsavedWork } from "./index.js";
+import { inspectForRelease } from "./index.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(removeTempDirs);
 
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
 
-function treeWithIndex(sql: string): string {
+function treeWithIndex(sql: string): { repo: string; tree: string } {
   const repo = makeRepo();
   fs.appendFileSync(path.join(repo, ".git", "info", "exclude"), "\n.codewatch/\n");
   const tree = path.join(tempDir("iso-tree-"), "tree");
@@ -21,13 +21,13 @@ function treeWithIndex(sql: string): string {
   } finally {
     db.close();
   }
-  return tree;
+  return { repo, tree };
 }
 
 it.each(["co_change_window", "co_change_pair"])("releases a tree whose code-graph index has rows in %s", async (table) => {
-  const tree = treeWithIndex(
+  const { repo, tree } = treeWithIndex(
     `CREATE TABLE snapshot(id INTEGER PRIMARY KEY); CREATE TABLE ${table}(value TEXT); INSERT INTO ${table} VALUES('rebuilt');`,
   );
 
-  expect(await unsavedWork(tree, "release")).toBeUndefined();
+  expect((await inspectForRelease(repo, tree, "agent-chat/co-change", "HEAD")).dirty).toBe(false);
 });

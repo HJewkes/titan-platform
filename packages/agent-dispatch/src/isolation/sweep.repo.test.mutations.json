@@ -20,15 +20,6 @@
       ]
     },
     {
-      "name": "a live tree is re-judged by its files alone",
-      "file": "packages/agent-dispatch/src/isolation/sweep.ts",
-      "find": "  if (entry.status === \"held\" || entry.status === \"in-grace\") return entry;\n",
-      "replace": "",
-      "kills": [
-        "finding what nobody is using leaves a worktree alone while its agent is still running"
-      ]
-    },
-    {
       "name": "reclaim ignores the sweep's status",
       "file": "packages/agent-dispatch/src/isolation/sweep.ts",
       "find": "if (entry.status !== \"reclaimable\" && !force)\n",

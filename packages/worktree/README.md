@@ -147,7 +147,7 @@ option adds no merged-PR reader, SQLite/cache exception or lifecycle authority.
 
 ## Explicit ignored-file policy for parking
 
-A caller can supply a park-only policy over fresh ignored-file observations:
+A caller can supply a policy over fresh ignored-file observations:
 
     const result = await parkWorktree(record, recheck, {
       ignoredFiles: {
@@ -177,7 +177,9 @@ authentication or filesystem-atomicity guarantee. Keep application cache and
 database inspection in the product; the package has no SQLite or provider policy.
 The descriptor is copied without freezing its caller. Without ignoredFiles,
 existing result keys, static types and Git probe order are unchanged. This option
-alone adds no branch metadata and changes no release/reclaim/force behavior.
+alone adds no branch metadata and changes no force behavior.
+
+`inspectForRelease` and `sweepWorktrees` accept the same `protectedEntries` policy as `ignoredFiles`, applied as park applies it, beside the older `disposable` globs.
 
 ### Optional local backing candidates
 

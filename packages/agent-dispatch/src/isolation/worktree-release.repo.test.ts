@@ -160,7 +160,7 @@ describe("worktree release after the work landed", () => {
     fs.writeFileSync(path.join(alloc.cwd, "scratch.ts"), "half-finished\n");
 
     expect(await worktreeStrategy.release(ctx, alloc)).toBe(false);
-    expect(refusalOf(alloc)).toBe("uncommitted changes in the worktree");
+    expect(refusalOf(alloc)).toMatch(/^uncommitted or untracked changes in /);
   });
 
   it("names the unpushed commit count when a never-merged branch refuses", async () => {

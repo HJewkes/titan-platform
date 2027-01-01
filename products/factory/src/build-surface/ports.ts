@@ -12,6 +12,8 @@ export interface CommandRun {
 export interface CommandRequest {
   cwd: string;
   env: Record<string, string>;
+  /** Names copied from serve's env; `env` and the fixed names win over them. */
+  passEnv?: readonly string[];
   /** Written to the child's stdin; validators read the agent's JSON from it. */
   input?: string;
   signal: AbortSignal;
