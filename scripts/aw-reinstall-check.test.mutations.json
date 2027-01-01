@@ -21,6 +21,20 @@
       "find": "  if (!/^[0-9a-f]{40}$/.test(sha)) throw",
       "replace": "  if (false) throw",
       "kills": ["checkAwReinstall reports a link under a directory that is not a sha and does not reinstall"]
+    },
+    {
+      "name": "a failed daemon is left down",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (shown.stdout.trim() !== \"failed\") return;\n",
+      "replace": "  return;\n",
+      "kills": ["checkAwReinstall reports and restarts a failed daemon when the install is current"]
+    },
+    {
+      "name": "a failed daemon restart is swallowed",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (restarted.status !== 0) throw",
+      "replace": "  if (false) throw",
+      "kills": ["checkAwReinstall fails when the install is current and the daemon restart fails"]
     }
   ]
 }

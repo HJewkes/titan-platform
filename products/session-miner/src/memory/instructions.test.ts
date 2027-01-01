@@ -92,6 +92,42 @@ describe("scanInstructions", () => {
     }
   });
 
+  it.for([
+    { denied: "a project dir it cannot search", target: "", mode: 0o700 },
+    { denied: "a CLAUDE.md it cannot read", target: "CLAUDE.md", mode: 0o600 },
+  ])("skips a project with $denied and keeps the other projects", ({ target, mode }, context) => {
+    writeFileSync(path.join(projectDir, "CLAUDE.md"), "## Kept\n\nBody.\n");
+    const locked = path.join(temp.home, "work", "locked");
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(path.join(locked, "CLAUDE.md"), "## Hidden\n\nBody.\n");
+    mkdirSync(path.join(configDir, "projects", claudeProjectSlug(locked)), { recursive: true });
+    const denied = path.join(locked, target);
+    chmodSync(denied, 0o000);
+
+    try {
+      context.skip(process.getuid?.() === 0, "chmod 000 does not deny this user (root)");
+
+      expect(() => scanInstructions(roots())).not.toThrow();
+      expect(scanInstructions(roots()).map((section) => section.heading)).toEqual(["Kept"]);
+    } finally {
+      chmodSync(denied, mode);
+    }
+  });
+
+  it("throws for a global CLAUDE.md it cannot read", (context) => {
+    const global = path.join(configDir, "CLAUDE.md");
+    writeFileSync(global, "## Output\n\nBe brief.\n");
+    chmodSync(global, 0o000);
+
+    try {
+      context.skip(process.getuid?.() === 0, "chmod 000 does not deny this user (root)");
+
+      expect(() => scanInstructions(roots())).toThrow(/EACCES|EPERM/);
+    } finally {
+      chmodSync(global, 0o600);
+    }
+  });
+
   it("throws for a transcript root it cannot read", (context) => {
     const root = path.join(configDir, "projects");
     chmodSync(root, 0o000);
