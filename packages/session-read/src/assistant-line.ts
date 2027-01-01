@@ -6,7 +6,7 @@ import type { LineContext, LineReader } from "./line-reader.js";
 import { RELATIONS, agentRef, branchRef, repoForCwd, sessionRef, taskRef } from "./refs.js";
 import { parseReviewVerdicts } from "./review-verdict.js";
 import { asObject, blocks, str, type Json } from "./text.js";
-import { SPAWN_TOOLS, WRITE_TOOLS } from "./tool-sets.js";
+import { SPAWN_TOOLS, WRITE_TOOLS } from "./tool-family.js";
 
 export function readAssistantLine(reader: LineReader, ctx: LineContext): void {
   const message = asObject(ctx.line.message);

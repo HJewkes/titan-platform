@@ -3,8 +3,7 @@ import { IGNORED_PATH, commandHeads, gitCommands, parseTaskIntents, type GitInte
 import type { LineContext, LineReader } from "./line-reader.js";
 import { toRepoRelative } from "./refs.js";
 import { str, type Json } from "./text.js";
-import { toolFamily } from "./tool-family.js";
-import { SPAWN_TOOLS, WRITE_TOOLS } from "./tool-sets.js";
+import { SPAWN_TOOLS, WRITE_TOOLS, toolFamily } from "./tool-family.js";
 
 /** Provisional vocabulary: every signal is read from one `tool_use` block, never across lines. */
 export interface AuditSignal {
