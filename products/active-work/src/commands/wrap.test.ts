@@ -13,6 +13,7 @@ import { today } from '../utils/today.js';
 import { setGitRunner, resetRunners, type CommandRunner } from '../utils/git-gh.js';
 import { expandTilde } from '../utils/paths.js';
 import { ValidationError } from '../errors.js';
+import { NoteFrontmatterSchema } from '../schemas/note.js';
 import type { CommandContext } from '../registry/index.js';
 
 function makeCtx(activeRoot: string): CommandContext {
@@ -932,6 +933,32 @@ describe('wrap', () => {
 
         expect(result.filed.notes).toBe(1);
       });
+    });
+
+    async function fileNoteFrontmatter(note: Record<string, unknown>) {
+      return withTempActiveRoot(async (activeRoot) => {
+        const notes = JSON.stringify([
+          { kind: 'fyi', title: 'synthetic', body: 'synthetic\n', ...note },
+        ]);
+        await wrap.run(
+          baseArgs({ session_id: 'sess-read-if', no_loops: true, no_notes: undefined, notes }),
+          makeCtx(activeRoot),
+        );
+        const file = path.join(activeRoot, SLUG, 'sources', 'notes', `${today()}-synthetic.md`);
+        return readFrontmatter(file);
+      });
+    }
+
+    it('keeps a supplied read_if in the note frontmatter', async () => {
+      const frontmatter = await fileNoteFrontmatter({ read_if: 'editing the sample parser' });
+
+      expect(NoteFrontmatterSchema.parse(frontmatter).read_if).toBe('editing the sample parser');
+    });
+
+    it('writes no read_if key for a note without one', async () => {
+      const frontmatter = await fileNoteFrontmatter({});
+
+      expect(frontmatter).not.toHaveProperty('read_if');
     });
   });
 
