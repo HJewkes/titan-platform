@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the source === hook check is removed",
+      "file": "apps/console/server/inbox-approve-chat.ts",
+      "find": "meta[\"source\"] === \"hook\" && parsesAsJson(inputPreview)",
+      "replace": "parsesAsJson(inputPreview)",
+      "kills": ["the approve-chat read-back of a permission prompt offers Deny only for an interactive session's prompt, even when its preview parses, and refuses Allow"]
+    },
+    {
+      "name": "a hook input that does not parse counts as complete",
+      "file": "apps/console/server/inbox-approve-chat.ts",
+      "find": "meta[\"source\"] === \"hook\" && parsesAsJson(inputPreview)",
+      "replace": "meta[\"source\"] === \"hook\"",
+      "kills": [
+        "the approve-chat read-back of a permission prompt offers Deny only when a background agent's input is cut short",
+        "the approve-chat read-back of a permission prompt offers Deny only when a background agent's input is empty"
+      ]
+    }
+  ]
+}

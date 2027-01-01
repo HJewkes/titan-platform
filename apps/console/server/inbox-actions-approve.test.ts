@@ -22,6 +22,7 @@ import { startFakeDaemon, type FakeDaemon } from "./test-support.js";
 const MSG = "msg-0042";
 const ITEM_ID = `chat:${MSG}`;
 const TOKEN = "synthetic-ui-token-0123456789";
+const PREVIEW = JSON.stringify({ command: "echo example" });
 
 const SESSION: RequestAuth = { credential: "session", issuedAt: 1_000, peerLocal: false };
 const BEARER: RequestAuth = { credential: "bearer", issuedAt: null, peerLocal: false };
@@ -43,7 +44,7 @@ afterEach(async () => {
 });
 
 function permissionRow(): BrokerEvent {
-  return { msgId: MSG, kind: "approval_request", from: "agent-1", text: "Bash: example command", at: 1_000, meta: { tool_name: "Bash", input_preview: "echo example" } };
+  return { msgId: MSG, kind: "approval_request", from: "agent-1", text: "Bash: example command", at: 1_000, meta: { source: "hook", tool_name: "Bash", input_preview: PREVIEW } };
 }
 
 function endorseRow(text: string): BrokerEvent {
@@ -133,9 +134,10 @@ describe("inbox approve-chat prepare", () => {
       msgId: MSG,
       kind: "permission",
       tool: "Bash",
-      inputPreview: "echo example",
+      inputPreview: PREVIEW,
       description: "Bash: example command",
       asker: "agent-1",
+      complete: true,
       choices: ["allow", "deny"],
       effect: "Answer agent-1's permission prompt for Bash; the broker records the verdict as yours, from the console",
     });

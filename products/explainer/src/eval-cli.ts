@@ -78,29 +78,36 @@ function ghostCheckIds(registry: RuleRegistry, results: readonly L0Result[], ski
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+interface VoiceVetting {
+  checks: readonly L0Check[];
+  /** The sentences that pass Q-V9 without a verdict. */
+  unvetted: string[];
+}
+
 /**
  * The L0 checks, with Q-V9 reading speech-vet verdicts under `--speech-vet`. Without the flag, or when no vetter
  * can be built, a sentence between the Q-V9 caps passes pending a hand vet, and one stderr line says how many.
  */
-async function l0Checks(script: ScriptV1, flags: L0Flags, deps: EvalCliDeps): Promise<readonly L0Check[]> {
+async function l0Checks(script: ScriptV1, flags: L0Flags, deps: EvalCliDeps): Promise<VoiceVetting> {
   const checks = deps.checks ?? L0_CHECKS;
-  const pending = vettableSentences(script.beats).length;
-  if (pending === 0) return checks;
-  const capped = `${pending} sentence(s) of ${VETTED_RANGE} words pass Q-V9 pending a hand vet`;
+  const pending = vettableSentences(script.beats);
+  const plain = { checks, unvetted: pending };
+  if (pending.length === 0) return plain;
+  const capped = `${pending.length} sentence(s) of ${VETTED_RANGE} words pass Q-V9 pending a hand vet`;
   if (!flags.speechVet) {
     console.error(`speech-vet: off; ${capped} (pass --speech-vet to vet them)`);
-    return checks;
+    return plain;
   }
   let vetSentence: SentenceVet;
   try {
     vetSentence = await (deps.speechVet ?? localSentenceVet)();
   } catch (error) {
     console.error(`speech-vet: unavailable (${errorText(error)}); ${capped}`);
-    return checks;
+    return plain;
   }
   const verdicts = await vetSentences(script, vetSentence);
   console.error(verdictSummary(verdicts));
-  return withSpeechVerdict(checks, speechVerdict(verdicts));
+  return { checks: withSpeechVerdict(checks, speechVerdict(verdicts)), unvetted: [] };
 }
 
 /** Scores one script, appends its rows and run record, and returns whether it passed the hard filter. */
@@ -119,12 +126,14 @@ async function evalL0(file: string, flags: L0Flags, deps: EvalCliDeps): Promise<
   const sha = freezeScript(bench, raw, flags.parent ?? null);
   const facts = flags.facts ? claimFacts(readFileSync(flags.facts, "utf8")) : undefined;
   const coverage = flags.coverage ? parseCoverage(readFileSync(flags.coverage, "utf8")) : undefined;
-  const checks = withCoverage(withClaimFacts(await l0Checks(script, flags, deps), facts), coverage, facts);
+  const vetting = await l0Checks(script, flags, deps);
+  const checks = withCoverage(withClaimFacts(vetting.checks, facts), coverage, facts);
   const camera = flags.cameraTrack ? readCameraTrack(readJson(flags.cameraTrack)) : undefined;
   const results = runL0(script, layout, checks, timing, spine, camera);
   const rows: StructureRow[] = results.map((result) => ({ config_id: flags.config, script_sha: sha, rules_sha: rules, ...result }));
   appendTsv(bench.structure, STRUCTURE_COLUMNS, rows);
-  appendRun(bench, deterministicRun({ configId: flags.config, scriptSha: sha, parentSha: flags.parent ?? null, rulesSha: rules, evalId: L0_EVAL_ID, started, finished: now() }));
+  const record = deterministicRun({ configId: flags.config, scriptSha: sha, parentSha: flags.parent ?? null, rulesSha: rules, evalId: L0_EVAL_ID, started, finished: now() });
+  appendRun(bench, vetting.unvetted.length > 0 ? { ...record, unvetted_sentences: vetting.unvetted } : record);
   const pass = l0HardPass(results);
   console.log(JSON.stringify({ script_sha: sha, rules_sha: rules, pass, checks: results.length, failed: failedChecks(results) }));
   const ghosts = ghostCheckIds(parsed, results, { layout: layout === undefined, spine: skippedSpineChecks(script, spine !== undefined) });
