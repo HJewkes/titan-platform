@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a passing step's log is printed too",
+      "file": "scripts/verify-changed.mjs",
+      "find": "if (!result.ok) process.stdout.write(",
+      "replace": "process.stdout.write(",
+      "kills": [
+        "verify:changed default output drops a passing step's log and keeps both streams of a failing one"
+      ]
+    },
+    {
+      "name": "--verbose is taken as the base",
+      "file": "scripts/verify-changed.mjs",
+      "find": "env.VERIFY_CHANGED_BASE || positional[0]",
+      "replace": "env.VERIFY_CHANGED_BASE || argv[0]",
+      "kills": [
+        "verify:changed --verbose is read as a flag, never as the base"
+      ]
+    },
+    {
+      "name": "the typecheck step replays cached turbo logs",
+      "file": "scripts/verify-changed.mjs",
+      "find": "{ ...pnpmRun(\"typecheck\"), quietArgs: [TURBO_ERRORS_ONLY] }",
+      "replace": "pnpmRun(\"typecheck\")",
+      "kills": [
+        "turbo log replay is switched off for the planned typecheck step"
+      ]
+    }
+  ]
+}

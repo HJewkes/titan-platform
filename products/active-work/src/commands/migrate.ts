@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { defineCommand } from '../registry/index.js';
 import { UsageError } from '../errors.js';
 import { requireOwner } from '../sessions/visibility.js';
-import { CURRENT_VERSION } from '../migrations/index.js';
-import { applyV2ToV3, planV2ToV3 } from '../migrations/v2-to-v3-open-loops.js';
+import { applyV2ToV3, planV2ToV3, v2ToV3OpenLoops } from '../migrations/v2-to-v3-open-loops.js';
 import { readSchemaVersion, writeSchemaVersion } from '../schemas/state.js';
 import { color } from '../utils/color.js';
 
@@ -155,7 +154,7 @@ export default defineCommand<Args, Result>({
     // This command runs one step of the chain. Stamping v3 over data that has
     // not been through v1→v2 would strand the artifacts migration forever.
     const before = await readSchemaVersion(ctx.activeRoot);
-    if (before !== CURRENT_VERSION - 1) {
+    if (before !== v2ToV3OpenLoops.from) {
       throw new UsageError(
         `--apply runs only the v2→v3 step, but this root is at schema v${before}. ` +
           'Run `active-work setup` to work through the pending chain first — it is ' +
@@ -165,7 +164,7 @@ export default defineCommand<Args, Result>({
     }
     const plan = await planV2ToV3(ctx.activeRoot);
     await applyV2ToV3(ctx.activeRoot, plan);
-    await writeSchemaVersion(ctx.activeRoot, CURRENT_VERSION);
+    await writeSchemaVersion(ctx.activeRoot, v2ToV3OpenLoops.to);
     const result = describe(plan, true);
     if (ctx.format !== 'json') process.stderr.write(render(result));
     return result;
