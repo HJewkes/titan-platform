@@ -1,3 +1,4 @@
+import { ALLOWABLE_RULES } from "./allow.js";
 import { RULE_IDS, type RuleId } from "./rules.js";
 import { zeroCounts, type Finding, type RuleCounts } from "./scan.js";
 
@@ -28,7 +29,7 @@ export function formatReport(findings: readonly Finding[], summary: ReportSummar
   return [
     ...findings.map(formatFinding),
     `egress-scan: ${findings.length} ${plural} (${formatCounts(found, RULE_IDS)})`,
-    `allowed: ${formatCounts(summary.allowed, ["home-path", "aw-data-path"])}`,
+    `allowed: ${formatCounts(summary.allowed, ALLOWABLE_RULES)}`,
     `binary files skipped: ${summary.binaryFilesSkipped}`,
     `private term list: ${summary.termsLoaded ? "loaded" : "not loaded, generic rules only"}`,
   ];
