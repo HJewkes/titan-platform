@@ -31,6 +31,34 @@ describe("isExcluded", () => {
     });
   });
 
+  it("excludes a row whose initiative differs from the policy entry only in case and separators", () => {
+    expect(isExcluded(subject({ initiative: "Garden_Diary", cwd: null }), POLICY)).toEqual({
+      excluded: true,
+      reason: "human-only-initiative",
+    });
+  });
+
+  it("excludes a row that mentions a human-only initiative in another spelling", () => {
+    const verdict = isExcluded(subject({ mentionedInitiatives: ["widgets", "Garden_Diary"] }), POLICY);
+
+    expect(verdict).toEqual({ excluded: true, reason: "human-only-initiative" });
+  });
+
+  it("excludes a row whose cwd maps to another spelling of a human-only initiative", () => {
+    const policy = { ...POLICY, projectInitiatives: [{ dir: "/srv/beds", initiative: "Garden_Diary" }] };
+
+    const verdict = isExcluded(subject({ initiative: null, cwd: "/srv/beds" }), policy);
+
+    expect(verdict).toEqual({ excluded: true, reason: "human-only-cwd" });
+  });
+
+  it("excludes a row in a symbol-only human-only initiative without matching other symbol names", () => {
+    const policy = { ...POLICY, humanOnlyInitiatives: ["$$"] };
+
+    expect(isExcluded(subject({ initiative: "$$" }), policy).excluded).toBe(true);
+    expect(isExcluded(subject({ initiative: "%%" }), policy).excluded).toBe(false);
+  });
+
   it("excludes a row when one of two mentioned initiatives is human-only", () => {
     const verdict = isExcluded(subject({ mentionedInitiatives: ["widgets", "garden-diary"] }), POLICY);
 

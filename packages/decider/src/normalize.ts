@@ -18,3 +18,10 @@ const FALLBACK_CATEGORY = "other";
 export function policyCategory(text: string): string {
   return categoryKey(text) || FALLBACK_CATEGORY;
 }
+
+/** Whether `name` is on the human-only list. The router and the ledger guard both call this, so they cannot disagree on a spelling. */
+export function isHumanOnlyInitiative(name: string | null | undefined, humanOnly: readonly string[]): boolean {
+  if (name == null) return false;
+  const key = categoryKey(name);
+  return key.length > 0 && humanOnly.some((entry) => categoryKey(entry) === key);
+}
