@@ -113,6 +113,16 @@ describe("result schema for a target", () => {
     expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(["violations", "x"]);
   });
 
+  it.each(["single_caller_delta", "accepted_tasks"])("rejects a result that omits the %s metric the keep rule reads", (name) => {
+    const full = result(0);
+    const metrics = Object.fromEntries(Object.entries(full.metrics).filter(([key]) => key !== name));
+
+    const parsed = parse({}, { ...full, metrics });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path)).toContainEqual(["metrics", name]);
+  });
+
   it("keeps the scorer's rung, evaluator pin and artifact dir", () => {
     const line = { ...result(0), rung: "seed", evaluator_pin: "0123abc", artifact_dir: "runs/r1" };
 
