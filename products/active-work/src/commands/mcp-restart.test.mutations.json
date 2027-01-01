@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "restart without a recorded port ignores AW_PORT",
+      "file": "products/active-work/src/commands/mcp-restart.ts",
+      "find": "(previous?.meta.port || resolveDaemonPort())",
+      "replace": "(previous?.meta.port || 7400)",
+      "kills": ["mcp restart hands the successor the AW_PORT port when there is no pid file"]
+    },
+    {
+      "name": "a recorded port 0 is passed to the successor",
+      "file": "products/active-work/src/commands/mcp-restart.ts",
+      "find": "(previous?.meta.port || resolveDaemonPort())",
+      "replace": "(previous?.meta.port ?? resolveDaemonPort())",
+      "kills": ["mcp restart falls through a recorded port of 0 to the daemon port rule"]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { openDatabase } from "@titan-design/store-sqlite";
 import { FIXTURE_TSCONFIG, fullIndexSnapshot, openTestStore, readSnapshot } from "./incremental.test-helpers.js";
 import { indexPaths } from "./indexer.js";
 import type { CodeGraphStore } from "./store.js";
@@ -116,6 +117,19 @@ describe("indexPaths", () => {
     const second = await index();
     expect(second.reused).toBe(3);
     expect(second.reparsed).toBe(0);
+  });
+
+  // 0.38.0 graphs hold pre-#4348 edges into built declaration files, so none of them may seed a run (TP-7192).
+  it("reparses every file when the prior snapshot was stamped 0.38.0", async () => {
+    const first = await index();
+    const db = openDatabase(path.join(root, "graph.sqlite3"));
+    db.prepare("UPDATE snapshot SET index_version = ? WHERE id = ?").run("0.38.0", first.snapshotId);
+    db.close();
+
+    const next = await index();
+
+    expect(next.reused).toBe(0);
+    expect(next.reparsed).toBe(3);
   });
 
   it("takes the structural tier for a cosmetic edit and re-extracts a real one", async () => {

@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a daemon that ignores SIGTERM is not escalated to SIGKILL",
+      "file": "products/active-work/src/server/stop-daemon.ts",
+      "find": "  signal(pid, 'SIGKILL');\n",
+      "replace": "",
+      "kills": ["mcp stop sends SIGKILL to a daemon that ignores SIGTERM before reporting it stopped"]
+    },
+    {
+      "name": "a daemon that survives SIGKILL is reported stopped",
+      "file": "products/active-work/src/server/stop-daemon.ts",
+      "find": "  throw new DaemonError(`Daemon pid ${pid} survived SIGTERM and SIGKILL and is still running`);\n",
+      "replace": "  return true;\n",
+      "kills": ["mcp stop fails and keeps the pid file when the daemon survives SIGKILL"]
+    }
+  ]
+}
