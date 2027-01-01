@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { partialFake } from "@titan-design/test-kit";
 import { factoryBuildPorts } from "./production.js";
 
@@ -8,7 +9,7 @@ const PRINT_ENV = [process.execPath, "-e", "process.stdout.write(JSON.stringify(
 async function childEnv(env: Record<string, string>, passEnv?: string[]): Promise<Record<string, string>> {
   const ports = factoryBuildPorts({ port: partialFake(), agentChatBin: "agent-chat" });
   const done = await ports.run(PRINT_ENV, { cwd: tmpdir(), env, ...(passEnv && { passEnv }), signal: new AbortController().signal });
-  return JSON.parse(done.stdout) as Record<string, string>;
+  return z.record(z.string(), z.string()).parse(JSON.parse(done.stdout));
 }
 
 describe("the env of a repo command", () => {

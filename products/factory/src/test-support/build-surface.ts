@@ -3,7 +3,7 @@ import { partialFake } from "@titan-design/test-kit";
 import { inlineRunner, type StepRoute } from "@titan-design/workflow";
 import { stringify } from "yaml";
 import { buildSurfaceCodeRoutes } from "../build-surface/routes.js";
-import type { BuildSurfacePorts, CommandRun } from "../build-surface/ports.js";
+import type { BuildSurfacePorts, CommandRequest, CommandRun } from "../build-surface/ports.js";
 import type { GateEvidence, ImplementerReport, ReviewReport } from "../build-surface/schemas.js";
 
 export const DEMO_REPO = "owner/demo-repo";
@@ -78,7 +78,7 @@ interface FakeOptions {
 const allGreen: GateScript = () => ({ status: 0, records: [{ gate: "G1", pass: true }] });
 
 function commandRunner(fake: FakeBuild, evidence: Map<string, unknown[]>, options: FakeOptions, rounds: Map<string, number>) {
-  return async (argv: readonly string[], request: { env: Record<string, string>; input?: string }): Promise<CommandRun> => {
+  return async (argv: readonly string[], request: Pick<CommandRequest, "env" | "passEnv" | "input">): Promise<CommandRun> => {
     fake.commands.push({ argv, env: request.env, ...(request.passEnv && { passEnv: request.passEnv }), ...(request.input !== undefined && { input: request.input }) });
     if (argv[0] === "git" && argv[1] === "merge-base") return { status: options.ancestors?.includes(argv[3] ?? "") ? 0 : 1, stdout: "", stderr: "" };
     if (argv[1] === "gates") {
