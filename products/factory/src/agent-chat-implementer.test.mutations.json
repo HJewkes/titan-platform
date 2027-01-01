@@ -8,7 +8,9 @@
       "replace": "      throw error;\n",
       "kills": [
         "the agent-chat implementer runner waits out a spawn-gate deferral with a doubling, capped wait, then spawns and reads the report written after admission",
-        "the agent-chat implementer runner waits out a deferral on a fix round's resume too"
+        "the agent-chat implementer runner waits out a deferral on a fix round's resume too",
+        "the agent-chat implementer runner gives up, naming the gate's reason, once the deferrals outlast the retry bound",
+        "the agent-chat implementer runner backs off like a load deferral when an account-limit refusal names no reset"
       ]
     },
     {
@@ -35,8 +37,8 @@
       "find": "      const resetsAt = limitResetOf(error, askedAt);\n",
       "replace": "      const resetsAt = undefined as number | undefined;\n      if (accountLimitRefusal(error) !== undefined) throw error;\n",
       "kills": [
-        "defers an account-limit refusal until the reset time it names instead of failing the step",
-        "backs off like a load deferral when an account-limit refusal names no reset"
+        "the agent-chat implementer runner defers an account-limit refusal until the reset time it names instead of failing the step",
+        "the agent-chat implementer runner backs off like a load deferral when an account-limit refusal names no reset"
       ]
     }
   ]
