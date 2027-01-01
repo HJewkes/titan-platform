@@ -41,6 +41,16 @@ export function hasEncryptedContent(payload: Json | null): boolean | null {
   return "encrypted_content" in payload || "encryptedContent" in payload ? true : null;
 }
 
+export function assertCodexRecordIdentity(record: Json, payload: Json | null, expectedThreadId: string): void {
+  const explicit = str(record, "thread_id") ?? str(payload, "thread_id");
+  const sessionMeta = record.type === "session_meta" ? str(payload, "id") : null;
+  for (const observedId of [explicit, sessionMeta]) {
+    if (observedId && observedId !== expectedThreadId) {
+      throw new SessionIdentityError(`Codex rollout record belongs to native thread ${observedId}, expected ${expectedThreadId}`, "foreign_native_session");
+    }
+  }
+}
+
 export function sourceMismatch(source: SessionSourceDescriptor, observed: string | null): SessionIdentityError {
   return new SessionIdentityError(`rollout identity ${String(observed)} does not match discovered conversation ${source.conversation.nativeId}`, "foreign_native_session");
 }

@@ -228,6 +228,11 @@ describe("readCodexObservations", () => {
     await expect(collect(source)).rejects.toBeInstanceOf(SessionIdentityError);
   });
 
+  it("rejects a token_usage_record whose payload thread_id names another thread", async () => {
+    appendFileSync(filePath, JSON.stringify({ type: "token_usage_record", payload: { response_id: "response-foreign", thread_id: "other-thread" } }) + "\n", "utf8");
+    await expect(collect(source)).rejects.toMatchObject({ name: "SessionIdentityError", code: "foreign_native_session" });
+  });
+
   it("stops decoding when a consumer returns before requesting the next line", async () => {
     writeFileSync(filePath, `${JSON.stringify(records[0])}\nnot-json\n`, "utf8");
     const iterator = readCodexObservations(source);
