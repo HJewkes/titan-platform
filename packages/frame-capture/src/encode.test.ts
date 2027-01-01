@@ -73,9 +73,18 @@ describe('startEncoder', () => {
     const inputs = args.flatMap((arg, i) => (arg === '-i' ? [args[i + 1]] : []))
     assert.deepEqual(inputs, ['-', 'mix.wav', 'plate.mp4'])
     const filter = args[args.indexOf('-filter_complex') + 1] ?? ''
-    assert.match(filter, /\[2:v\]\[0:v\]overlay[^;]*\[v\]$/)
+    assert.match(filter, /\[plate\]\[0:v\]overlay[^;]*\[v\]$/)
     const maps = args.flatMap((arg, i) => (arg === '-map' ? [args[i + 1]] : []))
     assert.deepEqual(maps, ['[v]', '1:a'])
+  })
+
+  // Mutation: the plate reaches the overlay at its own frame rate, which then sets the output rate.
+  test('with a plate at 24 fps, the plate is resampled to 24 fps before the overlay takes it as its base', () => {
+    startEncoder('out.mp4', 24, 'mix.wav', 'plate.mp4')
+
+    const { args } = lastSpawn()
+    const filter = args[args.indexOf('-filter_complex') + 1] ?? ''
+    assert.match(filter, /^\[2:v\]fps=24\[plate\];\[plate\]\[0:v\]overlay/)
   })
 
   // Mutation: the plate arguments leak into the plain encode.

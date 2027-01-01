@@ -41,6 +41,8 @@ interface Scenario {
   /** The build sha the served unit answers after each restart, in order. */
   afterRestart?: (string | null | undefined)[];
   liveHolder?: number;
+  /** Runs just before a lock rename, as another run racing for the same stale lock would. */
+  beforeRename?: (files: Map<string, string>) => void;
   /** Where `current` points before the pass. */
   serving?: string;
   /** Why withdrawing the resolved update alarms throws, if it does. */
@@ -80,6 +82,14 @@ function fakePorts(scenario: Scenario = {}): Fake {
     syncFs: async (dir) => (calls.push(`sync -f ${dir}`), undefined),
     remove: (file) => void files.delete(file),
     createExclusive: (file, text) => (files.has(file) ? false : (files.set(file, text), true)),
+    rename: (from, to) => {
+      scenario.beforeRename?.(files);
+      const text = files.get(from);
+      if (text === undefined) return false;
+      files.delete(from);
+      files.set(to, text);
+      return true;
+    },
     isAlive: (pid) => pid === scenario.liveHolder,
     smoke: async (release) => (calls.push(`smoke ${release}`), scenario.smoke),
     runNode: async (script, args) => (calls.push(`node ${script} ${args.join(" ")}`), scenario.releaseSmoke ?? verdict()),
@@ -291,6 +301,27 @@ describe("the console updater the bootstrap hands off to", () => {
     expect(await apply(fake)).toBe(EXIT.OK);
 
     expect(fake.files.has(lockPath(OPTIONS.stateDir))).toBe(false);
+  });
+
+  it("stands down as locked when another run moved the stale lock first", async () => {
+    const lock = lockPath(OPTIONS.stateDir);
+    const fake = fakePorts({ changed: [], beforeRename: (files) => files.delete(lock) });
+    fake.files.set(lock, "4242");
+
+    expect(await apply(fake)).toBe(EXIT.LOCKED);
+
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("puts back a fresh lock it moved by mistake and stands down", async () => {
+    const lock = lockPath(OPTIONS.stateDir);
+    const fake = fakePorts({ changed: [], beforeRename: (files) => files.set(lock, "888") });
+    fake.files.set(lock, "4242");
+
+    expect(await apply(fake)).toBe(EXIT.LOCKED);
+
+    expect(fake.calls).toEqual([]);
+    expect(fake.files.get(lock)).toBe("888");
   });
 
   it("is a no-op when the target already serves", async () => {

@@ -4,7 +4,7 @@
 // updater; keep this file small, because a bug here takes an owner step to fix.
 // Node runs it as is (type stripping), so it imports only node builtins and uses only erasable syntax.
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,8 @@ export interface BootstrapPorts {
   /** False when the file already exists. */
   createExclusive: (file: string, text: string) => boolean;
   remove: (file: string) => void;
+  /** False when `from` is gone, because another run moved it first. */
+  rename: (from: string, to: string) => boolean;
   isAlive: (pid: number) => boolean;
   exists: (file: string) => boolean;
   mkdir: (dir: string) => void;
@@ -74,12 +76,27 @@ export async function bootstrap(ports: BootstrapPorts, options: BootstrapOptions
   }
 }
 
+const holderOf = (ports: BootstrapPorts, file: string): number | undefined => {
+  const pid = Number(ports.readFile(file)?.trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+};
+
 function takeLock(ports: BootstrapPorts, file: string): string | undefined {
   if (ports.createExclusive(file, String(ports.pid))) return undefined;
-  const holder = Number(ports.readFile(file)?.trim());
-  if (Number.isInteger(holder) && holder > 0 && ports.isAlive(holder)) return `pid ${holder} holds ${file}`;
-  ports.remove(file);
-  return ports.createExclusive(file, String(ports.pid)) ? undefined : `another run took ${file} first`;
+  const holder = holderOf(ports, file);
+  if (holder !== undefined && ports.isAlive(holder)) return `pid ${holder} holds ${file}`;
+  return stealStale(ports, file, holder) ?? (ports.createExclusive(file, String(ports.pid)) ? undefined : `another run took ${file} first`);
+}
+
+/** Only one stealer's rename succeeds; one that moved a fresh lock instead of the stale one puts it back and stands down. */
+function stealStale(ports: BootstrapPorts, file: string, stale: number | undefined): string | undefined {
+  const claimed = `${file}.${ports.pid}.stale`;
+  if (!ports.rename(file, claimed)) return `another run took ${file} first`;
+  const moved = holderOf(ports, claimed);
+  ports.remove(claimed);
+  if (moved === stale) return undefined;
+  if (moved !== undefined) ports.createExclusive(file, String(moved));
+  return `another run took ${file} first`;
 }
 
 const detail = (result: CommandResult): string => `${result.stderr}\n${result.stdout}`.trim().split("\n").slice(-DETAIL_LINES).join("\n") || `exit ${result.code}`;
@@ -199,6 +216,16 @@ function createExclusive(file: string, text: string): boolean {
   }
 }
 
+function rename(from: string, to: string): boolean {
+  try {
+    renameSync(from, to);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -216,6 +243,7 @@ function nodePorts(): BootstrapPorts {
     readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : undefined),
     writeFile: (file, text) => writeFileSync(file, text, { mode: 0o600 }),
     createExclusive,
+    rename,
     remove: (file) => rmSync(file, { force: true }),
     isAlive,
     exists: existsSync,

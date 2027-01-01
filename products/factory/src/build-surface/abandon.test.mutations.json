@@ -9,6 +9,15 @@
       "kills": [
         "abandoning a build-surface run refuses while the PR is open, names its state, and changes nothing"
       ]
+    },
+    {
+      "name": "a run with no recorded PR is abandoned",
+      "file": "products/factory/src/build-surface/abandon.ts",
+      "find": "if (prs.length === 0) throw",
+      "replace": "if (prs.length < 0) throw",
+      "kills": [
+        "abandoning a build-surface run refuses a run that recorded no PR and leaves its device-check gate pending"
+      ]
     }
   ]
 }
