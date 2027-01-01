@@ -21,16 +21,16 @@ async function statusOf(vetSentence: SentenceVet, sentence: string): Promise<str
   }
 }
 
-/**
- * Vets each sentence of the script between the Q-V9 caps, one at a time since each vet loads and runs speech models.
- * A vet that throws is a verdict of not clean, so Q-V9 never fails open.
- */
+/** A vet that throws is a verdict of not clean, so Q-V9 never fails open. */
+export async function vetOneSentence(vetSentence: SentenceVet, sentence: string): Promise<SentenceVerdict> {
+  const status = await statusOf(vetSentence, sentence);
+  return { sentence, status, clean: status === "accepted" };
+}
+
+/** Vets each sentence of the script between the Q-V9 caps, one at a time since each vet loads and runs speech models. */
 export async function vetSentences(script: ScriptV1, vetSentence: SentenceVet): Promise<SentenceVerdict[]> {
   const verdicts: SentenceVerdict[] = [];
-  for (const sentence of vettableSentences(script.beats)) {
-    const status = await statusOf(vetSentence, sentence);
-    verdicts.push({ sentence, status, clean: status === "accepted" });
-  }
+  for (const sentence of vettableSentences(script.beats)) verdicts.push(await vetOneSentence(vetSentence, sentence));
   return verdicts;
 }
 

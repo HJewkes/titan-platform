@@ -10,6 +10,7 @@ import { formatIssues } from '../utils/schema-issues.js';
 import { nowIso, today } from '../utils/today.js';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import { assertEdgeWrite } from '../tasks/edge-index.js';
+import { closeTask } from './_task-close.js';
 import { assertKnownBet } from './_bet-check.js';
 import { assertKnownDeliverables } from './_deliverables.js';
 import { assertCategories, CATEGORY_OPTIONS, changedCategoryFields } from './_categories.js';
@@ -167,7 +168,7 @@ function guardFieldEdit(task: Task, field: EditableField, value: unknown): void 
 
 /** Wall-clock stamps a status change records: started_at once, on the first in-progress; reopening clears done_at. */
 function statusStamps(task: Task, status: unknown): Partial<Task> {
-  if (status === 'done') return { done_at: nowIso() };
+  if (status === 'done') return { done_at: closeTask(task).done_at };
   if (status === 'open') return { done_at: null };
   if (status === 'in-progress' && task.started_at === undefined) return { started_at: nowIso() };
   return {};

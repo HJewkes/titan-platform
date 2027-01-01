@@ -18,6 +18,15 @@
       "kills": [
         "createJudgeHarness codex judge forwards the call's images"
       ]
+    },
+    {
+      "name": "an empty CODEX_HOME sends the login check to the working directory",
+      "file": "products/explainer/src/eval-harness.ts",
+      "find": "join(codexHome(env), \"auth.json\")",
+      "replace": "join(env.CODEX_HOME ?? codexHome(env), \"auth.json\")",
+      "kills": [
+        "codexUnavailable treats an empty CODEX_HOME as unset and finds the login under the home directory"
+      ]
     }
   ]
 }

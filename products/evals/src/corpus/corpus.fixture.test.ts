@@ -57,9 +57,9 @@ function buildHistory(): void {
 
 const source = { path: "/transcripts/r.jsonl", namespace: "test" };
 
-function verdict(head: string, word: "MERGE" | "FIX_FIRST", at: string, text = "", options: Partial<FixtureStep> & { late?: boolean } = {}): FixtureStep {
+function verdict(head: string, word: "MERGE" | "FIX_FIRST", at: string, text = "", options: Partial<FixtureStep> & { late?: boolean; closer?: "yes" | "no" } = {}): FixtureStep {
   const family = options.late ? "sh-late-verdict" : "sh-await-verdict";
-  const result = { kind: "verdict", head, verdict: word, text, reviewerProfile: "reviewer", reviewer: { agentId: "a1", sessionId: "s1" }, locator: { source } };
+  const result = { kind: "verdict", head, verdict: word, text, ...(options.closer && { closer: options.closer }), reviewerProfile: "reviewer", reviewer: { agentId: "a1", sessionId: "s1" }, locator: { source } };
   return { key: `${family}:${head}:0`, completedAt: at, result, ...(options.shape && { shape: options.shape }) };
 }
 
@@ -87,8 +87,8 @@ function runs(): FixtureRun[] {
     run("r3", 3, [verdict(p("p3"), "MERGE", "2026-01-02T01:00:00Z")]),
     run("r4", 4, [verdict(p("p4"), "MERGE", "2026-01-02T01:00:00Z"), landed("p4"), { key: "sh-main-ci:0", completedAt: "2026-01-10T01:00:00Z", result: { mergeSha: merges.p4, verdict: "red" } }], "security"),
     run("r5", 5, [verdict(p("p5a"), "FIX_FIRST", "2026-01-02T01:00:00Z", "Blocking: `d.ts:3` drops a row.\nVerdict: FIX_FIRST"), verdict(p("p5b"), "MERGE", "2026-01-03T01:00:00Z"), landed("p5", "p5b")]),
-    run("r6", 6, [verdict(p("p6a"), "FIX_FIRST", "2026-01-02T01:00:00Z", "See src/e.ts:2 for the bug.\nCloser: no"), verdict(p("p6b"), "MERGE", "2026-01-03T01:00:00Z")]),
-    run("r7", 7, [verdict("7".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
+    run("r6", 6, [verdict(p("p6a"), "FIX_FIRST", "2026-01-02T01:00:00Z", "Closer: yes\nSee src/e.ts:2 for the bug.\nCloser: no", { closer: "no" }), verdict(p("p6b"), "MERGE", "2026-01-03T01:00:00Z")]),
+    run("r7", 7, [verdict("7".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong\nCloser: yes")]),
     run("r8", 8, [verdict("8".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
     run("r10", 10, [verdict("a".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
     run("r11", 11, [verdict("b".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
@@ -158,10 +158,18 @@ describe("row fields", () => {
     expect(rowAt(7)?.class).toBeNull();
   });
 
-  it("keeps FIX_FIRST findings, the paths they cite and the Closer line", () => {
+  it("keeps FIX_FIRST findings and the paths they cite", () => {
     expect(rowAt(5, heads.p5a)?.citedPaths).toEqual(["d.ts"]);
-    expect(rowAt(6, heads.p6a)).toMatchObject({ citedPaths: ["src/e.ts"], closer: "no", nextHead: heads.p6b });
+    expect(rowAt(6, heads.p6a)).toMatchObject({ citedPaths: ["src/e.ts"], nextHead: heads.p6b });
     expect(rowAt(1)?.findings).toBeNull();
+  });
+
+  it("takes Closer from the recorded result, not an earlier line in the joined findings", () => {
+    expect(rowAt(6, heads.p6a)?.closer).toBe("no");
+  });
+
+  it("reads no Closer for a verdict recorded without one, whatever its text says", () => {
+    expect(rowAt(7)?.closer).toBeNull();
   });
 });
 

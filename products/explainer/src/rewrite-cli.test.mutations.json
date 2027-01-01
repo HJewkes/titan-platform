@@ -18,6 +18,15 @@
       "kills": [
         "explainer rewrite --speech-vet splits that sentence at a clause joint when speech-vet does not accept it"
       ]
+    },
+    {
+      "name": "a vet that fails counts as accepted",
+      "file": "products/explainer/src/speech-vet-gate.ts",
+      "find": "return `error: ${error instanceof Error ? error.message : String(error)}`;",
+      "replace": "return \"accepted\";",
+      "kills": [
+        "explainer rewrite --speech-vet splits a sentence whose vet rejects its promise, since it was never vetted"
+      ]
     }
   ]
 }

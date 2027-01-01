@@ -1,7 +1,7 @@
 /**
  * Linux user-level systemd supervision for the active-work daemon.
  *
- * Installs a `~/.config/systemd/user/active-work.service` unit that runs
+ * Installs an `active-work.service` unit in the systemd user unit dir that runs
  * `active-work mcp serve` in the foreground; systemd restarts it on any exit. Also enables lingering (`loginctl enable-linger`) so the daemon
  * survives logout and starts at boot. On non-Linux platforms every step here
  * is a no-op.
@@ -10,6 +10,7 @@ import { promises as fsp } from 'node:fs';
 import nodePath from 'node:path';
 import { spawn as nodeSpawn } from 'node:child_process';
 import os from 'node:os';
+import { userUnitDir } from '@titan-design/daemon/service';
 import { renderSystemdUserService } from '@titan-design/service-supervisor';
 import { errorCode } from '@titan-design/rpc-protocol/narrow';
 import { errorText, toError } from './errors.js';
@@ -40,17 +41,18 @@ function resolveLocalDeps(deps: SetupDeps): {
       stateRoot: '',
       configRoot: '',
       homeDir,
+      xdgConfigHome: process.env.XDG_CONFIG_HOME,
     } as StepPaths);
   const cliEntry = deps.cliEntry ?? process.argv[1] ?? 'active-work';
   return { fs, spawn, paths, cliEntry, platform: process.platform };
 }
 
-export function getUnitDir(homeDir: string): string {
-  return nodePath.join(homeDir, '.config', 'systemd', 'user');
+export function getUnitDir(homeDir: string, xdgConfigHome?: string): string {
+  return userUnitDir(homeDir, xdgConfigHome);
 }
 
-export function getUnitPath(homeDir: string): string {
-  return nodePath.join(getUnitDir(homeDir), UNIT_NAME);
+export function getUnitPath(homeDir: string, xdgConfigHome?: string): string {
+  return nodePath.join(getUnitDir(homeDir, xdgConfigHome), UNIT_NAME);
 }
 
 interface UnitOptions {
@@ -158,8 +160,8 @@ export async function stepInstallSupervision(
       message: `Skipped: systemd supervision only applies on Linux (this host is ${platform})`,
     };
   }
-  const unitDir = getUnitDir(paths.homeDir);
-  const unitPath = getUnitPath(paths.homeDir);
+  const unitDir = getUnitDir(paths.homeDir, paths.xdgConfigHome);
+  const unitPath = getUnitPath(paths.homeDir, paths.xdgConfigHome);
   const desired = renderUnit({
     cliEntry,
     homeDir: paths.homeDir,
@@ -270,7 +272,7 @@ export async function uninstallSupervision(deps: SetupDeps = {}): Promise<StepRe
       message: `Skipped: systemd supervision only applies on Linux (this host is ${platform})`,
     };
   }
-  const unitPath = getUnitPath(paths.homeDir);
+  const unitPath = getUnitPath(paths.homeDir, paths.xdgConfigHome);
   try {
     let present = true;
     try {

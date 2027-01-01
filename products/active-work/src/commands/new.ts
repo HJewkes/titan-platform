@@ -6,10 +6,10 @@ import { ArtifactsSchema } from '../schemas/artifacts.js';
 import { parseFrontmatter, writeFrontmatter } from '../utils/gray-matter-io.js';
 import { writeYaml } from '../utils/yaml-io.js';
 import { today } from '../utils/today.js';
-import { validateSlug, derivePrefix } from '../utils/slug.js';
+import { derivePrefix } from '../utils/slug.js';
 import { ValidationError } from '../errors.js';
 import { defineCommand } from '../registry/index.js';
-import { RESERVED_MINER_KEYS } from './_miner-redact.js';
+import { assertCreatableSlug } from './_assert-creatable-slug.js';
 
 const ArgsSchema = z.object({
   slug: z.string().min(1),
@@ -60,16 +60,6 @@ async function computeNextRank(activeRoot: string): Promise<number> {
   return max + 1;
 }
 
-function assertNewSlug(slug: string): void {
-  const slugCheck = validateSlug(slug);
-  if (!slugCheck.ok) {
-    throw new ValidationError(`Invalid slug "${slug}": ${slugCheck.error}`);
-  }
-  if (RESERVED_MINER_KEYS.has(slug)) {
-    throw new ValidationError(`Invalid slug "${slug}": reserved as a miner report key`);
-  }
-}
-
 export default defineCommand({
   name: 'new',
   description: 'Scaffold a new initiative directory.',
@@ -87,7 +77,7 @@ export default defineCommand({
       'active-work new <slug> --title <title> [--ship-target <t>] [--owner <o>] [--worktree <path>]',
   },
   async run(args, ctx) {
-    assertNewSlug(args.slug);
+    assertCreatableSlug(args.slug);
 
     const dir = path.join(ctx.activeRoot, args.slug);
     if (await dirExists(dir)) {

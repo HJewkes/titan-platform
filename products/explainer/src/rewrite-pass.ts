@@ -2,7 +2,8 @@ import { z } from "zod";
 import { L0_CHECKS, runL0, type L0Check, type L0Result } from "./eval-l0.js";
 import { judgeLabel, type JudgeConfig, type JudgeHarness } from "./eval-harness.js";
 import { wordsOf } from "./lint-text.js";
-import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, voiceCheck, voiceCheckWith, type SpeechVerdict } from "./lint-voice.js";
+import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, type SpeechVerdict } from "./lint-voice.js";
+import { withSpeechVerdict } from "./speech-vet-gate.js";
 import { spokenText } from "./lint-register.js";
 import { guardBeat, rewrittenBeat, splitOverlong, type BeatGuardOptions, type BeatRejection } from "./rewrite-guard.js";
 import { MAX_REWRITE_ROUNDS, REWRITE_AIMED_ROWS, REWRITE_TARGET_ROWS, planRegisterEdits, idBeats, type RefusalRule, type RegisterEditPlan } from "./rewrite-plan.js";
@@ -147,10 +148,6 @@ export function chapterRefusal(before: readonly L0Result[], after: readonly L0Re
   const flipped = turnedRed(before, after, (row) => protectedIds.has(row.check_id) || row.check_id.startsWith("hallmark:"));
   return flipped.length > 0 ? { why: "a protected row turned red", rows: flipped } : undefined;
 }
-
-/** L0 as the pass sees it: with a verdict, a vetted long sentence is no Q-V9 error. */
-const passChecks = (speechClean: SpeechVerdict | undefined): readonly L0Check[] =>
-  speechClean ? L0_CHECKS.map((check) => (check === voiceCheck ? voiceCheckWith([], { speechClean }) : check)) : L0_CHECKS;
 
 interface ChapterReply {
   call: RewriteCall;
@@ -365,7 +362,7 @@ function checkRounds(rounds: number): number {
  */
 export async function rewriteScript(script: ScriptV1, deps: RewriteDeps): Promise<RewriteResult> {
   const rounds = checkRounds(deps.rounds ?? MAX_REWRITE_ROUNDS);
-  const checks = passChecks(deps.speechClean);
+  const checks = deps.speechClean ? withSpeechVerdict(L0_CHECKS, deps.speechClean) : L0_CHECKS;
   const spelledInput = spellScript(script);
   const before = runL0(spelledInput, undefined, checks);
   let current: RoundInput = { script: spelledInput, rows: before, refused: new Map() };

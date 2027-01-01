@@ -1,5 +1,5 @@
 import { EXIT, defineCommand, type AnyCommand, type CliOption } from "@titan-design/registry";
-import { LIST_PRICE_CAVEAT, type CostReportOptions, type ReportScope } from "@titan-design/session-analytics";
+import { LIST_PRICE_CAVEAT, normalizeTimeBound, type CostReportOptions, type ReportScope } from "@titan-design/session-analytics";
 import type { Db } from "@titan-design/store-sqlite";
 import { z, type ZodType } from "zod";
 import type { MinerConfig } from "../config.js";
@@ -75,7 +75,7 @@ export function insightCommand(question: AnyInsight): AnyCommand<MinerContext> {
     cli: { options: { ...FILTER_FLAGS, ...(question.flags as Record<string, CliOption>) } },
     async run(parsed, ctx) {
       const { session, agentPrefix, role, since, until, ...options } = parsed;
-      const filters: InsightFilters = { session, agentPrefix, role, since: utc(since), until: utc(until) };
+      const filters: InsightFilters = { session, agentPrefix, role, since: utc(since, "--since"), until: utc(until, "--until") };
       refuseCliOnly(question, options, ctx);
       const { data, text } = await question.answer(ctx.graph().db, reportOptions(filters), options, ctx.config);
       if (ctx.format === "human") return text;
@@ -84,13 +84,9 @@ export function insightCommand(question: AnyInsight): AnyCommand<MinerContext> {
   });
 }
 
-const HAS_ZONE = /(Z|[+-]\d{2}(:?\d{2})?)$/i;
-
-/** Request times are stored as UTC ISO strings and compared as text, so an offset must be resolved first; no zone means UTC. */
-export function utc(time: string | undefined): string | undefined {
-  if (time === undefined) return undefined;
-  const zoned = /[T ]\d{2}:/.test(time) && !HAS_ZONE.test(time) ? `${time}Z` : time;
-  return new Date(zoned).toISOString();
+/** `normalizeTimeBound` for an optional bound. */
+export function utc(time: string | undefined, flag = "time bound"): string | undefined {
+  return time === undefined ? undefined : normalizeTimeBound(time, flag);
 }
 
 /** The `YYYY-MM-DD` this machine's clock showed at an ISO time or epoch-millisecond instant; daily questions bucket by it. */

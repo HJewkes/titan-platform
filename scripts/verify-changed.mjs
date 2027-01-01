@@ -2,10 +2,11 @@
 // Pre-push gate on changed files: the CI failures TP-1587 traced to a missing changeset, an oversized file or a type
 // error each cost a full CI round trip. Pure planning functions up top; main() at the bottom is the only part that
 // touches git, the filesystem or child processes.
-// Usage: node scripts/verify-changed.mjs [base]   (base: VERIFY_CHANGED_BASE, then argv, then origin/main)
+// Usage: node scripts/verify-changed.mjs [--verbose] [base]   (base: VERIFY_CHANGED_BASE, then argv, then origin/main)
+// Prints one line per step and the log of each failing step; --verbose streams every step's log.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUSY_EXIT_CODE } from "./dag-check-lock.mjs";
@@ -219,9 +220,11 @@ function deadCheckCommand(changed, workspace, base, indexedFiles, seedExists) {
 }
 
 const pnpmRun = (script) => ({ label: script, cmd: "pnpm", args: ["run", script] });
+// A failing turbo run replays every cached task's log; errors-only leaves the failed ones.
+const TURBO_ERRORS_ONLY = "--output-logs=errors-only";
 
 // errors-only keeps other worktrees' cache replays out of the output, so a real failure is not truncated away.
-const buildStep = () => ({ label: "build", cmd: "pnpm", args: ["run", "build", "--output-logs=errors-only"], captureOutput: true });
+const buildStep = () => ({ label: "build", cmd: "pnpm", args: ["run", "build", TURBO_ERRORS_ONLY], captureOutput: true });
 
 const TURBO_FAILED_TASK = /^(?:\s*(\S+#\S+?):\s+(?:ERROR\s+)?command .* exited \(\d+\)|\s*Failed:\s+(\S+#\S+))\s*$/;
 
@@ -286,7 +289,7 @@ export function planCommands({ base, changed, added = [], workspace, hasTimeout,
     pnpmRun("migration:drift"),
     pnpmRun("sidecar:finds"),
     { label: "sidecar:kills", cmd: "pnpm", args: ["run", "sidecar:kills", "--base", base] },
-    pnpmRun("typecheck"),
+    { ...pnpmRun("typecheck"), quietArgs: [TURBO_ERRORS_ONLY] },
     pnpmRun("lint"),
     vitestCommand(changed, workspace, hasTimeout, spool),
     treeScanStep(added, hasTimeout),
@@ -349,14 +352,13 @@ async function overLoc(changed) {
 }
 
 // A broken build leaves no code-graph dist; report that as this step's failure and keep running the rest.
-async function locPasses(changed) {
+async function locResult(changed) {
   try {
     const over = await overLoc(changed);
-    for (const v of over) console.error(`verify:changed: ${v.path} has ${v.loc} lines, max ${v.max}`);
-    return over.length === 0;
+    const output = over.map((v) => `verify:changed: ${v.path} has ${v.loc} lines, max ${v.max}\n`).join("");
+    return { status: over.length === 0 ? 0 : 1, output };
   } catch (err) {
-    console.error(`verify:changed: ${err.message}`);
-    return false;
+    return { status: 1, output: `verify:changed: ${err.message}\n` };
   }
 }
 
@@ -381,66 +383,110 @@ export function failureSummary(messages) {
   return `verify:changed: ${messages.length} step${messages.length === 1 ? "" : "s"} failed: ${messages.join("; ")}`;
 }
 
-// Output is captured so the guard can see an unhandled-errors banner, then echoed so the run still reads as usual.
-function runVitestOnce(step, files) {
-  const result = spawnSync(step.cmd, [...step.prefix, ...files], {
+/** Both streams share one file, so a log of any size reads back whole and in the order it was written. */
+function spawnLogged(cmd, args, env) {
+  const dir = mkdtempSync(join(tmpdir(), "verify-changed-"));
+  const log = join(dir, "step.log");
+  const fd = openSync(log, "w");
+  try {
+    const { status, signal } = spawnSync(cmd, args, { cwd: ROOT, stdio: ["inherit", fd, fd], env: { ...process.env, ...env } });
+    return { status, signal, output: readFileSync(log, "utf8") };
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Piped so the caller can read the log, then echoed so a --verbose run reads as usual.
+function spawnEchoed(cmd, args, env) {
+  const result = spawnSync(cmd, args, {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...step.env },
+    env: { ...process.env, ...env },
   });
   process.stdout.write(result.stdout ?? "");
   process.stderr.write(result.stderr ?? "");
-  return { status: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+  return { status: result.status, signal: result.signal, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
 }
 
-function runFlakeStep(step) {
-  const verdict = repeatGuard({ targets: step.targets, repeats: step.repeats, run: (files) => runVitestOnce(step, files) });
-  return { ok: verdict.ok, message: `${FLAKE_LABEL} failed on ${verdict.message}` };
+function runFlakeStep(step, verbose) {
+  const logs = [];
+  const run = (files) => {
+    const args = [...step.prefix, ...files];
+    const result = verbose ? spawnEchoed(step.cmd, args, step.env) : spawnLogged(step.cmd, args, step.env);
+    logs.push(result.output);
+    return { status: result.status, output: result.output };
+  };
+  const verdict = repeatGuard({ targets: step.targets, repeats: step.repeats, run });
+  return { ok: verdict.ok, status: verdict.ok ? 0 : 1, output: logs.join(""), message: `${FLAKE_LABEL} failed on ${verdict.message}` };
 }
 
-// Output is echoed as it arrives in one piece, then on failure the failing tasks are printed last.
-function runCapturedStep(step) {
-  const result = spawnSync(step.cmd, step.args, {
-    cwd: ROOT,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...step.env },
-  });
-  process.stdout.write(result.stdout ?? "");
-  process.stderr.write(result.stderr ?? "");
-  const outcome = describeOutcome(step, result.status, result.signal, `${result.stdout ?? ""}${result.stderr ?? ""}`);
-  for (const task of outcome.failedTasks ?? []) console.error(`verify:changed: failed task ${task}`);
-  return outcome;
+function runCommandStep(step, verbose) {
+  const { cmd, env } = step;
+  const args = verbose ? step.args : [...step.args, ...(step.quietArgs ?? [])];
+  let result;
+  if (!verbose) result = spawnLogged(cmd, args, env);
+  else if (step.captureOutput) result = spawnEchoed(cmd, args, env);
+  else result = spawnSync(cmd, args, { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env } });
+  return { ...result, ...describeOutcome(step, result.status, result.signal, result.output ?? "") };
 }
 
-async function runStep(step, changed) {
-  if (step.deferred) return { ok: true };
-  if (step.flake) return runFlakeStep(step);
-  if (step.inProcess) return { ok: await locPasses(changed), message: `${step.label} failed` };
-  const { cmd, args, env } = step;
-  if (step.captureOutput) return runCapturedStep(step);
-  const { status, signal } = spawnSync(cmd, args, { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env } });
-  return describeOutcome(step, status, signal);
+async function runStep(step, changed, verbose) {
+  if (step.flake) return runFlakeStep(step, verbose);
+  if (!step.inProcess) return runCommandStep(step, verbose);
+  const result = await locResult(changed);
+  if (verbose) process.stderr.write(result.output);
+  return { ...result, ok: result.status === 0, message: `${step.label} failed` };
 }
 
-async function main() {
-  const base = process.env.VERIFY_CHANGED_BASE || process.argv[2] || DEFAULT_BASE;
-  const changed = changedFiles(base);
-  const plan = planCommands({ base, changed, added: addedFiles(base), workspace: readWorkspace(ROOT), hasTimeout: hasTimeout(), spool: timingSpool(), flakeClasses: loadFlakeClasses(FLAKE_CLASSES_PATH), indexedFiles, seedExists });
-  if (plan.length === 0) console.log(`verify:changed: nothing changed against ${base}`);
+function stepLine(step, result, seconds) {
+  const exit = result.signal ? `killed by ${result.signal}` : `exit ${result.status}`;
+  return `verify:changed: ${step.label} (${exit}, ${seconds.toFixed(1)} s)`;
+}
+
+/** Runs one step and prints what it leaves on the terminal; returns its failure message, or null. */
+async function reportStep(step, changed, verbose) {
+  if (verbose) console.log(`verify:changed: ${step.label}`);
+  if (step.deferred) {
+    if (!verbose) console.log(`verify:changed: ${step.label} (not run)`);
+    return null;
+  }
+  const started = performance.now();
+  const result = await runStep(step, changed, verbose);
+  if (!verbose) {
+    console.log(stepLine(step, result, (performance.now() - started) / 1000));
+    if (!result.ok) process.stdout.write(result.output.replace(/([^\n])$/, "$1\n"));
+  }
+  for (const task of result.failedTasks ?? []) console.error(`verify:changed: failed task ${task}`);
+  if (result.note) console.log(`verify:changed: ${result.note}`);
+  if (result.ok) return null;
+  console.error(`verify:changed: ${result.message}`);
+  return result.message;
+}
+
+export async function runPlan(plan, { changed, verbose = false }) {
   const failures = [];
   for (const step of plan) {
-    console.log(`verify:changed: ${step.label}`);
-    const outcome = await runStep(step, changed);
-    if (outcome.note) console.log(`verify:changed: ${outcome.note}`);
-    if (outcome.ok) continue;
-    console.error(`verify:changed: ${outcome.message}`);
-    failures.push(outcome.message);
+    const failure = await reportStep(step, changed, verbose);
+    if (failure !== null) failures.push(failure);
   }
   const verdict = runVerdict(failures);
   if (verdict.summary) console.error(verdict.summary);
   process.exitCode = verdict.exitCode;
+}
+
+export function parseArgs(argv, env) {
+  const positional = argv.filter((arg) => arg !== "--verbose");
+  return { base: env.VERIFY_CHANGED_BASE || positional[0] || DEFAULT_BASE, verbose: positional.length < argv.length };
+}
+
+async function main() {
+  const { base, verbose } = parseArgs(process.argv.slice(2), process.env);
+  const changed = changedFiles(base);
+  const plan = planCommands({ base, changed, added: addedFiles(base), workspace: readWorkspace(ROOT), hasTimeout: hasTimeout(), spool: timingSpool(), flakeClasses: loadFlakeClasses(FLAKE_CLASSES_PATH), indexedFiles, seedExists });
+  if (plan.length === 0) console.log(`verify:changed: nothing changed against ${base}`);
+  await runPlan(plan, { changed, verbose });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

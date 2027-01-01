@@ -1,10 +1,11 @@
 /**
  * Applier for `task apply`: one lock per initiative, one read and at most one
  * write per task. Tag and note ops reuse `task edit`'s patch semantics; `done`
- * reuses the `task done` transition. A line that sets a parent or adds a dep is
- * checked against the whole-root edge index, which each applied line updates in
- * memory. Lines apply grouped by initiative, then by task, so a line sees the
- * edges of every line applied before it in that order, not in plan-line order.
+ * shares `task done`'s close transition, and leaves a done task unchanged. A line
+ * that sets a parent or adds a dep is checked against the whole-root edge index,
+ * which each applied line updates in memory. Lines apply grouped by initiative,
+ * then by task, so a line sees the edges of every line applied before it in that
+ * order, not in plan-line order.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -13,8 +14,8 @@ import { TaskSchema, type Task } from '../schemas/task.js';
 import { edgeWriteErrors, type EdgeIndex } from '../tasks/edge-index.js';
 import { getInitiativeDir, getLockPath } from '../utils/paths.js';
 import { withFileLock } from '../utils/fs-atomic.js';
-import { nowIso } from '../utils/today.js';
 import { readYaml, writeYaml } from '../utils/yaml-io.js';
+import { closeTask } from './_task-close.js';
 import { promotionProblem } from './_draft-promotion.js';
 import type { CommandContext } from '../registry/index.js';
 import { patchChange } from './task-edit.js';
@@ -89,7 +90,7 @@ function applySetOp(task: Task, op: SetOp): Stepped {
 function applyOp(task: Task, op: ApplyOp, edges: EdgeIndex | undefined): Stepped {
   if (op.op === 'done') {
     if (task.status === 'done') return { task, changed: false };
-    return { task: { ...task, status: 'done', done_at: nowIso() }, changed: true };
+    return { task: closeTask(task), changed: true };
   }
   if (isSetOp(op)) return applySetOp(task, op);
   if (isEdgeOp(op)) return applyEdgeOp(task, op, edges);
