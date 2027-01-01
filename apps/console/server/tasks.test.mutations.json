@@ -13,12 +13,12 @@
       ]
     },
     {
-      "name": "a daemon without task.show fails the done-task lookup",
+      "name": "work.tasks keeps every initiative's tasks in an export",
       "file": "apps/console/server/tasks.ts",
-      "find": "if (code === EXIT.USAGE) return",
-      "replace": "if (code === -1) return",
+      "find": "keepsSlug(source.activeWork, source.work ?? {}),",
+      "replace": "() => true,",
       "kills": [
-        "work.task finds a done task through one initiative's list on a daemon without task.show"
+        "work.tasks leaves out a task whose initiative the inventory does not list, for an export"
       ]
     },
     {
