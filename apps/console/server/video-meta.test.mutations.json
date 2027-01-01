@@ -7,7 +7,8 @@
       "find": "  explainer: explainerBlock.optional(),\n",
       "replace": "",
       "kills": [
-        "video sidecars reads the sidecar the explainer writes, with no gap"
+        "video sidecars reads the sidecar the explainer writes, with no gap",
+        "video sidecars explainer block exposes a valid block on the row"
       ]
     }
   ]

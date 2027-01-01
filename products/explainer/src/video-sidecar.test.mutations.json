@@ -5,8 +5,9 @@
       "name": "buildSidecar drops take",
       "file": "products/explainer/src/video-sidecar.ts",
       "find": "take: input.take, status: input.status,",
-      "replace": "status: input.status,",
+      "replace": "take: undefined!, status: input.status,",
       "kills": [
+        "buildSidecar writes a repo-tour video as a repo review, its promise as the description and its poster 30 % in",
         "buildSidecar writes the golden sidecar the theater's own test reads"
       ]
     }
