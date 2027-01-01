@@ -12,12 +12,12 @@ const run = (name: string, id: number, workflowRunId: number, startedAt: string,
   ...(conclusion === null && { status: "in_progress", conclusion: null, completedAt: null }),
 });
 
-async function ciRedWake(runs: CheckRun[]) {
+async function ciRedWake(runs: CheckRun[], newest?: CheckRun[]) {
   const fake = fakeGitHub({ repo: REPO });
   const pr = fake.addPr({ headSha: H1 });
   fake.setRuns(H1, runs);
   const logged: number[] = [];
-  const port = { ...githubPort(fake.wire), jobLogTail: async (_repo: string, id: number) => (logged.push(id), "mutation spec refused") };
+  const port = { ...githubPort(fake.wire), ...(newest && { latestCheckRuns: async () => newest }), jobLogTail: async (_repo: string, id: number) => (logged.push(id), "mutation spec refused") };
   const wake = await describeWake(port, { kind: "ci-red", repo: REPO, pr: pr.number, headSha: H1, payload: null }, pr);
   return { wake, logged };
 }
@@ -42,6 +42,16 @@ describe("a ci-red wake over a failure that a newer skip hides (tp#3329)", () =>
     const runs = [run("fix-proof-mutants", 32, 3001, "2026-01-01T12:03:58Z", "failure"), run("fix-proof-mutants", 52, 5001, "2026-01-01T12:04:10Z", null), run("fix-proof-mutants", 44, 4001, "2026-01-01T12:04:24Z", "skipped")];
 
     const { wake, logged } = await ciRedWake(runs);
+
+    expect(wake.payload).toContain("No failing check run was found at this head.");
+    expect(logged).toEqual([]);
+  });
+
+  it("hands over no failure that a rerun has since passed, though the newest-run read still lists it", async () => {
+    const failed = run("fix-proof-mutants", 32, 3001, "2026-01-01T12:03:58Z", "failure");
+    const passed = run("fix-proof-mutants", 52, 5001, "2026-01-01T12:04:10Z", "success");
+
+    const { wake, logged } = await ciRedWake([failed, passed], [failed]);
 
     expect(wake.payload).toContain("No failing check run was found at this head.");
     expect(logged).toEqual([]);

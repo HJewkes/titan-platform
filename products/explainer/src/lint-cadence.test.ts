@@ -82,6 +82,15 @@ describe("Q-D17 on a claim-card, whose one cue target is its claim", () => {
     expect(uncued.filter((line) => line.startsWith("reflection-2"))).toEqual([]);
   });
 
+  it("counts no cue on a button, whose kind has no emphasis target for one to light", () => {
+    const cues = [cue("label-1", "digest"), cue("label-1", "pick"), cue("label-1", "next")];
+    const script = dailyWith("ask-1", { plannedS: 20, spoken: LONG_REFLECTION.replace("What", "Read the digest, then pick the next lane. What"), visual: { cues } });
+
+    const row = l0Row(script, "Q-D17");
+
+    expect(row.detail_beats).toContain("ask-1");
+  });
+
   it("the repair hint offers a move the claim-card kind can take", () => {
     const script = longClaim({ heldS: 4 });
 

@@ -11,8 +11,8 @@
     {
       "name": "an ambiguous diff pin is used as exact",
       "file": "products/factory/src/markers/pins.ts",
-      "find": "if (diff.kind === \"ambiguous\") return",
-      "replace": "if (false) return",
+      "find": "if (diff.kind === \"ambiguous\") return { unpinnable: `ambiguous merge base: ${diff.bases.length} bases` };\n  return { pinClass: \"diff\", pin: diff.full };",
+      "replace": "return { pinClass: \"diff\", pin: \"full\" in diff ? diff.full : diff.head };",
       "kills": ["an ambiguous diff pin is unpinnable"]
     },
     {

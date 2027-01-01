@@ -30,10 +30,10 @@ describe("all", () => {
     const finished: string[] = [];
     const sibling = (id: string, ms: number) => later(ms, id).then((v) => (finished.push(v), v));
 
-    const out = await all([sibling("a", 5), Promise.reject(red("b")), sibling("c", 10)]);
+    const out = await all([sibling("a", 5), Promise.reject(red("b")), sibling("c", 10)]).catch((e: unknown) => e);
 
     expect(finished).toEqual(["a", "c"]);
-    expect(out.map((o) => (o.ok ? o.value : o.red.stepId))).toEqual(["a", "b", "c"]);
+    expect(out).toMatchObject([{ ok: true, value: "a" }, { ok: false, red: { stepId: "b" } }, { ok: true, value: "c" }]);
   });
 
   it("all adds no deadline: a child that resolves after a fake hour is awaited", async () => {
