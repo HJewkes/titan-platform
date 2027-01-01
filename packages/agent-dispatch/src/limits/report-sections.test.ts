@@ -56,6 +56,7 @@ describe("shepherdReport", () => {
   });
 
   it("yields {error} for an error read", () => {
+    expect(() => shepherdReport({ error: "shepherd unreachable" })).not.toThrow();
     expect(shepherdReport({ error: "shepherd unreachable" })).toEqual({ error: "shepherd unreachable" });
   });
 
