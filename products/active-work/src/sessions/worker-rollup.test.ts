@@ -134,6 +134,22 @@ describe('buildWorkerRollup', () => {
     ]);
   });
 
+  it('counts a report with a bold status line as concerns', () => {
+    const rollup = buildWorkerRollup([
+      factsRecord('w1', 1, { report: '**Status: BLOCKED**\nNo access.' }),
+    ]);
+
+    expect(rollup.spawners[0]).toMatchObject({ concerns: 1, merged: 0 });
+  });
+
+  it('ignores a status line quoted later in a merged report', () => {
+    const report = 'Status: DONE\nSX-1 merged. The first attempt ended:\nStatus: BLOCKED';
+
+    const rollup = buildWorkerRollup([factsRecord('w1', 1, { report, pr: true })]);
+
+    expect(rollup.spawners[0]).toMatchObject({ merged: 1, concerns: 0 });
+  });
+
   it('lets an explicit kind win over the stub inference', () => {
     const record = factsRecord('zz-not-a-prefix', 1, { report: 'Status: DONE' });
     expect(isWorkerRecord(record)).toBe(true);
