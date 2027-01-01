@@ -512,6 +512,27 @@ describe('task.apply set_<field> ops', () => {
     });
   });
 
+  it('with no categories.yml, fails a set_kind outside the built-in list and applies a built-in one', async () => {
+    await withTempActiveRoot(async (root) => {
+      const before = await seedTask(root, 'SI-1');
+      await seedTask(root, 'SI-2');
+      const plan = await writePlan(root, [
+        { slug: SLUG, id: 'SI-1', ops: [{ set_kind: 'nonsense' }] },
+        { slug: SLUG, id: 'SI-2', ops: [{ set_kind: 'chore' }] },
+      ]);
+
+      const report = path.join(root, 'report.jsonl');
+
+      await apply(root, plan, { report });
+
+      const lines = (await fs.readFile(report, 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+      expect(lines.map((line) => line.result)).toEqual(['failed', 'applied']);
+      expect(lines[0].error).toContain('Unknown kind: nonsense (allowed: correctness, ');
+      expect(await fs.readFile(taskFile(root, 'SI-1'), 'utf8')).toBe(before);
+      expect((await readTask(root, 'SI-2')).kind).toBe('chore');
+    });
+  });
+
   it('writes nothing on --dry-run but still checks the values', async () => {
     await withTempActiveRoot(async (root) => {
       await seedRegistry(root);

@@ -4,6 +4,7 @@ import type { ZodType } from 'zod';
 import { classifyStructuredArtifact, recordArtifactHash } from './artifact-hash.js';
 import { atomicWrite } from './fs-atomic.js';
 import { coerceDates } from './coerce-dates.js';
+import { formatIssues } from './schema-issues.js';
 
 interface FrontmatterFile<T> {
   frontmatter: T;
@@ -74,7 +75,7 @@ export async function readFrontmatter<T>(
   const coerced = coerceDates(parsed.data);
   const result = schema.safeParse(coerced);
   if (!result.success) {
-    throw new Error(`Frontmatter validation failed for ${filePath}: ${result.error.message}`);
+    throw new Error(`Frontmatter validation failed for ${filePath}: ${formatIssues(result.error)}`);
   }
   return { frontmatter: result.data, body: parsed.content };
 }
@@ -109,7 +110,7 @@ export async function writeFrontmatter<T>(
 ): Promise<void> {
   const result = schema.safeParse(frontmatter);
   if (!result.success) {
-    throw new Error(`Frontmatter validation failed for ${filePath}: ${result.error.message}`);
+    throw new Error(`Frontmatter validation failed for ${filePath}: ${formatIssues(result.error)}`);
   }
   const stringified = stringifyFrontmatter(body, result.data as object);
   await atomicWrite(filePath, stringified);

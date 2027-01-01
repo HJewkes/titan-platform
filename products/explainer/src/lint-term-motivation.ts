@@ -1,15 +1,8 @@
 import type { L0Check } from "./eval-l0.js";
-import { plainWords, type ScriptBeat } from "./script-schema.js";
+import { termPosition } from "./lint-terms.js";
+import type { ScriptBeat } from "./script-schema.js";
 import { cappedRow, gateL0Row } from "./writing-gate.js";
 import { writingGatePolicy } from "./writing-gate-policy.js";
-
-const normal = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-
-/** Index of the first spoken word where the term's words run on in order, or -1 when the beat never speaks it. */
-function termWordIndex(words: readonly string[], term: string): number {
-  const wanted = normal(term).split(" ");
-  return words.findIndex((_, at) => wanted.every((word, offset) => words[at + offset] === word));
-}
 
 /** Planned seconds from the start of the script to the start of each beat. */
 function beatStartsS(beats: readonly ScriptBeat[]): Map<string, number> {
@@ -24,12 +17,10 @@ function beatStartsS(beats: readonly ScriptBeat[]): Map<string, number> {
 /** A term's planned seconds from its chapter's start to its first spoken word, or undefined when no beat speaks it. */
 function motivationS(beats: readonly ScriptBeat[], starts: ReadonlyMap<string, number>, term: string): number | undefined {
   for (const beat of beats) {
-    // A hyphen or apostrophe splits a term in two, so the spoken words have to split the same way.
-    const words = plainWords(beat.spoken).flatMap((word) => normal(word).split(" ")).filter(Boolean);
-    const at = termWordIndex(words, term);
-    if (at === -1) continue;
+    const found = termPosition(beat.spoken, term);
+    if (!found) continue;
     const chapterStart = starts.get(beats.find((other) => other.chapter === beat.chapter)!.id)!;
-    return starts.get(beat.id)! + (at / words.length) * beat.plannedS - chapterStart;
+    return starts.get(beat.id)! + (found.part / found.parts) * beat.plannedS - chapterStart;
   }
   return undefined;
 }

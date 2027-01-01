@@ -22,6 +22,13 @@ describe("camera track file", () => {
     expect(input.reveals).toEqual(file.reveals);
   });
 
+  it("a track sampled at another multiple than the doctrine's is refused, naming both", () => {
+    const input = readCameraTrack(file);
+
+    expect(Object.keys(input).sort()).toEqual(["beats", "keyBoxes", "reveals", "track"]);
+    expect(() => readCameraTrack({ ...file, sampleRateMultiple: 2 })).toThrow("sampleRateMultiple is 2, but the camera-path doctrine's is 4");
+  });
+
   it("a track file with an unknown field is refused", () => {
     expect(() => readCameraTrack({ ...file, zoom: 2 })).toThrow();
   });

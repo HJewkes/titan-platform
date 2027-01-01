@@ -2,6 +2,7 @@ import { Pill, type PillTone } from "@titan-design/react-ui";
 import type { z } from "zod";
 import type { BEAT_SLOTS } from "../../beat-slots.js";
 import type { BeatViewProps } from "../registry.js";
+import { withoutCallPrefix } from "./call-prefix.js";
 import { ListFrame, type ListItem, type ListMark } from "./ListBeat.js";
 import type { Reveal } from "./stage/reveal.js";
 
@@ -32,12 +33,6 @@ export function ListKindBeat({ slots, reveal, hints }: BeatViewProps<Slots<"list
 const CALL_TONES: Record<string, PillTone> = { ship: "success", fix: "warning", avoid: "error" };
 
 const callTone = (call: string): PillTone => CALL_TONES[call.trim().split(/\s+/)[0]?.toLowerCase() ?? ""] ?? "neutral";
-
-/** The fill writes the verdict as "<call>: <reason>"; the chip carries the call, so the heading keeps the reason. */
-const withoutCallPrefix = (verdict: string, call: string): string => {
-  const prefix = `${call}: `;
-  return verdict.toLowerCase().startsWith(prefix.toLowerCase()) ? verdict.slice(prefix.length) : verdict;
-};
 
 /** verdict-card: the verdict is the heading from the start with its call as a toned chip, its reasons neutral rows on their cues. */
 export function VerdictCardBeat({ slots, reveal, hints }: BeatViewProps<Slots<"verdict-card">>) {

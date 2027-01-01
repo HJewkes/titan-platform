@@ -130,7 +130,7 @@ async function entrypointOf(file: string): Promise<string | null> {
 async function newestRecordEnded(target: RecoverTarget): Promise<number | null> {
   const { sessions } = await loadSessionsFromDir(path.join(target.activeRoot, target.slug));
   const ends = sessions
-    .filter((s) => s.frontmatter.track === target.track)
+    .filter((s) => s.frontmatter.track === target.track && s.frontmatter.ledger !== true)
     .map((s) => new Date(s.frontmatter.ended).getTime());
   return ends.length === 0 ? null : Math.max(...ends);
 }
