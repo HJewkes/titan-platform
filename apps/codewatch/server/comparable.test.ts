@@ -1,3 +1,4 @@
+// Mutation caught: keeping `excerpt.origin` in the comparison reports every exported excerpt as differing from live.
 import { describe, expect, it } from "vitest";
 import { EXIT, errorEnvelope, successEnvelope } from "@titan-design/rpc-protocol";
 import { comparable } from "./comparable.js";
