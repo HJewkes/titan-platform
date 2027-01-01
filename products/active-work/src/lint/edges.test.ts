@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Task } from '@titan-design/pm';
 import { describe, expect, it } from 'vitest';
+import { buildEdgeIndex } from '../tasks/edge-index.js';
 import { withEmptyActiveRoot } from '../test-support/test-helpers.js';
 import { lintEdges, loadTaskIndex, type TaskIndex } from './edges.js';
 
@@ -56,7 +57,15 @@ function memoryIndex(slugCount: number, perSlug: number): TaskIndex {
     };
     return { slug, task };
   });
-  return { tasks, archivedIds: new Set() };
+  const bySlug = new Map<string, Task[]>();
+  for (const { slug, task } of tasks) bySlug.set(slug, [...(bySlug.get(slug) ?? []), task]);
+  return buildEdgeIndex(bySlug);
+}
+
+async function writeUnparseable(root: string, rel: string): Promise<void> {
+  const file = path.join(root, rel);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, 'id: [unclosed\n', 'utf8');
 }
 
 describe('lintEdges', () => {
@@ -107,6 +116,62 @@ describe('lintEdges', () => {
     });
   });
 
+  it('reports a ref to an id filed in two initiatives, naming both', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const out = await lintBoth(root, {
+        alpha: [{ id: 'AA-1', fields: ['dep: [XX-1]'] }],
+        beta: [{ id: 'XX-1' }],
+        gamma: [{ id: 'XX-1' }],
+      });
+      expect(out.alpha).toEqual([
+        'task AA-1 dep XX-1 is filed in more than one initiative: beta, gamma',
+      ]);
+    });
+  });
+
+  it('checks each copy of a duplicate id against its own edges', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const out = await lintBoth(root, {
+        alpha: [{ id: 'AA-5', fields: ['dep: [ZZ-9]'] }],
+        beta: [{ id: 'AA-5' }],
+      });
+      expect(out).toEqual({ alpha: ['task AA-5 dep ZZ-9 is not a known task id'], beta: [] });
+    });
+  });
+
+  it('resolves a dep on a malformed archived file by its file name', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      await writeUnparseable(root, 'beta/tasks/archive/BB-1.yml');
+      const out = await lintBoth(root, {
+        alpha: [{ id: 'AA-1', fields: ['dep: [BB-1]'] }],
+        beta: [],
+      });
+      expect(out.alpha).toEqual([]);
+    });
+  });
+
+  it('skips a malformed live file and still lints the rest', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      await writeUnparseable(root, 'alpha/tasks/AA-2.yml');
+      const out = await lintBoth(root, { alpha: [{ id: 'AA-1', fields: ['dep: [ZZ-9]'] }] });
+      expect(out.alpha).toEqual(['task AA-1 dep ZZ-9 is not a known task id']);
+    });
+  });
+
+  it('reads tasks and archived names under the root it is given', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const given = path.join(root, '.given');
+      await writeTask(given, 'alpha', { id: 'AA-1', fields: ['dep: [BB-1, ZZ-9]'] });
+      await writeTask(given, 'beta', { id: 'BB-1', archived: true });
+
+      const index = await loadTaskIndex(given, ['alpha', 'beta']);
+
+      expect(lintEdges('alpha', index).map((f) => f.message)).toEqual([
+        'task AA-1 dep ZZ-9 is not a known task id',
+      ]);
+    });
+  });
+
   it('returns nothing for a clean graph', async () => {
     await withEmptyActiveRoot(async (root) => {
       const out = await lintBoth(root, {
@@ -154,7 +219,7 @@ describe('lintEdges', () => {
 
   it('reports one cycle for a 5000-task dep ring', () => {
     const index = memoryIndex(1, 5000);
-    index.tasks[0].task.dep = ['AA-4999'];
+    index.entries[0].task.dep = ['AA-4999'];
 
     const findings = lintEdges('s0', index);
 
@@ -165,9 +230,9 @@ describe('lintEdges', () => {
   // Counted reads, not a clock: one graph build per index reads each task's `dep` field once.
   it('reads the edges of 5000 tasks once across 500 initiatives', { timeout: 120_000 }, () => {
     const index = memoryIndex(500, 10);
-    const slugs = [...new Set(index.tasks.map((entry) => entry.slug))];
+    const slugs = [...new Set(index.entries.map((entry) => entry.slug))];
     let reads = 0;
-    for (const { task } of index.tasks) {
+    for (const { task } of index.entries) {
       const dep = task.dep;
       Object.defineProperty(task, 'dep', { get: () => (reads++, dep) });
     }

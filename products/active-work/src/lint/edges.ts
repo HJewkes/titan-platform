@@ -4,29 +4,19 @@ import {
   type EdgeError,
   type EdgeField,
   type Edges,
-  type Task,
 } from '@titan-design/pm';
 import { readInitiativeTasks } from '@titan-design/pm/node';
+import { loadEdgeIndex, type EdgeIndex } from '../tasks/edge-index.js';
 import type { LintFinding } from './types.js';
 
-/** Every live task under the active root, plus ids that resolve only because they are archived. */
-export interface TaskIndex {
-  tasks: { slug: string; task: Task }[];
-  archivedIds: ReadonlySet<string>;
-}
+export type TaskIndex = EdgeIndex;
 
 /** Built once per lintAll run so each slug does not re-read every other initiative. */
-export async function loadTaskIndex(activeRoot: string, slugs: string[]): Promise<TaskIndex> {
-  const tasks: TaskIndex['tasks'] = [];
-  const archivedIds = new Set<string>();
-  for (const slug of slugs) {
-    const all = await readInitiativeTasks(activeRoot, slug, { archive: true });
-    const live = await readInitiativeTasks(activeRoot, slug);
-    const liveIds = new Set(live.tasks.map((row) => row.task.id));
-    for (const row of live.tasks) tasks.push({ slug, task: row.task });
-    for (const row of all.tasks) if (!liveIds.has(row.task.id)) archivedIds.add(row.task.id);
-  }
-  return { tasks, archivedIds };
+export function loadTaskIndex(activeRoot: string, slugs: string[]): Promise<TaskIndex> {
+  // Unlike the write path, lint skips a task file it cannot parse rather than failing the run.
+  const readTasks = async (slug: string) =>
+    (await readInitiativeTasks(activeRoot, slug)).tasks.map((row) => row.task);
+  return loadEdgeIndex({ activeRoot, slugs, readTasks });
 }
 
 const file = (id: string): string => path.posix.join('tasks', `${id}.yml`);
@@ -113,6 +103,9 @@ function cycleFrom(start: string, members: ReadonlySet<string>, next: Next): str
 }
 
 interface Graph {
+  /** Each filed copy's own edges, so a duplicate id is not checked against another copy's. */
+  own: ReadonlyMap<EdgeIndex['entries'][number], Edges>;
+  /** Edges by id, the last copy winning, as checkEdges keys its graph. */
   edges: ReadonlyMap<string, Edges>;
   /** Cycle errors keyed by the smallest id on the cycle, which owns the report. */
   cycles: ReadonlyMap<string, EdgeError[]>;
@@ -148,15 +141,24 @@ const graphs = new WeakMap<TaskIndex, Graph>();
 function graphOf(index: TaskIndex): Graph {
   let graph = graphs.get(index);
   if (!graph) {
-    const edges = new Map(index.tasks.map(({ task }) => [task.id, readEdges(task)]));
-    graph = { edges, cycles: findCycles(edges) };
+    const own = new Map(index.entries.map((entry) => [entry, readEdges(entry.task)]));
+    const edges = new Map([...own].map(([{ task }, read]) => [task.id, read]));
+    graph = { own, edges, cycles: findCycles(edges) };
     graphs.set(index, graph);
   }
   return graph;
 }
 
-function errorsFor(id: string, { edges, cycles }: Graph): EdgeError[] {
-  const { parent, dep } = edges.get(id)!;
+type DuplicateRef = { kind: 'duplicate-id'; field: EdgeField; ref: string; homes: string[] };
+type Finding = EdgeError | DuplicateRef;
+
+function errorsFor(
+  entry: EdgeIndex['entries'][number],
+  { own, edges, cycles }: Graph,
+  homes: EdgeIndex['homes'],
+): Finding[] {
+  const { id } = entry.task;
+  const { parent, dep } = own.get(entry)!;
   const refs: { field: EdgeField; ref: string }[] = [
     ...(parent === null ? [] : [{ field: 'parent' as const, ref: parent }]),
     ...dep.map((ref) => ({ field: 'dep' as const, ref })),
@@ -164,10 +166,18 @@ function errorsFor(id: string, { edges, cycles }: Graph): EdgeError[] {
   const unknown = refs
     .filter(({ ref }) => !edges.has(ref))
     .map(({ field, ref }): EdgeError => ({ kind: 'unknown-id', id, field, ref }));
-  return [...unknown, ...(cycles.get(id) ?? [])];
+  const duplicated = refs.flatMap(({ field, ref }): DuplicateRef[] => {
+    const filed = homes.get(ref) ?? [];
+    return filed.length < 2 ? [] : [{ kind: 'duplicate-id', field, ref, homes: filed }];
+  });
+  return [...unknown, ...duplicated, ...(cycles.get(id) ?? [])];
 }
 
-function describe(id: string, error: EdgeError): string {
+function describe(id: string, error: Finding): string {
+  if (error.kind === 'duplicate-id') {
+    const homes = error.homes.join(', ');
+    return `task ${id} ${error.field} ${error.ref} is filed in more than one initiative: ${homes}`;
+  }
   if (error.kind === 'unknown-id') {
     return `task ${id} ${error.field} ${error.ref} is not a known task id`;
   }
@@ -175,17 +185,18 @@ function describe(id: string, error: EdgeError): string {
 }
 
 /**
- * Warn about unknown parent or dep ids and about parent or dep cycles. Edges come through pm
+ * Warn about parent or dep ids that are unknown or filed twice, and about parent or dep cycles. Edges come through pm
  * `readEdges`, so tag-only edges count. A cycle is reported only by the slug that holds its
  * smallest id, so a cycle across initiatives appears once.
  */
 export function lintEdges(slug: string, index: TaskIndex): LintFinding[] {
   const graph = graphOf(index);
   const findings: LintFinding[] = [];
-  for (const { slug: home, task } of index.tasks) {
-    if (home !== slug) continue;
-    for (const error of errorsFor(task.id, graph)) {
-      if (error.kind === 'unknown-id' && index.archivedIds.has(error.ref)) continue;
+  for (const entry of index.entries) {
+    if (entry.slug !== slug) continue;
+    const { task } = entry;
+    for (const error of errorsFor(entry, graph, index.homes)) {
+      if (error.kind === 'unknown-id' && index.archived.has(error.ref)) continue;
       const message = describe(task.id, error);
       findings.push({ level: 'warn', slug, file: file(task.id), message });
     }

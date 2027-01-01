@@ -4,9 +4,13 @@
     {
       "name": "archived ids are reported as unknown",
       "file": "products/active-work/src/lint/edges.ts",
-      "find": "if (error.kind === 'unknown-id' && index.archivedIds.has(error.ref)) continue;",
-      "replace": "if (error.kind === 'unknown-id' && index.archivedIds.has('')) continue;",
-      "kills": ["lintEdges does not report a dep on an archived task in another initiative"]
+      "find": "if (error.kind === 'unknown-id' && index.archived.has(error.ref)) continue;",
+      "replace": "if (error.kind === 'unknown-id' && index.archived.has('')) continue;",
+      "kills": [
+        "lintEdges does not report a dep on an archived task in another initiative",
+        "lintEdges resolves a dep on a malformed archived file by its file name",
+        "lintEdges reads tasks and archived names under the root it is given"
+      ]
     },
     {
       "name": "a cycle is owned by its largest id",
@@ -32,6 +36,13 @@
       "find": "graphs.set(index, graph);",
       "replace": "graphs.delete(index);",
       "kills": ["lintEdges reads the edges of 5000 tasks once across 500 initiatives"]
+    },
+    {
+      "name": "each copy of a duplicate id is checked against the last copy",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "const { parent, dep } = own.get(entry)!;",
+      "replace": "const { parent, dep } = edges.get(id)!;",
+      "kills": ["lintEdges checks each copy of a duplicate id against its own edges"]
     }
   ]
 }
