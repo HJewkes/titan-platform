@@ -186,6 +186,41 @@ describe("the --base run", () => {
   });
 });
 
+describe("a sidecar-only edit", () => {
+  // Under scripts/ so vitest resolves from the repo's node_modules. Its own git repo gives the diff a base, and its own
+  // config makes it vitest's root.
+  const runAfterSidecarEdit = (...kills) => {
+    const dir = mkdtempSync(join(fileURLToPath(new URL(".", import.meta.url)), "kills-fixture-"));
+    try {
+      const git = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+      const commit = (names) => {
+        const mutation = { name: "flip", file: "a.mjs", find: "x = 1", replace: "x = 2", kills: names };
+        writeFileSync(join(dir, "a.test.mutations.json"), JSON.stringify({ v: 1, mutations: [mutation] }));
+        git("add", ".");
+        git("commit", "--quiet", "-m", "fixture");
+      };
+      writeFileSync(join(dir, "vitest.config.mjs"), "export default {};\n");
+      writeFileSync(join(dir, "a.mjs"), "export const x = 1;\n");
+      writeFileSync(join(dir, "a.test.mjs"), 'import { it } from "vitest";\nit("adds", () => {});\n');
+      git("init", "--quiet");
+      commit(["adds"]);
+      commit(kills);
+      const script = fileURLToPath(new URL("./mutation-kills-audit.mjs", import.meta.url));
+      const run = spawnSync(process.execPath, [script, "--base", "HEAD~1"], { cwd: dir, encoding: "utf8" });
+      return { status: run.status, lines: run.stdout.split("\n") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("exits 1 when the edit adds a kill that names no test", () => {
+    const { status, lines } = runAfterSidecarEdit("adds", "no such test");
+
+    expect(lines).toEqual(['a.test.mutations.json: mutation "flip" kills "no such test", which names no test', "1 sidecars, 1 problems", ""]);
+    expect(status).toBe(1);
+  });
+});
+
 describe("the sidecars a run picks", () => {
   // Two test files per sidecar stem make the audit report the sidecar without running vitest, so the problem lines
   // show which sidecars the arguments picked. Only one of the two changes after origin/main, so it is listed once.
@@ -238,6 +273,14 @@ describe("sidecarsOfChanged", () => {
 
   it("names the sidecar beside each changed test file that has one", () => {
     expect(sidecarsOfChanged(["src/a.test.mjs", "src/b.test.tsx"], exists)).toEqual(["src/a.test.mutations.json"]);
+  });
+
+  it("names a changed sidecar once, whether or not its test file changed too", () => {
+    expect(sidecarsOfChanged(["src/a.test.mutations.json", "src/a.test.ts"], exists)).toEqual(["src/a.test.mutations.json"]);
+  });
+
+  it("skips a changed sidecar that no longer exists", () => {
+    expect(sidecarsOfChanged(["src/gone.test.mutations.json"], exists)).toEqual([]);
   });
 });
 
