@@ -61,8 +61,14 @@ describe('default runner abort signal', () => {
     async () => {
       const controller = new AbortController();
       const outcome = runNode(SLEEPER, controller.signal).catch((err: unknown) => err);
-      await vi.waitFor(() => expect(readPid()).not.toBeNull(), { timeout: RUNNER_TIMEOUT_MS });
-      const pid = readPid() as number;
+      const pid = await vi.waitFor(
+        () => {
+          const found = readPid();
+          if (found === null) throw new Error('the child has not written its pid');
+          return found;
+        },
+        { timeout: RUNNER_TIMEOUT_MS },
+      );
 
       controller.abort();
 
