@@ -86,7 +86,7 @@ function components(ids: Iterable<string>, next: Next): string[][] {
     if (!s.order.has(root)) enter(s, root);
     while (s.frames.length > 0) {
       const frame = s.frames.at(-1)!;
-      const ref = frame.refs[frame.at++];
+      const ref = frame.refs.at(frame.at++);
       if (ref === undefined) leave(s, frame.id);
       else if (!s.order.has(ref)) enter(s, ref);
       else if (s.isOpen.has(ref)) lower(s, frame.id, s.order.get(ref)!);
@@ -101,7 +101,7 @@ function cycleFrom(start: string, members: ReadonlySet<string>, next: Next): str
   const frames: Frame[] = [{ id: start, refs: next(start), at: 0 }];
   while (frames.length > 0) {
     const frame = frames.at(-1)!;
-    const ref = frame.refs[frame.at++];
+    const ref = frame.refs.at(frame.at++);
     if (ref === undefined) frames.pop();
     else if (ref === start) return frames.map((f) => f.id);
     else if (members.has(ref) && !seen.has(ref)) {
