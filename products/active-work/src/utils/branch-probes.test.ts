@@ -19,7 +19,67 @@ function stubGit(handler: (args: string[]) => Reply | Error): void {
   });
 }
 
+/** Records each call's full argument list; `onCall` runs before the reply. */
+function recordGit(reply: Reply, onCall: () => void = () => {}): unknown[][] {
+  const calls: unknown[][] = [];
+  setGitRunner(async (...call) => {
+    calls.push(call);
+    onCall();
+    return reply;
+  });
+  return calls;
+}
+
 afterEach(() => resetRunners());
+
+describe("abort signal", () => {
+  const probes = [
+    { probe: isBranchPresent, gitCalls: 1 },
+    { probe: readLastCommitIso, gitCalls: 1 },
+    { probe: readAheadBehind, gitCalls: 2 },
+  ];
+
+  it.each(probes)(
+    "$probe.name passes the signal to every git call",
+    async ({ probe, gitCalls }) => {
+      const calls = recordGit(ok("1 2"));
+      const { signal } = new AbortController();
+
+      await probe("/r", "b", signal);
+
+      expect(calls.map((call) => call[2])).toEqual(
+        Array(gitCalls).fill({ signal })
+      );
+    }
+  );
+
+  it.each(probes)(
+    "$probe.name passes no options without a signal",
+    async ({ probe, gitCalls }) => {
+      const calls = recordGit(ok("1 2"));
+
+      await probe("/r", "b");
+
+      expect(calls.map((call) => call.length)).toEqual(Array(gitCalls).fill(2));
+    }
+  );
+
+  it.each([
+    { outcome: "failed", reply: fail },
+    { outcome: "succeeded", reply: ok("sha") },
+  ])(
+    "readAheadBehind starts no further call when aborted during a base check that $outcome",
+    async ({ reply }) => {
+      const controller = new AbortController();
+      const calls = recordGit(reply, () => controller.abort());
+
+      const counts = await readAheadBehind("/r", "b", controller.signal);
+
+      expect(calls).toHaveLength(1);
+      expect(counts).toEqual({ ahead: null, behind: null });
+    }
+  );
+});
 
 describe("summarizeChecks", () => {
   it("returns undefined for an empty rollup", () => {
