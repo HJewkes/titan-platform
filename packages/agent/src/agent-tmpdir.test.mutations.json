@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "temp-dir removal skips only the caller, not its ancestors",
+      "file": "packages/agent/src/orphan-reap.ts",
+      "find": "    chain.add(pid);\n",
+      "replace": "",
+      "kills": [
+        "sparing the removing caller's own ancestors removes the dir although the caller’s parent and grandparent carry the launch identity"
+      ]
+    }
+  ]
+}

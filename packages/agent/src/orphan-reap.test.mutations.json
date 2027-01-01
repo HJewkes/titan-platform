@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the reaper spares only the caller, not its ancestors",
+      "file": "packages/agent/src/orphan-reap.ts",
+      "find": "    chain.add(pid);\n",
+      "replace": "",
+      "kills": ["sparing the reaping caller's own ancestors spares a parent and grandparent that carry the launch identity"]
+    }
+  ]
+}
