@@ -9,11 +9,11 @@
       "kills": ["lintEdges does not report a dep on an archived task in another initiative"]
     },
     {
-      "name": "every slug reports the cycle",
+      "name": "a cycle is owned by its largest id",
       "file": "products/active-work/src/lint/edges.ts",
-      "find": "if (ids[0] !== id) return null;",
-      "replace": "if (ids[0] === '') return null;",
-      "kills": ["lintEdges reports a two-initiative dep cycle once, naming its ids in order"]
+      "find": "const owner = component.reduce((a, b) => (b < a ? b : a));",
+      "replace": "const owner = component.reduce((a, b) => (b > a ? b : a));",
+      "kills": []
     },
     {
       "name": "unknown parent is not reported",
@@ -21,6 +21,13 @@
       "find": "return `task ${id} ${error.field} ${error.ref} is not a known task id`;",
       "replace": "return error.field === 'parent' ? null : `task ${id} ${error.field} ${error.ref} is not a known task id`;",
       "kills": ["lintEdges reports an unknown parent id"]
+    },
+    {
+      "name": "the graph is rebuilt for every slug",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "graphs.set(index, graph);",
+      "replace": "graphs.delete(index);",
+      "kills": ["lintEdges lints 5000 tasks across 500 initiatives in under a second"]
     }
   ]
 }
