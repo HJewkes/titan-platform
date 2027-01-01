@@ -1,4 +1,5 @@
 import { priceRequest } from "@titan-design/session-analytics";
+import { commandHeads } from "@titan-design/session-read";
 import { queuedWake, userWake, type Wake } from "./wakes.js";
 
 export interface Spend {
@@ -39,7 +40,6 @@ export interface SessionScan {
 
 type Rec = Record<string, unknown>;
 const CARRIED_ATTACHMENTS = new Set(["skill_listing", "deferred_tools_record", "deferred_tools_delta", "queued_command", "file", "instructions", "mcp_instructions_delta", "total_tokens_reminder"]);
-const SUBCOMMANDED = new Set(["git", "gh", "agent-chat", "active-work", "npm", "pnpm", "npx", "bun"]);
 
 const isRec = (value: unknown): value is Rec => typeof value === "object" && value !== null && !Array.isArray(value);
 const rec = (value: unknown): Rec => (isRec(value) ? value : {});
@@ -47,13 +47,8 @@ const num = (value: unknown): number => (typeof value === "number" ? value : 0);
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** A Bash call's kind is its program, plus the subcommand for the multi-verb CLIs, after any leading VAR=value. */
-function bashKind(command: string): string {
-  const match = /^\s*(?:[A-Z_]+=\S+\s+)*([\w./-]+)(?:\s+([\w-]+))?/.exec(command);
-  if (!match) return "bash:?";
-  const program = match[1]!.split("/").at(-1)!;
-  return SUBCOMMANDED.has(program) && match[2] ? `bash:${program} ${match[2]}` : `bash:${program}`;
-}
+/** `>` heads name the files a call writes, not what it ran, so they never key a row. */
+const commandKind = (command: string): string => `bash:${commandHeads(command).find((head) => !head.startsWith(">")) ?? "?"}`;
 
 function textLength(content: unknown): number {
   if (typeof content === "string") return content.length;
@@ -100,7 +95,7 @@ class Scanner {
     for (const block of list(m.content).map(rec)) {
       if (block.type !== "tool_use") continue;
       const name = str(block.name);
-      this.toolKinds.set(str(block.id), name === "Bash" ? bashKind(str(rec(block.input).command)) : name);
+      this.toolKinds.set(str(block.id), name === "Bash" ? commandKind(str(rec(block.input).command)) : name);
     }
     const id = str(m.id);
     if (!m.usage) return;
