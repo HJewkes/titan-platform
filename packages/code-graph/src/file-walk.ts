@@ -26,8 +26,15 @@ export async function walkSourceFiles(
 }
 
 // A virtualenv can carry any name; its marker file is the reliable signal.
-function isVirtualenv(entries: readonly Dirent[]): boolean {
-  return entries.some((e) => e.name === "pyvenv.cfg" && e.isFile());
+export const VIRTUALENV_MARKER = "pyvenv.cfg";
+
+/** Whether ingest skips a directory below an indexed root; the root itself is never asked. */
+export function isPrunedDir(name: string, holdsVirtualenvMarker: boolean): boolean {
+  return isExcludedDir(name) || holdsVirtualenvMarker;
+}
+
+function holdsMarker(entries: readonly Dirent[]): boolean {
+  return entries.some((e) => e.name === VIRTUALENV_MARKER && e.isFile());
 }
 
 async function collectFiles(
@@ -38,7 +45,7 @@ async function collectFiles(
   out: string[],
 ): Promise<void> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
-  if (dir !== rootDir && isVirtualenv(entries)) return;
+  if (dir !== rootDir && isPrunedDir(path.basename(dir), holdsMarker(entries))) return;
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     // Prune excluded directories (node_modules, dist, .git, …) instead of
@@ -49,7 +56,8 @@ async function collectFiles(
     // faster (found dogfooding on a pnpm monorepo — a whole-repo index hung in
     // node_modules for minutes).
     if (entry.isDirectory()) {
-      if (isExcludedDir(entry.name)) continue;
+      // The name alone decides here, so an excluded dir is never even read.
+      if (isPrunedDir(entry.name, false)) continue;
       await collectFiles(full, rootDir, languages, seen, out);
     } else if (entry.isFile() && !seen.has(full)) {
       const relative = path.relative(rootDir, full);
