@@ -1,6 +1,12 @@
 import { LINEAR_WORK_LIMIT, callMeter, hostileGlobs, linearWork } from "@titan-design/test-kit";
 import { describe, expect, it } from "vitest";
-import { AllowFileError, isAllowed, parseAllow } from "./allow.js";
+import { ALLOWABLE_RULES, AllowFileError, isAllowed, parseAllow } from "./allow.js";
+
+describe("ALLOWABLE_RULES", () => {
+  it("holds only the path rules, so no term or credential rule can be allowed", () => {
+    expect([...ALLOWABLE_RULES].sort()).toEqual(["aw-data-path", "home-path"]);
+  });
+});
 
 describe("parseAllow", () => {
   it("reads entries and skips comments and blank lines", () => {

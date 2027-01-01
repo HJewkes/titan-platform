@@ -49,6 +49,7 @@ export {
 } from "./mutant-classify.js";
 export {
   classifyReports,
+  FIX_PROOF_VERDICTS,
   isNewApiFailure,
   TEST_CLASSES,
   VERDICTS,
@@ -56,6 +57,7 @@ export {
   type ClassifyInput,
   type FileOutcome,
   type FileState,
+  type FixProofVerdict,
   type ReportRun,
   type TestClass,
   type TestOutcome,

@@ -37,6 +37,15 @@
       "kills": [
         "classifyReports still calls a file with deliberately skipped tests vacuous"
       ]
+    },
+    {
+      "name": "the deprecated alias becomes its own copy of the verdict list",
+      "file": "packages/fix-proof/src/classify.ts",
+      "find": "export const VERDICTS = FIX_PROOF_VERDICTS;",
+      "replace": "export const VERDICTS = [...FIX_PROOF_VERDICTS];",
+      "kills": [
+        "FIX_PROOF_VERDICTS is exported beside the deprecated VERDICTS alias, which is the same list"
+      ]
     }
   ]
 }
