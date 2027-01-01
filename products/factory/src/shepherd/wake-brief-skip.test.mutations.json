@@ -16,7 +16,8 @@
       "find": "const failed = (run: CheckRun) => isConcluded(run) && ",
       "replace": "const failed = (run: CheckRun) => ",
       "kills": [
-        "a ci-red wake over a failure that a newer skip hides (tp#3329) hands over no run still going behind a newer skip, since it has not failed"
+        "a ci-red wake over a failure that a newer skip hides (tp#3329) hands over no run still going behind a newer skip, since it has not failed",
+        "a ci-red wake over a failure that a newer skip hides (tp#3329) hands over nothing while a rerun is still going between the failure and the newer skip"
       ]
     },
     {
@@ -34,7 +35,7 @@
       "find": "return candidates.filter((run) => !passed.has(checkKey(run)));",
       "replace": "return candidates;",
       "kills": [
-        "does not name a failure that a later passing rerun of its check replaced"
+        "a ci-red wake over a failure that a newer skip hides (tp#3329) hands over no failure that a rerun has since passed, though the newest-run read still lists it"
       ]
     }
   ]
