@@ -1,5 +1,5 @@
 import { gitOrNull } from "./git.js";
-import { isRegenerable } from "./unsaved-work.js";
+import { isRegenerable, type UnsavedObservation } from "./unsaved-work.js";
 
 /** A fresh package-owned ignored-file observation, not caller-supplied clearance. */
 export interface ParkIgnoredFilesObservation {
@@ -15,6 +15,7 @@ export interface ParkIgnoredFilesPolicy {
 }
 
 export type ParkFileObserver = () => Promise<string | undefined>;
+export type IgnoredFilesObserver = () => Promise<UnsavedObservation | undefined>;
 
 interface Descriptor {
   readonly expandDirectories: boolean;
@@ -100,23 +101,27 @@ async function expandedCandidates(worktree: string, ignored: string, expand: boo
   };
 }
 
-async function observePolicy(worktree: string, policy: Descriptor): Promise<string | undefined> {
+const other = (detail: string): UnsavedObservation => ({ detail, kind: "other" });
+
+async function observePolicy(worktree: string, policy: Descriptor): Promise<UnsavedObservation | undefined> {
   const status = await gitOrNull(["status", "--porcelain", "-uall"], worktree);
-  if (status === null) return "could not read git status in " + worktree;
-  if (status !== "") return "uncommitted or untracked changes in " + worktree;
+  if (status === null) return other("could not read git status in " + worktree);
+  if (status !== "") return { detail: "uncommitted or untracked changes in " + worktree, kind: "changes" };
   const ignored = await gitOrNull(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], worktree);
-  if (ignored === null) return "could not list ignored files in " + worktree;
+  if (ignored === null) return other("could not list ignored files in " + worktree);
   const candidates = await expandedCandidates(worktree, ignored, policy.expandDirectories);
-  if (candidates.failed.length > 0) return refusal(worktree, candidates.failed);
+  if (candidates.failed.length > 0) return other(refusal(worktree, candidates.failed));
   const observation = snapshot(worktree, candidates.entries);
   const result: unknown = policy.protectedEntries(observation);
   const protectedEntries = protectedSubset(result, observation.entries);
-  if (protectedEntries === undefined) return "invalid ignored-file policy result in " + worktree + "; not parked";
-  return protectedEntries.length === 0 ? undefined : formattedRefusal(policy, snapshot(worktree, protectedEntries));
+  if (protectedEntries === undefined) return other("invalid ignored-file policy result in " + worktree + "; not parked");
+  return protectedEntries.length === 0
+    ? undefined
+    : other(formattedRefusal(policy, snapshot(worktree, protectedEntries)));
 }
 
 /** Capture the descriptor once; errors can only refuse, never replace actual Git observations. */
-export function prepareIgnoredFiles(value: unknown, worktree: string): ParkFileObserver | { reason: string } {
+export function prepareObserver(value: unknown, worktree: string): IgnoredFilesObserver | { reason: string } {
   try {
     const policy = descriptor(value);
     if (policy === undefined) return { reason: "invalid ignored-file policy in " + worktree + "; not parked" };
@@ -124,10 +129,16 @@ export function prepareIgnoredFiles(value: unknown, worktree: string): ParkFileO
       try {
         return await observePolicy(worktree, policy);
       } catch {
-        return "could not apply ignored-file policy in " + worktree + "; not parked";
+        return other("could not apply ignored-file policy in " + worktree + "; not parked");
       }
     };
   } catch {
     return { reason: "invalid ignored-file policy in " + worktree + "; not parked" };
   }
+}
+
+/** Park's view of the same observation: the refusal text alone. */
+export function prepareIgnoredFiles(value: unknown, worktree: string): ParkFileObserver | { reason: string } {
+  const observe = prepareObserver(value, worktree);
+  return "reason" in observe ? observe : async () => (await observe())?.detail;
 }

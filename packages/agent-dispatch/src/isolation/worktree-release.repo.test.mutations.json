@@ -4,8 +4,8 @@
     {
       "name": "release judges files by the package's narrower list",
       "file": "packages/agent-dispatch/src/isolation/worktree.ts",
-      "find": "  return { ...safety, dirty: unsaved !== undefined, checked: [dirty, ...rest] };",
-      "replace": "  return { ...safety, checked: [dirty, ...rest] };",
+      "find": "ghTimeoutMs, releaseIgnoredFiles);",
+      "replace": "ghTimeoutMs);",
       "kills": ["worktree release fails closed releases a built tree whose only ignored files are tsbuildinfo"]
     },
     {

@@ -49,6 +49,15 @@
       "kills": [
         "ignored-file policy on the sweep holds the work by default and reclaims it when the policy covers the ignored files"
       ]
+    },
+    {
+      "name": "the protected-entries hook is treated as disposable globs",
+      "file": "packages/worktree/src/release-safety.ts",
+      "find": "if (ignoredFiles === undefined || !(\"protectedEntries\" in ignoredFiles))",
+      "replace": "if (true)",
+      "kills": [
+        "a protected-entries hook on release and sweep releases when the hook keeps nothing of what it was shown"
+      ]
     }
   ]
 }

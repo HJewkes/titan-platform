@@ -24,8 +24,8 @@
     {
       "name": "the sweep keeps the package's file verdict",
       "file": "packages/agent-dispatch/src/isolation/sweep.ts",
-      "find": "return Promise.all(swept.map((entry) => judgeByDispatchPolicy(entry, held)));",
-      "replace": "return swept;",
+      "find": "    ignoredFiles: dispatchIgnoredFiles,\n",
+      "replace": "",
       "kills": [
         "reports a built tree whose only ignored files are tsbuildinfo as reclaimable"
       ]

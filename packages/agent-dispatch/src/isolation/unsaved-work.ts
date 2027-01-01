@@ -1,15 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { gitChildEnv, runGit, type ParkIgnoredFilesPolicy } from "@titan-design/worktree";
+import { gitChildEnv, type ParkIgnoredFilesPolicy } from "@titan-design/worktree";
 
 /**
- * What removing a tree would lose, under dispatch's policy for ignored files. Park, release and
- * the sweep all judge a tree by this, so a build output one of them regenerates is not unsaved
- * work to another. Every failed read refuses.
+ * Dispatch's policy for ignored files. Park, release and the sweep all hand it to
+ * `@titan-design/worktree`, which observes the tree and asks only what to keep, so a build output
+ * one of them regenerates is not unsaved work to another.
  *
- * A superset of the policy inside `@titan-design/worktree`: `unsaved-work.repo.test.ts` proves
- * this one is never stricter about a file the package would let go.
+ * A superset of the policy inside that package: `unsaved-work.repo.test.ts` proves this one is
+ * never stricter about a file the package would let go.
  */
 
 /** Ignored paths `git worktree remove` would delete that a build or a re-attach puts back. */
@@ -126,23 +126,6 @@ function protectedIgnored(worktree: string, entries: readonly string[]): string[
   return withoutIndexOnlyGraphDb(worktree, withoutDeclaredGenerated(worktree, kept));
 }
 
-/** `--directory` collapses a wholly ignored directory into one entry; list its files so a nested build output is judged alone. */
-async function expandDirectory(worktree: string, entry: string): Promise<string[]> {
-  if (!entry.endsWith("/")) return [entry];
-  const files = await runGit(
-    ["ls-files", "--others", "--ignored", "--exclude-standard", "--", entry],
-    worktree,
-  );
-  return files === null ? [entry] : files.split("\n").filter(Boolean);
-}
-
-async function unregenerableIgnored(worktree: string, ignored: string): Promise<string[]> {
-  const entries = ignored.split("\n").filter((entry) => entry !== "" && !isRegenerable(entry));
-  // `--directory` also lists every ignored ancestor of a nested ignored dir, so expansions overlap.
-  const expanded = await Promise.all(entries.map((entry) => expandDirectory(worktree, entry)));
-  return protectedIgnored(worktree, [...new Set(expanded.flat())]);
-}
-
 function ignoredRefusal(worktree: string, kept: readonly string[], action: string): string {
   const regenerable = [
     ...REGENERABLE_DIRS,
@@ -156,30 +139,13 @@ function ignoredRefusal(worktree: string, kept: readonly string[], action: strin
   );
 }
 
-/** `changes` is plain uncommitted or untracked work; `other` is a failed read or an ignored file kept. */
-export interface UnsavedWork {
-  kind: "changes" | "other";
-  detail: string;
-}
-
-/** `-uall` so `status.showUntrackedFiles=no` cannot hide an untracked file the removal would take. */
-export async function unsavedWork(worktree: string, action: string): Promise<UnsavedWork | undefined> {
-  const status = await runGit(["status", "--porcelain", "-uall"], worktree);
-  if (status === null) return { kind: "other", detail: `could not read git status in ${worktree}` };
-  if (status !== "") return { kind: "changes", detail: `uncommitted or untracked changes in ${worktree}` };
-  const ignored = await runGit(
-    ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"],
-    worktree,
-  );
-  if (ignored === null) return { kind: "other", detail: `could not list ignored files in ${worktree}` };
-  const unregenerable = await unregenerableIgnored(worktree, ignored);
-  if (unregenerable.length === 0) return undefined;
-  return { kind: "other", detail: ignoredRefusal(worktree, unregenerable, action) };
-}
-
-/** The same policy for the package's park, which observes status and ignored files itself and asks only what to keep. */
-export const dispatchIgnoredFiles: ParkIgnoredFilesPolicy = {
+const ignoredPolicy = (action: string): ParkIgnoredFilesPolicy => ({
   expandDirectories: true,
   protectedEntries: ({ worktree, entries }) => protectedIgnored(worktree, entries),
-  formatRefusal: ({ worktree, entries }) => ignoredRefusal(worktree, entries, "park"),
-};
+  formatRefusal: ({ worktree, entries }) => ignoredRefusal(worktree, entries, action),
+});
+
+export const dispatchIgnoredFiles = ignoredPolicy("park");
+
+/** The same rules, with a refusal that names the release. */
+export const releaseIgnoredFiles = ignoredPolicy("release");
