@@ -9,6 +9,15 @@
       "kills": [
         "daemon shutdown ordering a SIGTERM during a pass blocked at its yield point stops well under the cap"
       ]
+    },
+    {
+      "name": "shutdown waits on a watcher's close() with no cap",
+      "file": "products/active-work/src/server/daemon.ts",
+      "find": "    const outcome = await Promise.race([watcher.close().then(() => 'closed' as const), capped]);\n",
+      "replace": "    const outcome = await watcher.close().then(() => 'closed' as const);\n",
+      "kills": [
+        "daemon shutdown ordering a SIGTERM during a precedent pass that never finishes stops at the cap"
+      ]
     }
   ]
 }

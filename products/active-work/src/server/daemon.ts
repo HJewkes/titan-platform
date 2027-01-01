@@ -5,7 +5,8 @@
  * root, the pid file, and signal shutdown. What stays here is the one thing it
  * has no business knowing: the session-index watcher, which must start only
  * after `/health` is answerable and be closed — awaited — before the socket
- * does, because a refresh may be mid-transaction.
+ * does, because a refresh may be mid-transaction. The precedent watcher closes
+ * alongside it.
  */
 import {
   DaemonAlreadyRunningError,
@@ -37,6 +38,8 @@ interface DaemonDeps {
   start: typeof startActiveWorkDaemon;
   /** Forwarded to the session index watcher. */
   watch: SessionIndexWatchOptions;
+  /** Forwarded to the precedent watcher. */
+  precedent: Parameters<typeof startPrecedentWatch>[1];
 }
 
 interface RunDaemonOptions {
@@ -101,7 +104,7 @@ export async function startActiveWorkDaemon(setup: ActiveWorkDaemonSetup): Promi
   });
 }
 
-/** How long shutdown waits on the session index watcher; `AW_SHUTDOWN_INDEX_MS` overrides. */
+/** How long shutdown waits on each watcher; `AW_SHUTDOWN_INDEX_MS` overrides. */
 const DEFAULT_SHUTDOWN_INDEX_MS = 10_000;
 
 function shutdownIndexMs(): number {
@@ -110,27 +113,43 @@ function shutdownIndexMs(): number {
 }
 
 /**
- * Awaited before the socket closes: a refresh may be mid-transaction and must
- * commit first. Capped, so a pass that never reaches a yield point cannot hold
- * shutdown (and the refresh lock) for minutes (TP-791).
+ * Awaited before the socket closes: a pass may be mid-write and should finish
+ * first. Capped, so a pass that never reaches a yield point or never settles
+ * cannot hold shutdown (and the refresh lock) for minutes (TP-791).
  */
-async function closeIndexWatch(indexWatch: SessionIndexWatcher | null, log: Logger): Promise<void> {
-  if (!indexWatch) return;
+async function closeWatcher(
+  watcher: { close(): Promise<void> } | null,
+  name: string,
+  log: Logger,
+): Promise<void> {
+  if (!watcher) return;
   const capMs = shutdownIndexMs();
   let timer: NodeJS.Timeout | undefined;
   const capped = new Promise<'capped'>((resolve) => {
     timer = setTimeout(() => resolve('capped'), capMs);
   });
   try {
-    const outcome = await Promise.race([indexWatch.close().then(() => 'closed' as const), capped]);
+    const outcome = await Promise.race([watcher.close().then(() => 'closed' as const), capped]);
     if (outcome === 'capped') {
-      log.warn({ capMs }, 'session index watcher still closing; stopping anyway');
+      log.warn({ capMs }, `${name} still closing; stopping anyway`);
     }
   } catch (err) {
-    log.error({ err }, 'error closing session index watcher');
+    log.error({ err }, `error closing ${name}`);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Together, so two stuck watchers cost one cap rather than two. */
+async function closeWatchers(
+  precedentWatch: ReturnType<typeof startPrecedentWatch>,
+  indexWatch: SessionIndexWatcher | null,
+  log: Logger,
+): Promise<void> {
+  await Promise.all([
+    closeWatcher(precedentWatch, 'precedent watcher', log),
+    closeWatcher(indexWatch, 'session index watcher', log),
+  ]);
 }
 
 export async function runDaemon(options: RunDaemonOptions = {}): Promise<void> {
@@ -141,6 +160,7 @@ export async function runDaemon(options: RunDaemonOptions = {}): Promise<void> {
     getLogger,
     start: startActiveWorkDaemon,
     watch: {},
+    precedent: {},
     ...options.deps,
   };
   const log = deps.getLogger();
@@ -155,11 +175,10 @@ export async function runDaemon(options: RunDaemonOptions = {}): Promise<void> {
   });
 
   indexWatch = startSessionIndexWatch(log, deps.watch);
-  const precedentWatch = startPrecedentWatch(log);
+  const precedentWatch = startPrecedentWatch(log, deps.precedent);
 
   await untilSignalled(log, async () => {
-    await precedentWatch?.close();
-    await closeIndexWatch(indexWatch, log);
+    await closeWatchers(precedentWatch, indexWatch, log);
     await closeHandle(handle, log);
   });
 }
