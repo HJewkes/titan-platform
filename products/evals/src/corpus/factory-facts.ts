@@ -68,6 +68,11 @@ const verdictReader =
     if (verdict.success && completedAt) scan.verdicts.push({ ...base, step, verdictAt: completedAt, dispatchedAt: undefined, result: verdict.data });
   };
 
+const mainCiReader: StepReader = (scan, result) => {
+  const ci = MainCiSchema.safeParse(result);
+  if (ci.success && ci.data.verdict === "red") scan.red.push(ci.data.mergeSha);
+};
+
 const STEP_READERS: Record<string, StepReader> = {
   "sh-await-verdict": verdictReader("await"),
   "sh-late-verdict": verdictReader("late"),
@@ -80,10 +85,8 @@ const STEP_READERS: Record<string, StepReader> = {
     const landed = LandedSchema.safeParse(result);
     if (landed.success) scan.landing = { headSha: landed.data.headSha, mergeSha: landed.data.mergeSha };
   },
-  "sh-main-ci": (scan, result) => {
-    const ci = MainCiSchema.safeParse(result);
-    if (ci.success && ci.data.verdict === "red") scan.red.push(ci.data.mergeSha);
-  },
+  "sh-main-ci": mainCiReader,
+  "sh-main-ci-late": mainCiReader,
   "main-red": (scan, result) => {
     const red = MainRedSchema.safeParse(result);
     if (red.success) scan.red.push(red.data.mergeSha);
