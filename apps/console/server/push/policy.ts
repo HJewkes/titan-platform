@@ -10,8 +10,13 @@ const MINUTE = 60_000;
 /** `off` reads and writes nothing, `shadow` logs what it would send, `on` sends. */
 export type PushMode = "off" | "shadow" | "on";
 
+export interface PushConfig {
+  /** Phone notifications, from `TITAN_CONSOLE_PUSH`; absent in a hand-built config means off. */
+  push?: PushMode;
+}
+
 /** `now` pushes on its own; `gathered` waits for the next gather hour. */
-export type PushLane = "now" | "gathered";
+type PushLane = "now" | "gathered";
 
 interface KindRule {
   lane: PushLane;
@@ -50,7 +55,7 @@ export const PUSH_POLICY = {
 
 const SEVERAL = "Several items are waiting";
 const GATHERED = "Items are waiting in the inbox";
-export const ALREADY_ANSWERED = "Already answered";
+const ALREADY_ANSWERED = "Already answered";
 
 /** All a sender gets, and so all that can leave the machine: fixed words, a random number, a count and an expiry. */
 export interface PushMessage {

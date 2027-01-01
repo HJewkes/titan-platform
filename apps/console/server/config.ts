@@ -12,7 +12,7 @@ import { coordinatorFilePath } from "./config-store/materialize.js";
 import { coordinatorRootsFrom, type CoordinatorRoots } from "./config-surfaces/coordinator.js";
 import { hostSurfaceRootsFrom, type HostSurfaceRoots } from "./config-surfaces/host.js";
 import { coordinatorDayFrom, type CoordinatorDayConfig } from "./coord-day.js";
-import { pushModeFrom, type PushMode } from "./push/policy.js";
+import { pushModeFrom, type PushConfig } from "./push/policy.js";
 import type { ScorecardConfig } from "./scorecard-view.js";
 
 /** Off 7400, which the active-work daemon and `titan-miner serve` both default to. */
@@ -29,7 +29,7 @@ export const DEFAULT_CODEWATCH_URL = "http://127.0.0.1:7433";
 /** Where the repo-review skill writes its folders, under the active-work root. */
 const REVIEWS_UNDER_ROOT = ["titan-platform", "sources", "research", "repo-review"];
 
-export interface ConsoleConfig extends BlockerConfig, CoordinatorDayConfig, ScorecardConfig {
+export interface ConsoleConfig extends BlockerConfig, CoordinatorDayConfig, PushConfig, ScorecardConfig {
   /** 0 binds an ephemeral port. */
   port: number;
   /**
@@ -107,8 +107,6 @@ export interface ConsoleConfig extends BlockerConfig, CoordinatorDayConfig, Scor
    * Optional so a config built by hand reads as off; `resolveConfig` always sets it.
    */
   inboxActions?: boolean;
-  /** Phone notifications, from `TITAN_CONSOLE_PUSH`; absent in a hand-built config means off. */
-  push?: PushMode;
   /** Where `config.surfaces` reads this host's agent-chat, factory, console and Claude Code config. */
   hostSurfaces?: HostSurfaceRoots;
   /** Directories the theater lists videos from, from `TITAN_CONSOLE_VIDEO_ROOTS`; empty lists none. */
@@ -166,7 +164,7 @@ export function resolveConfig(
     codewatchUrl: urlFrom(env, "TITAN_CONSOLE_CODEWATCH_URL", DEFAULT_CODEWATCH_URL),
     ...lanOptionsFrom(env, home, stateDir, machine),
     ...dataDirsFrom(env, home, platform, stateDir),
-    ...ownerOptionsFrom(env, home),
+    ...ownerOptionsFrom(env, home), push: pushModeFrom(env.TITAN_CONSOLE_PUSH),
     configStore: configStoreFrom(env, home, platform),
     ...surfaceRootsFrom(env, home, stateDir),
   };
@@ -195,7 +193,7 @@ function dataDirsFrom(env: NodeJS.ProcessEnv, home: string, platform: NodeJS.Pla
 }
 
 /** The settings only the owner turns on or points; none is ever read from a request. */
-function ownerOptionsFrom(env: NodeJS.ProcessEnv, home: string): Pick<ConsoleConfig, "ownerWrites" | "decisionsFile" | "gateAnswers" | "inboxActions" | "push" | "videoRoots" | "capExemptAskers" | "blockerHours"> {
+function ownerOptionsFrom(env: NodeJS.ProcessEnv, home: string): Pick<ConsoleConfig, "ownerWrites" | "decisionsFile" | "gateAnswers" | "inboxActions" | "videoRoots" | "capExemptAskers" | "blockerHours"> {
   return {
     blockerHours: blockerHoursFrom(env.TITAN_CONSOLE_BLOCKER_HOURS),
     capExemptAskers: capExemptAskersFrom(env.TITAN_CONSOLE_CAP_EXEMPT_ASKERS),
@@ -204,7 +202,6 @@ function ownerOptionsFrom(env: NodeJS.ProcessEnv, home: string): Pick<ConsoleCon
     decisionsFile: decisionsFileFrom(env.TITAN_CONSOLE_DECISIONS_FILE, home),
     gateAnswers: flagFrom("TITAN_CONSOLE_GATE_ANSWERS", env.TITAN_CONSOLE_GATE_ANSWERS),
     inboxActions: flagFrom("TITAN_CONSOLE_INBOX_ACTIONS", env.TITAN_CONSOLE_INBOX_ACTIONS),
-    push: pushModeFrom(env.TITAN_CONSOLE_PUSH),
   };
 }
 
