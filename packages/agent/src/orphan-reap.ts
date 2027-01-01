@@ -110,8 +110,8 @@ export const procTable = (): ProcessTable => ({
 export const isLauncherOf = (command: string, agentId: string): boolean =>
   command.split(/\s+/).some((word, i, words) => word === "run-agent" && words[i + 1] === agentId);
 
-/** Never the caller, its ancestors, or agent-chat's own infrastructure. */
-function protectedPids(table: ProcessTable, self: number): Set<number> {
+/** The caller's pid and its ancestors below pid 1. */
+export function callerChain(table: Pick<ProcessTable, "parentOf">, self: number): Set<number> {
   const chain = new Set<number>([self]);
   for (let pid = table.parentOf(self); pid !== undefined && pid > 1 && !chain.has(pid); pid = table.parentOf(pid)) {
     chain.add(pid);
@@ -145,7 +145,7 @@ const isDaemonLeader = (table: ProcessTable, pid: number, command: string): bool
 
 /** Processes whose environment satisfies `match`, minus every one the safety rules protect. */
 export function findTargets(table: ProcessTable, match: LaunchMatch, self = process.pid): Target[] {
-  const skip = protectedPids(table, self);
+  const skip = callerChain(table, self);
   const targets: Target[] = [];
   for (const pid of table.pids()) {
     if (skip.has(pid)) continue;
