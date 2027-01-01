@@ -13,10 +13,25 @@ function ctx(activeRoot: string, extra: Partial<CommandContext> = {}): CommandCo
   return { activeRoot, warnings: [], format: 'json', caller: 'owner', ...extra };
 }
 
-function writeTask(root: string, slug: string, id: string, extra = ''): void {
+const REGISTRY = `kind: [epic]
+status:
+  - { id: open, closed: false, dispatchable: true }
+  - { id: icebox, closed: false, dispatchable: false }
+  - { id: done, closed: true, dispatchable: false }
+  - { id: wont-do, closed: true, dispatchable: false }
+cos: [standard]
+area: []
+`;
+
+function writeRegistry(root: string): void {
+  mkdirSync(path.join(root, 'titan-platform'), { recursive: true });
+  writeFileSync(path.join(root, 'titan-platform', 'categories.yml'), REGISTRY, 'utf8');
+}
+
+function writeTask(root: string, slug: string, id: string, extra = '', status = 'open'): void {
   const dir = path.join(root, slug, 'tasks');
   mkdirSync(dir, { recursive: true });
-  const body = `id: ${id}\ntitle: Task ${id}\npriority: 5\nstatus: open\ncreated: 2026-05-09\nupdated: 2026-05-09\ndone_at: null\n${extra}`;
+  const body = `id: ${id}\ntitle: Task ${id}\npriority: 5\nstatus: ${status}\ncreated: 2026-05-09\nupdated: 2026-05-09\ndone_at: null\n${extra}`;
   writeFileSync(path.join(dir, `${id}.yml`), body, 'utf8');
 }
 
@@ -45,6 +60,19 @@ describe('task.done reports what it unblocks', () => {
       await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
 
       expect(c.warnings).toEqual([]);
+    });
+  });
+
+  it('names a dependent in a non-closed registry status and leaves out a closed one', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeRegistry(root);
+      writeTask(root, 'sample-initiative', 'SI-3', dep('SI-1'), 'icebox');
+      writeTask(root, 'sample-initiative', 'SI-4', dep('SI-1'), 'wont-do');
+      const c = ctx(root);
+
+      await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
+
+      expect(c.warnings).toEqual(['completing SI-1 unblocks SI-3']);
     });
   });
 
