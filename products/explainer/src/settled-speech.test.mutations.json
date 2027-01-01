@@ -7,7 +7,8 @@
       "find": "fromS: beat.startS + Math.max(0, ...reveals)",
       "replace": "fromS: beat.startS",
       "kills": [
-        "static-window excuses a settled frame under speech, up to 6 s fails a 5 s still run while an element is still to be revealed"
+        "static-window excuses a settled frame under speech, up to 6 s fails a 5 s still run while an element is still to be revealed",
+        "static-window excuses a settled frame under speech, up to 6 s fails a custom layer's 5 s still run before its last cue"
       ]
     },
     {
@@ -34,7 +35,8 @@
       "find": "const lastRevealS = Math.max(0, ...moved.filter(({ lit }) => !lit).map(({ s }) => s));",
       "replace": "const lastRevealS = 0;",
       "kills": [
-        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does fails a 5.2 s stretch between reveals"
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does fails a 4.7 s stretch between reveals",
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does fails a custom layer's stretch before its last cue"
       ]
     },
     {
@@ -44,7 +46,10 @@
       "replace": "",
       "kills": [
         "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does passes a 5.4 s stretch after the last reveal while the voice speaks",
-        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does holds the part of a settled stretch the voice is silent over to staticMaxS"
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does holds the part of a settled stretch the voice is silent over to staticMaxS",
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does fails a custom layer's stretch before its last cue",
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does passes a custom layer's stretch after its last cue while the voice speaks",
+        "Q-D22 excuses a settled frame under speech, up to 6 s, as static-window does fails a 4.7 s stretch between reveals"
       ]
     }
   ]

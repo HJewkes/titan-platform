@@ -1,4 +1,4 @@
-import { CLAIM_CARD, cuelessKind, longestCueGapS, scriptPacing, voicedBudget } from "./lint-cadence.js";
+import { CLAIM_CARD, cuelessKind, longestCueGapS, scriptPacing, scriptVoiceRate, voicedBudget } from "./lint-cadence.js";
 import { BEAT_SECONDS } from "./lint-flow.js";
 import { beatCues, type ScriptBeat, type ScriptV1 } from "./script-schema.js";
 
@@ -32,8 +32,8 @@ interface Piece {
 }
 
 /** Sentences packed in order into the fewest pieces of at most `cap` voiced words, or undefined when one sentence is over. */
-function packed(beat: ScriptBeat, cap: number): Piece[] | undefined {
-  const words = (spoken: string) => voicedBudget({ ...beat, spoken })?.words ?? Infinity;
+function packed(beat: ScriptBeat, cap: number, voiceRate: number): Piece[] | undefined {
+  const words = (spoken: string) => voicedBudget({ ...beat, spoken }, voiceRate)?.words ?? Infinity;
   const pieces: Piece[] = [];
   for (const sentence of sentencesOf(beat.spoken)) {
     const last = pieces.at(-1);
@@ -57,10 +57,10 @@ function seconds(pieces: readonly Piece[], wordsPerS: number, totalS: number): n
 }
 
 /** The beat as its pieces: the first keeps its id and connector_in, the last keeps heldS, and each keeps the rest. */
-function pieces(beat: ScriptBeat, failS: number): ScriptBeat[] | undefined {
-  const budget = voicedBudget(beat);
+function pieces(beat: ScriptBeat, failS: number, voiceRate: number): ScriptBeat[] | undefined {
+  const budget = voicedBudget(beat, voiceRate);
   if (!budget) return undefined;
-  const cut = packed(beat, Math.floor(failS * budget.wordsPerS + 1e-9));
+  const cut = packed(beat, Math.floor(failS * budget.wordsPerS + 1e-9), voiceRate);
   const planned = cut && seconds(cut, budget.wordsPerS, beat.plannedS);
   if (!cut || !planned) return undefined;
   const { heldS, connector_in, ...rest } = beat;
@@ -73,20 +73,21 @@ function pieces(beat: ScriptBeat, failS: number): ScriptBeat[] | undefined {
     ...(k === 0 && connector_in !== undefined ? { connector_in } : {}),
     ...(k === last && heldS !== undefined ? { heldS } : {}),
   }));
-  return made.every((piece) => (longestCueGapS(piece) ?? Infinity) <= failS) ? made : undefined;
+  return made.every((piece) => (longestCueGapS(piece, voiceRate) ?? Infinity) <= failS) ? made : undefined;
 }
 
-const splittable = (beat: ScriptBeat, failS: number): boolean =>
-  cuelessKind(beat) === CLAIM_CARD && beatCues(beat.visual).length === 0 && (longestCueGapS(beat) ?? 0) > failS;
+const splittable = (beat: ScriptBeat, failS: number, voiceRate: number): boolean =>
+  cuelessKind(beat) === CLAIM_CARD && beatCues(beat.visual).length === 0 && (longestCueGapS(beat, voiceRate) ?? 0) > failS;
 
 /** Every cue-less claim-card past the stretch limit, split where its sentences allow; the script as it came otherwise. */
 export function splitCuelessBeats(script: ScriptV1): SplitScript {
   const failS = scriptPacing(script)?.pictureChangeFailS;
   if (failS === undefined) return { script, splits: [] };
+  const voiceRate = scriptVoiceRate(script);
   const taken = new Set(script.beats.map((beat) => beat.id));
   const splits: Split[] = [];
   const beats = script.beats.flatMap((beat) => {
-    const made = splittable(beat, failS) ? pieces(beat, failS) : undefined;
+    const made = splittable(beat, failS, voiceRate) ? pieces(beat, failS, voiceRate) : undefined;
     if (!made || made.slice(1).some((piece) => taken.has(piece.id))) return [beat];
     splits.push({ id: beat.id, pieces: made.map((piece) => piece.id) });
     return made;
