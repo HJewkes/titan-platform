@@ -26,7 +26,8 @@ describe("Q-V19 a declared term is spoken and shown together", () => {
   });
 
   it("fails a term its beat never speaks", () => {
-    const script = termBeat({ terms: ["cold shelf"], labels: ["cache · Cold shelf"] });
+    // Cued on the first word, so only the missing term can fail the beat, not the cue's distance from it.
+    const script = termBeat({ terms: ["cold shelf"], labels: ["cache · Cold shelf"], cueWord: "Our" });
 
     const row = l0Row(script, CHECK_ID);
 
