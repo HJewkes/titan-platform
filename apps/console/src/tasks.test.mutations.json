@@ -45,6 +45,15 @@
       "kills": [
         "a task's detail warns when the agent roster cannot be read"
       ]
+    },
+    {
+      "name": "the detail page shows no stage pill",
+      "file": "apps/console/src/pages/TaskDetailPage.tsx",
+      "find": "<TaskStagePill stage={task.stage} />",
+      "replace": "",
+      "kills": [
+        "a task's detail shows the task record with its stage, done-when and notes"
+      ]
     }
   ]
 }
