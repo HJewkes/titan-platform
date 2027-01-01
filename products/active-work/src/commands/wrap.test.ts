@@ -407,7 +407,7 @@ describe('wrap', () => {
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ValidationError);
-      expect((error as ValidationError).message).toBe(message);
+      expect(error).toHaveProperty('message', message);
     });
   });
 

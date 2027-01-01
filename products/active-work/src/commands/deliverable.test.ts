@@ -91,7 +91,8 @@ describe('writeDeliverable', () => {
       );
 
       expect(error).toBeInstanceOf(ValidationError);
-      expect((error as ValidationError).message).toBe(
+      expect(error).toHaveProperty(
+        'message',
         'Invalid deliverable M1: owner_seat: Too small: expected string to have >=1 characters',
       );
       await expect(fs.access(recordPath(root, 'M1'))).rejects.toThrow();
