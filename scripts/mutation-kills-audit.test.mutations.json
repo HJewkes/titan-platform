@@ -21,11 +21,13 @@
       "kills": ["the audit command fails a sidecar fix-proof refuses and still reports its kill problems"]
     },
     {
-      "name": "a refused sidecar skips the kill checks",
+      "name": "a changed sidecar is audited only through its test file",
       "file": "scripts/mutation-kills-audit.mjs",
-      "find": "const kills = sidecar === null ? [] : killProblems(path, sidecar, base);",
-      "replace": "const kills = refused !== null || sidecar === null ? [] : killProblems(path, sidecar, base);",
-      "kills": ["the audit command fails a sidecar fix-proof refuses and still reports its kill problems"]
+      "find": "const paths = changed.map(",
+      "replace": "const paths = changed.filter((path) => !path.endsWith(SUFFIX)).map(",
+      "kills": [
+        "a sidecar-only edit exits 1 when the edit adds a kill that names no test"
+      ]
     },
     {
       "name": "the audit skips the find check",

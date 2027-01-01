@@ -20,12 +20,12 @@
       ]
     },
     {
-      "name": "digest lines drop their message reference",
+      "name": "a msg: ref missing from the extract is accepted",
       "file": "products/active-work/src/commands/plan-intent.ts",
-      "find": "(quote: ${line.ref})",
-      "replace": "(quote: msg:none)",
+      "find": "if (ref?.startsWith(MESSAGE_REF)) await",
+      "replace": "if (false) await",
       "kills": [
-        "plan intent verbs digest renders a titan-intent-digest whose lines cite their message ids"
+        "plan intent verbs add --ref refuses a msg: id the extract lacks, writing nothing, and accepts one it holds"
       ]
     },
     {

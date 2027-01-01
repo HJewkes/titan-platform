@@ -140,6 +140,28 @@ describe('session.list', () => {
     });
   });
 
+  it('names the failing frontmatter field as `field: message`', async () => {
+    await withTempActiveRoot(async (activeRoot) => {
+      await writeSession(activeRoot, {
+        session_id: 'backwards',
+        started: '2026-05-12T09:00:00Z',
+        ended: '2026-05-12T08:00:00Z',
+        body: 'x\n',
+      });
+      const filename = '2026-05-12-0900-backwards.md';
+      const fullPath = path.join(activeRoot, 'sample-initiative', 'sessions', filename);
+
+      const result = await sessionList.run({ slug: 'sample-initiative' }, makeCtx(activeRoot));
+
+      expect(result.errors).toEqual([
+        {
+          filename,
+          error: `Frontmatter validation failed for ${fullPath}: ended: ended must be greater than or equal to started`,
+        },
+      ]);
+    });
+  });
+
   it('reads the context root even when ACTIVE_ROOT points at another root', async () => {
     await withTempActiveRoot(async (activeRoot) => {
       // A concurrent case re-pointing the process-wide env must not redirect this list.

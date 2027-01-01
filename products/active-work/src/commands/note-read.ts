@@ -5,6 +5,7 @@ import { readInitiativeFile } from '../sources/read.js';
 import { coerceDates } from '../utils/coerce-dates.js';
 import { parseFrontmatter } from '../utils/gray-matter-io.js';
 import { getActiveRoot } from '../utils/paths.js';
+import { formatIssues } from '../utils/schema-issues.js';
 import { validateSlug } from '../utils/slug.js';
 import { itemId } from '../workspace-index/wire.js';
 import { defineCommand } from '../registry/index.js';
@@ -51,7 +52,7 @@ function parseNote(relativePath: string, content: string) {
   }
   const result = NoteFrontmatterSchema.safeParse(coerceDates(parsed.data));
   if (!result.success) {
-    throw new ValidationError(`Not a valid note: ${relativePath}: ${result.error.message}`);
+    throw new ValidationError(`Not a valid note: ${relativePath}: ${formatIssues(result.error)}`);
   }
   return { frontmatter: result.data, body: parsed.content };
 }

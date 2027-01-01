@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseIntentDigest } from '@titan-design/pm';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ValidationError } from '../errors.js';
+import { NotFoundError, ValidationError } from '../errors.js';
 import type { CommandContext } from '../registry/index.js';
 import { withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test-helpers.js';
 import { legacyOwnerMessagesPath, ownerMessagesPath } from '../plan/owner-messages.js';
@@ -16,6 +16,7 @@ const ctx = (activeRoot: string): CommandContext => ({ activeRoot, warnings: [],
 const queueMessage = { id: '0a0a0a0a0a0a0a01', ts: '2026-11-02T09:00:00Z', text: 'Invented: keep the queue short.\nMore words.' };
 const diffsMessage = { id: '0a0a0a0a0a0a0a02', ts: '2026-11-03', text: 'Invented: small diffs please' };
 const messages = [queueMessage, diffsMessage];
+const refMessage = { id: 'abc1', ts: '2026-11-01', text: 'Invented taste' };
 
 async function writeJsonl(file: string, rows: readonly object[]): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -27,10 +28,13 @@ async function readIds(file: string): Promise<unknown[]> {
   return raw.trim().split('\n').map((row): unknown => z.object({ id: z.string() }).parse(JSON.parse(row)).id);
 }
 
+const seedRefMessage = (root: string): Promise<void> => writeJsonl(ownerMessagesPath(root), [refMessage]);
+
 describe('plan intent verbs', () => {
   it('add writes the next intent line that show and list read back', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
+      await seedRefMessage(root);
       const args = { initiative: 'alpha', section: 'Taste', quote: 'Invented taste', date: '2026-11-01', ref: 'msg:abc1' };
 
       const added = await planIntentAdd.run(args, ctx(root));
@@ -49,13 +53,43 @@ describe('plan intent verbs', () => {
   it('add refuses a line without a quote or a date, writing nothing', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
+      await seedRefMessage(root);
 
-      const noQuote = { initiative: 'alpha', section: 'Taste', date: '2026-11-01', ref: 'msg:a' };
-      const noDate = { initiative: 'alpha', section: 'Taste', quote: 'Invented', ref: 'msg:a' };
+      const noQuote = { initiative: 'alpha', section: 'Taste', date: '2026-11-01', ref: 'msg:abc1' };
+      const noDate = { initiative: 'alpha', section: 'Taste', quote: 'Invented', ref: 'msg:abc1' };
 
       await expect(planIntentAdd.run(noQuote, ctx(root))).rejects.toThrow(/quote/);
       await expect(planIntentAdd.run(noDate, ctx(root))).rejects.toThrow(/date/);
       await expect(planIntentList.run({ initiative: 'alpha' }, ctx(root))).resolves.toEqual([]);
+    });
+  });
+
+  it('add --ref refuses a msg: id the extract lacks, writing nothing, and accepts one it holds', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeAgentVisibleBrief(root, 'alpha');
+      await writeJsonl(ownerMessagesPath(root), messages);
+      const base = { initiative: 'alpha', section: 'Taste', quote: 'Invented taste', date: '2026-11-01' };
+
+      const refused = await planIntentAdd.run({ ...base, ref: 'msg:missing' }, ctx(root)).catch((e: unknown) => e);
+      const afterRefusal = await planIntentList.run({ initiative: 'alpha' }, ctx(root));
+      const accepted = await planIntentAdd.run({ ...base, ref: `msg:${queueMessage.id}` }, ctx(root));
+
+      expect(refused).toBeInstanceOf(NotFoundError);
+      expect(String(refused)).toContain('Owner message not found: missing');
+      expect(String(refused)).toContain('plan intent import-messages');
+      expect(afterRefusal).toEqual([]);
+      expect(accepted.ref).toBe(`msg:${queueMessage.id}`);
+    });
+  });
+
+  it('add --ref accepts a ref that is not a msg: ref without an extract', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeAgentVisibleBrief(root, 'alpha');
+      const args = { initiative: 'alpha', section: 'Taste', quote: 'Invented taste', date: '2026-11-01', ref: 'note:invented' };
+
+      const added = await planIntentAdd.run(args, ctx(root));
+
+      expect(added.ref).toBe('note:invented');
     });
   });
 
@@ -94,6 +128,7 @@ describe('plan intent lanes', () => {
   it('add --lane numbers lines <lane>/I<n> per lane under the initiative, apart from its own lines', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
+      await seedRefMessage(root);
 
       const first = await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'ui' }, ctx(root));
       const second = await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'ui' }, ctx(root));
@@ -110,6 +145,7 @@ describe('plan intent lanes', () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
       writeAgentVisibleBrief(root, 'beta');
+      await seedRefMessage(root);
 
       const outcome = await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'beta' }, ctx(root)).catch((e: unknown) => e);
 
@@ -121,6 +157,7 @@ describe('plan intent lanes', () => {
   it('digest --lane renders the lane as slug and the initiative as initiative, and parses', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
+      await seedRefMessage(root);
       await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'ui' }, ctx(root));
       await planIntentAdd.run({ ...args, initiative: 'alpha' }, ctx(root));
 
@@ -134,6 +171,7 @@ describe('plan intent lanes', () => {
   it('a lane equal to the initiative gives the same digest and files as no lane', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');
+      await seedRefMessage(root);
       await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'alpha' }, ctx(root));
 
       const plain = await planIntentDigest.run({ initiative: 'alpha' }, ctx(root));
@@ -165,9 +203,10 @@ describe('owner-message extract', () => {
       writeAgentVisibleBrief(root, 'alpha');
       await writeJsonl(legacyOwnerMessagesPath(root), messages);
 
-      const line = await planIntentAdd.run({ initiative: 'alpha', section: 'Taste', message: diffsMessage.id }, ctx(root));
+      const args = { initiative: 'alpha', section: 'Taste', message: diffsMessage.id };
+      const outcome = await planIntentAdd.run(args, ctx(root)).catch((e: unknown) => e);
 
-      expect(line.ref).toBe(`msg:${diffsMessage.id}`);
+      expect(outcome).toMatchObject({ ref: `msg:${diffsMessage.id}` });
     });
   });
 });
