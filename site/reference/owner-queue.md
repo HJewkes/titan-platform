@@ -565,10 +565,6 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
 - **Policy file.** `mode` is `off` or `shadow` (the default), `afterHours` is 24 to 720 (24 by
   default), and `minConfidence` and `exclude` can only refuse more. A file that says `live`, or
   tries to allow something, does not parse.
-- **Exclusion values.** Each value is spelled by the schema of the fact it excludes, so `D01`,
-  `G10` and `./.github/` read as `D1`, `g10` and `.github`. `class` is a D-row, and `authority`
-  is a rule id prefix such as `REL-`. A `source`, `class` or `path` value that no fact can hold
-  does not parse.
 - **Log row.** `byRecRowSchema` records the facts read and what shadow mode would have done,
   attributed to `BY_REC_RESOLVER` (`{ class: "automation", id: "auto-by-rec" }`).
 
