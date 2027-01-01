@@ -22,19 +22,19 @@
     {
       "name": "the voice clock keeps the plan's seconds as the beat's length",
       "file": "products/explainer/src/build/layer-text.ts",
-      "find": "durationS: trueDuration(packet.planned_s, speechS, DEFAULT_PADDING, packet.band === \"held\")",
+      "find": "durationS: trueDuration(packet.planned_s, speechS, DEFAULT_PADDING, isStillBeat(packet.band, packet.heldS))",
       "replace": "durationS: packet.planned_s",
       "kills": [
         "the voice clock the layer check plays a beat on ends a beat the voice runs short at truing's length, not the plan's"
       ]
     },
     {
-      "name": "the voice clock trues a held beat like any other",
+      "name": "the voice clock reads the band alone, not heldS",
       "file": "products/explainer/src/build/layer-text.ts",
-      "find": "packet.band === \"held\"",
-      "replace": "false",
+      "find": "isStillBeat(packet.band, packet.heldS)",
+      "replace": "packet.band === \"held\"",
       "kills": [
-        "the voice clock the layer check plays a beat on keeps a held beat at its plan"
+        "the voice clock the layer check plays a beat on keeps the plan of a beat the script holds by heldS, whatever its band"
       ]
     },
     {

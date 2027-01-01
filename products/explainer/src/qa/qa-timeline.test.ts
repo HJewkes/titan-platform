@@ -48,10 +48,10 @@ describe("qa without a render timeline", () => {
 
 describe("qa on a render's storyboard ids", () => {
   /** A 6 s still picture with no text to read, on the one beat of a script that declares it held, or not. */
-  async function stillBeat(heldS: number | undefined) {
+  async function stillBeat(heldS: number | undefined, band?: "held") {
     const solo = soloScript({ beat: "list", labels: ["tick Two lanes"] });
     const script = { ...solo, beats: solo.beats.map((beat) => ({ ...beat, ...(heldS === undefined ? {} : { heldS }) })) };
-    const resolved = { schema: "explainer.resolved/v1", profile: script.profile, beats: resolvedFor(script).beats, budgets: [] };
+    const resolved = { schema: "explainer.resolved/v1", profile: script.profile, beats: resolvedFor(script).beats.map((beat) => ({ ...beat, band: band ?? beat.band })), budgets: [] };
     const timeline = { durationS: 6, beats: [{ id: "beat-01", kind: "list", startS: 0, durationS: 6, slots: {} }] };
     const store = harness.store();
     const extra = () => ({ script: store.putText(JSON.stringify(script), "script", FROM), resolved: store.putText(JSON.stringify(resolved), "resolved", FROM) });
@@ -65,6 +65,14 @@ describe("qa on a render's storyboard ids", () => {
 
     expect(held.checks["static-window"]).toMatchObject({ gate: true, pass: true });
     expect(moving.checks["static-window"]).toMatchObject({ gate: true, pass: false });
+  });
+
+  // catches: a still tail that truing made by keeping the beat's plan, then failed by qa's static-window (TP-6000)
+  it("excuses a still picture on a beat resolve gave the held band with no heldS, and G12 does not count it", async () => {
+    const { report, checks } = await stillBeat(undefined, "held");
+
+    expect(checks["static-window"]).toMatchObject({ gate: true, pass: true });
+    expect(report.timing?.gates.find((gate) => gate.id === "G12")).toMatchObject({ value: 0, beats: [] });
   });
 
   /** "Parcel desk" on screen for half a second, under 1.5 s reading time, on a beat whose words.json says it, or not. */
