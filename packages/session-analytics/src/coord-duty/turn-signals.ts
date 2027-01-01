@@ -1,4 +1,5 @@
 import { parseChannelTag } from "@titan-design/session-read";
+import { MERGE_COMMANDS } from "../merge-commands.js";
 import type { ToolUse } from "./transcript.js";
 
 export type Trigger =
@@ -51,7 +52,7 @@ export type Outcome = (typeof OUTCOMES)[number] | "NO-OP";
 
 const OUTCOME_TESTS: Record<(typeof OUTCOMES)[number], (tool: ToolUse, command: string) => boolean> = {
   dispatch: (tool, command) => endsWithAny(tool.name, ["agent_spawn", "agent_resume"]) || /agent-chat agent (spawn|resume)/.test(command),
-  merge: (_tool, command) => /seat-merge |bin\/merge|gh pr merge/.test(command),
+  merge: (_tool, command) => MERGE_COMMANDS.some(({ text }) => text.test(command)),
   retire: (_tool, command) => /agent-chat agent (retire|park)|worktree remove/.test(command),
   task: (_tool, command) => /active-work task (add|edit|done)/.test(command),
   "peer-reply": (tool) => endsWithAny(tool.name, ["chat_send", "chat_broadcast", "chat_endorse"]),
