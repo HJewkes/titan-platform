@@ -106,6 +106,18 @@ describe('plan intent lanes', () => {
     });
   });
 
+  it('add refuses a lane named after another initiative, writing nothing', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeAgentVisibleBrief(root, 'alpha');
+      writeAgentVisibleBrief(root, 'beta');
+
+      const outcome = await planIntentAdd.run({ ...args, initiative: 'alpha', lane: 'beta' }, ctx(root)).catch((e: unknown) => e);
+
+      expect(outcome).toBeInstanceOf(ValidationError);
+      await expect(fs.readdir(path.join(root, 'alpha', 'plan'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+
   it('digest --lane renders the lane as slug and the initiative as initiative, and parses', async () => {
     await withTempActiveRoot(async (root) => {
       writeAgentVisibleBrief(root, 'alpha');

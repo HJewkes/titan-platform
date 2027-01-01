@@ -3,7 +3,7 @@ import type { AuditionSlot } from "./audition-pool.js";
 import type { MaterialFact } from "./material-facts.js";
 import type { MaterialMap } from "./material-map.js";
 import type { TypeProfile } from "./profile-schema.js";
-import { outlineIssues } from "./outline-gate.js";
+import { CONSEQUENTIAL_TURNS, CONTRASTIVE_TURNS, outlineIssues } from "./outline-gate.js";
 import type { NarrativeStructure } from "./structure-schema.js";
 
 /** One block of a sampled spine: the question it opens, the facts that answer it, its length and its lead beat. */
@@ -64,14 +64,16 @@ function slotText(ctx: SampleContext, slot: AuditionSlot, i: number): string {
   return [`${i + 1}. structure ${slot.structure}, system ${slot.system ?? "none"} (${slot.basis}): ${structure.summary}${why}`, `   hook rule: ${structure.hook}`, ...blocks].join("\n");
 }
 
-const SAMPLE_TASK = `## Task
+const sampleTask = ({ runtime }: TypeProfile) => `## Task
 
 Write one story spine per slot above, in slot order, each a different take on the same facts. Stop at the storyboard: no script, no beats past the lead beat of each block.
 For each spine state its likelihood: your probability, between 0 and 1, that it is the best video for this profile. Do not make the slots agree; sample from the whole distribution of good spines.
 - "structure" and "system" repeat the slot's own.
 - "blocks" lists every block of the slot, in order, with its id; "beat" is one of the block's listed beats.
 - "facts" and "hook.fact" cite only fact ids from the facts list; "covers" names only the profile's coverage items.
-- "payoff" is the id of the block where the first payoff lands. "sentence" is the ABT or SCQA sentence.
+- In each spine, the "seconds" of all its blocks must total between ${runtime.minS} and ${runtime.maxS} s.
+- "payoff" is the id of the block where the first payoff lands.
+- "sentence" is one sentence that turns twice: it must contain a contrastive word (${CONTRASTIVE_TURNS.join(", ")}) and a consequential word (${CONSEQUENTIAL_TURNS.join(", ")}).
 Reply with one JSON object {"spines": [...]} only.`;
 
 export function samplePrompt(ctx: SampleContext): string {
@@ -85,7 +87,7 @@ export function samplePrompt(ctx: SampleContext): string {
     `## Facts\n\n${facts.join("\n")}`,
     `## Slots\n\n${ctx.slots.map((slot, i) => slotText(ctx, slot, i)).join("\n\n")}`,
     `## Reply shape\n\n\`\`\`json\n${JSON.stringify(z.toJSONSchema(ReplySchema, { io: "input" }))}\n\`\`\``,
-    SAMPLE_TASK,
+    sampleTask(profile),
   ].join("\n\n") + "\n";
 }
 
