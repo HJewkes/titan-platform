@@ -2,11 +2,11 @@
   "v": 1,
   "mutations": [
     {
-      "name": "you know is no longer a filler",
+      "name": "you know is a filler wherever it appears",
       "file": "packages/text-ingest/src/detectors.ts",
       "find": "|${SET_OFF_YOU_KNOW})",
-      "replace": ")",
-      "kills": ["cleanTranscript removes um, uh and you know as filler spans"]
+      "replace": "|you know)",
+      "kills": ["cleanTranscript keeps 'you know' where it carries meaning: Do you know the answer?"]
     },
     {
       "name": "only single words count as repeats",
