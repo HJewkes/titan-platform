@@ -28,7 +28,9 @@ const permissionReadBack = z.object({
   inputPreview: z.string(),
   description: z.string(),
   asker: z.string().optional(),
-  choices: z.tuple([z.literal("allow"), z.literal("deny")]),
+  /** False when the input may be shortened, so the owner cannot allow what they could not read whole. */
+  complete: z.boolean(),
+  choices: z.union([z.tuple([z.literal("allow"), z.literal("deny")]), z.tuple([z.literal("deny")])]),
   effect: z.string(),
 });
 
@@ -42,13 +44,29 @@ export const isApproveChatReadBack = (readBack: unknown): readBack is ApproveCha
 
 const askerOf = (row: BrokerEvent): { asker?: string } => (row.from === "" ? {} : { asker: row.from });
 
+function parsesAsJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Only the background-agent hook stores the whole tool input; an interactive session's preview may already be shortened. */
+function inputOf(meta: BrokerEvent["meta"]): Pick<z.infer<typeof permissionReadBack>, "inputPreview" | "complete" | "choices"> {
+  const inputPreview = meta["input_preview"] ?? "";
+  const complete = meta["source"] === "hook" && parsesAsJson(inputPreview);
+  return { inputPreview, complete, choices: complete ? ["allow", "deny"] : ["deny"] };
+}
+
 function readBackOfRow(row: BrokerEvent): ApproveChatReadBack | string {
   const who = row.from || "the agent";
   const tool = row.meta["tool_name"];
   // With no tool name the owner would decide on the agent's own words alone, so such a prompt is answered at its session.
   if (row.kind === "approval_request" && tool) {
     const effect = `Answer ${who}'s permission prompt for ${tool}; the broker records the verdict as yours, from the console`;
-    return { msgId: row.msgId, kind: "permission", tool, inputPreview: row.meta["input_preview"] ?? "", description: row.text, ...askerOf(row), choices: ["allow", "deny"], effect };
+    return { msgId: row.msgId, kind: "permission", tool, ...inputOf(row.meta), description: row.text, ...askerOf(row), effect };
   }
   const to = row.meta["recipient"];
   if (row.kind !== "endorse_request" || to === undefined) return APPROVE_AT_SESSION;
