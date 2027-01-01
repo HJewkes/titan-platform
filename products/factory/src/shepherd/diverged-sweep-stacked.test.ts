@@ -68,7 +68,9 @@ describe("restartDivergedRuns on a merged PR whose run parked in sh-stack-childr
 describe("restartDivergedRuns on an owner-answer merge of a parent with a stacked child (TP-6833)", () => {
   it("merges the parent and names the open child based on its branch", async () => {
     const { next, runId } = await answeredWhileParked({ decision: "merge", headSha: HEAD_B });
-    const child = next.fake.addPr({ headSha: fakeSha("child"), headRef: "agent-chat/child", baseRef: branchOf(1) });
+    // The fake's default head repo is not the registered one, which would read the parent as a fork.
+    next.fake.pr(1).headRepo = REPO;
+    const child = next.fake.addPr({ headSha: fakeSha("child"), headRef: "agent-chat/child", headRepo: REPO, baseRef: branchOf(1) });
 
     const sweep = await restartDivergedRuns(ctxOf(next));
 
