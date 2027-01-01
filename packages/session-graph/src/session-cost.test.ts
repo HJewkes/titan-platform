@@ -117,16 +117,17 @@ describe("session_cost", () => {
   });
 });
 
-const SHORT: PriceInput = { modelPrefix: "claude-test", effectiveFrom: "2026-01-01", input: 1, cacheRead: 0.1, cacheWrite5m: 2, cacheWrite1h: 3, output: 4 };
-const LONG_EARLY: PriceInput = { modelPrefix: "claude-test-max", effectiveFrom: "2026-01-01", input: 11, cacheRead: 1.1, cacheWrite5m: 12, cacheWrite1h: 13, output: 14 };
-const LONG_LATE: PriceInput = {
+const BASE: PriceInput = { modelPrefix: "claude-test-max", effectiveFrom: "2026-01-01", input: 11, cacheRead: 1.1, cacheWrite5m: 12, cacheWrite1h: 13, output: 14 };
+// A prefix that competes with BASE has to end at an id boundary too, so the longer one is a dated id.
+const PINNED: PriceInput = { modelPrefix: "claude-test-max-20260301", effectiveFrom: "2026-01-01", input: 1, cacheRead: 0.1, cacheWrite5m: 2, cacheWrite1h: 3, output: 4 };
+const LATER: PriceInput = {
   modelPrefix: "claude-test-max", effectiveFrom: "2026-06-01", input: 21, cacheRead: 2.1, cacheWrite5m: 22, cacheWrite1h: 23, output: 24,
   longPrompt: { abovePromptTokens: 100_000, input: 31, cacheRead: 3.1, cacheWrite5m: 32, cacheWrite1h: 33, output: 34 },
 };
 
 describe("session_cost pricing parity with request_cost", () => {
   beforeEach(() => {
-    syncPrices(graph, [SHORT, LONG_EARLY, LONG_LATE], { tableVersion: 2 });
+    syncPrices(graph, [BASE, PINNED, LATER], { tableVersion: 2 });
   });
 
   function expectParity(requests: Record<string, RequestOverrides>): void {
@@ -151,7 +152,7 @@ describe("session_cost pricing parity with request_cost", () => {
 
   it("picks the same row as request_cost among competing prefixes and dates", () => {
     expectParity({
-      shorter: { model: "claude-test" },
+      pinned: { model: "claude-test-max-20260301" },
       earlier: { model: "claude-test-max", ts: "2026-03-01T00:00:00Z" },
       later: { model: "claude-test-max", ts: "2026-09-01T00:00:00Z" },
     });
