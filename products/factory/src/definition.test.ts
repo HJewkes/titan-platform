@@ -69,7 +69,7 @@ describe("guardedContext registry", () => {
     expect(ctx.authorize).not.toHaveBeenCalled();
   });
 
-  it("A17: a workflow declaring a step the registry lacks is refused by name", () => {
+  it("a workflow declaring a step the registry lacks is refused by name", () => {
     expect(() => assertRegistered(both, registry)).toThrow("workflow governed: declared steps with no registry entry: merge-authorize");
   });
 });

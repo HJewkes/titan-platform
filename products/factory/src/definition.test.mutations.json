@@ -14,7 +14,7 @@
       "find": "if (missing.length > 0) throw",
       "replace": "if (false) throw",
       "kills": [
-        "guardedContext registry A17: a workflow declaring a step the registry lacks is refused by name"
+        "guardedContext registry a workflow declaring a step the registry lacks is refused by name"
       ]
     }
   ]
