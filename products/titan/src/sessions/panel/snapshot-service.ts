@@ -32,15 +32,18 @@ const problemOf = (error: unknown): string =>
  */
 export class SnapshotService {
   readonly #host: SessionsHost;
+  readonly #onError: (error: unknown) => void;
   readonly #panes: PaneWatch;
   readonly #transcripts = new LiveTranscripts();
   #queue: Promise<unknown> = Promise.resolve();
   #pending: Promise<PanelState> | null = null;
   #answer: { state: PanelState; at: number } | null = null;
   #lastGood: PanelState | null = null;
+  #failure: string | null = null;
 
-  constructor(host: SessionsHost) {
+  constructor(host: SessionsHost, onError: (error: unknown) => void) {
     this.#host = host;
+    this.#onError = onError;
     this.#panes = new PaneWatch(host);
   }
 
@@ -105,10 +108,20 @@ export class SnapshotService {
   async #readOrKeep(at: number): Promise<PanelState> {
     try {
       this.#lastGood = await withStore(this.#host, (store) => this.#snapshot(store));
+      this.#failure = null;
       return this.#lastGood;
     } catch (error) {
+      this.#report(error);
       return { ...(this.#lastGood ?? { sessions: [], closed: [], readAt: at }), problem: problemOf(error) };
     }
+  }
+
+  /** The page polls every second, so a failure that persists is passed on only once. */
+  #report(error: unknown): void {
+    const failure = String(error);
+    if (failure === this.#failure) return;
+    this.#failure = failure;
+    this.#onError(error);
   }
 
   async #snapshot(store: MarksStore): Promise<PanelState> {

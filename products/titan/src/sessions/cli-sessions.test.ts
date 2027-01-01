@@ -160,7 +160,7 @@ describe("titan sessions jump", () => {
 
     await mac.run("jump", SESSION_A);
 
-    const { sessions } = await new SnapshotService(mac.host()).read();
+    const { sessions } = await new SnapshotService(mac.host(), () => undefined).read();
     expect(sessions[0]?.lookedAt).toBe(NOW.getTime());
   });
 
