@@ -28,6 +28,13 @@
       "find": "< (df.get(rarest[0].toLowerCase()) ?? 0)",
       "replace": "< -1",
       "kills": ["mutateQuery mutates the rarest term only"]
+    },
+    {
+      "name": "short terms compete to be the rarest",
+      "file": "products/retrieval-eval/src/query/mutate.ts",
+      "find": " && [...token].length >= MIN_MUTABLE_LENGTH",
+      "replace": "",
+      "kills": ["mutateQuery mutates the next rarest term when the rarest is under 4 characters"]
     }
   ]
 }
