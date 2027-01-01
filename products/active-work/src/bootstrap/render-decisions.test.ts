@@ -70,6 +70,29 @@ describe('renderRecentDecisions', () => {
     expect(out).toContain(`Q: ${'q'.repeat(90)} -> ${'a'.repeat(60)} (precedent long)`);
   });
 
+  it('leaves out a decider row before the cap and keeps owner and overrule rows', () => {
+    const rows = [
+      row('auto', { asked_at: '2026-06-19T09:00:00Z', answered_by: 'decider' }),
+      row('over', { asked_at: '2026-06-18T09:00:00Z', answered_by: 'overrule' }),
+      row('remote', { asked_at: '2026-06-17T09:00:00Z', answered_by: 'owner-remote' }),
+      row('terminal', { asked_at: '2026-06-16T09:00:00Z', answered_by: 'owner-terminal' }),
+    ];
+
+    const out = renderRecentDecisions(rows, 'sample', 14, NOW);
+
+    expect(out?.match(/precedent \w+/g)).toEqual([
+      'precedent over',
+      'precedent remote',
+      'precedent terminal',
+    ]);
+  });
+
+  it('gives null when only decider rows remain', () => {
+    const rows = [row('auto', { answered_by: 'decider' })];
+
+    expect(renderRecentDecisions(rows, 'sample', 14, NOW)).toBeNull();
+  });
+
   it('gives null when there are no rows', () => {
     expect(renderRecentDecisions([], 'sample', 14, NOW)).toBeNull();
   });

@@ -27,6 +27,15 @@
       "kills": [
         "hallmark:motivated-before-named counts terms named before their chapter has motivated them ignores a word the script never declares"
       ]
+    },
+    {
+      "name": "a punctuated spoken word stays one word",
+      "file": "products/explainer/src/lint-term-motivation.ts",
+      "find": "flatMap((word) => normal(word).split(\" \"))",
+      "replace": "map(normal)",
+      "kills": [
+        "hallmark:motivated-before-named counts terms named before their chapter has motivated them counts the punctuated term self-attention named in its chapter's first sentence"
+      ]
     }
   ]
 }

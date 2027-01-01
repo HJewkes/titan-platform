@@ -17,9 +17,18 @@ interface InstructionSection {
   body: string;
 }
 
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
 function isMissing(error: unknown): boolean {
-  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  const code = errorCode(error);
   return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function isDenied(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "EACCES" || code === "EPERM";
 }
 
 function listDir(dir: string): string[] {
@@ -68,14 +77,19 @@ function splitSections(text: string): { heading: string; body: string }[] {
  * into `-` (`claudeProjectSlug`), so a name with dashes is ambiguous; the decode keeps whichever reading names a real directory.
  */
 function decodeFrom(base: string, encoded: string): string | undefined {
-  for (const entry of listDir(base)) {
-    const name = claudeProjectSlug(entry);
-    const child = path.join(base, entry);
-    if (encoded === name && isRealDir(child)) return child;
-    if (encoded.startsWith(`${name}-`) && isRealDir(child)) {
-      const found = decodeFrom(child, encoded.slice(name.length + 1));
-      if (found) return found;
+  try {
+    for (const entry of listDir(base)) {
+      const name = claudeProjectSlug(entry);
+      const child = path.join(base, entry);
+      if (encoded === name && isRealDir(child)) return child;
+      if (encoded.startsWith(`${name}-`) && isRealDir(child)) {
+        const found = decodeFrom(child, encoded.slice(name.length + 1));
+        if (found) return found;
+      }
     }
+  } catch (error) {
+    // Caught here, not in listDir, so an unreadable transcript root still throws.
+    if (!isDenied(error)) throw error;
   }
   return undefined;
 }

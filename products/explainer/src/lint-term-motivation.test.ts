@@ -18,6 +18,17 @@ describe("hallmark:motivated-before-named counts terms named before their chapte
     expect(row.value).toBe(1);
   });
 
+  it.each([
+    ["self-attention", "The router lane added self-attention to its matcher, behind a switch."],
+    ["router's", "The router's matcher was rewritten and merged, behind a switch."],
+  ])("counts the punctuated term %s named in its chapter's first sentence", (term, spoken) => {
+    const script = dailyWith("lanes-1", { spoken, new_terms: [term] });
+
+    const row = l0Row(script, CHECK_ID);
+
+    expect(row.value).toBe(1);
+  });
+
   it("does not count a term first said after 25 s of build-up", () => {
     const script = declare("lanes-2", ["eviction"]);
 
