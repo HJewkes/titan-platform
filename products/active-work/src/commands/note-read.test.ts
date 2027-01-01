@@ -80,7 +80,8 @@ describe('note.read', () => {
         .run({ slug: SLUG, note: rel }, ctx)
         .catch((e: unknown) => e);
 
-      expect((err as Error).message).toBe(
+      expect(err).toHaveProperty(
+        'message',
         `Not a valid note: ${rel}: title: Invalid input: expected string, received undefined`,
       );
     });
