@@ -53,6 +53,9 @@ function buildHistory(): void {
     commitIn({ "src/n5.ts": "n\n", "src/d.ts": "fixed\n" }, "Add n5 (#5)"),
   ]);
   Object.assign(merges, { p3: p3Merge, p4: p4Merge, p5: p5Merge });
+  const [p12, p12Merge] = withHistory(repo.dir, [branchCommit("p12", { "src/n12.ts": "n\n" }, "main"), commitIn({ "src/n12.ts": "n\n" }, "Add n12 (#12)")]);
+  Object.assign(heads, { p12 });
+  Object.assign(merges, { p12: p12Merge });
 }
 
 const source = { path: "/transcripts/r.jsonl", namespace: "test" };
@@ -70,6 +73,12 @@ const dispatched = (head: string, startedAt: string): FixtureStep => ({
 });
 
 const landed = (pr: string, head = pr): FixtureStep => ({ key: "sh-landed:0", completedAt: "2026-01-12T00:00:00Z", result: { headSha: heads[head], mergeSha: merges[pr] } });
+
+const mainCi = (family: "sh-main-ci" | "sh-main-ci-late", pr: string, word: "none" | "red"): FixtureStep => ({
+  key: `${family}:0`,
+  completedAt: "2026-01-12T01:00:00Z",
+  result: { mergeSha: merges[pr], verdict: word },
+});
 
 function runs(): FixtureRun[] {
   const run = (id: string, pr: number, steps: FixtureStep[], kind?: string): FixtureRun => ({ id, repo: REPO, pr, steps, ...(kind && { kind }) });
@@ -93,6 +102,7 @@ function runs(): FixtureRun[] {
     run("r10", 10, [verdict("a".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
     run("r11", 11, [verdict("b".repeat(40), "FIX_FIRST", "2026-01-02T01:00:00Z", "`src/a.ts` is wrong")]),
     run("r9", 9, [verdict("9".repeat(40), "MERGE", "2026-02-25T00:00:00Z")]),
+    run("r12", 12, [verdict(p("p12"), "MERGE", "2026-01-02T01:00:00Z"), landed("p12"), mainCi("sh-main-ci", "p12", "none"), mainCi("sh-main-ci-late", "p12", "red")]),
   ];
 }
 
@@ -136,7 +146,7 @@ describe("reading the factory database", () => {
   });
 
   it("keeps one row per (repo, pr, head) across replays, iterations and step shapes", () => {
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(14);
     expect(rows.filter((row) => row.pr === 1)).toHaveLength(1);
     expect(rowAt(1)?.step).toBe("late");
     expect(rowAt(2)?.verdict).toBe("MERGE");
@@ -188,6 +198,10 @@ describe("label rules", () => {
 
   it("a MERGE whose post-merge main read was red escaped", () => {
     expect(rowAt(4)).toMatchObject({ label: "escaped", labels: { "main-red": true } });
+  });
+
+  it("a MERGE whose first main read was none and late read was red escaped", () => {
+    expect(rowAt(12)).toMatchObject({ label: "escaped", labels: { "main-red": true, revert: false, "later-fix": false } });
   });
 
   it("a FIX_FIRST whose next head changed a cited path was caught", () => {
