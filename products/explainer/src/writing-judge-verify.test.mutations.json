@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "curly quote marks are not folded",
+      "file": "products/explainer/src/writing-judge-verify.ts",
+      "find": "[/[“”]/g, '\"'], [/[‘’]/g, \"'\"], ",
+      "replace": "",
+      "kills": [
+        "writing judge quote tolerance keeps a quote despite curly double quotes in the piece, spanning exactly the quoted text",
+        "writing judge quote tolerance keeps a quote despite curly single quotes in the piece, spanning exactly the quoted text"
+      ]
+    },
+    {
+      "name": "en and em dashes are not folded",
+      "file": "products/explainer/src/writing-judge-verify.ts",
+      "find": "[/[–—]/g, \"-\"], ",
+      "replace": "",
+      "kills": [
+        "writing judge quote tolerance keeps a quote despite an en dash in the piece, spanning exactly the quoted text",
+        "writing judge quote tolerance keeps a quote despite an em dash in the quote, spanning exactly the quoted text"
+      ]
+    },
+    {
+      "name": "the space fold mangles a non-breaking space",
+      "file": "products/explainer/src/writing-judge-verify.ts",
+      "find": "[/\\p{Zs}/gu, \" \"]",
+      "replace": "[/\\u00a0/g, \"_\"]",
+      "kills": [
+        "writing judge quote tolerance keeps a quote despite a non-breaking space in the piece, spanning exactly the quoted text"
+      ]
+    },
+    {
+      "name": "a trailing ellipsis is not stripped from the quote",
+      "file": "products/explainer/src/writing-judge-verify.ts",
+      "find": "|[\\s\"'“”‘’.…]+$/g;",
+      "replace": "|[\\s\"'“”‘’]+$/g;",
+      "kills": [
+        "writing judge quote tolerance keeps a quote despite a trailing ellipsis on the quote, spanning exactly the quoted text"
+      ]
+    },
+    {
+      "name": "a one-word quote is long enough",
+      "file": "products/explainer/src/eval-evidence.ts",
+      "find": "export const MIN_QUOTE_WORDS = 2;",
+      "replace": "export const MIN_QUOTE_WORDS = 1;",
+      "kills": [
+        "writing judge quote tolerance drops and counts a one-word quote"
+      ]
+    }
+  ]
+}
