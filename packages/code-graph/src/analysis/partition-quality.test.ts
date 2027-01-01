@@ -437,6 +437,42 @@ describe("computePartitionQuality — barrel resolution", () => {
     expect(b.internalEdges).toBe(1);
   });
 
+  it.each([
+    ["one", "two"],
+    ["two", "one"],
+  ])("resolves both barrels of a cycle to every leaf, visiting %s before %s", (first, second) => {
+    const result = computePartitionQuality({
+      packages: pkgs(["app", "barrels", "p1", "p2"]),
+      fileByPackage: fbp({
+        app: ["app/main.ts"],
+        barrels: ["b/one.ts", "b/two.ts"],
+        p1: ["p1/leaf.ts"],
+        p2: ["p2/leaf.ts"],
+      }),
+      nodes: [
+        file("app/main.ts"),
+        file(`b/${first}.ts`, "barrel"),
+        file(`b/${second}.ts`, "barrel"),
+        file("p1/leaf.ts"),
+        file("p2/leaf.ts"),
+      ],
+      edges: [
+        imports("app/main.ts", "b/one.ts"),
+        imports("app/main.ts", "b/two.ts"),
+        reExports("b/one.ts", "b/two.ts"),
+        reExports("b/one.ts", "p1/leaf.ts"),
+        reExports("b/two.ts", "b/one.ts"),
+        reExports("b/two.ts", "p2/leaf.ts"),
+      ],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([
+      { from: "app", to: "p1", edges: 2 },
+      { from: "app", to: "p2", edges: 2 },
+    ]);
+    expect(result.totalEdges).toBe(4);
+  });
+
   it("survives barrel cycles without infinite recursion", () => {
     // Pathological: barrelA re-exports from barrelB and vice versa.
     expect(() =>
