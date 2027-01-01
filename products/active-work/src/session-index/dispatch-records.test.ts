@@ -3,6 +3,7 @@
  * Every log here is synthetic and lives in a temp dir.
  */
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,6 +42,24 @@ function row(over: Record<string, unknown>): Record<string, unknown> {
     outcome: 'dispatched',
     ...over,
   };
+}
+
+/** A vitest worker thread keeps the zone its process started with, so only a child picks up a changed TZ. */
+function readInChildProcess(): unknown {
+  const source = new URL('./dispatch-records.ts', import.meta.url).href;
+  const script = `
+    import { readDispatchRecords } from ${JSON.stringify(source)};
+    const { assignments } = readDispatchRecords(${JSON.stringify(logsDir)}, { since: null, until: null });
+    console.log(JSON.stringify({
+      offsetMinutes: new Date(2026, 8, 29).getTimezoneOffset(),
+      rows: assignments.map((a) => [a.agent, a.ts]),
+    }));
+  `;
+  const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: process.env,
+  });
+  return JSON.parse(out);
 }
 
 describe('expandAgentNames', () => {
@@ -144,6 +163,27 @@ describe('readDispatchRecords', () => {
     });
 
     expect(assignments.map((a) => a.agent)).toEqual(['offset']);
+  });
+
+  it('reads a zoneless ts as UTC, like its Z form, on a host outside UTC', () => {
+    writeSeat('seat-a', [
+      row({ agent: 'zoneless', ts: '2026-09-29T12:00:00' }),
+      row({ agent: 'zulu', ts: '2026-09-29T12:00:00Z' }),
+    ]);
+    const previous = process.env.TZ;
+    process.env.TZ = 'America/Chicago';
+    try {
+      expect(readInChildProcess()).toEqual({
+        offsetMinutes: 300,
+        rows: [
+          ['zoneless', '2026-09-29T12:00:00.000Z'],
+          ['zulu', '2026-09-29T12:00:00.000Z'],
+        ],
+      });
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 
   it('counts a bad JSON line and an agentless row without dropping the rest', () => {

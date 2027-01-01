@@ -22,5 +22,5 @@ export type { MergedRow, MergeOptions, MergeResult, NearDuplicate, SourcedRow } 
 export { DISCORD_LIMIT, renderDiscord, renderMarkdown } from "./render/render.js";
 export type { DiscordOptions } from "./render/render.js";
 export { BASELINE_USD, foldCost, formatCostReport } from "./cost/cost.js";
-export type { CostLine, CostReport, UsageEntry } from "./cost/cost.js";
-export { costFilePath, costReportText, readUsageEntries } from "./cost/command.js";
+export type { CostLine, CostReport } from "./cost/cost.js";
+export { costReportText } from "./cost/command.js";

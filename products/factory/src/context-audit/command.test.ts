@@ -113,6 +113,20 @@ describe("context-audit report", () => {
     const { out } = await audit();
     expect(out).toMatch(/^ {2}bash:pnpm test\s+raw\s+50\s+carried\s+100 /m);
   });
+
+  it("keys a Bash call by the first command it runs, past cd and a bare redirect", async () => {
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), "context-audit-"));
+    const commands = ["cd /work/proj && pnpm test", "> out/run.log; git status", "cd /work/proj"];
+    const calls = commands.map((command, i) => ({ type: "tool_use", id: `tu${i}`, name: "Bash", input: { command } }));
+    const results = commands.map((_, i) => ({ type: "tool_result", tool_use_id: `tu${i}`, content: "y".repeat(10 * (i + 1)) }));
+    transcript("agents", "-work-proj", "s1.jsonl", [assistant("m1", usage(1, 1, 1, 1), calls), { type: "user", message: { content: results } }, assistant("m2", usage(1, 1, 1, 1))]);
+    const { out } = await audit();
+    expect(out).toMatch(/^ {2}bash:pnpm test\s+raw\s+10 /m);
+    expect(out).toMatch(/^ {2}bash:git status\s+raw\s+20 /m);
+    expect(out).toMatch(/^ {2}bash:\?\s+raw\s+30 /m);
+    expect(out).not.toContain("bash:cd");
+  });
 });
 
 describe("context-audit wakes by trigger", () => {

@@ -97,7 +97,7 @@ export function taskRowOf(task: WireTask): z.infer<typeof taskRow> {
 }
 
 /** Fails closed twice: when active-work could not say which initiatives are human-only, and when the inventory does not name this one. */
-export function isPersonal(known: boolean, inventory: WireInventoryInitiative | undefined): boolean {
+function isPersonal(known: boolean, inventory: WireInventoryInitiative | undefined): boolean {
   return !known || (inventory?.human_only ?? true);
 }
 
