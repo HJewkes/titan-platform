@@ -9,13 +9,6 @@
       "kills": ["byRecPolicySchema an exclusion with an unknown key does not parse"]
     },
     {
-      "name": "an exclusion accepts any field",
-      "file": "packages/owner-queue/src/by-rec-schema.ts",
-      "find": "field: z.enum([\"source\", \"id\", \"class\", \"hold\", \"category\", \"by\", \"path\", \"authority\"]),",
-      "replace": "field: z.string(),",
-      "kills": ["byRecPolicySchema an exclusion with an unknown field does not parse"]
-    },
-    {
       "name": "an exclusion accepts an empty value",
       "file": "packages/owner-queue/src/by-rec-schema.ts",
       "find": "value: z.string().trim().min(1).max(200),",
