@@ -765,3 +765,17 @@ describe("sweeping per-agent TMPDIRs of finished agents", () => {
     expect(fs.removed).toEqual([]);
   });
 });
+
+describe("sparing the removing caller's own ancestors", () => {
+  it("removes the dir although the caller’s parent and grandparent carry the launch identity", () => {
+    const fs = new FakeFs().add(DIR);
+    const table = procTable({
+      40: { env: launch("a1", 4242), ppid: 1 },
+      50: { env: launch("a1", 4242), ppid: 40 },
+      100: { env: launch("a1", 4242), ppid: 50 },
+    });
+
+    expect(removeAgentTmpDir(target, { ...deps(fs, table), self: 100 })).toMatchObject({ removed: true, path: DIR });
+    expect(fs.removed).toEqual([DIR]);
+  });
+});
