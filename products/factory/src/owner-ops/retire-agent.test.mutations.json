@@ -13,9 +13,10 @@
     {
       "name": "the grace is off by more than a second, so a just-past-grace agent is refused",
       "file": "products/factory/src/owner-ops/retire-agent.ts",
-      "find": "const RECLAIM_GRACE_MS = 120_000;",
-      "replace": "const RECLAIM_GRACE_MS = 122_000;",
+      "find": "const wait = exitedAt + RECLAIM_GRACE_MS - now;",
+      "replace": "const wait = exitedAt + RECLAIM_GRACE_MS + 2_000 - now;",
       "kills": [
+        "retire-agent forced refuses an agent exited 119 s ago, inside agent-chat's grace, and calls no retire",
         "retire-agent forced retires an agent exited 121 s ago with --force"
       ]
     },
@@ -45,7 +46,8 @@
       "replace": "undefined",
       "kills": [
         "retire-agent forced refuses an agent exited 119 s ago, inside agent-chat's grace, and calls no retire",
-        "retire-agent forced refuses a row that carries no exitedAt and calls no retire"
+        "retire-agent forced refuses a row that carries no exitedAt and calls no retire",
+        "retire-agent forced refuses a row that carries a null exitedAt and calls no retire"
       ]
     }
   ]

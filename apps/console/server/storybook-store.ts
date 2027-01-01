@@ -5,19 +5,18 @@
  * and never changed after: a build already there is kept, as its name is its content. A build leaves only through
  * `removeStoredBuild`, which the GC sweep (`storybook-gc.ts`) calls.
  *
- * The source is another process's round dir, so each file is read the way `round-frames.ts` reads
- * a frame: every directory on its path lstat'd, opened O_NOFOLLOW and O_NONBLOCK, a regular file of
- * exactly its listed size, its sha256 checked against the listing. One bad file refuses the whole
- * build and leaves the store as it was. Reads go through `@titan-design/daemon`'s `containedFile`,
+ * The source is another process's round dir, so each file is read through `round-frames.ts`'s
+ * `readRoundBytes`, then checked for exactly its listed size and sha256. One bad file refuses the whole
+ * build and leaves the store as it was. Stored reads go through `@titan-design/daemon`'s `containedFile`,
  * the same containment the story origin serves with.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { containedFile } from "@titan-design/daemon";
 import { EXIT } from "@titan-design/registry";
 import { failure } from "./active-work.js";
-import { OPEN_FLAGS, readCapped } from "./rounds.js";
+import { readRoundBytes } from "./round-frames.js";
 import { BUILD_ID, MAX_SIDECAR_BYTES, STORYBOOK_DIR, STORYBOOK_FILE, buildListProblems, sidecarOf, type BuildFile, type Sidecar, type StorybookBuild } from "./storybook-build.js";
 
 /** What `rename` raises when another import put the same build in place first. */
@@ -32,37 +31,35 @@ const errnoOf = (error: unknown): string | undefined =>
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
-async function assertRealDirs(root: string, rel: string): Promise<void> {
-  let at = root;
-  for (const part of rel.split("/").slice(0, -1)) {
-    at = path.join(at, part);
-    if (!(await lstat(at).catch(() => null))?.isDirectory()) refuse(`a directory on the path of ${rel} is a symlink or missing`);
-  }
-}
+/** `readRoundBytes` refusals, whose fixed text names no file, reworded around the file the store was reading. */
+const SOURCE_REASONS: Record<string, (rel: string) => string> = {
+  "a directory on its path is a symlink or missing": (rel) => `a directory on the path of ${rel} is a symlink or missing`,
+  "the file is a symlink": (rel) => `${rel} is a symlink`,
+  "the round has no such file": (rel) => `the build has no ${rel}`,
+  "the file could not be opened": (rel) => `${rel} could not be opened`,
+  "not a regular file": (rel) => `${rel} is not a regular file`,
+  "the file changed while it was read": (rel) => `${rel} changed while it was read`,
+};
+const FRAME_REFUSED = "frame refused: ";
 
-async function openSource(file: string, rel: string): Promise<FileHandle> {
+/** At most `cap` bytes of a file in the round, with `overCap` as the refusal for a larger one. */
+async function readSource(dir: string, rel: string, cap: number, overCap: string): Promise<Buffer> {
   try {
-    return await open(file, OPEN_FLAGS);
+    return await readRoundBytes(dir, rel, cap);
   } catch (error) {
-    const code = errnoOf(error);
-    return refuse(code === "ELOOP" ? `${rel} is a symlink` : code === "ENOENT" ? `the build has no ${rel}` : `${rel} could not be opened`);
+    if (!(error instanceof Error) || !error.message.startsWith(FRAME_REFUSED)) throw error;
+    const reason = error.message.slice(FRAME_REFUSED.length);
+    return refuse(reason === `over ${cap} bytes` ? overCap : (SOURCE_REASONS[reason]?.(rel) ?? `${rel}: ${reason}`));
   }
 }
 
 /** The bytes of one listed file, refused unless they are exactly the listed size and sha256. */
 async function readListed(staticDir: string, file: BuildFile): Promise<Buffer> {
-  await assertRealDirs(staticDir, file.path);
-  const handle = await openSource(path.join(staticDir, ...file.path.split("/")), file.path);
-  try {
-    const stats = await handle.stat();
-    if (!stats.isFile()) refuse(`${file.path} is not a regular file`);
-    if (stats.size !== file.bytes) refuse(`${file.path} is not the ${file.bytes} bytes storybook.json lists`);
-    const bytes = (await readCapped(handle, file.bytes)) ?? refuse(`${file.path} changed while it was read`);
-    if (sha256(bytes) !== file.sha256) refuse(`${file.path} does not match the storybook.json sha256`);
-    return bytes;
-  } finally {
-    await handle.close();
-  }
+  const wrongSize = `${file.path} is not the ${file.bytes} bytes storybook.json lists`;
+  const bytes = await readSource(staticDir, file.path, file.bytes, wrongSize);
+  if (bytes.length !== file.bytes) refuse(wrongSize);
+  if (sha256(bytes) !== file.sha256) refuse(`${file.path} does not match the storybook.json sha256`);
+  return bytes;
 }
 
 interface SourceBuild {
@@ -79,15 +76,8 @@ export interface SourceStorybook {
   builds: SourceBuild[];
 }
 
-async function readSidecarBytes(storybookDir: string): Promise<Buffer> {
-  const handle = await openSource(path.join(storybookDir, STORYBOOK_FILE), STORYBOOK_FILE);
-  try {
-    if (!(await handle.stat()).isFile()) refuse(`${STORYBOOK_FILE} is not a regular file`);
-    return (await readCapped(handle, MAX_SIDECAR_BYTES)) ?? refuse(`${STORYBOOK_FILE} is over ${MAX_SIDECAR_BYTES} bytes`);
-  } finally {
-    await handle.close();
-  }
-}
+const readSidecarBytes = (storybookDir: string): Promise<Buffer> =>
+  readSource(storybookDir, STORYBOOK_FILE, MAX_SIDECAR_BYTES, `${STORYBOOK_FILE} is over ${MAX_SIDECAR_BYTES} bytes`);
 
 const parseSidecar = (bytes: Buffer): Sidecar => {
   let json: unknown;
