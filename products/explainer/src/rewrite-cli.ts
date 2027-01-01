@@ -9,7 +9,7 @@ import { l0Scorer, measureRewrite } from "./rewrite-measure-run.js";
 import { rewriteScript, type ChapterVerdict, type RewriteReport, type RewriteResult } from "./rewrite-pass.js";
 import { MAX_REWRITE_ROUNDS } from "./rewrite-plan.js";
 import { ScriptSchema, type ScriptV1 } from "./script-schema.js";
-import { verdictSummary, VETTED_RANGE, type SentenceVerdict, type SentenceVet } from "./speech-vet-gate.js";
+import { verdictSummary, VETTED_RANGE, vetOneSentence, typeSentenceVerdict, type SentenceVet } from "./speech-vet-gate.js";
 import { localSentenceVet } from "./speech-vet-local.js";
 
 const EXIT = { OK: 0, RED: 1, USAGE: 2 } as const;
@@ -50,17 +50,14 @@ interface VerdictCache {
 
 /**
  * The guard asks for a verdict synchronously, so each sentence between the Q-V9 caps is vetted before the guard sees it
- * and its verdict kept. Vets run one at a time since each loads speech models; a vet that throws is not clean.
+ * and its verdict kept. Vets run one at a time since each loads speech models.
  */
 function verdictCache(vetSentence: SentenceVet): VerdictCache {
   const verdicts = new Map<string, SentenceVerdict>();
   let queue = Promise.resolve();
   const vetNow = async (lines: readonly string[]): Promise<void> => {
     const pending = [...new Set(lines.flatMap(sentencesOf))].filter((sentence) => needsSpeechVet(sentence) && !verdicts.has(sentence));
-    for (const sentence of pending) {
-      const status = await vetSentence(sentence).then((result) => result.status, (error: unknown) => `error: ${errorText(error)}`);
-      verdicts.set(sentence, { sentence, status, clean: status === "accepted" });
-    }
+    for (const sentence of pending) verdicts.set(sentence, await vetOneSentence(vetSentence, sentence));
   };
   return {
     speechClean: (sentence) => verdicts.get(sentence)?.clean === true,
