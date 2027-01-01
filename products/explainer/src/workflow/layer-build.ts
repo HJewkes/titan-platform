@@ -183,6 +183,29 @@ function hintedPacket(packet: BuiltLayerPacket, hint: string): BuiltLayerPacket 
   return { packet: packet.packet, json, bytes: Buffer.byteLength(json) };
 }
 
+/** The gates that rebuild a layer, in the order they run. */
+const REBUILD_GATES = ["cues", "fonts", "timing", "text"] as const;
+type RebuildGate = (typeof REBUILD_GATES)[number];
+
+/**
+ * Every rebuild starts again from the packet with only its own gate's hint, so it can bring back what an earlier gate
+ * removed. This is the compile check plus each earlier gate's rule; `gate`'s own rule is checked by the gate itself.
+ */
+async function carriedError(gate: RebuildGate, purpose: string, rebuilt: LayerBuild, packet: BuiltLayerPacket): Promise<string | undefined> {
+  const { cues } = packet.packet;
+  const passed = (rule: RebuildGate) => REBUILD_GATES.indexOf(rule) < REBUILD_GATES.indexOf(gate);
+  const verdict = await compileLayer(rebuilt.module);
+  if (!verdict.ok) return `${purpose}, the layer does not compile: ${verdict.error}`;
+  const missing = passed("cues") ? missingCueElements(cues.map((cue) => cue.target), rebuilt) : [];
+  if (missing.length > 0) return `${purpose}, the layer exposes no element for cue targets ${missing.join(", ")}`;
+  const fonts = passed("fonts") ? fontFindings(rebuilt.module) : [];
+  if (fonts.length > 0) return `${purpose}, the layer sets its own fonts: ${fontLines(fonts)}`;
+  const untimed = passed("timing") ? untimedCues(rebuilt.module, cues) : [];
+  return untimed.length > 0 ? `${purpose}, the layer times cue words without useCue: ${formatUntimed(untimed)}` : undefined;
+}
+
+const fontLines = (findings: ReturnType<typeof fontFindings>): string => findings.map(({ line, rule }) => `line ${line} (${rule})`).join(", ");
+
 /**
  * The $0 cue check after the compile gate: a build that does not expose every cue target is rebuilt once, told which
  * targets it missed. The rebuild's spend joins the build's; a rebuild that does not compile or still misses fails the beat.
@@ -193,8 +216,8 @@ async function exposingCueTargets(deps: LayerRouteDeps, worker: BeatWorker, pack
   if (missing.length === 0) return { build };
   const again = await workerBuild(deps, worker, hintedPacket(packet, missingElementsHint(missing)));
   const rebuilt: LayerBuild = { ...again, usage: addUsage(build.usage, again.usage) };
-  const verdict = await compileLayer(rebuilt.module);
-  if (!verdict.ok) return { build: rebuilt, error: `rebuilt to expose cue targets ${missing.join(", ")}, the layer does not compile: ${verdict.error}` };
+  const broken = await carriedError("cues", `rebuilt to expose cue targets ${missing.join(", ")}`, rebuilt, packet);
+  if (broken !== undefined) return { build: rebuilt, error: broken };
   const still = missingCueElements(targets, rebuilt);
   return still.length === 0 ? { build: rebuilt } : { build: rebuilt, error: `the layer exposes no element for cue targets ${still.join(", ")} after one rebuild` };
 }
@@ -208,14 +231,10 @@ async function themeFontsOnly(deps: LayerRouteDeps, worker: BeatWorker, packet: 
   if (findings.length === 0) return { build };
   const again = await workerBuild(deps, worker, hintedPacket(packet, fontHint(findings)));
   const rebuilt: LayerBuild = { ...again, usage: addUsage(build.usage, again.usage) };
-  const verdict = await compileLayer(rebuilt.module);
-  if (!verdict.ok) return { build: rebuilt, error: `rebuilt to use the theme fonts, the layer does not compile: ${verdict.error}` };
-  const missing = missingCueElements(packet.packet.cues.map((cue) => cue.target), rebuilt);
-  if (missing.length > 0) return { build: rebuilt, error: `rebuilt to use the theme fonts, the layer exposes no element for cue targets ${missing.join(", ")}` };
+  const broken = await carriedError("fonts", "rebuilt to use the theme fonts", rebuilt, packet);
+  if (broken !== undefined) return { build: rebuilt, error: broken };
   const still = fontFindings(rebuilt.module);
-  if (still.length === 0) return { build: rebuilt };
-  const lines = still.map(({ line, rule }) => `line ${line} (${rule})`).join(", ");
-  return { build: rebuilt, error: `the layer still sets its own fonts after one rebuild: ${lines}` };
+  return still.length === 0 ? { build: rebuilt } : { build: rebuilt, error: `the layer still sets its own fonts after one rebuild: ${fontLines(still)}` };
 }
 
 /**
@@ -228,10 +247,8 @@ async function timedFromCues(deps: LayerRouteDeps, worker: BeatWorker, packet: B
   if (untimed.length === 0) return { build };
   const again = await workerBuild(deps, worker, hintedPacket(packet, untimedCueHint(untimed)));
   const rebuilt: LayerBuild = { ...again, usage: addUsage(build.usage, again.usage) };
-  const verdict = await compileLayer(rebuilt.module);
-  if (!verdict.ok) return { build: rebuilt, error: `rebuilt to time its cues with useCue, the layer does not compile: ${verdict.error}` };
-  const missing = missingCueElements(cues.map((cue) => cue.target), rebuilt);
-  if (missing.length > 0) return { build: rebuilt, error: `rebuilt to time its cues with useCue, the layer exposes no element for cue targets ${missing.join(", ")}` };
+  const broken = await carriedError("timing", "rebuilt to time its cues with useCue", rebuilt, packet);
+  if (broken !== undefined) return { build: rebuilt, error: broken };
   const still = untimedCues(rebuilt.module, cues);
   return still.length === 0 ? { build: rebuilt } : { build: rebuilt, error: `the layer still times cue words without useCue after one rebuild: ${formatUntimed(still)}` };
 }
@@ -270,10 +287,8 @@ async function passingTextRules(deps: LayerRouteDeps, worker: BeatWorker, packet
   const told = [...(rows.length > 0 ? [layerTextHint(rows, source.faded)] : []), ...source.hints];
   const again = await workerBuild(deps, worker, hintedPacket(packet, told.join("; ")));
   const rebuilt: LayerBuild = { ...again, usage: addUsage(layer.build.usage, again.usage) };
-  const verdict = await compileLayer(rebuilt.module);
-  if (!verdict.ok) return { build: rebuilt, error: `rebuilt to pass qa's text rules, the layer does not compile: ${verdict.error}` };
-  const missing = missingCueElements(packet.packet.cues.map((cue) => cue.target), rebuilt);
-  if (missing.length > 0) return { build: rebuilt, error: `rebuilt to pass qa's text rules, the layer exposes no element for cue targets ${missing.join(", ")}` };
+  const broken = await carriedError("text", "rebuilt to pass qa's text rules", rebuilt, packet);
+  if (broken !== undefined) return { build: rebuilt, error: broken };
   const still = [...(await check(rebuilt)).map(formatLayerRow), ...sourceRules(layer.beatId, rebuilt.module).rows];
   return still.length === 0 ? { build: rebuilt } : { build: rebuilt, error: `the layer breaks qa's text rules after one rebuild: ${still.join("; ")}` };
 }
