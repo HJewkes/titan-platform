@@ -116,7 +116,7 @@ async function rankResults(options: EngineOptions, query: string, searchOptions:
   if (options.minScore !== undefined) results = results.filter((r) => r.score >= options.minScore!);
   if (options.dropoff !== undefined) results = applyDropoff(results, options.dropoff);
   results = results.slice(0, limit);
-  const degraded = [...first.gathered.degraded, ...(recovery?.degraded ?? [])];
+  const degraded = [...first.gathered.degraded, ...(recovery?.degraded ?? []), ...(recovery?.found?.gathered.degraded ?? [])];
   if (options.reranker && searchOptions.rerank !== false) {
     const outcome = await rerankFailOpen(options, recovery?.recovered?.query ?? query, results);
     results = outcome.results;
@@ -164,6 +164,7 @@ async function recover(options: EngineOptions, query: string, limit: number, sig
     if ("degradation" in rewritten) outcome.degraded.push(rewritten.degradation);
     else if (rewritten.query !== null) {
       const found = await gatherAndFuse(options, rewritten.query, limit, signal);
+      for (const [retriever, ms] of Object.entries(found.gathered.timingsMs)) outcome.timingsMs[`${RECOVERY_PREFIX}${step.name}:${retriever}`] = ms;
       if (found.fused.length > 0) Object.assign(outcome, { found, recovered: { step: step.name, query: rewritten.query } });
     }
     outcome.timingsMs[`${RECOVERY_PREFIX}${step.name}`] = Date.now() - started;
