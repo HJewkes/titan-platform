@@ -159,14 +159,13 @@ describe("renderLaunchAgentPlist", () => {
     expect(plist).not.toContain("a&b");
   });
 
-  it("escapes & and < in an environment key and value and in the log paths", () => {
+  it("escapes & and < in an environment value and in the log paths", () => {
     const plist = renderLaunchAgentPlist({
       ...spec,
-      environment: { "A&B": "x<y" },
+      environment: { AB: "x<y" },
       stdoutPath: "/tmp/a&b/out.log",
       stderrPath: "/tmp/a<b/err.log",
     });
-    expect(plist).toContain("<key>A&amp;B</key>");
     expect(plist).toContain("<string>x&lt;y</string>");
     expect(plist).toContain("<string>/tmp/a&amp;b/out.log</string>");
     expect(plist).toContain("<string>/tmp/a&lt;b/err.log</string>");
@@ -203,5 +202,21 @@ describe("renderLaunchAgentPlist", () => {
 
   it("does not keep the job alive for restart never", () => {
     expect(renderLaunchAgentPlist({ ...spec, restart: "never" })).toMatch(/<key>KeepAlive<\/key>\s*<false\/>/);
+  });
+});
+
+describe.each([
+  ["renderSystemdUserService", renderSystemdUserService],
+  ["renderLaunchAgentPlist", renderLaunchAgentPlist],
+])("%s environment keys", (_name, render) => {
+  it.each(["", "A\nExecStart=/bin/evil", "A\n", "A\rB", 'A"B', "A=B", "A B", "A\tB", " A", "1A", "A&B", "A.B"])(
+    "refuses the key %j",
+    (key) => {
+      expect(() => render({ ...spec, environment: { [key]: "x" } })).toThrow(/not a valid variable name/);
+    },
+  );
+
+  it.each(["_", "_A1", "lower_case", "A9"])("accepts the key %j", (key) => {
+    expect(render({ ...spec, environment: { [key]: "x" } })).toContain(key);
   });
 });
