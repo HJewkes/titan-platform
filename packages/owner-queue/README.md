@@ -93,7 +93,7 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   Every fact is required, "none" is `null`, `[]` or `false`, and a missing, unknown or
   malformed fact fails the parse. `byRecPolicySchema` (`titan/auto-by-rec-policy@1`) is the
   owner's policy file (`off` or `shadow`, `afterHours` 24 or more; exclusion values are spelled
-  as the facts are, and one no fact can hold fails the parse), `byRecRowSchema`
+  as the facts are, and a `source`, `class` or `path` no fact can hold fails the parse), `byRecRowSchema`
   (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution. Nothing in the
   package decides or answers by recommendation yet.
 - `observeSilence(record, pass)` is the clock for the owner's silence: pure, it takes the last
