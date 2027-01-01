@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import {
   PARSER_SOURCES,
   PLUGIN_SOURCES,
@@ -38,6 +40,37 @@ function resolvePlugin(ctx: ModuleContext, namespace: string): ResolvedModule | 
   return ctx.plugins.get(namespace) ?? null;
 }
 
+interface RuleMetaSource {
+  rules?: Record<string, { meta?: { docs?: { requiresTypeChecking?: boolean } } }>;
+}
+
+function isOff(value: unknown): boolean {
+  const severity: unknown = Array.isArray(value) ? value[0] : value;
+  return severity === "off" || severity === 0;
+}
+
+// naming-convention is flagged as typed, yet only a selector with `types` needs them.
+function runsUntyped(rule: string, value: unknown): boolean {
+  if (rule !== "@typescript-eslint/naming-convention") return false;
+  const selectors = Array.isArray(value) ? (value.slice(1) as Array<{ types?: unknown }>) : [];
+  return selectors.every((selector) => selector.types == null);
+}
+
+// A typed rule throws without parser type services, and that ends the whole ESLint run.
+function needsTypes(mod: ResolvedModule, rule: string): boolean {
+  const path = fileURLToPath(mod.url);
+  let loaded: Record<string, unknown>;
+  try {
+    loaded = createRequire(path)(path);
+  } catch {
+    // ESLint loads the same module and reports why it cannot.
+    return false;
+  }
+  const exported = (loaded.default ?? loaded) as Record<string, unknown>;
+  const plugin = (mod.member ? exported[mod.member] : exported) as RuleMetaSource;
+  return plugin.rules?.[rule]?.meta?.docs?.requiresTypeChecking === true;
+}
+
 function skipReason(ctx: ModuleContext, namespace: string): string {
   const sources = PLUGIN_SOURCES[namespace];
   if (!sources) return `no known package provides the ESLint plugin "${namespace}"`;
@@ -57,6 +90,11 @@ function renderEntry(
     const plugin = namespace === null ? null : resolvePlugin(ctx, namespace);
     if (namespace !== null && !plugin) {
       skipped.push({ tool: "eslint", rule, plugin: namespace, reason: skipReason(ctx, namespace) });
+      continue;
+    }
+    if (namespace !== null && plugin && !isOff(value) && !runsUntyped(rule, value) && needsTypes(plugin, rule.slice(namespace.length + 1))) {
+      const reason = `"${rule}" needs type information, which this ESLint run does not provide`;
+      skipped.push({ tool: "eslint", rule, plugin: namespace, reason });
       continue;
     }
     rules[rule] = value;
