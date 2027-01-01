@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "note ranking opens a missing graph",
+      "file": "products/active-work/src/bootstrap/rank-notes.ts",
+      "find": "if (shared === undefined && !existsSync(file)) return [];",
+      "replace": "",
+      "kills": ["bootstrap shared graph and verdict ranks notes by date without creating a missing graph"]
+    }
+  ]
+}

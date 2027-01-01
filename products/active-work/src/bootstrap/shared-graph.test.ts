@@ -65,12 +65,12 @@ async function writeLoopSession(root: string): Promise<void> {
   );
 }
 
-async function writeNote(root: string): Promise<void> {
+async function writeNote(root: string, created = '2026-05-01', title = 'Refs'): Promise<void> {
   const notes = path.join(root, SLUG, 'sources', 'notes');
   await fs.mkdir(notes, { recursive: true });
   await fs.writeFile(
-    path.join(notes, '2026-05-01-refs.md'),
-    "---\nkind: fyi\ntitle: Refs\ncreated: '2026-05-01'\n---\n\nMint note refs at write time.\n",
+    path.join(notes, `${created}-${title.toLowerCase()}.md`),
+    `---\nkind: fyi\ntitle: ${title}\ncreated: '${created}'\n---\n\nMint note refs at write time.\n`,
   );
 }
 
@@ -120,6 +120,18 @@ describe('bootstrap shared graph and verdict', () => {
       expect(prompt).toContain('Mint note refs');
       expect(graphOpens()).toBe(0);
       expect(charterReads()).toHaveLength(1);
+    });
+  });
+
+  it('ranks notes by date without creating a missing graph', async () => {
+    await withTempActiveRoot(async (root) => {
+      await writeNote(root, '2026-05-01', 'Older');
+      await writeNote(root, '2026-05-02', 'Newer');
+
+      const { prompt } = await bootstrap(root);
+
+      expect(existsSync(defaultGraphPath())).toBe(false);
+      expect(prompt).toMatch(/\[fyi\] Newer \(2026-05-02\)\n- \[fyi\] Older \(2026-05-01\)/);
     });
   });
 });
