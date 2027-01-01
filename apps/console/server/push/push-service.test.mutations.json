@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the log line is written after the send",
+      "file": "apps/console/server/push/service.ts",
+      "find": "      await log.append(entry);\n      await deliver(sender, entry, targets);",
+      "replace": "      await deliver(sender, entry, targets);\n      await log.append(entry);",
+      "kills": []
+    },
+    {
+      "name": "an inbox with gaps is swept anyway",
+      "file": "apps/console/server/push/service.ts",
+      "find": "if (gaps > 0) return gaps;",
+      "replace": "",
+      "kills": []
+    },
+    {
+      "name": "a message carries the item ids",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "return { number, waiting, sentence: entry.sentence, sound: true, expiresAt: entry.expiresAt };",
+      "replace": "return { number, waiting, sentence: entry.items.join(), sound: true, expiresAt: entry.expiresAt };",
+      "kills": []
+    },
+    {
+      "name": "an interactive session's prompt pushes",
+      "file": "apps/console/server/push/items.ts",
+      "find": "row.meta[\"source\"] === BACKGROUND_SOURCE ? \"prompt\" : undefined",
+      "replace": "BACKGROUND_SOURCE ? \"prompt\" : undefined",
+      "kills": []
+    }
+  ]
+}

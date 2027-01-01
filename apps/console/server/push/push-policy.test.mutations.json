@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "quiet hours are ignored",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "if (isQuiet(input.now)) return [];",
+      "replace": "",
+      "kills": []
+    },
+    {
+      "name": "the daily limit is ignored",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "sentToday(history, now) < PUSH_POLICY.dailyLimit ?",
+      "replace": "sentToday(history, now) < Infinity ?",
+      "kills": []
+    },
+    {
+      "name": "notices are never bundled",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "now - last.at < PUSH_POLICY.bundleMs",
+      "replace": "now - last.at < 0",
+      "kills": []
+    },
+    {
+      "name": "a prompt's push never expires",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "return rule.expiresAfterMs === undefined ? null : openedAt + rule.expiresAfterMs;",
+      "replace": "return rule.expiresAfterMs === undefined ? null : openedAt + Infinity;",
+      "kills": []
+    }
+  ]
+}

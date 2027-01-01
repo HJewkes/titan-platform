@@ -28,6 +28,7 @@ import { linkHost } from "./lan-cert.js";
 import { APP_VERSION } from "./paths.js";
 import { warmCards, type ConsoleSources } from "./commands.js";
 import type { ClassedCommand, ConsoleContext } from "./owner-guard.js";
+import { consolePush } from "./push/service.js";
 import { consoleContextFor, createConsoleRegistry } from "./registry.js";
 import { mountRoundMedia } from "./round-clip.js";
 import type { LiveReader } from "./round-live.js";
@@ -57,8 +58,9 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
   const perf = createPerfRecorder({ dir: path.join(config.stateDir, "perf") });
   const sources = withKeptInbox(withStoryOrigin(createSources(config, logger, perf), config, ports));
   const { upstreams } = sources;
+  const push = consolePush({ mode: config.push, stateDir: config.stateDir }, sources, logger);
   const build = readBuildInfo();
-  const registry: CommandRegistry<ConsoleContext> = createConsoleRegistry(sources, [...(options.extraCommands ?? []), ...perfCommandList(perf, () => registry.list().map(({ name }) => name))]);
+  const registry: CommandRegistry<ConsoleContext> = createConsoleRegistry({ ...sources, push: push.status }, [...(options.extraCommands ?? []), ...perfCommandList(perf, () => registry.list().map(({ name }) => name))]);
   const handle = await startDaemon({
     registry,
     createContext: consoleContextFor(config.ownerWrites),
@@ -77,7 +79,8 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
   Object.assign(ports, { console: handle.port, story: handle.contentPort ?? null });
   void sources.listeners?.sweep();
   const relay = relayEvents(handle.hub, sources, config, logger);
-  return { ...handle, close: async () => closeAll([relay.close(), handle.close()], perf) };
+  push.start();
+  return { ...handle, close: async () => closeAll([relay.close(), push.close(), handle.close()], perf) };
 }
 
 async function closeAll(closing: Promise<unknown>[], perf: PerfRecorder): Promise<void> {
