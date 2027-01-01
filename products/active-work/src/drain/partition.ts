@@ -24,8 +24,16 @@ export function toolTypeFor(toolName: string): ToolType {
   return KNOWN_TOOL_TYPES[toolName] ?? 'generic';
 }
 
-/** `tsc` and `vitest` run through Bash, so that partition takes the test-runner anchor rules. */
+/** A rule id counts only after a line:col or severity and eslint's two-space column gap. */
+const ESLINT_FINDING_RULE = /^\s*(?:\d+:\d+|error|warning)\s.*\s{2}@?[\w-]+(?:\/[\w-]+)+\s*$/;
+
+// The package's rule-id rule takes any bare `word/word` line, which in Bash is usually a branch or a path.
+const BASH_RULES = DEFAULT_ANCHOR_CONFIGS.test.rules.map((rule) =>
+  rule.test('word/word') ? ESLINT_FINDING_RULE : rule,
+);
+
+/** `tsc`, `vitest` and eslint run through Bash, so that partition takes the test-runner anchor rules. */
 export const ANCHOR_CONFIGS: AnchorConfigs = Object.freeze({
   ...DEFAULT_ANCHOR_CONFIGS,
-  Bash: DEFAULT_ANCHOR_CONFIGS.test,
+  Bash: Object.freeze({ ...DEFAULT_ANCHOR_CONFIGS.test, rules: BASH_RULES }),
 });

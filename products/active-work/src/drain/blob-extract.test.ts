@@ -147,6 +147,24 @@ describe('extractBlobs', () => {
     expect(extractBlobs(line, new Map([['toolu_1', 'Bash']]))[0]?.eligible).toBe(true);
   });
 
+  it.each([
+    'Switched to branch\nagent-chat/tpo-x\nDone',
+    '* feat/foo\n  main',
+    'error: could not delete\nfeat/foo',
+  ])('screens successful Bash output holding a bare word/word token: %j', (stdout) => {
+    const line = userLine({ toolUseResult: { stdout, stderr: '' } });
+    expect(extractBlobs(line, new Map([['toolu_1', 'Bash']]))[0]?.eligible).toBe(false);
+  });
+
+  it.each([
+    '  12:5  error  Unexpected any  @typescript-eslint/no-explicit-any',
+    '  3:1  warning  Missing return type  example/explicit-return',
+  ])('keeps successful Bash output that reports an eslint finding: %j', (finding) => {
+    const stdout = `src/a.ts\n${finding}\nDone`;
+    const line = userLine({ toolUseResult: { stdout, stderr: '' } });
+    expect(extractBlobs(line, new Map([['toolu_1', 'Bash']]))[0]?.eligible).toBe(true);
+  });
+
   it('applies the test-runner rules to the Bash partition only', () => {
     const line = userLine({
       toolUseResult: { stdout: 'src/a.ts(3,5): error TS2322: bad type\nDone in 1s', stderr: '' },
