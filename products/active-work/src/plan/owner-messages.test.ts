@@ -24,6 +24,35 @@ describe('appendOwnerMessages', () => {
     });
   });
 
+  it('keeps both rows readable when the extract lacks a final newline', async () => {
+    await withTempActiveRoot(async (root) => {
+      const file = ownerMessagesPath(root);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, JSON.stringify(row(1)));
+
+      await appendOwnerMessages(root, [row(2)]);
+
+      const lines = (await fs.readFile(file, 'utf8')).split('\n');
+      expect(lines).toEqual([JSON.stringify(row(1)), JSON.stringify(row(2)), '']);
+      expect(await storedIds(root)).toEqual([row(1).id, row(2).id]);
+    });
+  });
+
+  it.each([
+    ['missing', null],
+    ['empty', ''],
+  ])('writes no leading blank line when the extract is %s', async (_name, content) => {
+    await withTempActiveRoot(async (root) => {
+      const file = ownerMessagesPath(root);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      if (content !== null) await fs.writeFile(file, content);
+
+      await appendOwnerMessages(root, [row(1)]);
+
+      expect(await fs.readFile(file, 'utf8')).toBe(`${JSON.stringify(row(1))}\n`);
+    });
+  });
+
   it('writes each id once when concurrent imports overlap', async () => {
     await withTempActiveRoot(async (root) => {
       const batches = Array.from({ length: 8 }, (_, i) => [row(i), row(i + 1), row(i + 2)]);

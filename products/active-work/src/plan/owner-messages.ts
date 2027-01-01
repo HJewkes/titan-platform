@@ -76,10 +76,13 @@ export async function readOwnerMessages(activeRoot: string): Promise<OwnerMessag
 export async function appendOwnerMessages(activeRoot: string, rows: readonly OwnerMessage[]): Promise<{ added: number; total: number }> {
   const file = ownerMessagesPath(activeRoot);
   return withFileLock(path.join(path.dirname(file), '.lock'), async () => {
-    const existing = await readOwnerMessageFile(file);
+    const raw = (await readIfPresent(file)) ?? '';
+    const existing = parseRows(raw, file);
     const seen = new Set(existing.map((row) => row.id));
     const fresh = rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
-    if (fresh.length > 0) await fs.appendFile(file, fresh.map((row) => `${JSON.stringify(row)}\n`).join(''));
+    // An unterminated last row would swallow the first appended one into an unparseable line.
+    const separator = raw === '' || raw.endsWith('\n') ? '' : '\n';
+    if (fresh.length > 0) await fs.appendFile(file, separator + fresh.map((row) => `${JSON.stringify(row)}\n`).join(''));
     return { added: fresh.length, total: existing.length + fresh.length };
   });
 }
