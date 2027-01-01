@@ -76,7 +76,37 @@ describe('writeCrops', { timeout: BROWSER_TIMEOUT_MS }, () => {
 
     assert.ok([above, left].every((e) => e.crop !== undefined && existsSync(`${out}/topleft/${e.crop}`)))
   })
+
+  test('one "Unable to capture screenshot" answer does not fail the crop', async () => {
+    const held = offFrame({ x: 100, y: 100, w: 300, h: 200 })
+    const flaky = refusingFirstShot(browser)
+
+    await writeCrops(flaky.browser, served.url('qa-fixtures'), [held], `${out}/flaky`, DEFAULT_OPTIONS)
+
+    assert.equal(flaky.refused(), 1)
+    assert.ok(held.crop !== undefined && existsSync(`${out}/flaky/${held.crop}`))
+  })
 })
+
+/** The real browser, except that the first screenshot of any page it opens gets Chromium's busy-compositor answer. */
+function refusingFirstShot(real: Browser) {
+  let refused = 0
+  const browser = {
+    newContext: async (options: Parameters<Browser['newContext']>[0]) => {
+      const context = await real.newContext(options)
+      context.on('page', (page) => {
+        const shot = page.screenshot.bind(page)
+        page.screenshot = async (shotOptions) => {
+          if (refused > 0) return shot(shotOptions)
+          refused += 1
+          throw new Error('page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot')
+        }
+      })
+      return context
+    },
+  } as unknown as Browser
+  return { browser, refused: () => refused }
+}
 
 function offFrame(at: { x: number; y: number; w: number; h: number }): CroppedFinding {
   return { kind: 'off-frame', beat: 'fixture', finding: { kind: 'off-frame', el: 'div.card', at }, ts: [1], samples: 1, reason: 'held' }
