@@ -2,7 +2,7 @@
   "v": 1,
   "mutations": [
     {
-      "name": "the source === hook check is removed, so an interactive preview counts as complete",
+      "name": "the source === hook check is removed",
       "file": "apps/console/server/inbox-approve-chat.ts",
       "find": "meta[\"source\"] === \"hook\" && parsesAsJson(inputPreview)",
       "replace": "parsesAsJson(inputPreview)",

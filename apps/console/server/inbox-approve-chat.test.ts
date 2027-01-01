@@ -9,7 +9,8 @@ const LONG_COMMAND = "x".repeat(4_000);
 const promptRow = (meta: Record<string, string>): BrokerEvent => ({ msgId: MSG, kind: "approval_request", from: "agent-1", text: "Bash: example command", at: 1_000, meta: { tool_name: "Bash", ...meta } });
 
 async function readBackOf(meta: Record<string, string>): Promise<ApproveChatReadBack> {
-  const agents = { broker: { queue: async () => [promptRow(meta)] } } as unknown as AgentsSource;
+  const unused = () => Promise.reject(new Error("not read by this read-back"));
+  const agents: AgentsSource = { broker: { read: unused, history: unused, queue: async () => [promptRow(meta)] }, eventsDbPath: "unused", seatPrefixes: [] };
   const readBack = await approveChatReadBackOf(agents, { kind: "approve-chat", msgId: MSG });
   if (typeof readBack === "string") throw new Error(readBack);
   return readBack;
