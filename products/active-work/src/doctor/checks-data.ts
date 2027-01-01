@@ -292,7 +292,7 @@ export async function checkReservedSlugs(deps: DoctorDeps): Promise<DoctorCheck>
  */
 export async function checkCharter(deps: DoctorDeps): Promise<DoctorCheck> {
   try {
-    await loadHumanOnlyInitiatives(deps.activeRoot ?? getActiveRoot());
+    await (deps.loadHumanOnly ?? loadHumanOnlyInitiatives)(deps.activeRoot ?? getActiveRoot());
   } catch (err) {
     if (!(err instanceof HumanOnlyUnreadableError)) throw err;
     return {

@@ -1,15 +1,10 @@
 import { promises as fs, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runDoctor } from './doctor/index.js';
-import { charterPath, loadHumanOnlyInitiatives } from './sessions/charter.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runDoctor, type DoctorDeps } from './doctor/index.js';
+import { charterPath } from './sessions/charter.js';
 import { ownerShown, writeCharter } from './test-support/visibility.js';
-
-vi.mock('./sessions/charter.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./sessions/charter.js')>();
-  return { ...actual, loadHumanOnlyInitiatives: vi.fn(actual.loadHumanOnlyInitiatives) };
-});
 
 describe('runDoctor charter check', () => {
   let base: string;
@@ -24,7 +19,7 @@ describe('runDoctor charter check', () => {
 
   afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-  async function doctor() {
+  async function doctor(overrides: Partial<DoctorDeps> = {}) {
     return runDoctor({
       activeRoot,
       homeDir: path.join(base, 'home'),
@@ -32,6 +27,7 @@ describe('runDoctor charter check', () => {
       probeDaemon: async () => ({ running: false, healthy: false }),
       supervisorActive: async () => null,
       shown: await ownerShown(activeRoot),
+      ...overrides,
     });
   }
 
@@ -82,9 +78,9 @@ describe('runDoctor charter check', () => {
 
   it('rethrows an error that is not an unreadable charter', async () => {
     const fault = new Error('unexpected fault');
-    vi.mocked(loadHumanOnlyInitiatives).mockRejectedValueOnce(fault);
+    const loadHumanOnly = () => Promise.reject(fault);
 
-    const outcome = await doctor().catch((err: unknown) => err);
+    const outcome = await doctor({ loadHumanOnly }).catch((err: unknown) => err);
 
     expect(outcome).toBe(fault);
   });

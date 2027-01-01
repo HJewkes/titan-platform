@@ -57,6 +57,8 @@ export interface DoctorDeps {
   supervisorActive?: () => Promise<{ kind: string; active: boolean; path?: string } | null>;
   /** Sweep session leases; defaults to the real `.sessions/` walk. */
   sweepLeases?: (activeRoot: string) => Promise<LeaseSweepResult>;
+  /** Read the charter's human-only list; defaults to the real file. */
+  loadHumanOnly?: (activeRoot: string) => Promise<ReadonlySet<string>>;
   /**
    * The initiatives the caller may see named; findings under any other are left out (TP-5556).
    * Required, so no path into doctor can fall back to naming every initiative.
