@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import YAML from 'yaml';
 import type { ZodType } from 'zod';
+import { formatIssues } from './schema-issues.js';
 
 const FRONTMATTER_DELIM = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 
@@ -29,7 +30,7 @@ export async function readMarkdownWithSchema<T>(
   const parsed = frontmatterText ? YAML.parse(frontmatterText) : {};
   const result = schema.safeParse(parsed);
   if (!result.success) {
-    throw new Error(`Frontmatter validation failed for ${filePath}: ${result.error.message}`);
+    throw new Error(`Frontmatter validation failed for ${filePath}: ${formatIssues(result.error)}`);
   }
   return { frontmatter: result.data, body };
 }
