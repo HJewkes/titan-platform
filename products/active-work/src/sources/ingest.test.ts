@@ -113,8 +113,8 @@ describe('ingestSource', () => {
     const paths = results.map((result) => result.extractedPath);
     expect(new Set(paths).size).toBe(names.length);
     for (const [index, name] of names.entries()) {
-      expect(path.dirname(paths[index]!)).toBe(path.join(initiativeDir(), 'sources', 'extracted'));
-      const written = await fs.readFile(paths[index]!, 'utf8');
+      expect(path.dirname(paths[index])).toBe(path.join(initiativeDir(), 'sources', 'extracted'));
+      const written = await fs.readFile(paths[index], 'utf8');
       expect(written).toContain(`source_file: ${name}\n`);
       expect(written.endsWith(`body of ${name}\n`)).toBe(true);
       expect(await ingest(name)).toEqual({ ...results[index], noop: true });
