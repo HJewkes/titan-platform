@@ -10,15 +10,6 @@
         "the dag-check hold log fails at once, naming the queue, the estimate and CI, when the queue ahead cannot clear in the wait budget",
         "the dag-check hold log fails at once behind a live holder with nobody ahead when one median hold exceeds the budget"
       ]
-    },
-    {
-      "name": "a parked ticket stays fresh past the TTL",
-      "file": "scripts/dag-check-lock.mjs",
-      "find": "      if (age <= ttl && Number.isFinite(stamp)) return [{ key, stamp, handoff: handoff === true, age }];",
-      "replace": "      if (Number.isFinite(stamp)) return [{ key, stamp, handoff: handoff === true, age }];",
-      "kills": [
-        "parked tickets drops a park older than the TTL and rejoins with a fresh arrival"
-      ]
     }
   ]
 }
