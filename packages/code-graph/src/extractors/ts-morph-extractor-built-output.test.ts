@@ -49,33 +49,47 @@ describe("imports of a workspace package's built types", () => {
     return new TsMorphGraphExtractor({ repoRoot: root }).extract(parsed)[0]!.edges;
   }
 
-  it.each<[string, Layout, string]>([
-    [
-      "an outDir named by the tsconfig",
-      { types: "./build/index.d.ts", emitted: "build/index.d.ts", source: "src/index.ts", compilerOptions: { outDir: "build", rootDir: "src" } },
-      "packages/lib/src/index.ts",
-    ],
-    [
-      ".d.mts types",
-      { types: "./dist/index.d.mts", emitted: "dist/index.d.mts", source: "src/index.mts" },
-      "packages/lib/src/index.mts",
-    ],
-    [
-      "a dist dir with no dirs named by a tsconfig",
-      { types: "./dist/index.d.ts", emitted: "dist/index.d.ts", source: "src/index.ts" },
-      "packages/lib/src/index.ts",
-    ],
-    [
-      "a manifest inside the output dir",
-      { types: "./dist/esm/index.d.ts", emitted: "dist/esm/index.d.ts", source: "src/esm/index.ts", nestedManifest: "packages/lib/dist/esm/package.json" },
-      "packages/lib/src/esm/index.ts",
-    ],
-  ])("point at the source for %s", async (_label, layout, sourceId) => {
+  async function expectEdgesInto(layout: Layout, sourceId: string): Promise<void> {
     const edges = await edgesFrom(layout);
     const targets = (kind: string) => edges.filter((e) => e.kind === kind).map((e) => e.dstId);
 
     expect(targets("imports")).toEqual([sourceId]);
     expect(targets("references")).toEqual([`${sourceId}#hello`]);
     expect(targets("calls")).toEqual([`${sourceId}#hello`]);
+  }
+
+  it("point at the source under the outDir a tsconfig names", async () => {
+    const compilerOptions = { outDir: "build", rootDir: "src" };
+
+    await expectEdgesInto(
+      { types: "./build/index.d.ts", emitted: "build/index.d.ts", source: "src/index.ts", compilerOptions },
+      "packages/lib/src/index.ts",
+    );
+  });
+
+  it("point at the .mts source of .d.mts types", async () => {
+    await expectEdgesInto(
+      { types: "./dist/index.d.mts", emitted: "dist/index.d.mts", source: "src/index.mts" },
+      "packages/lib/src/index.mts",
+    );
+  });
+
+  it("point at src for a dist dir when no tsconfig names dirs", async () => {
+    await expectEdgesInto(
+      { types: "./dist/index.d.ts", emitted: "dist/index.d.ts", source: "src/index.ts" },
+      "packages/lib/src/index.ts",
+    );
+  });
+
+  it("point past a package.json the build wrote inside its output dir", async () => {
+    await expectEdgesInto(
+      {
+        types: "./dist/esm/index.d.ts",
+        emitted: "dist/esm/index.d.ts",
+        source: "src/esm/index.ts",
+        nestedManifest: "packages/lib/dist/esm/package.json",
+      },
+      "packages/lib/src/esm/index.ts",
+    );
   });
 });
