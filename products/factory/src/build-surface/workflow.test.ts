@@ -135,6 +135,17 @@ describe("build-surface on a toy two-slice spec with every agent step stubbed", 
     expect(gateRun.env).toMatchObject({ BS_SLICE: "shell", BS_HEAD: shaOf(1), BS_EVIDENCE: `/work/demo-repo/evidence/shell/${shaOf(1)}`, BS_BRANCH: "build-surface/shell" });
   });
 
+  it.each([[["TMPDIR"]], [undefined]])("hands every command of the spec the passEnv names %j", async (passEnv) => {
+    const fake = fakeBuild({ spec: demoSpec({ passEnv, preflight: { command: ["make", "preflight"] } }) });
+    const { host, runId } = start(fake);
+
+    await drive(host, runId);
+
+    const verbs = new Set(fake.commands.map((command) => command.argv[1]));
+    expect([...verbs]).toEqual(expect.arrayContaining(["preflight", "gates", "tools/check-report.mjs", "preview", "deploy"]));
+    expect(fake.commands.map((command) => command.passEnv)).toEqual(fake.commands.map(() => passEnv));
+  });
+
   it("stops a slice whose report is rejected twice, and never starts the slice that depends on it", async () => {
     const fake = fakeBuild({ reportCheck: () => 1 });
     const { host, runId } = start(fake);

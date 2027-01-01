@@ -27,6 +27,24 @@
       "kills": [
         "the build-surface routes tell the owner a parked implement step resumes as a new turn, not a re-read of the old report"
       ]
+    },
+    {
+      "name": "a secret-shaped passEnv name is accepted",
+      "file": "products/factory/src/build-surface/spec.ts",
+      "find": "!SECRET_NAME.test(name)",
+      "replace": "name !== \"\"",
+      "kills": [
+        "the build spec refuses to pass GITHUB_TOKEN through, since its name says it holds a secret"
+      ]
+    },
+    {
+      "name": "a passEnv entry need not be a variable name",
+      "file": "products/factory/src/build-surface/spec.ts",
+      "find": "  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, \"must be an environment variable name\")\n",
+      "replace": "",
+      "kills": [
+        "the build spec refuses a passEnv entry that is not a variable name"
+      ]
     }
   ]
 }

@@ -100,9 +100,9 @@ function sliceEnv(run: SliceRun, extra: Record<string, string> = {}): Record<str
   return { BS_REPO: run.spec.repo, BS_SLICE: run.slice.id, BS_BRANCH: run.branch, BS_BASE: run.spec.base, ...extra };
 }
 
-/** A repo command's step input: its argv, run in the clone with the slice's env. */
+/** A repo command's step input: its argv, run in the clone with the slice's env. Passed names travel without values, so the run's records hold none. */
 export function commandIn(run: SliceRun, argv: string[] | undefined, extra: Record<string, string> = {}) {
-  return { ...(argv && { argv }), cwd: run.spec.clone, env: sliceEnv(run, extra) };
+  return { ...(argv && { argv }), cwd: run.spec.clone, env: sliceEnv(run, extra), ...(run.spec.passEnv && { passEnv: run.spec.passEnv }) };
 }
 
 /** An owner gate's brief: one question with the given options, its evidence the commit it is asked about. */
