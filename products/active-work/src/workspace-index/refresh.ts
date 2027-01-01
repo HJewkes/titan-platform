@@ -2,10 +2,17 @@ import { promises as fs } from 'node:fs';
 import { z } from 'zod';
 import type { WorkspaceGraph } from '../session-index/graph.js';
 import { getActiveRoot } from '../utils/paths.js';
-import { parseFrontmatter } from '../utils/gray-matter-io.js';
 import { flipWorkspaceSpans, pendingBackfillSources } from './backfill.js';
 import { rebuildEdges, type EdgeCounts, type NoteFacts } from './edges.js';
-import { collectMentionTexts } from './mention-texts.js';
+import {
+  cachedBody,
+  collectMentionTexts,
+  openBodyCache,
+  readBody,
+  type BodyCache,
+  type BodyScan,
+  type TextReader,
+} from './mention-texts.js';
 import { readRecord, type WorkspaceRecord } from './read.js';
 import { scanWorkspace, type WorkspaceClass, type WorkspaceFile } from './scan.js';
 import { clearDocumentFrequency } from '../search/document-frequency.js';
@@ -58,6 +65,8 @@ interface WorkspaceRefreshOptions {
   full?: boolean;
   /** Reads one note file for the edge pass; injected so a test can count body reads. */
   readNote?: (absolutePath: string) => Promise<string>;
+  /** Reads one source or task file for the mention pass; injected for the same reason. */
+  readText?: TextReader;
 }
 
 /**
@@ -190,36 +199,10 @@ function removeVanished(
  * gates indexing, so a pass reads just the notes that changed or are new, and
  * the cache is rebuilt from the surviving rows so removed notes drop out.
  */
-const bodyCaches = new WeakMap<WorkspaceGraph, Map<string, CachedBody>>();
+const bodyCaches = new WeakMap<WorkspaceGraph, BodyCache['next']>();
 
-interface CachedBody {
-  mtime: string;
-  size: number;
-  body: string;
-}
-
-interface NoteBodySource {
-  readNote: (absolutePath: string) => Promise<string>;
-  files: ReadonlyMap<string, WorkspaceFile>;
-  full: boolean;
-}
-
-async function cachedBody(
-  activeRoot: string,
-  relativePath: string,
-  previous: ReadonlyMap<string, CachedBody>,
-  next: Map<string, CachedBody>,
-  source: NoteBodySource,
-): Promise<string> {
-  const file = source.files.get(relativePath);
-  const hit = previous.get(relativePath);
-  if (!source.full && file && hit && hit.mtime === file.mtime && hit.size === file.size) {
-    next.set(relativePath, hit);
-    return hit.body;
-  }
-  const body = await readNoteBody(toAbsolute(activeRoot, relativePath), source.readNote);
-  if (file && body !== null) next.set(relativePath, { mtime: file.mtime, size: file.size, body });
-  return body ?? '';
+interface NoteBodySource extends BodyScan {
+  readNote: TextReader;
 }
 
 async function collectNoteFacts(
@@ -227,8 +210,7 @@ async function collectNoteFacts(
   graph: WorkspaceGraph,
   source: NoteBodySource,
 ): Promise<NoteFacts[]> {
-  const previous = bodyCaches.get(graph) ?? new Map<string, CachedBody>();
-  const next = new Map<string, CachedBody>();
+  const cache = openBodyCache(bodyCaches, graph);
   const rows = graph.db
     .prepare<
       [],
@@ -245,10 +227,12 @@ async function collectNoteFacts(
       ref: row.note_ref,
       initiative: row.initiative,
       tags: parseTags(row.tags),
-      body: await cachedBody(activeRoot, row.path, previous, next, source),
+      body: await cachedBody(row.path, source, cache, () =>
+        readBody(toAbsolute(activeRoot, row.path), source.readNote),
+      ),
     })),
   );
-  bodyCaches.set(graph, next);
+  bodyCaches.set(graph, cache.next);
   return facts;
 }
 
@@ -262,18 +246,6 @@ function parseTags(stored: string | null): string[] {
     return tags.success ? tags.data : [];
   } catch {
     return [];
-  }
-}
-
-/** The body, not the file: frontmatter is metadata, and `mentions` is defined over prose. A failed read is null so it is never cached. */
-async function readNoteBody(
-  absolutePath: string,
-  readNote: (absolutePath: string) => Promise<string>,
-): Promise<string | null> {
-  try {
-    return parseFrontmatter(await readNote(absolutePath)).content;
-  } catch {
-    return null;
   }
 }
 
@@ -351,13 +323,15 @@ export async function refreshWorkspace(
   const legacySpansRetired = flipWorkspaceSpans(graph);
   writer.spansChanged += legacySpansRetired;
   if (writer.spansChanged > 0) clearDocumentFrequency(graph.db.name);
-  const readNote = options.readNote ?? ((p: string) => fs.readFile(p, 'utf8'));
-  const source = {
-    readNote,
-    files: new Map(files.map((f) => [f.path, f])),
-    full: options.full ?? false,
-  };
-  const { texts, oversizedSources } = await collectMentionTexts(activeRoot, graph);
+  const readFile = (p: string): Promise<string> => fs.readFile(p, 'utf8');
+  const scan = { files: new Map(files.map((f) => [f.path, f])), full: options.full ?? false };
+  const { texts, oversizedSources } = await collectMentionTexts(
+    activeRoot,
+    graph,
+    scan,
+    options.readText ?? readFile,
+  );
+  const source = { ...scan, readNote: options.readNote ?? readFile };
   const edges = rebuildEdges(graph, await collectNoteFacts(activeRoot, graph, source), texts);
   return {
     files: files.length,

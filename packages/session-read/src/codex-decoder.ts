@@ -23,6 +23,7 @@ import {
   CALL_TYPES,
   COMPACTION_TYPES,
   RESULT_TYPES,
+  assertCodexRecordIdentity,
   finiteNumber,
   hasEncryptedContent,
   readCanonicalMessage,
@@ -90,9 +91,9 @@ class CodexContext {
     this.line = line;
     this.record = parseRecord(this.source.path, line);
     this.payload = asObject(this.record.payload);
+    assertCodexRecordIdentity(this.record, this.payload, this.source.conversation.nativeId);
     this.nextIndex = 0;
-    const ordinal = finiteNumber(this.record.ordinal);
-    this.line = { ...line, evidence: { ...line.evidence, nativeOrdinal: ordinal } };
+    this.line = { ...line, evidence: { ...line.evidence, nativeOrdinal: finiteNumber(this.record.ordinal) } };
     this.dispatch(str(this.record, "type") ?? "unknown", before);
   }
 
@@ -157,8 +158,7 @@ class CodexContext {
   }
 
   private canonicalMessage(message: CodexMessage): void {
-    const text = message.parts.map((part) => part.text).join("\n");
-    this.projections.addCanonical(message.role, text);
+    this.projections.addCanonical(message.role, message.parts.map((part) => part.text).join("\n"));
     const base = this.base(["payload"]);
     const itemId = str(this.payload, "id");
     this.observe({

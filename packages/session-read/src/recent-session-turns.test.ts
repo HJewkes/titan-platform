@@ -280,6 +280,12 @@ describe("readRecentSessionTurns", () => {
     const source = await writeCodex(conversation, [codexEnvelope("session_meta", { id: "other-thread" })]);
     await expect(readRecentSessionTurns(source, options())).rejects.toThrow(/other-thread, expected expected-thread/);
   });
+
+  it("rejects a Codex token_usage_record whose payload thread_id names another thread", async () => {
+    const conversation = identity("codex", "expected-thread");
+    const source = await writeCodex(conversation, [codexEnvelope("token_usage_record", { response_id: "response-foreign", thread_id: "other-thread" })]);
+    await expect(readRecentSessionTurns(source, options())).rejects.toMatchObject({ name: "SessionIdentityError", code: "foreign_native_session" });
+  });
 });
 
 describe("readRecentSessionTurns with the text projection", () => {
