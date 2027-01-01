@@ -100,11 +100,8 @@ function schedule(sweep: () => Promise<void>): Schedule {
   };
 }
 
-export function createPushService(options: PushServiceOptions): PushService {
-  const { mode, log, addresses, sender, logger, now = Date.now } = options;
-  const closing = new AbortController();
-  const pass = sweeper(options, closing.signal);
-  let running: Promise<void> | undefined;
+/** Runs the pass without ever rejecting, and keeps how the last one ended for the Settings card. */
+function recorded(pass: () => Promise<number>, now: () => number, logger: Logger): { last: PushStatusSource["last"]; run: () => Promise<void> } {
   const last = { at: null as number | null, gaps: 0, failed: false };
   const run = async (): Promise<void> => {
     try {
@@ -114,9 +111,19 @@ export function createPushService(options: PushServiceOptions): PushService {
       logger.warn({ err: error }, "push: the sweep failed; nothing was sent");
     }
     last.at = now();
+  };
+  return { last, run };
+}
+
+export function createPushService(options: PushServiceOptions): PushService {
+  const { mode, log, addresses, sender, logger, now = Date.now } = options;
+  const closing = new AbortController();
+  const { last, run } = recorded(sweeper(options, closing.signal), now, logger);
+  let running: Promise<void> | undefined;
+  const clear = (): void => {
     running = undefined;
   };
-  const sweep = (): Promise<void> => (mode === "off" || closing.signal.aborted ? Promise.resolve() : (running ??= run()));
+  const sweep = (): Promise<void> => (mode === "off" || closing.signal.aborted ? Promise.resolve() : (running ??= run().finally(clear)));
   const timers = schedule(sweep);
   return {
     sweep,

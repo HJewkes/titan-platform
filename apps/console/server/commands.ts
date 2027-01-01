@@ -231,6 +231,11 @@ function coordinatorReads(coordinator: CoordinatorSource | undefined, shipped: S
   };
 }
 
+/** What the console reads from files of its own host, each served only when its source is wired. */
+function selfReads(scorecard: ScorecardSource | undefined, push: PushStatusSource | undefined) {
+  return { ...(scorecard === undefined ? {} : scorecardCommands(scorecard)), ...(push === undefined ? {} : pushCommands(push)) };
+}
+
 /** Every command the console daemon serves, keyed by name so the browser's hooks can be typed from it. */
 export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard, push }: ConsoleSources) {
   const configReaders = surfaceReaders(coordinatorRoots, hostSurfaces);
@@ -259,8 +264,7 @@ export function consoleCommands({ upstreams, agents, sessions, activeWork, evide
     ...(reviews === undefined ? {} : reviewsCommands(reviews)),
     ...workCommands(activeWork, work),
     ...coordinatorReads(coordinator, shipped, shepherd, cache),
-    ...(scorecard === undefined ? {} : scorecardCommands(scorecard)),
-    ...(push === undefined ? {} : pushCommands(push)),
+    ...selfReads(scorecard, push),
   };
 }
 
