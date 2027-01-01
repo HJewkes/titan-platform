@@ -180,3 +180,41 @@ describe('ArtifactsSchema', () => {
     expect(result.success).toBe(false);
   });
 });
+
+function worktreeIssues(worktrees: Array<Record<string, unknown>>) {
+  const result = ArtifactsSchema.safeParse({
+    worktrees: worktrees.map((entry) => ({ ...validWorktree, ...entry })),
+  });
+  return (result.error?.issues ?? []).map(({ path, message }) => ({ path, message }));
+}
+
+describe('ArtifactsSchema worktree invariants', () => {
+  it('accepts distinct names with one default among unnamed entries', () => {
+    expect(worktreeIssues([{ name: 'alpha', default: true }, { name: 'beta' }, {}, {}])).toEqual(
+      [],
+    );
+  });
+
+  it('reports a duplicate name on the second entry that uses it', () => {
+    expect(worktreeIssues([{ name: 'alpha' }, { name: 'beta' }, { name: 'alpha' }])).toEqual([
+      { path: ['worktrees', 2, 'name'], message: 'duplicate worktree name: alpha' },
+    ]);
+  });
+
+  it('reports a default worktree that has no name', () => {
+    expect(worktreeIssues([{ name: 'alpha' }, { default: true }])).toEqual([
+      { path: ['worktrees', 1, 'default'], message: 'default requires a named worktree' },
+    ]);
+  });
+
+  it('reports more than one default once, on the list', () => {
+    const issues = worktreeIssues([
+      { name: 'alpha', default: true },
+      { name: 'beta', default: true },
+    ]);
+
+    expect(issues).toEqual([
+      { path: ['worktrees'], message: 'at most one worktree may be default' },
+    ]);
+  });
+});
