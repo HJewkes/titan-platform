@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { SessionFrontmatterSchema } from '../schemas/session.js';
 import type { SessionFrontmatter } from '../schemas/session.js';
 import { parseFrontmatter } from '../utils/gray-matter-io.js';
+import { formatIssues } from '../utils/schema-issues.js';
 import {
   SESSION_KINDS,
   WorkerRollupSchema,
@@ -92,7 +93,7 @@ async function readSession(
   const coerced = coerceTimestamps(parsed.data);
   const result = SessionFrontmatterSchema.safeParse(coerced);
   if (!result.success) {
-    throw new Error(`Frontmatter validation failed for ${filePath}: ${result.error.message}`);
+    throw new Error(`Frontmatter validation failed for ${filePath}: ${formatIssues(result.error)}`);
   }
   return { frontmatter: result.data, body: parsed.content };
 }
