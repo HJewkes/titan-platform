@@ -44,6 +44,12 @@ interface KeepWarm {
   reconnected(source: RelaySource): Promise<void>;
 }
 
+/** TP-6749: one limit over a pass's brief and whole-tree reads together, since the daemon feels their sum. */
+function limited(activeWork: ActiveWork): ActiveWork {
+  const slot = inFlightLimit(MAX_IN_FLIGHT);
+  return { read: (command, args) => slot(() => activeWork.read(command, args)) };
+}
+
 /**
  * TP-6703: the first page after a console or upstream restart paid every cold whole-tree read (seconds each), since nothing
  * read them until the owner did. The daemon primes them at serve start and on each reconnect, never inside the registry, so
@@ -57,15 +63,10 @@ export function keepWarm({ activeWork, inbox, shepherd, evidence, cards, logger 
     const failed = settled.filter((result) => result.status === "rejected").length;
     if (failed > 0) throw new Error(`${failed} brief reads failed`);
   };
-  /** TP-6749: one limit over a pass's brief and whole-tree reads together, since the daemon feels their sum. */
-  const limited = (): ActiveWork => {
-    const slot = inFlightLimit(MAX_IN_FLIGHT);
-    return { read: (command, args) => slot(() => activeWork.read(command, args)) };
-  };
   const strips = async (): Promise<void> => inbox.strips.warm(await shepherd.list("active"), MAX_IN_FLIGHT);
   const readsOf: Record<RelaySource, () => Array<Promise<unknown> | undefined>> = {
     "active-work": () => {
-      const reader = limited();
+      const reader = limited(activeWork);
       const list = reader.read("list", {});
       const repos = evidence === undefined ? undefined : readEvidence(reader, evidence);
       return [list, list.then((result) => briefs(reader, result)), ...WHOLE_TREE_READS.map(([command, args]): Promise<unknown> => reader.read(command, args)), repos];
