@@ -25,6 +25,9 @@ async function gatedRun(): Promise<{ host: FactoryHost; runId: string }> {
 const github = (state: "open" | "closed", merged = state === "closed"): Pick<GitHubPort, "getPr"> => ({ getPr: async () => partialFake<PullRequest>({ state, merged }) });
 const ACTOR = "seat-coordinator";
 
+// The mutation judge counts only AssertionError failures, and `.rejects` on a resolved promise throws a plain Error.
+const outcomeOf = (abandon: Promise<unknown>): Promise<string> => abandon.then(() => "abandoned", (error: Error) => error.message);
+
 /** A run parked on slice `shell`'s device check, which is asked before any PR is opened. */
 async function deviceCheckRun(): Promise<{ host: FactoryHost; runId: string }> {
   const spec = demoSpec({ preview: { command: ["make", "preview"], deviceStep: "Open the app on the device" } });
@@ -74,7 +77,9 @@ describe("abandoning a build-surface run", () => {
   it("refuses while the PR is open, names its state, and changes nothing", async () => {
     const { host, runId } = await gatedRun();
 
-    await expect(abandonBuildSurface(host, github("open"), { runId, reason: "x", actor: ACTOR })).rejects.toThrow(/owner\/demo-repo#1 is open/);
+    const outcome = await outcomeOf(abandonBuildSurface(host, github("open"), { runId, reason: "x", actor: ACTOR }));
+
+    expect(outcome).toMatch(/owner\/demo-repo#1 is open/);
 
     expect(host.runtime.status(runId)?.status).toBe("paused");
     expect(host.pendingGates()).toHaveLength(1);
@@ -91,7 +96,9 @@ describe("abandoning a build-surface run", () => {
   it("refuses a run that recorded no PR and leaves its device-check gate pending", async () => {
     const { host, runId } = await deviceCheckRun();
 
-    await expect(abandonBuildSurface(host, github("closed"), { runId, reason: "x", actor: ACTOR })).rejects.toThrow(/recorded no PR/);
+    const outcome = await outcomeOf(abandonBuildSurface(host, github("closed"), { runId, reason: "x", actor: ACTOR }));
+
+    expect(outcome).toMatch(/recorded no PR/);
 
     expect(host.gates.get(gateId(runId, "device-check:shell"))?.status).toBe("pending");
     expect(host.runtime.status(runId)?.status).toBe("paused");
