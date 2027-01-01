@@ -5,7 +5,7 @@ import { silentLogger, type Logger } from "@titan-design/daemon";
 import { fakeSha } from "@titan-design/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { REPO } from "../test-support/land.js";
-import { branchOf, build, closeDeploys, ctxOf, deploy, HEAD_B, recorded, STACK_CHILDREN_TAIL } from "../test-support/diverged-sweep.js";
+import { answeredWhileParked, branchOf, build, closeDeploys, ctxOf, deploy, HEAD_B, recorded, STACK_CHILDREN_TAIL } from "../test-support/diverged-sweep.js";
 import { restartDivergedLogged, restartDivergedRuns } from "./diverged-sweep.js";
 
 afterEach(closeDeploys);
@@ -62,5 +62,20 @@ describe("restartDivergedRuns on a merged PR whose run parked in sh-stack-childr
     await restartDivergedLogged(next.host, next.routes.shepherd!, log);
 
     expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ runId, stacked: [child] }), expect.stringContaining("retarget"));
+  });
+});
+
+describe("restartDivergedRuns on an owner-answer merge of a parent with a stacked child (TP-6833)", () => {
+  it("merges the parent and names the open child based on its branch", async () => {
+    const { next, runId } = await answeredWhileParked({ decision: "merge", headSha: HEAD_B });
+    // The fake's default head repo is not the registered one, which would read the parent as a fork.
+    next.fake.pr(1).headRepo = REPO;
+    const child = next.fake.addPr({ headSha: fakeSha("child"), headRef: "agent-chat/child", headRepo: REPO, baseRef: branchOf(1) });
+
+    const sweep = await restartDivergedRuns(ctxOf(next));
+
+    expect(sweep.merged).toHaveLength(1);
+    expect(sweep.merged[0]).toMatchObject({ runId, headSha: HEAD_B });
+    expect(sweep.merged[0]!.stacked).toEqual([child.number]);
   });
 });
