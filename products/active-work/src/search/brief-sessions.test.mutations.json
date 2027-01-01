@@ -7,8 +7,11 @@
       "find": "return row.tasks.every((task) => shown(task.initiative));",
       "replace": "return row.tasks.some((task) => shown(task.initiative));",
       "kills": [
+        "briefSessions a session cwd under a non-default activeRoot maps to its initiative",
+        "briefSessions a session linked to a task in an initiative of unknown visibility is withheld",
         "briefSessions a session linked to a visible and an owner-only task is withheld",
-        "briefSessions a session linked to a task in an initiative of unknown visibility is withheld"
+        "briefSessions lists only recent sessions in an initiative the agent view shows, newest first",
+        "context.brief with named files returns a ref for each code neighbour and recent session it shows"
       ]
     },
     {
@@ -16,7 +19,13 @@
       "file": "products/active-work/src/search/brief-sessions.ts",
       "find": "return row.tasks.every((task) => shown(task.initiative));",
       "replace": "return shown(sessionInitiative(row.tasks, row.cwd));",
-      "kills": ["briefSessions a session linked to a visible and an owner-only task is withheld"]
+      "kills": [
+        "briefSessions a session cwd under a non-default activeRoot maps to its initiative",
+        "briefSessions a session linked to a task in an initiative of unknown visibility is withheld",
+        "briefSessions a session linked to a visible and an owner-only task is withheld",
+        "briefSessions lists only recent sessions in an initiative the agent view shows, newest first",
+        "context.brief with named files returns a ref for each code neighbour and recent session it shows"
+      ]
     },
     {
       "name": "the cwd matches an active-work folder name",
