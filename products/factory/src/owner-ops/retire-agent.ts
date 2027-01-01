@@ -1,4 +1,5 @@
 import { BrokerUnavailableError, DispatchError, DispatchTimeoutError, listAgents, retire, type AgentRow, type RetireResult } from "@titan-design/agent-dispatch";
+import { RECLAIM_GRACE_MS } from "@titan-design/worktree";
 import { refused, type Outcome } from "../console-action/outcome.js";
 import type { OpRead } from "../console-action/record.js";
 import type { FactoryHost } from "../host.js";
@@ -8,12 +9,6 @@ import type { ShepherdStore, ShepherdStoreRef } from "../shepherd/store.js";
 /** The name agent-chat records as the actor of every retire the console asks for. */
 const CONSOLE_CALLER = "titan-console";
 const AGENT_CHAT_TIMEOUT_MS = 30_000;
-
-/**
- * agent-chat's `RECLAIM_GRACE_MS`: a plain retire refuses inside it, but `--force` skips it, so the console waits it out itself
- * before it forces (TP-3620 2.5).
- */
-const RECLAIM_GRACE_MS = 120_000;
 
 /** The agent-chat CLI boundary a retire needs: the roster as it stands, and a retire by name. */
 export interface AgentChatRetirePort {
@@ -71,15 +66,16 @@ function retireStop(row: AgentRow, { host, services }: Pick<RetireAgentDeps, "ho
 }
 
 /**
- * Why the console must not force this agent's retire now, or undefined once its exit is past the grace. A row with no exit time
- * cannot show the grace has passed, so it is never forced.
+ * Why the console must not force this agent's retire now, or undefined once its exit is past the grace. A plain retire refuses
+ * inside the grace but `--force` skips it, so the console waits it out itself (TP-3620 2.5). A row with no exit time cannot show
+ * the grace has passed, so it is never forced.
  */
 export function forceStop(row: AgentRow, now: number): string | undefined {
   if (!hasExited(row)) return `${row.name} is ${row.state} (${row.status}); only an exited agent is ever forced`;
   const exitedAt = row.exitedAt == null ? Number.NaN : Date.parse(row.exitedAt);
   if (Number.isNaN(exitedAt)) return `agent-chat reports no exit time for ${row.name}, so the grace a forced retire waits out cannot be checked; force it at the terminal`;
   const wait = exitedAt + RECLAIM_GRACE_MS - now;
-  if (wait > 0) return `Wait ${Math.ceil(wait / 1000)} s: agent-chat keeps a just-exited agent's worktree for 2 minutes so unpushed work is not lost`;
+  if (wait > 0) return `Wait ${Math.ceil(wait / 1000)} s: agent-chat keeps a just-exited agent's worktree for ${RECLAIM_GRACE_MS / 60_000} minutes so unpushed work is not lost`;
   return undefined;
 }
 
