@@ -28,6 +28,13 @@
       "find": "  entries: z\n",
       "replace": "  entriesUnused: z\n",
       "kills": ["context.related in context mode the command result schema keeps the context fields"]
+    },
+    {
+      "name": "the hit drops its span file",
+      "file": "products/active-work/src/search/related.ts",
+      "find": "path, spanFile, excerpt, byteOffset, byteLength };",
+      "replace": "path, excerpt, byteOffset, byteLength };",
+      "kills": ["context.related in context mode serves tier 2 from the span's file when the ref's first row is another file"]
     }
   ]
 }

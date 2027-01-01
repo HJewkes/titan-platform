@@ -20,8 +20,10 @@ export interface ResolvedHit {
   title: string | null;
   /** Path relative to the active root for workspace rows; absolute for transcripts. */
   path: string | null;
+  /** Absolute path of the winning span's file, which need not be `path`. */
+  spanFile: string | null;
   excerpt: string | null;
-  /** The winning span's byte range in `path`, null when no span resolved. */
+  /** The winning span's byte range in `spanFile`, null when no span resolved. */
   byteOffset: number | null;
   byteLength: number | null;
   score: number;
@@ -115,14 +117,11 @@ function oneLine(text: string, width: number): string {
  * case, not an error — and one unreadable excerpt must not cost a whole search.
  */
 async function excerptFor(
-  graph: WorkspaceGraph,
+  file: string | null,
   payload: SpanPayload | undefined,
-  activeRoot: string,
   width: number,
 ): Promise<string | null> {
-  if (!payload) return null;
-  const file = fileForSource(graph, payload.sourceId, activeRoot);
-  if (file === null) return null;
+  if (!payload || file === null) return null;
   try {
     // The locator's first element names a transcript row; the file is already
     // resolved here, so only the byte range matters.
@@ -156,13 +155,15 @@ export async function resolveHits(
     results.map(async (result) => {
       const payload = spanPayload(result);
       const row = rowFor(graph, result.id);
+      const spanFile = payload ? fileForSource(graph, payload.sourceId, activeRoot) : null;
       return {
         ref: result.id,
         class: classOf(result.id, payload?.field),
         initiative: row?.initiative ?? null,
         title: row?.title ?? null,
         path: row?.path ?? null,
-        excerpt: await excerptFor(graph, payload, activeRoot, excerptWidth),
+        spanFile,
+        excerpt: await excerptFor(spanFile, payload, excerptWidth),
         byteOffset: payload?.byteOffset ?? null,
         byteLength: payload?.byteLength ?? null,
         score: result.score,

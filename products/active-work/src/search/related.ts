@@ -69,6 +69,8 @@ export type RelatedHit = Pick<
   ResolvedHit,
   'ref' | 'class' | 'initiative' | 'title' | 'path' | 'excerpt' | 'byteOffset' | 'byteLength'
 > & {
+  /** The file the byte range addresses. Absent on hits with no span, such as decisions. */
+  spanFile?: string | null;
   /** A note's `read_if` condition. Absent when it declares none or its file will not read. */
   readIf?: string;
 };
@@ -155,8 +157,8 @@ export function withinBudget<T>(hits: T[], budget: number, render: (hit: T) => s
 }
 
 function toRelatedHit(hit: ResolvedHit): RelatedHit {
-  const { ref, class: cls, initiative, title, path, excerpt, byteOffset, byteLength } = hit;
-  return { ref, class: cls, initiative, title, path, excerpt, byteOffset, byteLength };
+  const { ref, class: cls, initiative, title, path, spanFile, excerpt, byteOffset, byteLength } = hit;
+  return { ref, class: cls, initiative, title, path, spanFile, excerpt, byteOffset, byteLength };
 }
 
 /**
@@ -232,14 +234,13 @@ function placedFields(
 async function planRelated(
   hits: RelatedHit[],
   input: RelatedInput,
-  activeRoot: string,
 ): Promise<Pick<RelatedResult, 'hits' | 'entries' | 'dropped' | 'usedTokens' | 'budgetTokens'>> {
   const candidates = await Promise.all(
     hits.map(async (hit, i) => ({
       id: hit.ref,
       category: hit.class,
       score: hits.length - i,
-      tiers: await hitTiers(hit, activeRoot),
+      tiers: await hitTiers(hit),
     })),
   );
   const plan = planContext(candidates, {
@@ -317,7 +318,7 @@ async function searchOpenIndex(
   const limit = input.limit ?? (context ? RELATED_CONTEXT_CANDIDATES : RELATED_DEFAULT_LIMIT);
   const activeRoot = input.activeRoot ?? getActiveRoot();
   const { hits, degraded } = await gatherHits(graph, input, query, limit, activeRoot);
-  if (context) return { ...(await planRelated(hits, input, activeRoot)), degraded, query };
+  if (context) return { ...(await planRelated(hits, input)), degraded, query };
   return {
     hits: withinBudget(hits, input.budget ?? RELATED_DEFAULT_BUDGET, input.render ?? defaultRender),
     degraded,

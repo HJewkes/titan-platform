@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import contextRelatedCmd, { runRelated } from './context-related.js';
 import type { HitLogEntry, HitLogWriter } from '../search/hit-log.js';
-import { refreshInto, scaffold, writeFile } from '../test-support/workspace-index/fixture.js';
+import {
+  refreshInto,
+  scaffold,
+  SHARED_SESSION_ID,
+  writeFile,
+} from '../test-support/workspace-index/fixture.js';
 
 /**
  * `context.related` as the spawn broker calls it: naming a trigger is what
@@ -231,6 +236,24 @@ describe('context.related in context mode', () => {
 
     const entry = result.entries!.find((e) => e.ref === 'note:alpha/2026-09-02-alpha-lesson.md');
     expect(entry?.text).toContain('(read if: migrating the sample store)');
+  });
+
+  it("serves tier 2 from the span's file when the ref's first row is another file", async () => {
+    const record = `sessions/2026-07-13-2316-${SHARED_SESSION_ID}.md`;
+    const original = readFileSync(path.join(root, 'beta', record), 'utf8');
+    writeFile(root, `beta/${record}`, original.replace('The indexer was written.', 'The heliotrope was pruned.'));
+    (await refreshInto(dbPath, root)).db.close();
+
+    const result = await runRelated(
+      { for: 'heliotrope pruned', mode: 'context', tokens: 2000 },
+      { activeRoot: root, dbPath, hitLog: recorder().writer },
+    );
+
+    const ref = `session:${SHARED_SESSION_ID}`;
+    const entry = result.entries!.find((e) => e.ref === ref);
+    expect(result.hits.find((hit) => hit.ref === ref)?.path).toBe(`alpha/${record}`);
+    expect(entry?.tier).toBe(2);
+    expect(entry?.text).toContain('heliotrope');
   });
 
   it('the command result schema keeps the context fields', async () => {
