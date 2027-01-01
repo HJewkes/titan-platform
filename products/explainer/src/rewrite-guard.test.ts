@@ -375,3 +375,40 @@ describe("guardBeat entities and inherited sentences", () => {
     });
   });
 });
+
+describe("guardBeat with cut sentences", () => {
+  const CUT = "That is what people at the desk like to call the long slow [morning](=MOR-ning) queue.";
+  const SPOKEN_CUT = "That is what people at the desk like to call the long slow morning queue.";
+  const BEFORE = `The desk server checks each scan. ${CUT} The ledger keeps them.`;
+  const DELETED = { spoken: "The desk server checks each scan. The ledger keeps them.", labelsAdded: [] };
+  const cuts = [SPOKEN_CUT];
+
+  it("does not reject a deleted cut sentence as too short", () => {
+    const rejected = rules(beatWith({}, BEFORE), DELETED, { cuts });
+
+    expect(rejected).not.toContain("length");
+  });
+
+  it("does not reject a folded cut sentence as too long", () => {
+    const folded = { spoken: BEFORE.replace("scan. That is", "scan, and that is"), labelsAdded: [] };
+
+    expect(rules(beatWith({}, BEFORE), folded, { cuts })).not.toContain("length");
+  });
+
+  it("still rejects a line far shorter than what the cuts leave", () => {
+    const after = { spoken: "Done.", labelsAdded: [] };
+
+    expect(rules(beatWith({}, BEFORE), after, { cuts })).toContain("length");
+  });
+
+  it("still catches a shown number dropped with its cut sentence", () => {
+    const numbered = "That is what people at the desk like to call the 12 rows of the slow morning queue.";
+    const visual = { assertion: "The ledger holds a queue", job: "map", labels: ["12 rows"] };
+    const before = beatWith({ visual }, `The desk server checks each scan. ${numbered} The ledger keeps them.`);
+
+    const rejected = rules(before, DELETED, { cuts: [numbered] });
+
+    expect(rejected).toContain("number-lost");
+    expect(rejected).not.toContain("length");
+  });
+});

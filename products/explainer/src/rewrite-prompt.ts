@@ -67,6 +67,18 @@ function cuedItemLines(triads: readonly string[], beat: PromptBeat): string[] {
   return [`- The screen cues on ${quoted(cued)}: the list item that holds each one is the item you keep in the line.`];
 }
 
+/** A deleted cue word gets the line refused, so a cut that holds one may only be folded (TP-6613). */
+function cutLines(cuts: readonly string[], beat: PromptBeat): string[] {
+  const marked = cuts.map((cut) => ({ cut, cued: cuedWordsIn(cut, beat.visual) }));
+  const plain = marked.filter(({ cued }) => cued.length === 0).map(({ cut }) => cut);
+  return [
+    ...(plain.length > 0 ? [`- Cuts: delete each of ${quoted(plain)}, or fold what it says into a neighbouring sentence; never reword it.`] : []),
+    ...marked
+      .filter(({ cued }) => cued.length > 0)
+      .map(({ cut, cued }) => `- Cuts: "${cut}" holds the screen's cue on ${quoted(cued)}: fold what it says into a neighbouring sentence and keep saying ${quoted(cued)}; do not just delete it.`),
+  ];
+}
+
 /**
  * A daily says no id aloud (TP-4697). A cut id that leaves nothing in its place took beats under their fill floor, so
  * the line asks for the words that say what the change did.
@@ -90,7 +102,7 @@ function directiveLines(beat: PromptBeat, directive: BeatDirective, round: Regis
       : []),
     ...(phrases ? [`- Stock phrases: ${quoted(phrases)}. Say what each one means in plain words of your own.`] : []),
     ...(ids ? [idLine(ids)] : []),
-    ...(cuts ? [`- Cuts: delete each of ${quoted(cuts)}, or fold what it says into a neighbouring sentence; never reword it.`] : []),
+    ...(cuts ? cutLines(cuts, beat) : []),
     ...(round > 1 ? ["- Change only what the lines above name; keep the rest of the beat as written."] : []),
   ];
 }
