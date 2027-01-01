@@ -293,6 +293,29 @@ describe('miner cost', () => {
     });
   });
 
+  it('normalises an offset --since to UTC before comparing against request timestamps', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      dir = root;
+      await seedGraph(dir);
+
+      const result = await minerCost.run({ since: '2026-09-01T00:00:00-06:00' }, ctx());
+
+      expect(result.window).toEqual({ since: '2026-09-01T06:00:00.000Z', until: null });
+      // Only the 02:00Z-and-earlier requests exist, so the 06:00Z bound excludes all of them.
+      expect(result.totals.requests).toBe(0);
+    });
+  });
+
+  it('rejects an unparseable --until, even beside --days', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      dir = root;
+      await seedGraph(dir);
+
+      await expect(minerCost.run({ until: 'not-a-date' }, ctx())).rejects.toThrow('--until');
+      await expect(minerCost.run({ days: 1, until: 'not-a-date' }, ctx())).rejects.toThrow('--until');
+    });
+  });
+
   it('--session-ids limits the cost report to the listed sessions', async () => {
     await withEmptyActiveRoot(async (root) => {
       dir = root;

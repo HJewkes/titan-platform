@@ -1,6 +1,7 @@
 import {
   costReport,
   costReportSchema,
+  normalizeTimeBound,
   renderCostReportText,
 } from '@titan-design/session-analytics';
 import { EXTRACT_VERSION } from '@titan-design/session-read';
@@ -55,12 +56,14 @@ export default defineCommand<Args, Result>({
     },
   },
   async run(args, ctx) {
+    const since = args.since === undefined ? undefined : normalizeTimeBound(args.since, '--since');
+    const until = args.until === undefined ? undefined : normalizeTimeBound(args.until, '--until');
     const db = openGraphReadOnly(defaultGraphPath());
     try {
       const full = costReport(db, {
         days: args.days,
-        since: args.since,
-        until: args.until,
+        since,
+        until,
         top: args.top,
         ...(args.session_ids ? { scope: { sessionIds: args.session_ids } } : {}),
         facetVersion: EXTRACT_VERSION,
