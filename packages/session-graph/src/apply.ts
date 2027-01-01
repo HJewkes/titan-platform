@@ -1,5 +1,6 @@
 import { applyAudit, namedBinder } from "./audit-apply.js";
 import { ECHO_STATE_TABLE } from "./echo-state-schema.js";
+import { prepareSessionCostRollup } from "./session-cost-schema.js";
 import { REVIEW_TABLE } from "./review-schema.js";
 import { isUntypedPrompt, stripInjected } from "./injected-text.js";
 import { backfillClaudeAliases } from "./normalized-schema.js";
@@ -81,7 +82,14 @@ function* deltaSteps(graph: SessionGraph, transcriptId: number, delta: Transcrip
   yield () => {
     applyReviewVerdicts(db, transcriptId, delta);
     applyAudit(db, transcriptId, delta);
+    rollupCost(db, delta);
   };
+}
+
+/** Same transaction as the `request` rows: a pass stopped before its rollup leaves no later one to repair these. */
+function rollupCost(db: Db, delta: TranscriptDelta): void {
+  if (delta.requests.length === 0) return;
+  prepareSessionCostRollup(db)(JSON.stringify([...new Set(delta.requests.map((r) => r.sessionId))]));
 }
 
 /** What discovery knows about the file that the lines themselves do not carry. */
