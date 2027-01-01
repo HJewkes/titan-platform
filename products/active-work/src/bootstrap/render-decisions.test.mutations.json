@@ -30,11 +30,14 @@
       "kills": ["renderRecentDecisions keeps at most three lines"]
     },
     {
-      "name": "answer cap dropped",
+      "name": "decider rows included",
       "file": "products/active-work/src/bootstrap/render-decisions.ts",
-      "find": "const ANSWER_MAX = 60;",
-      "replace": "const ANSWER_MAX = 600;",
-      "kills": ["renderRecentDecisions truncates long questions to 90 and answers to 60 characters"]
+      "find": " && row.answered_by !== 'decider'",
+      "replace": "",
+      "kills": [
+        "renderRecentDecisions leaves out a decider row before the cap and keeps owner and overrule rows",
+        "renderRecentDecisions gives null when only decider rows remain"
+      ]
     }
   ]
 }
