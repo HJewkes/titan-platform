@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { launch } from '@titan-design/frame-capture'
+import { partialFake } from '@titan-design/test-kit'
 import type { Browser } from 'playwright-core'
 import { afterAll as after, beforeAll as before, describe, test } from 'vitest'
 import { writeCrops, type CroppedFinding } from './crops.js'
@@ -91,7 +92,7 @@ describe('writeCrops', { timeout: BROWSER_TIMEOUT_MS }, () => {
 /** The real browser, except that the first screenshot of any page it opens gets Chromium's busy-compositor answer. */
 function refusingFirstShot(real: Browser) {
   let refused = 0
-  const browser = {
+  const browser = partialFake<Browser>({
     newContext: async (options: Parameters<Browser['newContext']>[0]) => {
       const context = await real.newContext(options)
       context.on('page', (page) => {
@@ -104,7 +105,7 @@ function refusingFirstShot(real: Browser) {
       })
       return context
     },
-  } as unknown as Browser
+  })
   return { browser, refused: () => refused }
 }
 
