@@ -10,7 +10,7 @@ describe("the tasks list", () => {
     renderConsole("#/tasks", recorded());
     await screen.findByTestId("stage-group-blocked");
     expect(screen.getAllByTestId(/^stage-group-/).map((element) => element.getAttribute("data-testid"))).toEqual(["stage-group-blocked", "stage-group-ready", "stage-group-in-progress", "stage-group-review"]);
-    expect(within(group("review")).getByText("In review (1)")).toBeTruthy();
+    expect(within(group("review")).getByText("Review (1)")).toBeTruthy();
     expect(within(group("blocked")).getByText("Depends on OR-5 (open)")).toBeTruthy();
   });
 

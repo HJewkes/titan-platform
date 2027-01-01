@@ -12,7 +12,7 @@ describe("a task's detail", () => {
   it("shows the task record with its stage, done-when and notes", async () => {
     renderConsole("#/tasks/OR-1", recorded());
     expect(await screen.findByText("OR-1 Retry a dropped handshake")).toBeTruthy();
-    expect(screen.getByText("In review")).toBeTruthy();
+    expect(within(screen.getByTestId("task-stage-pill-review")).getByText("Review")).toBeTruthy();
     expect(screen.getByText("PR example/orbit#41 is open (head pc-or-1-retry)")).toBeTruthy();
     expect(screen.getByText("Backoff caps at thirty seconds.")).toBeTruthy();
   });
