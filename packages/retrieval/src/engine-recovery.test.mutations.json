@@ -25,7 +25,8 @@
       "find": "if (found.fused.length > 0) Object.assign",
       "replace": "if (true) Object.assign",
       "kills": [
-        "recovery steps moves past a step whose rewrite finds nothing"
+        "recovery steps moves past a step whose rewrite finds nothing",
+        "recovery steps times a rewrite that finds nothing but drops its degradations"
       ]
     },
     {
@@ -38,12 +39,12 @@
       ]
     },
     {
-      "name": "trigger ignored",
+      "name": "winning rewrite's degradations dropped",
       "file": "packages/retrieval/src/engine.ts",
-      "find": "options.recoveryTrigger ? options.recoveryTrigger(first.gathered.lists) : first.fused.length === 0",
-      "replace": "first.fused.length === 0",
+      "find": ", ...(recovery?.found?.gathered.degraded ?? [])",
+      "replace": "",
       "kills": [
-        "recovery steps lets trigger replace the empty test"
+        "recovery steps reports a retriever that fails only on the winning rewrite, with its rewrite timing"
       ]
     }
   ]
