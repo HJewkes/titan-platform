@@ -25,13 +25,25 @@ export function addUsage(total: StepUsage | undefined, next: StepUsage | undefin
   };
 }
 
+function measurementUsage({ tokens, cost }: UsageMeasurement): StepUsage {
+  const { input, output, cachedInput, cacheWriteInput } = tokens;
+  // A measurement's input includes cache traffic; StepUsage.inputTokens is uncached only.
+  const uncached = input === null ? null : Math.max(0, input - (cachedInput ?? 0) - (cacheWriteInput ?? 0));
+  return {
+    costUsd: cost?.usd ?? 0,
+    ...(uncached === null ? {} : { inputTokens: uncached }),
+    ...(output === null ? {} : { outputTokens: output }),
+    ...(cachedInput === null ? {} : { cacheReadTokens: cachedInput }),
+    // The measurement has no 5m/1h split, so the whole write counts as 5m.
+    ...(cacheWriteInput === null ? {} : { cacheWrite5mTokens: cacheWriteInput }),
+    ...(cost === null ? { costUnknown: true as const } : {}),
+  };
+}
+
 /** Sums a harness's measurements; an unpriced measurement adds its tokens and marks the sum `costUnknown`. */
 export function usageFromMeasurements(measurements: readonly UsageMeasurement[]): StepUsage | undefined {
-  return foldUsage(measurements).measurements.reduce<StepUsage | undefined>((total, measurement) => addUsage(total, {
-    costUsd: measurement.cost?.usd ?? 0,
-    ...(measurement.tokens.input === null ? {} : { inputTokens: measurement.tokens.input }),
-    ...(measurement.tokens.output === null ? {} : { outputTokens: measurement.tokens.output }),
-    ...(measurement.tokens.cachedInput === null ? {} : { cacheReadTokens: measurement.tokens.cachedInput }),
-    ...(measurement.cost === null ? { costUnknown: true as const } : {}),
-  }), undefined);
+  return foldUsage(measurements).measurements.reduce<StepUsage | undefined>(
+    (total, measurement) => addUsage(total, measurementUsage(measurement)),
+    undefined,
+  );
 }

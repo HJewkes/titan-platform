@@ -36,6 +36,28 @@ describe("usageFromMeasurements cache reads", () => {
   });
 });
 
+describe("usageFromMeasurements uncached input", () => {
+  const withTokens = (input: number, cachedInput: number | null, cacheWriteInput: number | null) => {
+    const base = measurement("r1", { usd: 0.1, kind: "reported" });
+    return { ...base, tokens: { ...base.tokens, input, cachedInput, cacheWriteInput } };
+  };
+
+  it("subtracts cache reads and writes from input and counts the whole write as 5m", () => {
+    const usage = usageFromMeasurements([withTokens(48_618, 31_546, 17_067)]);
+
+    expect(usage).toEqual({ costUsd: 0.1, inputTokens: 5, outputTokens: 10, cacheReadTokens: 31_546, cacheWrite5mTokens: 17_067 });
+  });
+
+  it("subtracts nothing for a cache count that is null", () => {
+    expect(usageFromMeasurements([withTokens(500, 300, null)])).toEqual({ costUsd: 0.1, inputTokens: 200, outputTokens: 10, cacheReadTokens: 300 });
+    expect(usageFromMeasurements([withTokens(500, null, 100)])).toEqual({ costUsd: 0.1, inputTokens: 400, outputTokens: 10, cacheWrite5mTokens: 100 });
+  });
+
+  it("reports zero input when the cache counts exceed it", () => {
+    expect(usageFromMeasurements([withTokens(100, 90, 20)])?.inputTokens).toBe(0);
+  });
+});
+
 describe("addUsage", () => {
   it("sums cache reads and 5m and 1h writes, and keeps the model when both sides agree", () => {
     const a = { costUsd: 1, cacheReadTokens: 100, cacheWrite5mTokens: 1, cacheWrite1hTokens: 10, model: "m" };

@@ -82,8 +82,10 @@ export interface TimingGate {
 export interface TimingInput {
   timeline: QaTimeline;
   words: ScriptTiming;
-  /** Beats the script declares held, where a still picture is on purpose. */
+  /** Beats still on purpose (`isStillBeat`), which static-window excuses. */
   held: ReadonlySet<string>;
+  /** Beats the script holds by `heldS`, which G12 counts; none when absent. */
+  declaredHeld?: ReadonlySet<string>;
   diffs: readonly number[];
   fps: number;
   /** The probe at every sampled moment, in time order. */
@@ -333,9 +335,9 @@ function wordsPerFrame({ probed, timeline }: TimingInput): TimingGate {
 }
 
 /** G12: the count of declared held beats within the profile's `pacing.held` band. */
-function g12Held({ timeline, held, profile }: TimingInput): TimingGate {
+function g12Held({ timeline, declaredHeld, profile }: TimingInput): TimingGate {
   const [min, max] = profile.pacing.held;
-  const beats = timeline.beats.filter((beat) => held.has(beat.id)).map((beat) => beat.id);
+  const beats = timeline.beats.filter((beat) => declaredHeld?.has(beat.id)).map((beat) => beat.id);
   return { id: "G12", value: beats.length, threshold: `${min}-${max} held beats`, pass: beats.length >= min && beats.length <= max, beats };
 }
 

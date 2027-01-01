@@ -15,6 +15,7 @@ import { LAYER_DIFF_FPS, layerDiffTimes, layerTimingRows, shareAfterPrevious } f
 import { qaSampleMoments, timelineFromArtifact, type QaTimeline } from "../qa/qa-timeline.js";
 import { timingProfile } from "../qa/timing-gates.js";
 import { loadSpeechBands } from "../speech-bands.js";
+import { isStillBeat } from "../workflow/tts-truing.js";
 import { defaultCompositionPage, servePage, type BuiltPage } from "./composition-page.js";
 import { stageCustomLayers, withCustomLayers } from "./custom-layers.js";
 
@@ -109,7 +110,7 @@ function momentsOf(input: LayerCheckInput, timeline: Timeline): Moments {
 function timingRows(packet: LayerCheckInput["packet"], voiced: VoicedBeat, moments: Moments, swept: readonly ProbedMoment[], grey: ReadonlyMap<number, Uint8Array>): LayerTextRow[] {
   const beat = packet.beat_id;
   const words = new Map([[beat, { durationS: voiced.durationS, words: voiced.words }]]);
-  const held = new Set(packet.band === "held" ? [beat] : []);
+  const held = new Set(isStillBeat(packet.band, packet.heldS) ? [beat] : []);
   const diffs = shareAfterPrevious(moments.diffs, (t) => grey.get(t)!);
   return layerTimingRows(beat, { timeline: moments.timeline, words, held, diffs, fps: LAYER_DIFF_FPS, probed: swept, profile: timingProfile() });
 }

@@ -134,7 +134,7 @@ function stillHint(script: ScriptV1, row: Parameters<Hint>[1]): string {
 function heldHint(script: ScriptV1, row: Parameters<Hint>[1]): string {
   const [min, max] = scriptPacing(script)?.held ?? [row.threshold, row.threshold];
   const held = heldBeats(script.beats);
-  if (held.length > max) return `${held.length} beats are held (${listed(held)}), past the profile's ${min}-${max}; drop heldS from all but ${max}, and give none of the rest the "held" band`;
+  if (held.length > max) return `${held.length} beats are held (${listed(held)}), past the profile's ${min}-${max}; drop heldS from all but ${max}`;
   const wanted = min - held.length === 1 ? "the beat" : `${min - held.length} beats`;
   return `${held.length} beats are held, under the profile's ${min}-${max}; set heldS (the seconds its still frame holds after its words) on ${wanted} whose point should sit with the viewer, ${holdable(script, held)}`;
 }

@@ -1,6 +1,6 @@
 import type { ERROR_KINDS, Finding, HeldFinding, ProbedMoment } from "@titan-design/render-qa";
 import { cueResolverFromWords } from "../cues.js";
-import { DEFAULT_PADDING, trueDuration } from "../workflow/tts-truing.js";
+import { DEFAULT_PADDING, isStillBeat, trueDuration } from "../workflow/tts-truing.js";
 import type { BuilderRef } from "./beat-worker.js";
 import { FULL_COLOUR_RULE } from "./layer-fade.js";
 import type { LayerPacket } from "./layer-packet.js";
@@ -43,7 +43,7 @@ interface LayerContrast {
 export interface LayerCheckInput {
   builder: BuilderRef;
   layer: BuiltLayer;
-  packet: Pick<LayerPacket, "beat_id" | "spoken" | "cues" | "planned_s" | "band"> & Partial<Pick<LayerPacket, "fact_ids">>;
+  packet: Pick<LayerPacket, "beat_id" | "spoken" | "cues" | "planned_s" | "band"> & Partial<Pick<LayerPacket, "fact_ids" | "heldS">>;
 }
 
 /** Renders one built layer at its reveal points and returns every element that breaks a rule; empty when it passes. */
@@ -81,7 +81,7 @@ export function voicedBeat(packet: LayerCheckInput["packet"], wordsPerMinute: nu
       return [];
     }
   }));
-  return { durationS: trueDuration(packet.planned_s, speechS, DEFAULT_PADDING, packet.band === "held"), cues: timed, words };
+  return { durationS: trueDuration(packet.planned_s, speechS, DEFAULT_PADDING, isStillBeat(packet.band, packet.heldS)), cues: timed, words };
 }
 
 /** The still frames the check reads, in seconds from the beat start: each reveal once it settles, then the beat's end. */
