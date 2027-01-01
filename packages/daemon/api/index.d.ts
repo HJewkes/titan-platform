@@ -502,6 +502,8 @@ interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends Surf
     toolPrefix?: string;
     /** MCP handshake identity; defaults to `titan-daemon`. */
     mcpName?: string;
+    /** Zod projection controls for every `/mcp` tool's `inputSchema`; no effect without `toolPrefix`. */
+    toolSchema?: McpServerOptions<Ctx>["toolSchema"];
     /** Directory to watch for live reload; each debounced change broadcasts `change` on the hub. */
     watchRoot?: string;
     /** Product state merged into the `/health` payload. */
