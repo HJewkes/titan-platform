@@ -40,6 +40,19 @@ export const NoteReadIfSchema = z
   })
   .refine((value) => !/[\r\n]/.test(value), { message: 'read_if must be a single line' });
 
+/** What a writer supplies for a note; `NoteFrontmatterSchema` is the permissive read side. */
+export const NoteInputSchema = z.object({
+  kind: NoteKindSchema,
+  title: z
+    .string()
+    .min(1)
+    .max(NOTE_TITLE_MAX_LENGTH, {
+      message: `Title must be at most ${NOTE_TITLE_MAX_LENGTH} characters — it is slugified into the filename`,
+    }),
+  tags: z.array(z.string().min(1)).optional(),
+  read_if: NoteReadIfSchema.optional(),
+});
+
 const ISO_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const isoTimestamp = z

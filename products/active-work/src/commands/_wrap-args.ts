@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NoteKindSchema } from '../schemas/note.js';
+import { NoteInputSchema } from '../schemas/note.js';
 import { WorkerRecordSchema, type WorkerRecord } from '../schemas/worker-record.js';
 import {
   SessionIdSchema,
@@ -15,13 +15,8 @@ import { ValidationError } from '../errors.js';
 export const NextStepsSchema = z.array(NextStepSchema);
 export const ResolvesSchema = z.array(SessionResolveSchema);
 
-const NoteInputSchema = z.object({
-  kind: NoteKindSchema,
-  title: z.string().min(1),
-  body: z.string().min(1),
-  tags: z.array(z.string().min(1)).optional(),
-});
-export const NotesSchema = z.array(NoteInputSchema);
+const WrapNoteSchema = NoteInputSchema.extend({ body: z.string().min(1) });
+export const NotesSchema = z.array(WrapNoteSchema);
 export const TaskIdsSchema = z.array(z.string().min(1));
 export const ReportsSchema = z.array(SessionReportSchema);
 
@@ -115,7 +110,7 @@ export const ResultSchema = z.object({
 export type Args = z.infer<typeof ArgsSchema>;
 export type Result = z.infer<typeof ResultSchema>;
 export type RejectedResolve = z.infer<typeof RejectedResolveSchema>;
-export type NoteInput = z.infer<typeof NoteInputSchema>;
+export type NoteInput = z.infer<typeof WrapNoteSchema>;
 export type Filed = z.infer<typeof FiledSchema>;
 
 export interface Ledger {
