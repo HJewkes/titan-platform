@@ -1,3 +1,4 @@
+import { parseReport } from '@titan-design/session-analytics';
 import { z } from 'zod';
 import type { WorkerRecord } from '../schemas/worker-record.js';
 
@@ -24,7 +25,7 @@ const MAX_EXCEPTION_SUMMARY = 100;
 const STUB_PATTERN = /^Peer "([^"]*)"[^\n]*?(?:exited with|exit inferred)/;
 const SPAWNER_PATTERN = /^([A-Za-z]+)[\d-]/;
 const MAX_EXCEPTIONS_PER_SPAWNER = 3;
-const CONCERNS_STATUS = /^Status:\s*(?:DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT)\b/m;
+const CONCERN_STATUSES = new Set<string>(['DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT']);
 const MERGED_WORD = /\bmerged\b/i;
 
 type WorkerOutcome = 'merged' | 'open_pr' | 'no_report' | 'concerns';
@@ -111,7 +112,7 @@ interface WorkerView {
 function factsOutcome(worker: WorkerRecord): WorkerOutcome {
   const text = worker.facts.report?.text;
   if (text === undefined) return 'no_report';
-  if (CONCERNS_STATUS.test(text)) return 'concerns';
+  if (CONCERN_STATUSES.has(parseReport(text).status)) return 'concerns';
   const merged = MERGED_WORD.test(text) || (worker.resolves?.length ?? 0) > 0;
   return worker.facts.pr != null && !merged ? 'open_pr' : 'merged';
 }
