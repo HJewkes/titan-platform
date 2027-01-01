@@ -144,6 +144,9 @@ One row per check, in three groups:
   (d) per-host delta. A row marked darwin or linux appears on that platform only. An absent
   path is `missing`, or `warn` when the path only exists on some hosts or roles. A `*`
   segment, as in `~/.claude-profiles/*/settings.json`, gives one row per directory under it.
+- Inventory paths under `~/projects`, `~/.agent-chat` and `~/.config` are looked up under
+  `$TITAN_PROJECTS_ROOT`, `$AGENT_CHAT_HOME` and `$XDG_CONFIG_HOME` when those are set. Row
+  ids keep the `~` form.
 - The inventory leaves out runtime state (each host recreates it), the leak-guard term list
   (any command naming its path is denied), and the active-work and autonomy roots, which the
   product doctors check against their own configured paths.
