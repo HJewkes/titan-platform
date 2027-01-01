@@ -36,16 +36,17 @@ interface Unblocked {
 }
 
 /**
- * The open tasks, in any initiative, whose last open dep was `done`. The scan reuses task.list's
+ * The non-closed tasks, in any initiative, whose last open dep was `done`. The scan reuses task.list's
  * parse cache; an initiative the caller may not see is counted so its ids do not leak.
  */
 async function findUnblocked(done: Task, ctx: CommandContext): Promise<Unblocked> {
   const activeRoot = getActiveRoot();
-  const { tasks } = await taskList.run({ all_initiatives: true, status: 'open' }, unrestrictedScan(ctx));
+  const { tasks } = await taskList.run({ all_initiatives: true, status: 'all' }, unrestrictedScan(ctx));
   const lookup = { closed: await closedStatusIds(activeRoot), find: createDepFinder(activeRoot) };
   const ready: Array<Task & { slug: string }> = [];
   for (const task of tasks) {
-    if (task.id === done.id || !readEdges(task).dep.includes(done.id)) continue;
+    if (task.id === done.id || lookup.closed.has(task.status)) continue;
+    if (!readEdges(task).dep.includes(done.id)) continue;
     if ((await openDeps(task, lookup)).length === 0) ready.push(task);
   }
   const { shown, hidden } = await splitByShown(ctx, ready);
