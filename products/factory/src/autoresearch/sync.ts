@@ -22,6 +22,8 @@ interface SyncInput {
   at: string;
   /** A gate's answer: a commit the owner or seat built that holds both the ratchet head and main's tip. */
   resolved?: string;
+  /** The frozen paths that answer covers; absent means none. */
+  allowedFrozen?: readonly string[];
 }
 
 type SyncResult =
@@ -72,8 +74,11 @@ export async function syncRatchet(git: DatedGit, port: Pick<GitHubPort, "getPr">
   if (!pr.merged) return { state: pr.state };
   const main = await fetchMain(git, input);
   let to = input.resolved;
-  if (to !== undefined) await acceptResolved(git, input, to, main);
-  else {
+  if (to !== undefined) {
+    await acceptResolved(git, input, to, main);
+    const frozen = (await frozenChanges(git, input, to)).filter((path) => !input.allowedFrozen?.includes(path));
+    if (frozen.length > 0) return { state: "merged", frozen };
+  } else {
     const result = await mergeOnto(git, { tree: input.tree, base: input.head, head: main, message: `ar: merge ${input.defaultBranch} into ${input.ratchetRef}`, at: input.at });
     if ("conflict" in result) return { state: "merged", conflict: result.conflict };
     if (!("merged" in result)) throw new Error(`[sync-merge] merging ${main} into ${input.head} made no commit`);
