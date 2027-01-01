@@ -47,11 +47,9 @@ export interface SyncPricesOptions {
   source?: string;
 }
 
-/**
- * Replace every `price` row with `rows` in one transaction, so `request_cost` never reads a half-written table.
- * A table already stored is not written: refilling `session_cost` scans every request, and ingest keeps it current.
- */
+/** Replace every `price` row with `rows` in one transaction, so `request_cost` never reads a half-written table. */
 export function syncPrices(graph: SessionGraph, rows: readonly PriceInput[], options: SyncPricesOptions): number {
+  // A stored table is not rewritten: refilling `session_cost` scans every request, and ingest keeps it current.
   // Read outside the transaction: upgrading a read to a write can fail busy instead of waiting.
   if (isStored(graph, rows, options.tableVersion, options.source ?? null)) return rows.length;
   const insert = graph.db.prepare(INSERT_PRICE);
