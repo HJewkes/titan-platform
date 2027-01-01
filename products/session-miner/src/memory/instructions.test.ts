@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { claudeProjectSlug } from "@titan-design/session-read";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,15 @@ let projectDir: string;
 let projectFolder: string;
 
 const roots = () => [{ root: path.join(configDir, "projects"), account: "default" }];
+
+function canList(dir: string): boolean {
+  try {
+    readdirSync(dir);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 beforeEach(() => {
   temp = useTempHome();
@@ -64,6 +73,36 @@ describe("scanInstructions", () => {
     symlinkSync(target, path.join(configDir, "CLAUDE.md"));
 
     expect(scanInstructions(roots())).toEqual([]);
+  });
+
+  it("skips a directory it cannot read while decoding a project path and keeps the other projects", (context) => {
+    writeFileSync(path.join(projectDir, "CLAUDE.md"), "## Kept\n\nBody.\n");
+    const locked = path.join(temp.home, "locked");
+    mkdirSync(path.join(locked, "app"), { recursive: true });
+    mkdirSync(path.join(configDir, "projects", claudeProjectSlug(path.join(locked, "app"))), { recursive: true });
+    chmodSync(locked, 0o000);
+
+    try {
+      context.skip(canList(locked), "chmod 000 does not deny this user (root)");
+
+      expect(() => scanInstructions(roots())).not.toThrow();
+      expect(scanInstructions(roots()).map((section) => section.heading)).toEqual(["Kept"]);
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+  });
+
+  it("throws for a transcript root it cannot read", (context) => {
+    const root = path.join(configDir, "projects");
+    chmodSync(root, 0o000);
+
+    try {
+      context.skip(canList(root), "chmod 000 does not deny this user (root)");
+
+      expect(() => scanInstructions(roots())).toThrow(/EACCES|EPERM/);
+    } finally {
+      chmodSync(root, 0o700);
+    }
   });
 
   it("skips the project CLAUDE.md of a mirrored host root", () => {
