@@ -47,6 +47,10 @@ export class FakeMac {
   focusAnswer = "@@focused@@";
   /** The pane the user is looking at; undefined while another app is in front. */
   focusedPane: string | undefined;
+  /** Whether iTerm2 reports the one tab as the selected one. */
+  tabSelected = true;
+  /** What iTerm2 titles every pane. */
+  paneTitle = "zsh";
   /** What `ps` calls the foreground program of a pane that runs no session, by tty. */
   readonly programs = new Map<string, string>();
   readonly agents: { name: string; sessionId: string }[] = [];
@@ -205,8 +209,8 @@ export class FakeMac {
     if (script.includes("@@focused@@")) return this.focusAnswer;
     if (script.includes("@@unfocused@@")) return this.focusedPane ?? "@@unfocused@@";
     if (/create (window|tab)|split (vertically|horizontally)/.test(script)) return this.open(script, args);
-    const sessions = [...this.panes].map(([uuid, tty]) => `s|${uuid}|/dev/${tty}|120|40|Default|zsh`);
-    return ["w|0|0|1200|800", "t|1", ...sessions, "@@end@@"].join("\n");
+    const sessions = [...this.panes].map(([uuid, tty]) => `s|${uuid}|/dev/${tty}|120|40|Default|${this.paneTitle}`);
+    return ["w|0|0|1200|800", `t|${this.tabSelected ? 1 : 0}`, ...sessions, "@@end@@"].join("\n");
   }
 }
 

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { FakeMac, SESSION_A } from "./fixture.js";
+import { FakeMac, SESSION_A, SESSION_B } from "./fixture.js";
 
 const FIRST = "autosave-20260101T120000000Z";
 
@@ -85,6 +85,37 @@ describe("titan sessions autosave", () => {
     expect(saves()).toEqual([FIRST]);
     await mac.run("mark", SESSION_A, "--star");
     await mac.run("autosave");
+    expect(saves()).toHaveLength(2);
+  });
+
+  it.each([
+    ["the selected tab", () => (mac.tabSelected = false)],
+    ["a remote pane's title", () => (mac.paneTitle = "user@example-host: ~")],
+  ])("writes nothing when only %s changed", async (_case, arrange) => {
+    mac.panes.set("REMOTE", "ttys200");
+    mac.programs.set("ttys200", "ssh");
+    await mac.run("autosave");
+    mac.now = new Date(mac.now.getTime() + 60_000);
+    arrange();
+
+    expect(await mac.run("autosave")).toEqual({ code: 0, out: `Nothing changed since "${FIRST}".\n`, err: "" });
+    expect(saves()).toEqual([FIRST]);
+    expect(mac.readSave(FIRST)).toMatchObject({ windows: [{ tabs: [{ selected: true }] }], panes: { p2: { kind: "remote", title: "zsh" } } });
+  });
+
+  it.each([
+    ["a pane opens", () => mac.panes.set("SHELL", "ttys201")],
+    ["a pane closes", () => mac.panes.delete("REMOTE")],
+    ["a pane changes kind", () => mac.programs.delete("ttys200")],
+    ["a pane runs another session", () => mac.start({ sessionId: SESSION_B })],
+  ])("saves again when %s", async (_case, arrange) => {
+    mac.panes.set("REMOTE", "ttys200");
+    mac.programs.set("ttys200", "ssh");
+    await mac.run("autosave");
+    mac.now = new Date(mac.now.getTime() + 60_000);
+    arrange();
+
+    expect(await mac.run("autosave")).toMatchObject({ code: 0, err: "" });
     expect(saves()).toHaveLength(2);
   });
 
