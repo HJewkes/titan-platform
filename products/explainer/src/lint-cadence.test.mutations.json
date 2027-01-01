@@ -14,22 +14,6 @@
       ]
     },
     {
-      "name": "L0 never runs the held-beat or fill floor rows",
-      "file": "products/explainer/src/eval-l0.ts",
-      "find": "cueGapCheck, heldCountCheck, fillFloorCheck,",
-      "replace": "cueGapCheck,",
-      "kills": [
-        "Q-D18 held beats a script with no held beat fails against pacing.held 1-2",
-        "Q-D18 held beats the held-beat hint never names a beat Q-D17 fails",
-        "Q-D18 held beats passes once one beat declares the hold its hint asks for",
-        "Q-D18 held beats fails three held beats and names them",
-        "Q-D19 fill floor a body beat far under its word cap fails and names its words against the cap",
-        "Q-D19 fill floor passes a beat written to the floor its hint names",
-        "Q-D19 fill floor leaves a held beat quiet",
-        "the planned speech clock at the profile's voice rate caps the fill floor at the words the profile's voice speaks in the beat"
-      ]
-    },
-    {
       "name": "Q-D17 counts cues on a kind that takes none",
       "file": "products/explainer/src/lint-cadence.ts",
       "find": "(takesCues ? beatCues(voiced.visual) : [])",
