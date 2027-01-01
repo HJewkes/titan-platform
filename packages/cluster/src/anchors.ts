@@ -20,8 +20,9 @@ const BASH_ANCHOR_RULES: readonly RegExp[] = [
 ];
 
 const TEST_RUNNER_ANCHOR_RULES: readonly RegExp[] = [
-  /\d+\s+passed.*\d+\s+failed/i,
-  /\d+\s+failed.*\d+\s+passed/i,
+  // The failed count must be non-zero: `0 failed` summarizes a passing run.
+  /\d+\s+passed.*[1-9]\d*\s+failed/i,
+  /[1-9]\d*\s+failed.*\d+\s+passed/i,
   /error TS\d+:.*$/,
   /^\s*✖?\s*[\w-]+\/[\w-]+(?:\/[\w-]+)*\s*$/, // eslint-style rule id, e.g. no-unused-vars
 ];
