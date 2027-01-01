@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { silentLogger } from "@titan-design/daemon";
-import type { ConsoleConfig } from "./config.js";
+import { resolveConfig } from "./config.js";
 import { relayUpstreams, startEventsRelay, type EventsRelay } from "./events-relay.js";
 
 const TOKEN = "synthetic-token";
@@ -48,7 +48,7 @@ describe("the events relay's agent-chat dial", () => {
     const tokenPath = path.join(dir, "ui.token");
     await writeFile(tokenPath, TOKEN);
     await chmod(tokenPath, 0o600);
-    const config = { agentChatPort: brokerPort, agentChatTokenPath: tokenPath } as ConsoleConfig;
+    const config = resolveConfig({ TITAN_CONSOLE_AGENT_CHAT_PORT: String(brokerPort), TITAN_CONSOLE_AGENT_CHAT_TOKEN: tokenPath }, dir);
     const upstreams = relayUpstreams(config).filter((upstream) => upstream.source === "agent-chat");
     const warn = vi.fn();
 
