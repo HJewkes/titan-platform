@@ -20,20 +20,14 @@ const LONG_REFLECTION =
 const claimCard = (plannedS: number, spoken: string, claim: string) => ({ plannedS, spoken, visual: { beat: "claim-card", labels: [claim], cues: [] } });
 /** ships-2 with its slow tail still to land after a long gap: a frame the settled-speech excusal does not cover. */
 const unsettledShips = () => dailyWith("ships-2", { visual: { cues: [cue("series-1", "matcher"), cue("series-3", "gone")] } });
-/** The shipped row, asserted present, so a row L0 no longer runs fails by assertion. */
-function ranRow(script: Parameters<typeof l0Row>[0], checkId = "Q-D22") {
-  const row = l0Row(script, checkId);
-  expect(row, checkId).toBeDefined();
-  return row;
-}
 const STILL_FOUND = "stand still more than 3 s between reveals, outside the reading time of unspoken text (once every element is shown, up to 6 s while the voice speaks): ";
 
 describe("Q-D22 planned still stretches, qa's static-window at script time", () => {
   it("a beat with a planned gap past 3 s between revealing cues fails and names the gap", () => {
     const script = unsettledShips();
 
-    const row = ranRow(script);
-    const hint = repairHint(row, script) ?? "";
+    const row = l0Row(script, "Q-D22");
+    const hint = repairHint(row, script);
 
     expect(row).toMatchObject({ severity: "error", pass: false });
     expect(row.detail_beats).toContain("ships-2");
@@ -44,7 +38,7 @@ describe("Q-D22 planned still stretches, qa's static-window at script time", () 
   it("passes once a revealing cue lands inside the stretch, as its hint asks", () => {
     const script = dailyWith("lanes-1", { spoken: ROUTER, visual: { labels: ROUTER_ROWS, cues: [cue("rows-1", "matcher"), cue("rows-2", "lunch"), cue("rows-3", "switch")] } });
 
-    const row = ranRow(script);
+    const row = l0Row(script, "Q-D22");
 
     expect(row.detail_beats).not.toContain("lanes-1");
   });
@@ -53,8 +47,8 @@ describe("Q-D22 planned still stretches, qa's static-window at script time", () 
     const early = ["against", "lunch", "switch", "asked"].map((word) => cue("rows-2", word));
     const script = dailyWith("lanes-1", { spoken: LONG_LANE, visual: { cues: [cue("rows-1", "matcher"), cue("rows-2", "store"), ...early] } });
 
-    const row = ranRow(script);
-    const hint = repairHint(row, script) ?? "";
+    const row = l0Row(script, "Q-D22");
+    const hint = repairHint(row, script);
 
     expect(row.detail_beats).toContain("lanes-1");
     expect(hint).toMatch(/lanes-1 [\d.]+ s to [\d.]+ s after "matcher"/);
@@ -73,8 +67,8 @@ describe("Q-D22 planned still stretches, qa's static-window at script time", () 
     const loose = dailyWith("reflection-2", { plannedS: 20, spoken: LONG_REFLECTION });
     const held = dailyWith("reflection-2", { plannedS: 20, spoken: LONG_REFLECTION, heldS: 3 });
 
-    const failing = ranRow(loose);
-    const passing = ranRow(held);
+    const failing = l0Row(loose, "Q-D22");
+    const passing = l0Row(held, "Q-D22");
     const hint = repairHint(failing, loose) ?? "";
 
     expect(failing.detail_beats).toContain("reflection-2");
@@ -94,7 +88,7 @@ describe("Q-D22 planned still stretches, qa's static-window at script time", () 
     ] as const;
     const script = cards.reduce((built, [id, patch]) => dailyWith(id, patch, built), dailyWith("ships-1", {}));
     const ids = cards.map(([id]) => id);
-    const failing = (check: string) => ranRow(script, check).detail_beats.filter((id) => (ids as readonly string[]).includes(id));
+    const failing = (check: string) => l0Row(script, check).detail_beats.filter((id) => (ids as readonly string[]).includes(id));
 
     const rows = ["Q-D16", "Q-D19", "Q-D22"].map(failing);
 
@@ -143,7 +137,7 @@ describe("Q-D22 reads the picture qa sees: fill reveals, the settle and each kin
   it("an outro holding its line to the end stands within the still limit", () => {
     const script = dailyWith("ask-1", { plannedS: 5.5 });
 
-    const row = ranRow(script);
+    const row = l0Row(script, "Q-D22");
 
     expect(row.detail_beats).not.toContain("ask-1");
   });

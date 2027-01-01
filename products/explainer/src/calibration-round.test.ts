@@ -62,10 +62,9 @@ describe("calibrationRound", () => {
 describe("round-1 key entries", () => {
   it("parse without configId or run, and agreement runs on them", () => {
     const entry = { id: "q01", judge: "cold", case: "c", videoType: "repo-tour", target: "t", pass: true };
-    const parsed = QueueKeySchema.safeParse({ schema: "calibration-key/v1", round: "r1", entries: [entry] });
+    const parsed = QueueKeySchema.parse({ schema: "calibration-key/v1", round: "r1", entries: [entry] });
 
-    expect(parsed.error).toBeUndefined();
-    const rows = agreement(parsed.data!.entries, new Map([["q01", "yes" as const]]));
+    const rows = agreement(parsed.entries, new Map([["q01", "yes" as const]]));
 
     expect(rows.find((r) => r.judge === "cold")).toMatchObject({ labelled: 1, agreed: 1 });
   });
