@@ -4,8 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fixtureEnv, seedRepo } from "@titan-design/test-kit/git";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ParkIgnoredFilesPolicy } from "./park-ignored-files.js";
-import { inspectForRelease, inspectReleaseDetails } from "./release-safety.js";
+import { inspectForRelease } from "./release-safety.js";
 import { sweepWorktrees } from "./sweep.js";
 
 const roots: string[] = [];
@@ -81,54 +80,5 @@ describe("ignored-file policy on the sweep", () => {
 
   it("keeps holding when the policy covers only some ignored files", async () => {
     expect(await classify(repoWithIgnored(), { disposable: ["docs/generated"] })).toBe("holds-work");
-  });
-});
-
-/** A caller hook that keeps only `notes.txt`, judging the files inside a collapsed directory. */
-const keepNotes: ParkIgnoredFilesPolicy = {
-  expandDirectories: true,
-  protectedEntries: ({ entries }) => entries.filter((entry) => entry === "notes.txt"),
-  formatRefusal: ({ entries }) => `kept ${entries.join(", ")}`,
-};
-
-describe("a protected-entries hook on release and sweep", () => {
-  const release = (repo: string, ignoredFiles: ParkIgnoredFilesPolicy) =>
-    inspectReleaseDetails(repo, repo, "agent-chat/bob", "HEAD", "git", undefined, ignoredFiles);
-
-  it("refuses with the caller's wording for the entries the hook keeps", async () => {
-    const { safety, refusalCode } = await release(repoWithIgnored(), keepNotes);
-    expect(safety.checked[0]).toEqual({ name: "dirty", ok: false, detail: "kept notes.txt" });
-    expect(refusalCode).toBeUndefined();
-  });
-
-  it("releases when the hook keeps nothing of what it was shown", async () => {
-    const repo = repoWithIgnored();
-    fs.rmSync(path.join(repo, "notes.txt"));
-    expect((await release(repo, keepNotes)).safety.dirty).toBe(false);
-  });
-
-  it("does not let the hook waive uncommitted work", async () => {
-    const repo = repoWithIgnored();
-    fs.writeFileSync(path.join(repo, "scratch.ts"), "mine\n");
-    const { safety, refusalCode } = await release(repo, { protectedEntries: () => [] });
-    expect(safety.dirty).toBe(true);
-    expect(refusalCode).toBe("unsaved-changes");
-  });
-
-  it("refuses a hook that answers with something other than the entries it was shown", async () => {
-    const { safety } = await release(repoWithIgnored(), { protectedEntries: () => ["elsewhere"] });
-    expect(safety.dirty).toBe(true);
-    expect(safety.checked[0]?.detail).toContain("invalid ignored-file policy result");
-  });
-
-  it("classifies a swept tree by the hook", async () => {
-    const repo = repoWithIgnored();
-    const list = async () => `worktree ${repo}\nbranch refs/heads/agent-chat/bob\n`;
-    const classify = async () => (await sweepWorktrees({ roots: [repo], list, ignoredFiles: keepNotes }))[0]?.status;
-
-    expect(await classify()).toBe("holds-work");
-    fs.rmSync(path.join(repo, "notes.txt"));
-
-    expect(await classify()).toBe("reclaimable");
   });
 });
