@@ -35,13 +35,25 @@ type AddArgs = z.infer<typeof AddArgsSchema>;
 
 type Quoted = Pick<Partial<IntentLine>, 'date' | 'quote' | 'ref'>;
 
+const MESSAGE_REF = 'msg:';
+
+async function requireOwnerMessage(activeRoot: string, messageId: string) {
+  const message = (await readOwnerMessages(activeRoot)).find((row) => row.id === messageId);
+  if (message !== undefined) return message;
+  throw new NotFoundError(`Owner message not found: ${messageId} (add it to the extract with \`plan intent import-messages\`)`);
+}
+
+/** A hand-written `msg:` ref cites the extract as much as --message does; other ref forms point elsewhere. */
+async function assertMessageRefExists(activeRoot: string, ref: string | undefined): Promise<void> {
+  if (ref?.startsWith(MESSAGE_REF)) await requireOwnerMessage(activeRoot, ref.slice(MESSAGE_REF.length));
+}
+
 async function quotedFromMessage(ctx: CommandContext, args: AddArgs, messageId: string): Promise<Quoted> {
   if (args.date !== undefined || args.ref !== undefined) throw new UsageError('--message sets the date and ref; drop --date and --ref');
-  const message = (await readOwnerMessages(ctx.activeRoot)).find((row) => row.id === messageId);
-  if (message === undefined) throw new NotFoundError(`Owner message not found: ${messageId}`);
+  const message = await requireOwnerMessage(ctx.activeRoot, messageId);
   const quote = args.quote ?? message.text;
   if (!message.text.includes(quote)) throw new ValidationError(`The quote is not in owner message ${messageId}`);
-  return { date: message.ts.slice(0, 10), quote, ref: `msg:${messageId}` };
+  return { date: message.ts.slice(0, 10), quote, ref: `${MESSAGE_REF}${messageId}` };
 }
 
 const laneOf = (args: { initiative: string; lane?: string | undefined }): string => args.lane ?? args.initiative;
@@ -78,6 +90,7 @@ export const planIntentAdd = defineCommand({
   },
   run: async (args, ctx) => {
     await assertLaneIsFree(ctx.activeRoot, args);
+    if (args.message === undefined) await assertMessageRefExists(ctx.activeRoot, args.ref);
     const quoted = args.message === undefined ? args : await quotedFromMessage(ctx, args, args.message);
     const lane = laneOf(args);
     return withPlanLock(ctx.activeRoot, args.initiative, async () => {
