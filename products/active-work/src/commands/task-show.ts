@@ -7,7 +7,10 @@ import { getActiveRoot, getInitiativeDir } from '../utils/paths.js';
 import { NotFoundError, UsageError } from '../errors.js';
 
 const NOTE_TAIL_LINES = 5;
-const TASK_KEYS = Object.keys(TaskSchema.shape) as (keyof Task)[];
+// `archived` is where the file lives, not a stored task field, so only this view carries it.
+const ShownTaskSchema = TaskSchema.safeExtend({ archived: z.literal(true).optional() });
+type FieldKey = keyof Task | 'archived';
+const FIELD_KEYS: FieldKey[] = [...(Object.keys(TaskSchema.shape) as (keyof Task)[]), 'archived'];
 
 const ArgsSchema = z.object({
   slug: z.string().min(1),
@@ -17,7 +20,7 @@ const ArgsSchema = z.object({
 
 type Args = z.infer<typeof ArgsSchema>;
 
-const ResultSchema = z.union([TaskSchema, z.record(z.string(), z.unknown()), z.string()]);
+const ResultSchema = z.union([ShownTaskSchema, z.record(z.string(), z.unknown()), z.string()]);
 
 type Result = z.infer<typeof ResultSchema>;
 
@@ -31,18 +34,18 @@ function resolveTarget(args: Args): { slug: string; id: string } {
   return { slug: args.slug.slice(0, cut), id: args.slug.slice(cut + 1) };
 }
 
-function parseFields(raw: string): (keyof Task)[] {
+function parseFields(raw: string): FieldKey[] {
   const fields = raw
     .split(',')
     .map((f) => f.trim())
     .filter((f) => f.length > 0);
-  const unknown = fields.filter((f) => !(TASK_KEYS as string[]).includes(f));
+  const unknown = fields.filter((f) => !(FIELD_KEYS as string[]).includes(f));
   if (unknown.length > 0) {
     throw new UsageError(
-      `Unknown task field(s): ${unknown.join(', ')}; valid: ${TASK_KEYS.join(', ')}`,
+      `Unknown task field(s): ${unknown.join(', ')}; valid: ${FIELD_KEYS.join(', ')}`,
     );
   }
-  return fields as (keyof Task)[];
+  return fields as FieldKey[];
 }
 
 async function assertInitiative(slug: string): Promise<void> {
@@ -110,8 +113,10 @@ function renderCompact({ task, archived }: LocatedTask): string {
   return lines.join('\n') + '\n';
 }
 
-function pick(task: Task, fields: (keyof Task)[]): Record<string, unknown> {
-  return Object.fromEntries(fields.map((key) => [key, task[key] ?? null]));
+function pick({ task, archived }: LocatedTask, fields: FieldKey[]): Record<string, unknown> {
+  return Object.fromEntries(
+    fields.map((key) => [key, key === 'archived' ? archived : (task[key] ?? null)]),
+  );
 }
 
 export default defineCommand<Args, Result>({
@@ -133,9 +138,11 @@ export default defineCommand<Args, Result>({
     const { slug, id } = resolveTarget(args);
     const fields = args.fields === undefined ? undefined : parseFields(args.fields);
     const located = await readTask(slug, id);
-    const { task } = located;
-    if (fields === undefined) return ctx.format === 'json' ? task : renderCompact(located);
-    const picked = pick(task, fields);
+    if (fields === undefined) {
+      if (ctx.format !== 'json') return renderCompact(located);
+      return located.archived ? { ...located.task, archived: true as const } : located.task;
+    }
+    const picked = pick(located, fields);
     if (ctx.format === 'json') return picked;
     return fields.map((key) => `${key}: ${formatValue(picked[key])}`).join('\n') + '\n';
   },
