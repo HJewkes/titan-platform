@@ -18,12 +18,7 @@ interface CatalogRow {
   legacyUnits?: string[];
 }
 
-const USAGE_POLL_COMMANDS = [
-  "npm install -g --prefix ~/.local @titan-design/anthropic-account",
-  'cp "$(npm root -g --prefix ~/.local)/@titan-design/anthropic-account/systemd/"anthropic-account-poll* ~/.config/systemd/user/',
-  "systemctl --user daemon-reload",
-  "systemctl --user enable --now anthropic-account-poll.timer",
-];
+const USAGE_POLL_COMMANDS = ["npm install -g --prefix ~/.local @titan-design/anthropic-account", "anthropic-account install"];
 
 const MEMORY_SAMPLER: CatalogRow = {
   id: "memory-sampler",
