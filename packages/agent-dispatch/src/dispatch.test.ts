@@ -91,7 +91,13 @@ describe("broker reply timeout", () => {
 describe("profile allowlist", () => {
   it("refuses a profile that is neither the implementer nor the reviewer", async () => {
     const bin = fakeAgentChat();
-    await expect(dispatchToAgentChat(request(bin, { profile: "implementer" }), 10_000)).rejects.toThrow(DispatchError);
+    // Installed and headless, so the installed-profile guard would let it through: only the allowlist can refuse.
+    const profilesDir = installProfiles(dir, { implementer: "headless" });
+
+    await expect(dispatchToAgentChat(request(bin, { profile: "implementer", profilesDir }), 10_000)).rejects.toThrow(
+      /unknown profile: .implementer./,
+    );
+    expect(existsSync(join(dir, "argv"))).toBe(false);
   });
 });
 
