@@ -65,7 +65,7 @@ async function loadInitiativeTasks(slug: string): Promise<Task[]> {
 }
 
 /** Where an index reads from. The reader decides what a task file that cannot be read does. */
-export interface EdgeSource {
+interface EdgeSource {
   activeRoot: string;
   slugs: readonly string[];
   /** Must read `slug` under `activeRoot`. */
