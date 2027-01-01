@@ -1,6 +1,6 @@
 import type { Logger } from "@titan-design/daemon";
 import type { ActiveWork, ReadName, ReadResult } from "./active-work.js";
-import { settleBounded } from "./bounded.js";
+import { inFlightLimit } from "./bounded.js";
 import type { RelaySource } from "./events-relay.js";
 import type { GateStripReader } from "./gate-strip.js";
 import type { EvidenceReader } from "./repo-evidence.js";
@@ -9,7 +9,7 @@ import { readEvidence } from "./tasks.js";
 
 /**
  * TP-6748: the live active-work daemon is an old build that stalls under load, so the primer's fan-outs (one brief read per
- * initiative, one strip per active PR) share this many upstream calls in flight.
+ * initiative, one strip per active PR) are held to this many upstream calls in flight.
  */
 const MAX_IN_FLIGHT = 6;
 
@@ -51,17 +51,24 @@ interface KeepWarm {
  */
 export function keepWarm({ activeWork, inbox, shepherd, evidence, cards, logger }: KeepWarmSources): KeepWarm {
   /** The portfolio reads every initiative's brief for its task prefix (TP-6746), so the primer reads each into the same kept answer. */
-  const briefs = async (list: ReadResult<"list">): Promise<void> => {
+  const briefs = async (reader: ActiveWork, list: ReadResult<"list">): Promise<void> => {
     const slugs = list.sections.flatMap((section) => section.items.map((item) => item.slug));
-    const failed = await settleBounded(slugs, MAX_IN_FLIGHT, (slug) => activeWork.read("source.read", { slug, path: "brief.md" }));
+    const settled = await Promise.allSettled(slugs.map((slug) => reader.read("source.read", { slug, path: "brief.md" })));
+    const failed = settled.filter((result) => result.status === "rejected").length;
     if (failed > 0) throw new Error(`${failed} brief reads failed`);
+  };
+  /** TP-6749: one limit over a pass's brief and whole-tree reads together, since the daemon feels their sum. */
+  const limited = (): ActiveWork => {
+    const slot = inFlightLimit(MAX_IN_FLIGHT);
+    return { read: (command, args) => slot(() => activeWork.read(command, args)) };
   };
   const strips = async (): Promise<void> => inbox.strips.warm(await shepherd.list("active"), MAX_IN_FLIGHT);
   const readsOf: Record<RelaySource, () => Array<Promise<unknown> | undefined>> = {
     "active-work": () => {
-      const list = activeWork.read("list", {});
-      const repos = evidence === undefined ? undefined : readEvidence(activeWork, evidence);
-      return [list, list.then(briefs), ...WHOLE_TREE_READS.map(([command, args]): Promise<unknown> => activeWork.read(command, args)), repos];
+      const reader = limited();
+      const list = reader.read("list", {});
+      const repos = evidence === undefined ? undefined : readEvidence(reader, evidence);
+      return [list, list.then((result) => briefs(reader, result)), ...WHOLE_TREE_READS.map(([command, args]): Promise<unknown> => reader.read(command, args)), repos];
     },
     factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.()],
     "agent-chat": () => [],

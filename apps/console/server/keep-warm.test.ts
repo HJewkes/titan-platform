@@ -109,6 +109,35 @@ describe("keepWarm", () => {
     expect(peak).toBeLessThanOrEqual(6);
   });
 
+  it("the brief and whole-tree reads share one limit of six in flight", async () => {
+    const held: Array<() => void> = [];
+    let inFlight = 0;
+    let peak = 0;
+    const slugs = Array.from({ length: 20 }, (_, index) => ({ slug: `s${index}` }));
+    const sources = recorded([], (name) => {
+      if (!["list", "inventory", "task.list", "artifact.list", "source.read"].includes(name)) return undefined;
+      peak = Math.max(peak, ++inFlight);
+      return new Promise((resolve) =>
+        held.push(() => {
+          inFlight--;
+          resolve(name === "list" ? { sections: [{ items: slugs }] } : { items: [] });
+        }),
+      );
+    });
+    const warm = keepWarm({ activeWork: sources.activeWork, inbox: sources.inbox, shepherd: sources.shepherd, evidence: async () => [], logger: { warn: () => undefined } });
+
+    const pass = warm.reconnected("active-work");
+    for (let step = 0; step < 40 && held.length > 0; step++) {
+      held.shift()!();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(6);
+    await pass;
+    expect(sources.reads.filter(([name]) => name === "source.read")).toHaveLength(20);
+  }, 2000);
+
   it("a failed brief read is logged and never rejects the pass", async () => {
     const sources = recorded(["source.read"]);
 

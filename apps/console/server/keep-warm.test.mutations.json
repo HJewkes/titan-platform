@@ -31,12 +31,13 @@
       ]
     },
     {
-      "name": "the brief reads are unbounded",
+      "name": "the primer's active-work reads are unbounded",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "settleBounded(slugs, MAX_IN_FLIGHT,",
-      "replace": "settleBounded(slugs, slugs.length,",
+      "find": "inFlightLimit(MAX_IN_FLIGHT)",
+      "replace": "inFlightLimit(Number.POSITIVE_INFINITY)",
       "kills": [
-        "keepWarm the portfolio's brief reads never exceed six in flight"
+        "keepWarm the portfolio's brief reads never exceed six in flight",
+        "keepWarm the brief and whole-tree reads share one limit of six in flight"
       ]
     },
     {
