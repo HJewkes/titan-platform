@@ -27,5 +27,5 @@ export function toolTypeFor(toolName: string): ToolType {
 /** `tsc` and `vitest` run through Bash, so that partition takes the test-runner anchor rules. */
 export const ANCHOR_CONFIGS: AnchorConfigs = Object.freeze({
   ...DEFAULT_ANCHOR_CONFIGS,
-  Bash: DEFAULT_ANCHOR_CONFIGS.test!,
+  Bash: DEFAULT_ANCHOR_CONFIGS.test,
 });
