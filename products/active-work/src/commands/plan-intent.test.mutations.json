@@ -45,6 +45,48 @@
       "kills": [
         "plan intent lanes add refuses a lane named after another initiative, writing nothing"
       ]
+    },
+    {
+      "name": "the digest writes --out unchecked",
+      "file": "products/active-work/src/commands/plan-intent.ts",
+      "find": "atomicWrite(await digestTarget(ctx, args.out), markdown)",
+      "replace": "atomicWrite(args.out, markdown)",
+      "kills": [
+        "plan intent digest --out containment refuses a path outside the active root from an agent, writing nothing",
+        "plan intent digest --out containment refuses a path outside the active root from an unmarked caller, writing nothing",
+        "plan intent digest --out containment refuses a path outside the active root from the owner over a remote surface, writing nothing",
+        "plan intent digest --out containment refuses a path that leaves the active root through ..",
+        "plan intent digest --out containment refuses a sibling directory whose name starts with the active root",
+        "plan intent digest --out containment refuses a path whose parent is a symlink out of the active root",
+        "plan intent digest --out containment writes where it checked when .. follows a symlink out of the active root"
+      ]
+    },
+    {
+      "name": "a remote owner may write outside the active root",
+      "file": "products/active-work/src/commands/plan-intent.ts",
+      "find": "if (ctx.caller === 'owner' && !ctx.remote) return out;",
+      "replace": "if (ctx.caller === 'owner') return out;",
+      "kills": [
+        "plan intent digest --out containment refuses a path outside the active root from the owner over a remote surface, writing nothing"
+      ]
+    },
+    {
+      "name": "the parent symlink is not resolved before the containment check",
+      "file": "products/active-work/src/commands/plan-intent.ts",
+      "find": "const parent = await canonicalize(path.dirname(resolved));",
+      "replace": "const parent = path.dirname(resolved);",
+      "kills": [
+        "plan intent digest --out containment refuses a path whose parent is a symlink out of the active root"
+      ]
+    },
+    {
+      "name": "containment is a string prefix test",
+      "file": "products/active-work/src/commands/plan-intent.ts",
+      "find": "if (isInside(parent, await canonicalize(ctx.activeRoot))) return",
+      "replace": "if (parent.startsWith(await canonicalize(ctx.activeRoot))) return",
+      "kills": [
+        "plan intent digest --out containment refuses a sibling directory whose name starts with the active root"
+      ]
     }
   ]
 }

@@ -103,7 +103,8 @@ describe('plan intent verbs', () => {
       const line = await planIntentAdd.run({ ...base, quote: 'keep the queue short' }, ctx(root));
 
       expect(line).toMatchObject({ date: '2026-11-02', quote: 'keep the queue short', ref: `msg:${queueMessage.id}` });
-      await expect(planIntentAdd.run({ ...base, quote: 'words never said' }, ctx(root))).rejects.toBeInstanceOf(ValidationError);
+      const refused = await planIntentAdd.run({ ...base, quote: 'words never said' }, ctx(root)).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(ValidationError);
     });
   });
 
