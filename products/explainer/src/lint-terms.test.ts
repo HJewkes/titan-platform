@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dailyWith, dailyScript, l0Row } from "./daily-script.test-helpers.js";
+import { earlyTerms } from "./lint-hallmarks.js";
 
 const CHECK_ID = "Q-V19:term-spoken-shown";
 // Twelve words over twelve planned seconds, so word n is spoken at second n: "warm" at 4 s, "store" at 5 s.
@@ -25,7 +26,8 @@ describe("Q-V19 a declared term is spoken and shown together", () => {
   });
 
   it("fails a term its beat never speaks", () => {
-    const script = termBeat({ terms: ["cold shelf"], labels: ["cache · Cold shelf"] });
+    // Cued on the first word, so only the missing term can fail the beat, not the cue's distance from it.
+    const script = termBeat({ terms: ["cold shelf"], labels: ["cache · Cold shelf"], cueWord: "Our" });
 
     const row = l0Row(script, CHECK_ID);
 
@@ -71,5 +73,39 @@ describe("Q-V19 a declared term is spoken and shown together", () => {
     const row = l0Row(script, CHECK_ID);
 
     expect(row).toMatchObject({ severity: "warning", pass: true, detail_beats: [] });
+  });
+});
+
+describe("hyphenated and multi-word terms are found alike by every term check", () => {
+  // "top-of-the-line" splits into four words, so the term's split position differs from its spoken word position.
+  const line = (said: string) => `Our top-of-the-line lane keeps a ${said} ready for the busy morning rush`;
+
+  it.each([
+    ["a multi-word term said as two words", "warm store", "warm store", "warm"],
+    ["a multi-word term said with a hyphen", "warm store", "warm-store", "warm-store"],
+    ["a hyphenated term said as two words", "warm-store", "warm store", "warm"],
+    ["a hyphenated term said with a hyphen", "warm-store", "warm-store", "warm-store"],
+  ])("finds %s", (_, term, said, cueWord) => {
+    const spoken = line(said);
+    const shown = termBeat({ terms: [term], spoken, labels: [term], cueWord });
+    const motivated = dailyWith("lanes-1", { spoken: `The router lane added a ${said} to its matcher, behind a switch.`, new_terms: [term] });
+    const beats = [{ id: "r1", spoken }, { id: "r2", spoken, new_terms: [term] }];
+
+    const found = {
+      spokenShown: l0Row(shown, CHECK_ID).pass,
+      motivatedEarly: l0Row(motivated, "hallmark:motivated-before-named").value,
+      namedBeforeDefined: earlyTerms(beats).map((early) => early.spokenIn),
+    };
+
+    expect(found).toEqual({ spokenShown: true, motivatedEarly: 1, namedBeforeDefined: ["r1"] });
+  });
+
+  it("never finds a term with no letters or digits", () => {
+    const spoken = line("warm store —");
+    const shown = termBeat({ terms: ["—"], spoken, labels: ["—"], cueWord: "—" });
+
+    const row = l0Row(shown, CHECK_ID);
+
+    expect(row.pass).toBe(false);
   });
 });
