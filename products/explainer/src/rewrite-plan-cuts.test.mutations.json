@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "shapes are planned on the whole beat, cut sentences included",
+      "file": "products/explainer/src/rewrite-plan.ts",
+      "find": "return planPicked(uncut, wants, cap);",
+      "replace": "return planPicked(beats, wants, cap);",
+      "kills": [
+        "planRegisterEdits: shape beside cuts plans sentence lengths for only the words the cuts leave",
+        "planRegisterEdits: shape beside cuts gives no shape to a beat whose every sentence is cut",
+        "planRegisterEdits: shape beside cuts does not reshape in round 2 a beat long enough without its cut"
+      ]
+    },
+    {
+      "name": "a beat whose every sentence is cut is still shaped",
+      "file": "products/explainer/src/rewrite-plan.ts",
+      "find": "beatWords(beat) > 0 && ",
+      "replace": "",
+      "kills": [
+        "planRegisterEdits: shape beside cuts gives no shape to a beat whose every sentence is cut"
+      ]
+    },
+    {
+      "name": "the pass judges a reply without its beat's cuts",
+      "file": "products/explainer/src/rewrite-pass.ts",
+      "find": ", ...(cuts ? { cuts } : {}) }",
+      "replace": " }",
+      "kills": [
+        "rewriteScript: a deleted cut sentence is not refused as too short"
+      ]
+    }
+  ]
+}

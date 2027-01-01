@@ -52,6 +52,8 @@ export interface BeatGuardOptions {
   speechClean?: SpeechVerdict;
   /** The longest sentence a verdict can rescue; defaults to Q-V9's own vetted ceiling. */
   maxVettedSentenceWords?: number;
+  /** Sentences the plan told the writer to delete or fold; the length rule accepts the line with or without them. */
+  cuts?: readonly string[];
 }
 
 const DEFAULT_LENGTH_TOLERANCE = 0.35;
@@ -379,6 +381,17 @@ const entityAllowed = (rule: string, detail: string, after: BeatRewrite, ids: re
   return rule === "entity" && [...after.labelsAdded, ...ids.map((id) => id.text)].some((text) => hasWord(text, entity));
 };
 
+/** A line without the sentences a plan cuts, each matched as a hallmark row quotes it: markup reduced to its words. */
+export function withoutCuts(spoken: string, cuts: readonly string[]): string {
+  return spokenText([spoken]).sentences.filter((sentence) => !cuts.includes(sentence.trim())).join(" ");
+}
+
+/** A deleted cut shortens the line and a folded one does not, so either baseline may accept the new length. */
+function fitsWithoutCuts(before: string, spoken: string, cuts: readonly string[] | undefined, guard: GuardOptions): boolean {
+  if (!cuts) return false;
+  return !guardRewrite(withoutCuts(before, cuts), spoken, "", guard).some(({ rule }) => rule === "length");
+}
+
 /**
  * Every reason a rewritten beat may not replace its original; empty when it may. A beat with any rejection keeps its
  * original text. A number may leave `spoken` only when the screen does not show it.
@@ -386,8 +399,10 @@ const entityAllowed = (rule: string, detail: string, after: BeatRewrite, ids: re
 export function guardBeat(before: ScriptBeat, after: BeatRewrite, opts: BeatGuardOptions = {}): BeatRejection[] {
   const guard: GuardOptions = { lengthTolerance: DEFAULT_LENGTH_TOLERANCE, minLengthSlack: DEFAULT_LENGTH_SLACK, ...opts.guard };
   const ids = spokenIds(before);
-  const generic: BeatRejection[] = guardRewrite(before.spoken, after.spoken, "", guard)
-    .flatMap(({ rule, detail }) => (rule === "number" || rule === "terms" || entityAllowed(rule, detail, after, ids) ? [] : [{ rule, detail }]));
+  const cutFits = fitsWithoutCuts(before.spoken, after.spoken, opts.cuts, guard);
+  const generic: BeatRejection[] = guardRewrite(before.spoken, after.spoken, "", guard).flatMap(({ rule, detail }) =>
+    rule === "number" || rule === "terms" || (rule === "length" && cutFits) || entityAllowed(rule, detail, after, ids) ? [] : [{ rule, detail }],
+  );
   const terms: BeatRejection[] = guardRewrite(withoutCarried(before, after), after.spoken, "", guard)
     .flatMap(({ rule, detail }) => (rule === "terms" ? [{ rule, detail }] : []));
   const lists = namedLists(before.spoken);
