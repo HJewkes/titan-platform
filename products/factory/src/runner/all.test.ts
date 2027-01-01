@@ -18,7 +18,7 @@ import { all } from "./all.js";
 afterEach(() => vi.useRealTimers());
 
 const red = (id: string) => new StepFailedError(id, 0, "red");
-const later = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+const later = <T,>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
 function runtime(runner: StepRunner, db: Db = openDatabase(":memory:")): WorkflowRuntime {
   runMigrations(db, [gateMigration(1), workflowMigration(2), workflowOwnershipMigration(3), gateResolverMigration(4)]);
