@@ -22,11 +22,16 @@ export interface CommandResult {
 export type CommandRunner = (
   bin: string,
   args: string[],
-  opts?: { cwd?: string; timeoutMs?: number },
+  opts?: { cwd?: string; timeoutMs?: number; signal?: AbortSignal },
 ) => Promise<CommandResult>;
 
 const defaultRunner: CommandRunner = (bin, args, opts = {}) =>
   new Promise<CommandResult>((resolve, reject) => {
+    const { signal, timeoutMs = DEFAULT_TIMEOUT_MS } = opts;
+    if (signal?.aborted) {
+      reject(new Error(`${bin} aborted`));
+      return;
+    }
     const child = spawn(bin, args, {
       cwd: opts.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -34,24 +39,28 @@ const defaultRunner: CommandRunner = (bin, args, opts = {}) =>
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
+    const settle = (): boolean => {
+      if (settled) return false;
       settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      return true;
+    };
+    const stop = (why: string): void => {
+      if (!settle()) return;
       child.kill('SIGKILL');
-      reject(new Error(`${bin} timed out after ${opts.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`));
-    }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      reject(new Error(`${bin} ${why}`));
+    };
+    const onAbort = (): void => stop('aborted');
+    const timer = setTimeout(() => stop(`timed out after ${timeoutMs}ms`), timeoutMs);
+    signal?.addEventListener('abort', onAbort);
     child.stdout?.on('data', (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
     child.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(err);
+      if (settle()) reject(err);
     });
     child.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
+      if (!settle()) return;
       resolve({
         code,
         stdout: Buffer.concat(stdoutChunks).toString('utf8'),
