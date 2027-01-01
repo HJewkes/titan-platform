@@ -2,6 +2,7 @@ import { isSlots, PAGE_KINDS, slotEach as each, slotList as list, slotText as te
 import type { ScreenText } from "./qa/narration-facts.js";
 import type { FilledBeat } from "./template-fill/fill.js";
 import { shortRef } from "./label-text.js";
+import { withoutCallPrefix } from "./composition/beats/call-prefix.js";
 
 /**
  * The one script-time model of what qa's probe reads off a drawn beat (TP-4470): each text the page draws, with the tag
@@ -17,7 +18,17 @@ const drawnAs = (tag: string, cls: string) => (texts: readonly string[]): DrawnT
 const listFrame = (heading: string[], rows: string[], lanes: string[] = []): DrawnText[] =>
   [...drawnAs("h2", "ex-headline")(heading.filter(Boolean)), ...drawnAs("span", "ex-list-text")(rows), ...drawnAs("span", "ex-list-ref")(lanes)];
 
-const barValue = (point: Slots, cap: unknown): string => (cap === undefined ? Number(point["value"]).toLocaleString("en-US") : `${String(point["value"])} / ${String(cap)}`);
+/** VerdictCardBeat (list-kinds.tsx): a call is a react-ui Pill chip beside the heading, which drops the call's prefix. */
+function verdictTexts(s: Slots): DrawnText[] {
+  const reasons = each(s, "reasons", "text");
+  const call = s["call"];
+  if (typeof call !== "string" || !call) return listFrame(text(s["verdict"]), reasons);
+  const heading = text(s["verdict"]).map((verdict) => withoutCallPrefix(verdict, call));
+  const chip = drawnAs("div", "css-text-146c3p1 font-heading font-semibold text-inherit text-sm")([call]);
+  return [...listFrame(heading, []), ...chip, ...listFrame([], reasons)];
+}
+
+const barValue =(point: Slots, cap: unknown): string => (cap === undefined ? Number(point["value"]).toLocaleString("en-US") : `${String(point["value"])} / ${String(cap)}`);
 
 /** ChartKindBeat: a bar chart's label and value rows (BarChartBeat.tsx), a line chart's titled day bars (GraphBeat.tsx). */
 function chartTexts(s: Slots): DrawnText[] {
@@ -53,7 +64,7 @@ const mapTexts = (s: Slots): DrawnText[] => [
 function stageTexts({ ref, slots: s }: FilledBeat, chapter: string): DrawnText[] | undefined {
   switch (ref) {
     case "list": return listFrame(text(s["title"]), each(s, "rows", "text"), each(s, "rows", "lane"));
-    case "verdict-card": return listFrame(text(s["verdict"]), each(s, "reasons", "text"));
+    case "verdict-card": return verdictTexts(s);
     case "fact-flash": return listFrame([chapter], each(s, "facts", "text"));
     case "map": return mapTexts(s);
     case "chart": return chartTexts(s);
