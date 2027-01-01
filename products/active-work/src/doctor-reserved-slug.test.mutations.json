@@ -7,7 +7,7 @@
       "find": "  const reserved = slugs.filter((slug) => RESERVED_MINER_KEYS.has(slug));",
       "replace": "  const reserved = slugs.filter((slug) => RESERVED_MINER_KEYS.has(`${slug}-`));",
       "kills": [
-        "names an initiative called other, with the rename remedy, for the owner"
+        "checkReservedSlugs names an initiative called other, with the rename remedy, for the owner"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "  const slugs = await listShownSlugs(activeRoot, deps.shown);\n  const reserved",
       "replace": "  const slugs = await listShownSlugs(activeRoot, () => true);\n  const reserved",
       "kills": [
-        "leaves out a reserved-slug initiative withheld from the caller"
+        "checkReservedSlugs leaves out a reserved-slug initiative withheld from the caller"
       ]
     }
   ]

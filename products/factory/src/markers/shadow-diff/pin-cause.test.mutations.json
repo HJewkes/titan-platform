@@ -7,7 +7,7 @@
       "find": "  if (reviewed.kind === \"ambiguous\" ||",
       "replace": "  if ((reviewed as { core?: string }).core === (current as { core?: string }).core) return coreEqual(probe);\n  if (reviewed.kind === \"ambiguous\" ||",
       "kills": [
-        "an ambiguous base on either side is ambiguous-base"
+        "pinCause an ambiguous base on either side is ambiguous-base"
       ]
     },
     {
@@ -16,7 +16,7 @@
       "find": "if (probe.mergeUp.ok) return",
       "replace": "if (probe.mergeUp.ok || probe.headIsMerge) return",
       "kills": [
-        "equal core on a merge whose merge-up proof fails is conflict-merge-up; on a non-merge it is rebase-context"
+        "pinCause equal core on a merge whose merge-up proof fails is conflict-merge-up; on a non-merge it is rebase-context"
       ]
     },
     {
@@ -25,7 +25,7 @@
       "find": ": differs(\"unclassified\")",
       "replace": ": differs(\"rebase-context\")",
       "kills": [
-        "any other difference is unclassified, and no probe is unprobed"
+        "pinCause any other difference is unclassified, and no probe is unprobed"
       ]
     },
     {
@@ -34,7 +34,7 @@
       "find": "{ class: \"carry-agrees\", exclusion2: true }",
       "replace": "{ class: \"carry-agrees\", exclusion2: false }",
       "kills": [
-        "equal full hashes agree; equal core plus a proved merge-up agrees as exclusion 2"
+        "pinCause equal full hashes agree; equal core plus a proved merge-up agrees as exclusion 2"
       ]
     }
   ]
