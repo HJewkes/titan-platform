@@ -343,6 +343,19 @@ describe("parked tickets", () => {
     writeFileSync(join(`${lockDir}.queue`, name), "");
   }
 
+  /**
+   * Holds Date.now just past every stamp taken so far. The returned log records the line and only then runs out
+   * timeoutMs, so a machine stall before the first poll cannot time the waiter out before it has logged.
+   */
+  function expireOnFirstLog(timeoutMs, lines) {
+    let now = Date.now() + 5;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    return (line) => {
+      lines.push(line);
+      now += timeoutMs;
+    };
+  }
+
   it("keeps a retrying worktree ahead of anyone who arrived after its first attempt", async () => {
     const lockDir = lockPath();
     tryAcquire(lockDir);
@@ -350,8 +363,9 @@ describe("parked tickets", () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     laterArrival(lockDir);
     const lines = [];
+    const log = expireOnFirstLog(30, lines);
 
-    const retry = acquire({ lockDir, owner: "wtA", timeoutMs: 30, pollMs: 5, log: (m) => lines.push(m) });
+    const retry = acquire({ lockDir, owner: "wtA", timeoutMs: 30, pollMs: 5, log });
 
     await expect(retry).rejects.toBeInstanceOf(LockTimeoutError);
     expect(lines[0]).toBe(`waiting for dag-check lock held by ${process.pid}, 0 ahead of you`);
@@ -363,10 +377,10 @@ describe("parked tickets", () => {
     await acquire({ lockDir, owner: "wtA", timeoutMs: 30, ...quiet }).catch(() => {});
     ageFile(parkedFile(lockDir, "wtA"), 31 * 60 * 1000);
     laterArrival(lockDir);
-    await new Promise((resolve) => setTimeout(resolve, 5));
     const lines = [];
+    const log = expireOnFirstLog(30, lines);
 
-    const retry = acquire({ lockDir, owner: "wtA", timeoutMs: 30, pollMs: 5, log: (m) => lines.push(m) });
+    const retry = acquire({ lockDir, owner: "wtA", timeoutMs: 30, pollMs: 5, log });
 
     await expect(retry).rejects.toBeInstanceOf(LockTimeoutError);
     expect(lines[0]).toBe(`waiting for dag-check lock held by ${process.pid}, 1 ahead of you`);
