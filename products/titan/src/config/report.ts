@@ -76,6 +76,14 @@ interface Roots {
   profilesDir: string;
 }
 
+/** The two state roots a host can move; the host doctor resolves them the same way. */
+export function stateRoots(env: NodeJS.ProcessEnv, home: string): Pick<Roots, "agentChatDir" | "configHome"> {
+  return {
+    agentChatDir: env.AGENT_CHAT_HOME ?? join(home, ".agent-chat"),
+    configHome: env.XDG_CONFIG_HOME ?? join(home, ".config"),
+  };
+}
+
 const target = (kind: string, inventory: number, path: string, secret = false): Target => ({ kind, inventory, path, secret });
 
 /** The TP-3579 inventory rows that live on every host; the leak-guard term list is never named. */
@@ -139,8 +147,7 @@ interface ReportOptions {
 export async function buildConfigReport(ports: ReportPorts, options: ReportOptions): Promise<ConfigReport> {
   const roots: Roots = {
     home: options.home,
-    agentChatDir: options.env.AGENT_CHAT_HOME ?? join(options.home, ".agent-chat"),
-    configHome: options.env.XDG_CONFIG_HOME ?? join(options.home, ".config"),
+    ...stateRoots(options.env, options.home),
     profilesDir: profilesRoot(options.env, options.home),
   };
   const targets = [...fixedTargets(roots), ...(await listedTargets(roots, ports))];
