@@ -44,7 +44,7 @@
       "find": "...(run.spec.passEnv && { passEnv: run.spec.passEnv }) };",
       "replace": "};",
       "kills": [
-        "build-surface on a toy two-slice spec with every agent step stubbed hands every command of the spec the passEnv names %j"
+        "build-surface on a toy two-slice spec with every agent step stubbed hands every command of the spec the passEnv names [\"TMPDIR\"]"
       ]
     }
   ]

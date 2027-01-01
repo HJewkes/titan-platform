@@ -34,7 +34,7 @@
       "find": "!SECRET_NAME.test(name)",
       "replace": "name !== \"\"",
       "kills": [
-        "the build spec refuses to pass %s through, since its name says it holds a secret"
+        "the build spec refuses to pass GITHUB_TOKEN through, since its name says it holds a secret"
       ]
     },
     {
