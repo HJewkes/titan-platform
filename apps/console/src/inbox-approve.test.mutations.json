@@ -21,6 +21,13 @@
       "find": "\"answer-deposit\", \"approve-chat\", \"answer-chat\"]",
       "replace": "\"answer-deposit\", \"answer-chat\"]",
       "kills": ["the inbox page, answering an agent's prompt from the console offers an approve-chat item as a console tap, not a terminal command"]
+    },
+    {
+      "name": "the sheet offers Allow and Deny whatever the read-back offers",
+      "file": "apps/console/src/pages/InboxPage.tsx",
+      "find": "offered?.includes(choice.id) ?? true",
+      "replace": "offered !== null",
+      "kills": ["the inbox page, answering an agent's prompt from the console draws Deny only for an interactive session's prompt"]
     }
   ]
 }
