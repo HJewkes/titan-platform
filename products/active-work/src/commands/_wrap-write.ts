@@ -100,6 +100,7 @@ export async function fileNotes(
         title: note.title,
         created,
         ...(note.tags === undefined ? {} : { tags: note.tags }),
+        ...(note.read_if === undefined ? {} : { read_if: note.read_if }),
       },
       note.body,
     );
