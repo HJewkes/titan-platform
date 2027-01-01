@@ -34,6 +34,8 @@ export interface StepPaths {
   stateRoot: string;
   configRoot: string;
   homeDir: string;
+  /** XDG_CONFIG_HOME as the caller saw it; places the systemd user unit. */
+  xdgConfigHome?: string;
 }
 
 export interface SetupDeps {
@@ -91,6 +93,7 @@ export function resolveDeps(deps: SetupDeps): Required<
     stateRoot: getStateRoot(),
     configRoot: getConfigRoot(),
     homeDir,
+    xdgConfigHome: process.env.XDG_CONFIG_HOME,
   };
   // `AGENT_CHAT_HOME` (matching agent-chat's own `home()` in `src/paths.ts`)
   // only overrides the default, real home directory — once a caller injects
