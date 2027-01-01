@@ -57,6 +57,72 @@ describe("choosing the key exports", () => {
   });
 });
 
+const tempDirs = [];
+afterAll(() => tempDirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), "gen-capabilities-merge-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function catalogOf(unitFiles) {
+  const dir = scratch();
+  const files = {
+    ".codewatch/check.json": JSON.stringify({ rules: [{ type: "layered-deps", $tiers: { 1: ["packages/hitl"] } }] }),
+    "scripts/capabilities-data.json": JSON.stringify({ runtimePaths: [], knownGaps: [], external: { "react-ui": "You build a screen." } }),
+    "packages/hitl/package.json": JSON.stringify({ name: "@titan-design/hitl", version: "1.0.0", description: "Human approval gates" }),
+    ...unitFiles,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  for (const group of ["products", "apps"]) mkdirSync(join(dir, group));
+  return catalogText(dir);
+}
+
+describe("an export declared @deprecated", () => {
+  const current = Array.from({ length: 11 }, (_, i) => `gate${i}`);
+  const unit = {
+    "packages/hitl/CAPABILITY.md": "You open a gate.\n",
+    "packages/hitl/src/index.ts": [
+      ...current.map((name) => `export function ${name}() {}`),
+      'export type { GateShape } from "./gate.js";',
+      'export { oldGate as legacyGate, newGate } from "./gate.js";',
+    ].join("\n"),
+    "packages/hitl/src/gate.ts": [
+      "export interface GateShape { id: string }",
+      "/** Opens a gate. */",
+      "export function newGate() {}",
+      "/**",
+      " * @deprecated Use `newGate`.",
+      " */",
+      "export const oldGate = newGate;",
+    ].join("\n"),
+  };
+
+  it("gives up its key export slot to a later current export it was re-exported ahead of", () => {
+    const text = catalogOf(unit);
+    expect(text).toContain("- `gate`: `newGate`\n");
+    expect(text).not.toContain("legacyGate");
+  });
+
+  it("is still listed when the cap leaves room for it", () => {
+    const text = catalogOf({ ...unit, "packages/hitl/src/index.ts": 'export { oldGate, newGate } from "./gate.js";\n' });
+    expect(text).toContain("- `gate`: `oldGate`, `newGate`\n");
+  });
+
+  it("keeps the mark through an export star", () => {
+    const text = catalogOf({
+      ...unit,
+      "packages/hitl/src/index.ts": [...current.map((name) => `export function ${name}() {}`), 'export * from "./all.js";'].join("\n"),
+      "packages/hitl/src/all.ts": 'export { oldGate, newGate } from "./gate.js";\n',
+    });
+    expect(text).toContain("- `all`: `newGate`\n");
+  });
+});
+
 describe("reading a CAPABILITY.md", () => {
   it("drops the heading and the authoring comment and keeps each prose line as its own line", () => {
     const markdown = "# agent: use this when\n\n<!-- guidance for authors -->\n\nYou run one agent.\n\n\nIt needs a token.\n\n";
@@ -78,15 +144,6 @@ describe("reading a CAPABILITY.md", () => {
 describe("merging two pull requests that change one unit", () => {
   const INDEX = "packages/hitl/src/index.ts";
   const CAP = "packages/hitl/CAPABILITY.md";
-  const tempDirs = [];
-  afterAll(() => tempDirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-
-  function scratch() {
-    const dir = mkdtempSync(join(tmpdir(), "gen-capabilities-merge-"));
-    tempDirs.push(dir);
-    return dir;
-  }
-
   const gates = Array.from({ length: 13 }, (_, i) => `export function gate${i}() {}`);
   const record = "export interface GateRecord { id: string }";
   const prose = ["You open a gate for a person.", "", "It waits for an answer.", "", "It records who answered."];
@@ -96,22 +153,6 @@ describe("merging two pull requests that change one unit", () => {
 
   function sources({ index, useWhen }) {
     return { [INDEX]: `${index.join("\n")}\n`, [CAP]: ["# hitl: use this when", "", ...useWhen, ""].join("\n") };
-  }
-
-  function catalogOf(unitFiles) {
-    const dir = scratch();
-    const files = {
-      ".codewatch/check.json": JSON.stringify({ rules: [{ type: "layered-deps", $tiers: { 1: ["packages/hitl"] } }] }),
-      "scripts/capabilities-data.json": JSON.stringify({ runtimePaths: [], knownGaps: [], external: { "react-ui": "You build a screen." } }),
-      "packages/hitl/package.json": JSON.stringify({ name: "@titan-design/hitl", version: "1.0.0", description: "Human approval gates" }),
-      ...unitFiles,
-    };
-    for (const [file, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(dir, file)), { recursive: true });
-      writeFileSync(join(dir, file), text);
-    }
-    for (const group of ["products", "apps"]) mkdirSync(join(dir, group));
-    return catalogText(dir);
   }
 
   function mergeFile(base, ours, theirs) {

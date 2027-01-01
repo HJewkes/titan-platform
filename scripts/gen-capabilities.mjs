@@ -24,37 +24,48 @@ const SITE_URL = "https://hjewkes.github.io/titan-platform";
 const KEY_EXPORT_CAP = 12;
 const EXPORT_FROM = /export\s+(type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g;
 const EXPORT_STAR = /export\s+\*\s+from\s*["']([^"']+)["']/g;
-const EXPORT_DECL = /^export\s+(?:declare\s+)?(async\s+function|function|const|let|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
+const EXPORT_DECL = /^(\/\*\*(?:(?!\*\/)[\s\S])*?\*\/\s*)?export\s+(?:declare\s+)?(async\s+function|function|const|let|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const TYPE_DECLS = new Set(["interface", "type"]);
 
-/** Every name a module exports, with the module it re-exports from; `export *` goes through `resolveStar`. */
-export function parseExports(source, resolveStar = () => []) {
-  const out = [];
-  for (const [, typeOnly, list, from] of source.matchAll(EXPORT_FROM)) {
-    for (const raw of list.split(",").map((s) => s.trim()).filter(Boolean)) {
+const flag = (deprecated) => (deprecated ? { deprecated: true } : {});
+
+function namedReExports(source, resolveModule) {
+  return [...source.matchAll(EXPORT_FROM)].flatMap(([, typeOnly, list, from]) => {
+    // The @deprecated comment sits on the declaration, so it is read from the module named here.
+    const deprecated = new Set(resolveModule(from).filter((e) => e.deprecated).map((e) => e.name));
+    return list.split(",").map((s) => s.trim()).filter(Boolean).map((raw) => {
       const isType = Boolean(typeOnly) || raw.startsWith("type ");
-      const name = raw.replace(/^type\s+/, "").split(/\s+as\s+/).pop();
-      out.push({ name, type: isType, from });
-    }
-  }
+      const names = raw.replace(/^type\s+/, "").split(/\s+as\s+/);
+      return { name: names.at(-1), type: isType, from, ...flag(deprecated.has(names[0])) };
+    });
+  });
+}
+
+/** Every name a module exports, with the module it re-exports from; `resolveModule` reads a re-exported one. */
+export function parseExports(source, resolveModule = () => []) {
+  const out = namedReExports(source, resolveModule);
   for (const [, from] of source.matchAll(EXPORT_STAR)) {
-    out.push(...resolveStar(from).map((e) => ({ ...e, from })));
+    out.push(...resolveModule(from).map((e) => ({ ...e, from })));
   }
-  for (const [, kind, name] of source.matchAll(EXPORT_DECL)) {
-    out.push({ name, type: TYPE_DECLS.has(kind), from: "./index.js" });
+  for (const [, doc, kind, name] of source.matchAll(EXPORT_DECL)) {
+    out.push({ name, type: TYPE_DECLS.has(kind), from: "./index.js", ...flag(doc?.includes("@deprecated")) });
   }
   return out;
 }
 
-function readExports(file, seen = new Set()) {
-  if (!existsSync(file) || seen.has(file)) return [];
-  seen.add(file);
-  const resolveStar = (spec) => readExports(join(dirname(file), spec.replace(/\.js$/, ".ts")), seen);
-  return parseExports(readFileSync(file, "utf8"), resolveStar);
+function readExports(file, cache = new Map()) {
+  if (cache.has(file)) return cache.get(file);
+  // Filled in before parsing so that an import cycle ends here.
+  cache.set(file, []);
+  if (!existsSync(file)) return [];
+  const resolveModule = (spec) => readExports(join(dirname(file), spec.replace(/\.js$/, ".ts")), cache);
+  cache.set(file, parseExports(readFileSync(file, "utf8"), resolveModule));
+  return cache.get(file);
 }
 
-/** Runtime values before types, callables before SCREAMING_CASE constants; source order breaks ties. */
+/** Current before deprecated, runtime values before types, callables before SCREAMING_CASE constants; source order breaks ties. */
 function rank(entry) {
+  if (entry.deprecated) return 3;
   if (entry.type) return 2;
   return /^[A-Z][A-Z0-9_]+$/.test(entry.name) ? 1 : 0;
 }
