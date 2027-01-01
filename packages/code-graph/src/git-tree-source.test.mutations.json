@@ -9,6 +9,24 @@
       "kills": [
         "gitTreeSource exposes the commit and its epoch"
       ]
+    },
+    {
+      "name": "gitTreeSource ignores a committed virtualenv marker",
+      "file": "packages/code-graph/src/git-tree-source.ts",
+      "find": "      return isPrunedDir(name, marker === \"file\");\n",
+      "replace": "      return isPrunedDir(name, false);\n",
+      "kills": [
+        "gitTreeSource listFiles with a committed virtualenv skips a virtualenv below the root, as a checkout walk does"
+      ]
+    },
+    {
+      "name": "walkSourceFiles prunes an indexed root that holds pyvenv.cfg",
+      "file": "packages/code-graph/src/file-walk.ts",
+      "find": "  if (dir !== rootDir && isPrunedDir(path.basename(dir), holdsMarker(entries))) return;\n",
+      "replace": "  if (isPrunedDir(path.basename(dir), holdsMarker(entries))) return;\n",
+      "kills": [
+        "gitTreeSource listFiles with a committed virtualenv keeps the files of an indexed root that holds pyvenv.cfg itself"
+      ]
     }
   ]
 }
