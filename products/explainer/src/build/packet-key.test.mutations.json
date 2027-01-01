@@ -16,6 +16,7 @@
       "find": "sha256(canonicalJson({ packet, builder }))",
       "replace": "sha256(canonicalJson({ packet }))",
       "kills": [
+        "custom-layer packet key re-keys a packet when the builder's model changes",
         "custom-layer packet key re-keys every packet when the base prompt changes"
       ]
     }
