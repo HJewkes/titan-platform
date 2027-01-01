@@ -1,3 +1,4 @@
+import type * as childProcess from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getGitRunner, resetRunners } from './git-gh.js';
 
 vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>();
+  const actual = await importOriginal<typeof childProcess>();
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
