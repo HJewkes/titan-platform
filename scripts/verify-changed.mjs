@@ -130,6 +130,41 @@ function vitestCommand(changed, workspace, hasTimeout, spool) {
   return { label, cmd, args, env: { NODE_OPTIONS: `--max-old-space-size=${VITEST_HEAP_MB}`, ...timing } };
 }
 
+/**
+ * Tests that read the source tree off disk: no import reaches a brand-new file, so `vitest related` never selects them
+ * for it (TP-7074). Add any new tree-walking test here.
+ */
+export const TREE_SCAN_TESTS = [
+  "products/factory/src/event-log/agreement.test.ts",
+  "products/factory/src/event-log/no-consumer.test.ts",
+  "products/factory/src/github-api/no-consumer.test.ts",
+  "products/factory/src/github-sources/importers.test.ts",
+  "products/factory/src/head-guard/classify-isolation.test.ts",
+  "products/factory/src/head-guard/no-consumer.test.ts",
+  "products/factory/src/import-scc.test.ts",
+  "products/factory/src/merge-log.test.ts",
+  "products/factory/src/needs-caller-boundary.test.ts",
+  "products/factory/src/no-sync-agent-chat.test.ts",
+  "products/factory/src/owner-identity-seams.test.ts",
+  "products/factory/src/recipe-files.test.ts",
+  "products/factory/src/shepherd/visual-delta.test.ts",
+  "products/factory/src/test-support/a17/structure.test.ts",
+  "products/factory/src/test-support/shared-graph-hooks.test.ts",
+  "scripts/fix-proof-runtime.test.mjs",
+  "scripts/lint-units.test.mjs",
+  "scripts/structure.test.mjs",
+  "scripts/vitest-config.test.mjs",
+];
+const TREE_SCAN_ROOT = "products/factory/src/";
+
+/** The guard step, or null unless a file was added or renamed under the scanned root. */
+function treeScanStep(added, hasTimeout) {
+  if (!added.some((path) => path.startsWith(TREE_SCAN_ROOT))) return null;
+  const vitest = ["pnpm", "exec", "vitest", "run", ...TREE_SCAN_TESTS];
+  const [cmd, ...args] = hasTimeout ? ["timeout", String(VITEST_TIMEOUT_SECONDS), ...vitest] : vitest;
+  return { label: "tree-scan guards", cmd, args, env: { NODE_OPTIONS: `--max-old-space-size=${VITEST_HEAP_MB}` } };
+}
+
 const FLAKE_CLASSES_PATH = join(ROOT, "scripts/flake-classes.json");
 const FLAKE_LABEL = "flake repeat";
 const NO_FLAKE_CLASSES = { repeats: 1, classes: [] };
@@ -230,7 +265,7 @@ export const CI_COVERAGE = [
  * change: a trigger list that misses an input fails silently, and only CI catches it. LOC runs in-process after the
  * build, which produces the code-graph dist it reads.
  */
-export function planCommands({ base, changed, workspace, hasTimeout, spool, flakeClasses = NO_FLAKE_CLASSES, indexedFiles = () => 0, seedExists = () => false }) {
+export function planCommands({ base, changed, added = [], workspace, hasTimeout, spool, flakeClasses = NO_FLAKE_CLASSES, indexedFiles = () => 0, seedExists = () => false }) {
   if (changed.length === 0) return [];
   return [
     pnpmRun("env:doctor"),
@@ -243,6 +278,7 @@ export function planCommands({ base, changed, workspace, hasTimeout, spool, flak
     pnpmRun("typecheck"),
     pnpmRun("lint"),
     vitestCommand(changed, workspace, hasTimeout, spool),
+    treeScanStep(added, hasTimeout),
     flakeRepeatStep(changed, flakeClasses, hasTimeout),
     pnpmRun("capabilities:check"),
     pnpmRun("metrics:check"),
@@ -269,6 +305,15 @@ function changedFiles(base) {
     ...gitLines(["ls-files", "--other", "--modified", "--exclude-standard"]),
   ]);
   return [...files].filter((path) => existsSync(join(ROOT, path)));
+}
+
+/** Paths the change set adds or renames to, committed, staged or untracked. */
+export function addedFiles(base, lines = gitLines) {
+  return [...new Set([
+    ...lines(["diff", "--name-only", "--diff-filter=AR", `${base}...HEAD`]),
+    ...lines(["diff", "--cached", "--name-only", "--diff-filter=AR"]),
+    ...lines(["ls-files", "--other", "--exclude-standard"]),
+  ])];
 }
 
 function timingSpool() {
@@ -371,7 +416,7 @@ async function runStep(step, changed) {
 async function main() {
   const base = process.env.VERIFY_CHANGED_BASE || process.argv[2] || DEFAULT_BASE;
   const changed = changedFiles(base);
-  const plan = planCommands({ base, changed, workspace: readWorkspace(ROOT), hasTimeout: hasTimeout(), spool: timingSpool(), flakeClasses: loadFlakeClasses(FLAKE_CLASSES_PATH), indexedFiles, seedExists });
+  const plan = planCommands({ base, changed, added: addedFiles(base), workspace: readWorkspace(ROOT), hasTimeout: hasTimeout(), spool: timingSpool(), flakeClasses: loadFlakeClasses(FLAKE_CLASSES_PATH), indexedFiles, seedExists });
   if (plan.length === 0) console.log(`verify:changed: nothing changed against ${base}`);
   const failures = [];
   for (const step of plan) {

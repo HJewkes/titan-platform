@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an added factory file selects no guard",
+      "file": "scripts/verify-changed.mjs",
+      "find": "    treeScanStep(added, hasTimeout),\n",
+      "replace": "",
+      "kills": [
+        "verify:changed tree-scan guards selects no-sync-agent-chat for a change set that only adds a factory source file"
+      ]
+    },
+    {
+      "name": "the guards run whether or not a factory file was added",
+      "file": "scripts/verify-changed.mjs",
+      "find": "  if (!added.some((path) => path.startsWith(TREE_SCAN_ROOT))) return null;\n",
+      "replace": "",
+      "kills": [
+        "verify:changed tree-scan guards adds no step when nothing is added or renamed under the factory source"
+      ]
+    },
+    {
+      "name": "a rename is not collected",
+      "file": "scripts/verify-changed.mjs",
+      "find": "\"diff\", \"--name-only\", \"--diff-filter=AR\", `${base}...HEAD`",
+      "replace": "\"diff\", \"--name-only\", \"--diff-filter=A\", `${base}...HEAD`",
+      "kills": [
+        "addedFiles collects committed and staged additions and renames, and untracked files"
+      ]
+    }
+  ]
+}
