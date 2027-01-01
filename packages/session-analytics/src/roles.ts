@@ -42,6 +42,24 @@ export function roleFromProfile(profile: string | null | undefined): WorkerRole 
   return PROFILE_ROLES[(profile ?? "").toLowerCase()] ?? "unknown";
 }
 
+/**
+ * Profiles that count toward a task's cost and that `PROFILE_ROLES` does not map. Kept apart so the worker
+ * report's role table is unchanged.
+ */
+const TASK_PROFILE_ROLES: Readonly<Record<string, WorkerRole>> = {
+  "fable-implementer": "implementer",
+  "fable-reviewer": "reviewer",
+};
+
+/**
+ * The role a spawned session's cost counts under, from the spawn profile alone: the worker report's
+ * lifetime-based standing-peer override would turn a resumed fix-round implementer into a peer and drop its hours.
+ */
+export function spawnRole(profile: string | null): WorkerRole {
+  const role = roleFromProfile(profile);
+  return role === "unknown" ? (TASK_PROFILE_ROLES[(profile ?? "").toLowerCase()] ?? "unknown") : role;
+}
+
 /** A worker that outlives its first assignment is a standing peer whatever it was spawned as (wf_analyze.py:94-103). */
 export function workerRole(facts: WorkerFacts): WorkerRole {
   const outlived = facts.lifetimeMs >= STANDING_PEER_MIN_HOURS * HOUR_MS && facts.assignments >= STANDING_PEER_MIN_ASSIGNMENTS;

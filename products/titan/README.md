@@ -53,7 +53,8 @@ service check --json`, then checks each product and tool CLI is on PATH and repo
 A product CLI whose version differs from its checkout's `package.json` (under
 `$TITAN_PROJECTS_ROOT`, default `~/projects`) is a `warn` row. It then stats every path in the
 coordination design's inventory for this platform, secrets included, without reading any of
-them. Any `fail` or `missing` row exits 1.
+them; its `~/projects`, `~/.agent-chat` and `~/.config` paths follow `$TITAN_PROJECTS_ROOT`,
+`$AGENT_CHAT_HOME` and `$XDG_CONFIG_HOME`. Any `fail` or `missing` row exits 1.
 
 `titan host services list [--json]` prints every host-owned scheduled job for this platform
 (backup, health sampler, usage refresh, memory sampler) and its source: `render` (titan renders

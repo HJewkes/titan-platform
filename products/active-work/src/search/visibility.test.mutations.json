@@ -3,9 +3,9 @@
   "mutations": [
     {
       "name": "search serves hits from every initiative",
-      "file": "products/active-work/src/search/index.ts",
-      "find": "    ).filter((hit) => options.visible(hit.initiative));",
-      "replace": "    );",
+      "file": "products/active-work/src/search/resolve.ts",
+      "find": ".every((owner) => visible(owner))",
+      "replace": ".every(() => true)",
       "kills": [
         "owner-only initiatives in agent-facing search search returns no hit from an owner-only or unparsable-brief initiative",
         "owner-only initiatives in agent-facing search the MCP search tool returns no hit from an owner-only or unparsable-brief initiative"
