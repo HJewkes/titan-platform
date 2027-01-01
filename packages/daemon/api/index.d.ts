@@ -471,7 +471,7 @@ interface ContentOriginOptions {
     mountRoutes: (app: Hono) => void;
 }
 
-interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
+interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx>, Pick<McpServerOptions<Ctx>, "toolSchema"> {
     /** Reported by `/health`, `/version`, and the pid metadata. */
     version: string;
     /** Directory for `daemon.pid` and `daemon.meta.json`; created if missing. */
@@ -502,8 +502,6 @@ interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends Surf
     toolPrefix?: string;
     /** MCP handshake identity; defaults to `titan-daemon`. */
     mcpName?: string;
-    /** Zod projection controls for every `/mcp` tool's `inputSchema`; no effect without `toolPrefix`. */
-    toolSchema?: McpServerOptions<Ctx>["toolSchema"];
     /** Directory to watch for live reload; each debounced change broadcasts `change` on the hub. */
     watchRoot?: string;
     /** Product state merged into the `/health` payload. */
