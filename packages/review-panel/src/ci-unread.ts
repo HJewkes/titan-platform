@@ -1,8 +1,9 @@
+import { CI_POLICY_KEYS } from "@titan-design/session-read";
 import { CI_UNREAD_LINE, FINDINGS_SEPARATOR, FIX_FIRST_TRUNCATED } from "./fix-first-findings.js";
 import { FOLLOW_UPS_HEADING, FOLLOW_UP_SEVERITIES } from "./follow-ups.js";
 import { DEFECT_CLASS_HEADING, EARLIER_FINDINGS_HEADING } from "./reviewer-brief.js";
 
-const CI_POLICY_KEYS = "required-check|permissions|pull_request_target|secrets|ruleset|other";
+const CI_POLICY_KEY = CI_POLICY_KEYS.join("|");
 const CI_LINE = new RegExp(`^(?:(?:[-*+]|\\d+[.)])[ \\t]+)?${CI_UNREAD_LINE}$`);
 
 /** Every line a CI-unread-only FIX_FIRST may hold, each in its one exact shape; nothing here can carry a finding. */
@@ -13,7 +14,7 @@ const TEMPLATE: readonly RegExp[] = [
   /^PR: [A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#\d+$/,
   /^Head: [0-9a-f]{40}$/,
   /^Closer: (?:yes|no)$/,
-  new RegExp(`^CI-policy: (?:unchanged|weakened (?:${CI_POLICY_KEYS})(?:, ?(?:${CI_POLICY_KEYS}))*)$`),
+  new RegExp(`^CI-policy: (?:unchanged|weakened (?:${CI_POLICY_KEY})(?:, ?(?:${CI_POLICY_KEY}))*)$`),
   new RegExp(`^${DEFECT_CLASS_HEADING} CI unread\\.?$`),
   new RegExp(`^${EARLIER_FINDINGS_HEADING} none found$`),
   new RegExp(`^${FOLLOW_UPS_HEADING} none$`),

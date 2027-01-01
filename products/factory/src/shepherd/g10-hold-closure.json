@@ -193,6 +193,7 @@
   "serve-beside-live.ts",
   "serve-health.ts",
   "serve-holds.ts",
+  "serve-host-lease.ts",
   "serve-ingress.ts",
   "serve-log.ts",
   "serve-loop-delay.ts",

@@ -112,6 +112,14 @@ describe("census dispatchable rule", () => {
     expect(censusDispatchable({ tags: ["Brief:Ready=2026-03-01", "lane:alpha"], notes: "Source: a plan." })).toBe(true);
   });
 
+  it.each(["brief:ready", "BRIEF:READY", "brief:ready=2026-03-01"])("counts a task tagged %s", (tag) => {
+    expect(censusDispatchable({ tags: [tag] })).toBe(true);
+  });
+
+  it.each(["brief:ready-candidate", "brief:ready-candidate=2026-03-01", "brief:readyish", "brief:ready:draft"])("does not count a task tagged only %s", (tag) => {
+    expect(censusDispatchable({ tags: [tag] })).toBe(false);
+  });
+
   it("does not count a task without brief:ready", () => {
     expect(censusDispatchable({ tags: ["lane:alpha"] })).toBe(false);
   });
