@@ -13,7 +13,11 @@
       "file": "products/active-work/src/lint/edges.ts",
       "find": "const owner = component.reduce((a, b) => (b < a ? b : a));",
       "replace": "const owner = component.reduce((a, b) => (b > a ? b : a));",
-      "kills": []
+      "kills": [
+        "lintEdges reports a two-initiative dep cycle once, naming its ids in order",
+        "lintEdges reports overlapping dep cycles once, through their smallest id",
+        "lintEdges reports a parent cycle before a dep cycle on the same task"
+      ]
     },
     {
       "name": "unknown parent is not reported",
