@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a profile outside the allowlist is dispatched",
+      "file": "packages/agent-dispatch/src/dispatch.ts",
+      "find": "if (!allowedProfiles.includes(req.profile)) {",
+      "replace": "if (false) {",
+      "kills": [
+        "profile allowlist refuses a profile that is neither the implementer nor the reviewer"
+      ]
+    }
+  ]
+}
