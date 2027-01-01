@@ -6,6 +6,7 @@ import {
   collectCliArgs,
   collectOptionParser,
   commandPath,
+  ensureGroup,
   flagToKey,
   optionFlagSpec,
   optionDefault,
@@ -74,7 +75,43 @@ describe("flag key mapping", () => {
     expect(commandPath("task.add")).toEqual(["task", "add"]);
     expect(commandPath("wrap")).toEqual(["wrap"]);
   });
+
+  it("creates a missing group chain once and reuses it", () => {
+    const root = fakeGroup("root");
+
+    const first = ensureGroup(root, ["task", "note"]);
+    const again = ensureGroup(root, ["task", "note"]);
+
+    expect(again).toBe(first);
+    expect(root.commands.map((c) => c.name())).toEqual(["task"]);
+    expect(first.help).toBe("note commands");
+  });
 });
+
+interface FakeGroup {
+  commands: FakeGroup[];
+  help: string;
+  name(): string;
+  command(name: string): FakeGroup;
+  description(text: string): void;
+}
+
+function fakeGroup(name: string): FakeGroup {
+  const group: FakeGroup = {
+    commands: [],
+    help: "",
+    name: () => name,
+    command: (child) => {
+      const created = fakeGroup(child);
+      group.commands.push(created);
+      return created;
+    },
+    description: (text) => {
+      group.help = text;
+    },
+  };
+  return group;
+}
 
 describe("readCommanderOption", () => {
   it("reads a --no-* flag off commander's negated stem", () => {

@@ -7,6 +7,13 @@
       "find": "if (raw.quiet === true && format === 'json') {",
       "replace": "if (raw.quiet === 'never') {",
       "kills": ["cli integration task --quiet exits 64 and writes nothing for --quiet with --json"]
+    },
+    {
+      "name": "bad arguments use a product-specific dump instead of the registry wording",
+      "file": "products/active-work/src/program.ts",
+      "find": "invalidArgsCode: EXIT.USAGE,",
+      "replace": "invalidArgsCode: EXIT.USAGE, formatInvalidArgs: (issues) => JSON.stringify(issues),",
+      "kills": ["cli integration names the field and reason when an argument fails validation"]
     }
   ]
 }
