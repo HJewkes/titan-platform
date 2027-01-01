@@ -31,7 +31,7 @@ function withCustomLayer(artifacts: Record<string, string>, store: ArtifactStore
 }
 
 /** A copy of the file's fake run stored to `to`, then the smoke over it with the render engine `options` give. */
-async function smokeOf(to: "resolve" | "tts", options: FakeRenderOptions = {}, withCustomBeat = false) {
+async function smokeOf(to: "resolve" | "tts", options: FakeRenderOptions = {}, withCustomBeat = false, encodedQa = options.qa) {
   const seed = await seededRun({ to });
   const { runId } = seed.result;
   fx = cloneFixture(seed);
@@ -40,7 +40,7 @@ async function smokeOf(to: "resolve" | "tts", options: FakeRenderOptions = {}, w
     const store = new ArtifactStore(fx.dataDir, db);
     const stored = runArtifacts(new WorkflowRunStore(db).get(runId)!);
     const artifacts = withCustomBeat ? withCustomLayer(stored, store, fx.dataDir) : stored;
-    const input = { runId, artifacts, store, gate: loadQaGate(undefined), qa: fakeQa(options.qa), timing: LAX_TIMING, workers: SMOKE_WORKERS, keepDir: path.join(fx.dataDir, "smoke") };
+    const input = { runId, artifacts, store, gate: loadQaGate(undefined), qa: fakeQa(encodedQa), timing: LAX_TIMING, workers: SMOKE_WORKERS, keepDir: path.join(fx.dataDir, "smoke") };
     const render = fakeRender(options);
     return { runId, render, result: await renderSmoke(input, render.engine(fx)) };
   } finally {
@@ -79,10 +79,16 @@ describe("the real-run render smoke", () => {
     expect(render.renders).toHaveLength(1);
   });
 
+  it("refuses held errors at the pre-capture gate even when the after-encode qa is clean", async () => {
+    const { result } = await smokeOf("tts", HELD, false, {});
+
+    expect(result).toMatchObject({ pass: false, qaGate: "refused", mp4s: [] });
+  });
+
   // Mutation: OPTIONAL leaves "custom-layers" out, so the render stage never sees the run's tree.
   it("draws a custom beat's layer from the run's custom-layers artifact", async () => {
-    const { result } = await smokeOf("tts", {}, true);
+    const outcome = await smokeOf("tts", {}, true).then(({ result }) => result, (error: unknown) => String(error));
 
-    expect(result).toMatchObject({ pass: true, qaGate: "passed" });
+    expect(outcome).toEqual(expect.objectContaining({ pass: true, qaGate: "passed" }));
   });
 });
