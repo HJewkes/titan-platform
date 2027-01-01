@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseIntentDigest } from '@titan-design/pm';
 import { describe, expect, it } from 'vitest';
@@ -118,6 +119,107 @@ describe('plan intent verbs', () => {
 
       expect(digest.markdown).toContain(`- I1 2026-11-03 "Invented: small diffs please" (quote: msg:${diffsMessage.id})`);
       expect(parsed).toMatchObject({ ok: true, lines: [{ id: 'alpha/I1', ref: `msg:${diffsMessage.id}` }] });
+    });
+  });
+});
+
+async function withDigestRoot(run: (root: string, outside: string) => Promise<void>): Promise<void> {
+  await withTempActiveRoot(async (root) => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'aw-digest-out-'));
+    try {
+      writeAgentVisibleBrief(root, 'alpha');
+      await run(root, outside);
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+}
+
+const digestTo = (out: string, context: CommandContext): Promise<unknown> =>
+  planIntentDigest.run({ initiative: 'alpha', out }, context).catch((e: unknown) => e);
+
+const mcp = (root: string): CommandContext => ({ ...ctx(root), caller: 'agent' });
+
+describe('plan intent digest --out containment', () => {
+  it.each<[string, Partial<CommandContext>]>([
+    ['an agent', { caller: 'agent' }],
+    ['an unmarked caller', {}],
+    ['the owner over a remote surface', { caller: 'owner', remote: true }],
+  ])('refuses a path outside the active root from %s, writing nothing', async (_who, who) => {
+    await withDigestRoot(async (root, outside) => {
+      const outcome = await digestTo(path.join(outside, 'digest.md'), { ...ctx(root), ...who });
+
+      expect(outcome).toBeInstanceOf(ValidationError);
+      expect(await fs.readdir(outside)).toEqual([]);
+    });
+  });
+
+  it('refuses a path that leaves the active root through ..', async () => {
+    await withDigestRoot(async (root, outside) => {
+      const out = `${root}/alpha/${path.relative(path.join(root, 'alpha'), outside)}/digest.md`;
+
+      const outcome = await digestTo(out, mcp(root));
+
+      expect(outcome).toBeInstanceOf(ValidationError);
+      expect(await fs.readdir(outside)).toEqual([]);
+    });
+  });
+
+  it('refuses a sibling directory whose name starts with the active root', async () => {
+    await withDigestRoot(async (root) => {
+      const sibling = `${root}-x`;
+      await fs.mkdir(sibling);
+      try {
+        const outcome = await digestTo(path.join(sibling, 'digest.md'), mcp(root));
+
+        expect(outcome).toBeInstanceOf(ValidationError);
+        expect(await fs.readdir(sibling)).toEqual([]);
+      } finally {
+        await fs.rm(sibling, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it('refuses a path whose parent is a symlink out of the active root', async () => {
+    await withDigestRoot(async (root, outside) => {
+      await fs.symlink(outside, path.join(root, 'alpha', 'link'));
+
+      const outcome = await digestTo(path.join(root, 'alpha', 'link', 'digest.md'), mcp(root));
+
+      expect(outcome).toBeInstanceOf(ValidationError);
+      expect(await fs.readdir(outside)).toEqual([]);
+    });
+  });
+
+  it('writes where it checked when .. follows a symlink out of the active root', async () => {
+    await withDigestRoot(async (root, outside) => {
+      const deep = path.join(outside, 'deep');
+      await fs.mkdir(deep);
+      await fs.symlink(deep, path.join(root, 'alpha', 'link'));
+
+      await digestTo(`${root}/alpha/link/../digest.md`, mcp(root));
+
+      expect(await fs.readdir(outside)).toEqual(['deep']);
+      expect(await fs.readdir(path.join(root, 'alpha'))).toContain('digest.md');
+    });
+  });
+
+  it('accepts a path inside an active root reached through a symlink', async () => {
+    await withDigestRoot(async (root, outside) => {
+      const linkedRoot = path.join(outside, 'root');
+      await fs.symlink(root, linkedRoot);
+
+      await digestTo(path.join(root, 'alpha', 'digest.md'), mcp(linkedRoot));
+
+      expect(await fs.readdir(path.join(root, 'alpha'))).toContain('digest.md');
+    });
+  });
+
+  it("lets the owner's plain terminal write outside the active root", async () => {
+    await withDigestRoot(async (root, outside) => {
+      await digestTo(path.join(outside, 'digest.md'), { ...ctx(root), caller: 'owner' });
+
+      expect(await fs.readdir(outside)).toEqual(['digest.md']);
     });
   });
 });
