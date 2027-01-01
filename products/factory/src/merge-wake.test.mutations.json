@@ -7,8 +7,8 @@
       "find": "      if (armed) return;\n",
       "replace": "",
       "kills": [
-        "absorbs a second event inside the window into the first fire",
-        "starts one tick within 30 s for two merges inside the settle window"
+        "the settle trigger absorbs a second event inside the window into the first fire",
+        "a Shepherd merge wakes the tick starts one tick within 30 s for two merges inside the settle window"
       ]
     },
     {
@@ -16,14 +16,14 @@
       "file": "products/factory/src/merge-wake.ts",
       "find": "const MERGE_WAKE_STEP = \"sh-landed\";",
       "replace": "const MERGE_WAKE_STEP = \"merge\";",
-      "kills": ["starts one tick within 30 s for two merges inside the settle window"]
+      "kills": ["a Shepherd merge wakes the tick starts one tick within 30 s for two merges inside the settle window"]
     },
     {
       "name": "the latch never resets after a fire",
       "file": "products/factory/src/merge-wake.ts",
       "find": "    armed = false;\n",
       "replace": "",
-      "kills": ["arms a fresh window for an event after the last fire", "still fires the next window after a fire that rejects"]
+      "kills": ["the settle trigger arms a fresh window for an event after the last fire", "the settle trigger still fires the next window after a fire that rejects"]
     }
   ]
 }
