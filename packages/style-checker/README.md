@@ -115,7 +115,15 @@ needs from that directory and writes a config that imports it by absolute path:
 | `jsdoc/` | `eslint-plugin-jsdoc` |
 
 A rule whose plugin is not installed is left out of the run and listed in `skippedRules`
-with the package it needs; the rest of the rules still run. The TypeScript parser
+with the package it needs; the rest of the rules still run.
+
+The run gives ESLint no type information, so a rule whose plugin marks it
+`requiresTypeChecking` (such as `@typescript-eslint/no-floating-promises`) is also left out
+and listed in `skippedRules`, unless the profile turns it off. The exception is
+`@typescript-eslint/naming-convention`, which is marked that way but runs unless a selector
+sets `types`. To read that flag the checker loads the plugin in its own process.
+
+The TypeScript parser
 (`@typescript-eslint/parser`, or `typescript-eslint`) is required: without it ESLint
 cannot parse `.ts`, so the run is not attempted and a `missing-dependency` failure names
 the package. `npx --no` stops npx from downloading an ESLint the project does not have.

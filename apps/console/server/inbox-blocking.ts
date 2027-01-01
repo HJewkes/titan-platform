@@ -9,6 +9,7 @@
  */
 import { LIVE_HISTORY_STATES, type AgentRosterSnapshot } from "@titan-design/chat-protocol/agents";
 import type { OwnerItem, OwnerOp } from "@titan-design/owner-queue";
+import { tapOp } from "./inbox-sitting.js";
 import { pinKey, roundAnswers } from "./round-gate-cover.js";
 import type { ShepherdSource } from "./shepherd.js";
 
@@ -73,7 +74,8 @@ const statesWhatItUnblocks = (item: OwnerItem): boolean => item.unblocksNow !== 
 /** A personal deposit waits on the owner's own life, not on running work. */
 function depositBlocks(item: OwnerItem, { row, liveAgents }: BlockingFacts): boolean {
   if (item.personal || !statesWhatItUnblocks(item)) return false;
-  const byOp = item.op === undefined ? undefined : opBlocks(item.op, row);
+  const op = tapOp(item);
+  const byOp = op === undefined ? undefined : opBlocks(op, row);
   return byOp ?? askerLive(item, liveAgents);
 }
 
@@ -137,7 +139,7 @@ const PR_KEY = /^pr:(.+#\d+)(@[0-9a-f]+)?$/i;
 export function pinOf(item: OwnerItem, row: WatchRow | undefined): string | undefined {
   if (item.sources[0]!.system === "round") return undefined;
   if (row?.pr != null) return prRef(row.repo, row.pr);
-  const { op } = item;
+  const op = tapOp(item);
   if (op !== undefined && "pr" in op) return prRef(op.repo, op.pr);
   const key = item.keys.map((each) => PR_KEY.exec(each)).find((match) => match !== null);
   return key == null ? undefined : key[1]!.toLowerCase();
@@ -196,7 +198,7 @@ export function foldCoveredGates<T extends Sectioned>(placed: readonly Placed<T>
 
 const SENT_BACK = /\/sh-sent-back(:\d+)?$/;
 const isSentBack = ({ sources: [source] }: OwnerItem): boolean => source!.system === "hitl" && SENT_BACK.test(source!.ref);
-const isOwnerOp = (item: OwnerItem): boolean => item.sources[0]!.system === "deposit" && item.op !== undefined;
+const isOwnerOp = (item: OwnerItem): boolean => item.sources[0]!.system === "deposit" && tapOp(item) !== undefined;
 const newer = (a: OwnerItem, b: OwnerItem): boolean => a.openedAt > b.openedAt || (a.openedAt === b.openedAt && a.id > b.id);
 
 /**

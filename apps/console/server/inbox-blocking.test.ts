@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OwnerItem, OwnerOp } from "@titan-design/owner-queue";
+import { pinOf } from "./inbox-blocking.js";
 import { inboxItems, type InboxItem, type WatchRow } from "./inbox-view.js";
 
 const REPO = "example/repo";
@@ -221,5 +222,48 @@ describe("a blocking item past four days", () => {
     const items = inboxItems([olderGate, ask], [row()], { liveAgents: LIVE_AGENTS, now: NOW });
 
     expect(items.find((each) => each.id === "deposit:merge-7")).toMatchObject({ section: "blocking", aged: true, action: { kind: "owner-op" } });
+  });
+});
+
+const sitting = (asker: string, op?: OwnerOp): OwnerItem => ({
+  ...deposit(asker),
+  id: `deposit:sitting-${asker}`,
+  steps: [
+    { title: "Done already", command: "example-cli first", outcome: "done" },
+    { title: "Now", command: "example-cli second", ...(op && { op }) },
+  ],
+});
+const mergeStep = (headSha: string): OwnerOp => ({ kind: "merge-at-head", repo: REPO, pr: 7, headSha });
+
+describe("a sitting", () => {
+  it("is sectioned by its current step's merge-at-head op, not by its asker's liveness", () => {
+    const atHead = sitting(GONE, mergeStep(HEAD));
+    const stale = sitting(LIVE, mergeStep(OLD_HEAD));
+
+    const items = inboxItems([atHead, stale], [row()], { liveAgents: LIVE_AGENTS });
+
+    expect(sectionsOf(items)).toEqual({ [atHead.id]: "blocking", [stale.id]: "planning" });
+  });
+
+  it("is kept per PR as an owner op, so a newer sh-sent-back gate on its PR blocks and takes the one row", () => {
+    const gateItem = sentBack(RUN, ago(2 * HOUR));
+    const ask = { ...sitting(LIVE, mergeStep(HEAD)), openedAt: ago(3 * HOUR) };
+
+    const items = inboxItems([gateItem, ask], [sentBackRow(RUN, 7)], { liveAgents: LIVE_AGENTS, now: NOW });
+
+    expect(sectionsOf(items)).toEqual({ [gateItem.id]: "blocking", [ask.id]: "planning" });
+  });
+
+  it("pins the PR its current step's op names when no live row carries it", () => {
+    expect(pinOf(sitting(LIVE, mergeStep(HEAD)), undefined)).toBe(`${REPO}#7`);
+  });
+
+  it("with no op on its current step follows its asker's liveness and pins no PR", () => {
+    const plain = [sitting(LIVE), sitting(GONE)];
+
+    const items = inboxItems(plain, [row()], { liveAgents: LIVE_AGENTS });
+
+    expect(sectionsOf(items)).toEqual({ "deposit:sitting-live-seat": "blocking", "deposit:sitting-gone-seat": "planning" });
+    expect(pinOf(plain[0]!, undefined)).toBeUndefined();
   });
 });
