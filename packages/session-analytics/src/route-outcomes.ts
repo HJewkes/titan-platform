@@ -1,7 +1,7 @@
 import { prRef } from "@titan-design/session-read";
 import type { Db } from "@titan-design/store-sqlite";
 import { sinceSql } from "./cost-report-queries.js";
-import { roleFromProfile } from "./roles.js";
+import { spawnRole } from "./roles.js";
 import { DEFAULT_ACTIVE_CAP_MINUTES } from "./task-actuals.js";
 import { readOriginsOf, readPrSessions, readSessionPrs, readSessionStats } from "./task-actuals-queries.js";
 import type { ShepherdRunRecord } from "./task-actuals-shepherd.js";
@@ -195,7 +195,7 @@ function runJoins(run: ShepherdRunRecord, ref: string, taskIds: readonly string[
 function reviewerUsd(db: Db, prRefs: readonly string[], members: readonly RoutedSpawn[]): number {
   const own = new Set(members.map((s) => s.sessionId));
   const linked = [...new Set(readPrSessions(db, prRefs).map((l) => l.sessionId))].filter((id) => !own.has(id));
-  const reviewers = readOriginsOf(db, linked).filter((o) => roleFromProfile(o.profile) === "reviewer").map((o) => o.sessionId);
+  const reviewers = readOriginsOf(db, linked).filter((o) => spawnRole(o.profile) === "reviewer").map((o) => o.sessionId);
   return [...sessionUsd(db, reviewers).values()].reduce((acc, v) => acc + v, 0);
 }
 

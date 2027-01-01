@@ -1,5 +1,5 @@
 import type { Db } from "@titan-design/store-sqlite";
-import { roleFromProfile, type WorkerRole } from "./roles.js";
+import { spawnRole, type WorkerRole } from "./roles.js";
 import {
   readOriginsOf,
   readPrSessions,
@@ -22,17 +22,6 @@ const MS_PER_HOUR = 3_600_000;
 const WEAK_SOURCES: ReadonlySet<string> = new Set(["brief-paragraph", "brief-anchor"]);
 
 export type TaskActualsFlag = "no-impl-session" | "weak-link" | "multi-task" | "reopened" | "unpriced" | "unmapped-role" | "pr-diff-missing";
-
-/**
- * Profiles the plan counts toward a task that `PROFILE_ROLES` does not map. Kept here so the worker
- * report's role table is unchanged; a profile in neither table surfaces as `unmapped-role`.
- * A task's sessions take their role from the spawn profile alone: the worker report's lifetime-based
- * standing-peer override would turn a resumed fix-round implementer into a peer and drop its hours.
- */
-const TASK_PROFILE_ROLES: Readonly<Record<string, WorkerRole>> = {
-  "fable-implementer": "implementer",
-  "fable-reviewer": "reviewer",
-};
 
 /** A done task as the caller read it from its task store. */
 export interface ActualsTask {
@@ -148,14 +137,9 @@ function buildRecords(db: Db, origins: readonly OriginLink[], caps: readonly num
   for (const origin of origins) {
     const s = stats.get(origin.sessionId);
     if (!s) continue;
-    records.set(origin.sessionId, { origin, role: roleOf(origin.profile), stats: s });
+    records.set(origin.sessionId, { origin, role: spawnRole(origin.profile), stats: s });
   }
   return records;
-}
-
-function roleOf(profile: string | null): WorkerRole {
-  const role = roleFromProfile(profile);
-  return role === "unknown" ? (TASK_PROFILE_ROLES[(profile ?? "").toLowerCase()] ?? "unknown") : role;
 }
 
 type Attachments = Map<string, Map<string, SessionRecord>>;
