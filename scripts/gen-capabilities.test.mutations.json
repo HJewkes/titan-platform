@@ -27,6 +27,24 @@
       "kills": [
         "merging two pull requests that change one unit adding exports and editing different CAPABILITY.md lines merges cleanly into the catalog the merged sources generate"
       ]
+    },
+    {
+      "name": "a deprecated export ranks like a current one",
+      "file": "scripts/gen-capabilities.mjs",
+      "find": "  if (entry.deprecated) return 3;\n",
+      "replace": "",
+      "kills": [
+        "an export declared @deprecated gives up its key export slot to a later current export it was re-exported ahead of"
+      ]
+    },
+    {
+      "name": "the mark is looked up under the alias instead of the declared name",
+      "file": "scripts/gen-capabilities.mjs",
+      "find": "flag(deprecated.has(names[0]))",
+      "replace": "flag(deprecated.has(names.at(-1)))",
+      "kills": [
+        "an export declared @deprecated gives up its key export slot to a later current export it was re-exported ahead of"
+      ]
     }
   ]
 }

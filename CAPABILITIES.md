@@ -1342,7 +1342,7 @@ Key exports:
 - `cost-report`: `costReport`, `costReportSchema`
 - `turn-action`: `classifyRequest`
 - `request-owner`: `readRequestToolCalls`
-- `wake-episodes`: `buildWakeEpisodes`, `episodeNames`
+- `wake-episodes`: `buildWakeEpisodes`, `summarizeWakeEpisodes`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-analytics)
 
 <a id="cap-session-graph"></a>
