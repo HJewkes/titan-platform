@@ -94,7 +94,7 @@ function describe(error: CategoryError): string {
   return `Unknown ${error.axis}: ${error.value} (allowed: ${error.allowed.join(', ')})`;
 }
 
-function builtInKindErrors({ id, kind }: Task): CategoryError[] {
+export function builtInKindErrors({ id, kind }: Task): CategoryError[] {
   if (kind === undefined || BUILT_IN_KINDS.includes(kind)) return [];
   return [{ kind: 'unknown-category', id, axis: 'kind', value: kind, allowed: BUILT_IN_KINDS }];
 }
