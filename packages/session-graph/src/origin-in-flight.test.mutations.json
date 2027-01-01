@@ -9,6 +9,15 @@
       "kills": [
         "offering a session whose execution is in flight (TP-6688) measures a null ended_at from spawned_at"
       ]
+    },
+    {
+      "name": "terminal phases stay in the in-flight list",
+      "file": "packages/session-graph/src/origin.ts",
+      "find": "EXECUTION_PHASES.filter((phase) => !(TERMINAL_EXECUTION_PHASES as readonly string[]).includes(phase))",
+      "replace": "EXECUTION_PHASES.filter(() => true)",
+      "kills": [
+        "offering a session whose execution is in flight (TP-6688) does not offer a row whose phase is ended"
+      ]
     }
   ]
 }
