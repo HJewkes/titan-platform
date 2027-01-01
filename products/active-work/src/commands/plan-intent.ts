@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { defineCommand, type CommandContext } from '../registry/index.js';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import { atomicWrite } from '../utils/fs-atomic.js';
+import { isInitiativeSlug } from '../sessions/initiatives.js';
 import {
   appendOwnerMessages,
   legacyOwnerMessagesPath,
@@ -46,6 +47,12 @@ async function quotedFromMessage(ctx: CommandContext, args: AddArgs, messageId: 
 const laneOf = (args: { initiative: string; lane?: string | undefined }): string => args.lane ?? args.initiative;
 const isOwnLane = (args: { initiative: string; lane?: string | undefined }): boolean => laneOf(args) === args.initiative;
 
+/** A lane numbers its lines `<lane>/I<n>`, so another initiative's name would make its ids ambiguous. */
+async function assertLaneIsFree(activeRoot: string, args: AddArgs): Promise<void> {
+  if (isOwnLane(args) || !(await isInitiativeSlug(activeRoot, laneOf(args)))) return;
+  throw new ValidationError(`Lane '${laneOf(args)}' is the slug of another initiative; pick another lane name`);
+}
+
 function validLine(candidate: object): IntentLine {
   const parsed = IntentLineSchema.safeParse(candidate);
   if (parsed.success) return parsed.data;
@@ -70,6 +77,7 @@ export const planIntentAdd = defineCommand({
     },
   },
   run: async (args, ctx) => {
+    await assertLaneIsFree(ctx.activeRoot, args);
     const quoted = args.message === undefined ? args : await quotedFromMessage(ctx, args, args.message);
     const lane = laneOf(args);
     return withPlanLock(ctx.activeRoot, args.initiative, async () => {
