@@ -31,7 +31,7 @@
       "file": "products/active-work/src/lint/edges.ts",
       "find": "graphs.set(index, graph);",
       "replace": "graphs.delete(index);",
-      "kills": ["lintEdges lints 5000 tasks across 500 initiatives in under a second"]
+      "kills": ["lintEdges reads the edges of 5000 tasks once across 500 initiatives"]
     }
   ]
 }

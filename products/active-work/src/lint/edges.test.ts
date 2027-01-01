@@ -162,14 +162,19 @@ describe('lintEdges', () => {
     expect(findings[0].message).toContain('AA-0 -> AA-4999 -> AA-4998');
   });
 
-  it('lints 5000 tasks across 500 initiatives in under a second', { timeout: 120_000 }, () => {
+  // Counted reads, not a clock: one graph build per index reads each task's `dep` field once.
+  it('reads the edges of 5000 tasks once across 500 initiatives', { timeout: 120_000 }, () => {
     const index = memoryIndex(500, 10);
     const slugs = [...new Set(index.tasks.map((entry) => entry.slug))];
-    const started = performance.now();
+    let reads = 0;
+    for (const { task } of index.tasks) {
+      const dep = task.dep;
+      Object.defineProperty(task, 'dep', { get: () => (reads++, dep) });
+    }
 
     const findings = slugs.flatMap((slug) => lintEdges(slug, index));
 
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(reads).toBe(5000);
     expect(findings).toEqual([]);
   });
 });
