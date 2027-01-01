@@ -5,6 +5,7 @@ import { lintHashes } from '../lint/index.js';
 import { loadTasks } from '../bootstrap/load.js';
 import { loadNotesFromDir } from '../notes/note-file.js';
 import { NOTE_TITLE_MAX_LENGTH } from '../schemas/note.js';
+import { HumanOnlyUnreadableError, loadHumanOnlyInitiatives } from '../sessions/charter.js';
 import { sweepAllLeases, type LeaseSweepResult } from '../sessions/lease.js';
 import { listShownSlugs, type Shown } from '../sessions/visibility.js';
 import { openGraph, type WorkspaceGraph } from '../session-index/graph.js';
@@ -282,4 +283,23 @@ export async function checkReservedSlugs(deps: DoctorDeps): Promise<DoctorCheck>
       'initiative slug is reserved as a miner report key ' +
       `(rename the initiative directory): ${reserved.join(', ')}`,
   };
+}
+
+/**
+ * While the charter is unreadable agents are shown nothing, and the owner, who still sees
+ * everything, gets no other sign of it. The detail carries the reason only: the charter's path
+ * runs through an initiative directory.
+ */
+export async function checkCharter(deps: DoctorDeps): Promise<DoctorCheck> {
+  try {
+    await loadHumanOnlyInitiatives(deps.activeRoot ?? getActiveRoot());
+  } catch (err) {
+    if (!(err instanceof HumanOnlyUnreadableError)) throw err;
+    return {
+      name: 'charter',
+      status: 'warn',
+      detail: `the autonomy charter cannot be read (${err.reason}), so every initiative is withheld from agents`,
+    };
+  }
+  return { name: 'charter', status: 'ok', detail: 'the autonomy charter is readable' };
 }

@@ -22,6 +22,7 @@ import {
 } from './checks-host.js';
 import {
   checkArtifactHashes,
+  checkCharter,
   checkLeases,
   checkNoteTitles,
   checkReservedSlugs,
@@ -76,7 +77,7 @@ function checkInstall(deps: DoctorDeps): Promise<DoctorCheck[]> {
 
 /** Run all health checks and return a report. `ok` is false iff any check failed. */
 export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
-  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex] =
+  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex, charter] =
     await Promise.all([
       checkInstall(deps),
       checkSessions(deps),
@@ -85,6 +86,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
       checkArtifactHashes(deps),
       checkLeases(deps),
       checkWorkspaceIndexRefs(deps),
+      checkCharter(deps),
     ]);
   const checks = [
     ...installChecks,
@@ -94,6 +96,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
     artifactHashes,
     leases,
     workspaceIndex,
+    charter,
   ];
   return { ok: checks.every((c) => c.status !== 'fail'), checks };
 }
