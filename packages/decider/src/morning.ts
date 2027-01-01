@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { classifyQuestion } from "./classify.js";
-import type { LedgerRowWire } from "./ledger.js";
+import { LedgerRowSchema, type LedgerRowWire } from "./ledger.js";
 import { classifyOutcome } from "./outcome.js";
 import { sameWatermark, watermarkOf, type LedgerSource, type SourceCandidate, type SourceRead, type SourceWatermarks } from "./source.js";
 
@@ -53,6 +53,8 @@ export interface MorningCounts {
   ambiguous: number;
   /** Answers whose id an earlier line in the same file already answered, under any id of the item; the first stands. */
   duplicate: number;
+  /** Rows the ledger stores as bulk: one answer that accepted several decisions. */
+  bulk: number;
 }
 
 export interface MorningJoin {
@@ -173,6 +175,7 @@ function scoredAnswer(item: MorningItem, text: string): string {
 }
 
 function rowFor(item: MorningItem, id: string, answer: MorningAnswer, date: string, answersPath: string): LedgerRowWire {
+  const covers = answer.ids.length > 1 ? answer.ids.length : null;
   const scored = scoredAnswer(item, answer.text);
   return {
     key: `morning:${date}/${id}`,
@@ -189,35 +192,45 @@ function rowFor(item: MorningItem, id: string, answer: MorningAnswer, date: stri
     recommended: item.recommended,
     answer: answer.text,
     outcome: classifyOutcome({ answer: scored, options: [], recommended: item.recommended }),
+    covers,
   };
+}
+
+interface DayJoin {
+  date: string;
+  answersPath: string;
+  items: readonly MorningItem[];
+  answered: Set<MorningItem>;
+  out: MorningJoin;
+}
+
+function joinLine(day: DayJoin, answer: MorningAnswer): void {
+  const { counts, rows, items } = day.out;
+  if (answer.namesMore) {
+    counts.ambiguous += 1;
+    return;
+  }
+  for (const id of answer.ids) {
+    const found = lookup(day.items, id);
+    if (found === null) counts.unmatched += 1;
+    else if ("ambiguous" in found) counts.ambiguous += 1;
+    else if (day.answered.has(found.item)) counts.duplicate += 1;
+    else {
+      day.answered.add(found.item);
+      rows.push(rowFor(found.item, id, answer, day.date, day.answersPath));
+      items.push(found.item);
+    }
+  }
 }
 
 /** Pure join of one day's list and answers; counts say what was left out and why. A bare number joins only a bare-numbered item. */
 export function joinMorning(date: string, listText: string, answersText: string, answersPath: string): MorningJoin {
-  const items = parseMorningList(listText);
   const { answers, unparseable } = parseOwnerAnswers(answersText);
-  const rows: LedgerRowWire[] = [];
-  const joined: MorningItem[] = [];
-  const counts: MorningCounts = { unparseable, unmatched: 0, ambiguous: 0, duplicate: 0 };
-  const answered = new Set<MorningItem>();
-  for (const answer of answers) {
-    if (answer.namesMore) {
-      counts.ambiguous += 1;
-      continue;
-    }
-    for (const id of answer.ids) {
-      const found = lookup(items, id);
-      if (found === null) counts.unmatched += 1;
-      else if ("ambiguous" in found) counts.ambiguous += 1;
-      else if (answered.has(found.item)) counts.duplicate += 1;
-      else {
-        answered.add(found.item);
-        rows.push(rowFor(found.item, id, answer, date, answersPath));
-        joined.push(found.item);
-      }
-    }
-  }
-  return { rows, items: joined, counts };
+  const out: MorningJoin = { rows: [], items: [], counts: { unparseable, unmatched: 0, ambiguous: 0, duplicate: 0, bulk: 0 } };
+  const day: DayJoin = { date, answersPath, items: parseMorningList(listText), answered: new Set(), out };
+  for (const answer of answers) joinLine(day, answer);
+  out.counts.bulk = out.rows.filter((row) => LedgerRowSchema.parse(row).outcome === "bulk").length;
+  return out;
 }
 
 async function resolveRows(options: MorningSourceOptions, join: MorningJoin): Promise<SourceCandidate[]> {
