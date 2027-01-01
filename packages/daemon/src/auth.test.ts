@@ -583,7 +583,9 @@ async function typeCode(app: Hono, typed: string, headers: Record<string, string
     signin: { addEventListener: (_type: string, listener: typeof submit) => (submit = listener) },
   };
   const fetch = async (url: string, init: RequestInit) => {
-    const res = await app.request(url, { ...init, headers: { ...(init.headers as Record<string, string>), host: SITE, origin: `http://${SITE}`, ...headers } });
+    const sent = new Headers(init.headers);
+    for (const [name, value] of Object.entries({ host: SITE, origin: `http://${SITE}`, ...headers })) sent.set(name, value);
+    const res = await app.request(url, { ...init, headers: sent });
     answers.push(res);
     return res;
   };
