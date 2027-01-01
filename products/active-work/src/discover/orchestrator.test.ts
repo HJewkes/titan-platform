@@ -167,6 +167,8 @@ describe('discoverGit (with injected runCommand)', () => {
     expect(refs).toContain('branch:repo:feat/x');
     expect(refs).toContain('branch:repo:feat/y');
     expect(refs).toContain('worktree:repo:feat/x');
+    const worktreeHit = result.hits.find((h) => h.source === 'worktree:repo');
+    expect(worktreeHit?.metadata).toMatchObject({ detached: false, bare: false });
     expect(refs).toContain('stash:repo:stash@{0}');
   });
 
