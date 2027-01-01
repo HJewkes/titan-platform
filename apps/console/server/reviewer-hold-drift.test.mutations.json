@@ -9,6 +9,15 @@
       "kills": [
         "the console reviewer-hold classes mirror Shepherd's HOLD_CLASSES"
       ]
+    },
+    {
+      "name": "the console mirror gains a class outside the g10 namespace",
+      "file": "apps/console/server/g10-hold.ts",
+      "find": "{ \"g10-review\": 1, \"g10-adversary\": 2 }",
+      "replace": "{ \"g10-review\": 1, \"g10-adversary\": 2, \"owner-asked\": 1 }",
+      "kills": [
+        "the console reviewer-hold classes mirror Shepherd's HOLD_CLASSES"
+      ]
     }
   ]
 }
