@@ -32,6 +32,56 @@ describe("cleanTranscript", () => {
     expect(removedText("repeat")).toContain(" I think");
   });
 
+  function cleanedText(text: string): string {
+    const raw = Buffer.from(text, "utf8");
+    const { kept } = cleanTranscript(text);
+    return Buffer.concat(kept.map((r) => raw.subarray(r.start, r.end))).toString("utf8");
+  }
+
+  it.each([
+    "Do you know the answer?",
+    "As you know, the glue sets fast.",
+    "You know the drill.",
+    "Wait, you know the rule.",
+    "If you measure it, you know?",
+  ])("keeps 'you know' where it carries meaning: %s", (text) => {
+    expect(cleanedText(text)).toBe(text);
+  });
+
+  it.each([
+    ["between commas", "It was, you know, late", "It was, late"],
+    ["opening the text", "You know, it was late.", "it was late."],
+    ["opening a sentence", "It rained. You know, a lot.", "It rained. a lot."],
+    ["closing a sentence", "It was late, you know.", "It was late, ."],
+    ["closing the text", "It was late, you know", "It was late, "],
+  ])("removes a filler 'you know' %s", (_label, text, expected) => {
+    expect(cleanedText(text)).toBe(expected);
+  });
+
+  it.each(["She had had enough.", "I know that that joint holds.", "Had had its day."])(
+    "keeps a correct double: %s",
+    (text) => {
+      expect(cleanedText(text)).toBe(text);
+    },
+  );
+
+  it("removes a doubled article", () => {
+    expect(cleanedText("Cut the the board.")).toBe("Cut the board.");
+  });
+
+  it.each([
+    ["a word", "Glue the end.\n\nEnd of the job."],
+    ["a phrase", "Then sand it down\n\nsand it down again."],
+    ["a word across CRLF line ends", "Glue the end.\r\n\r\nEnd of the job."],
+    ["a word with spaces on the empty line", "Glue the end.\n  \nEnd of the job."],
+  ])("never reports %s repeated across a blank line", (_label, text) => {
+    expect(cleanTranscript(text).removed).toEqual([]);
+  });
+
+  it("removes a word repeated across a single line break", () => {
+    expect(cleanedText("Cut the\nthe board.")).toBe("Cut the board.");
+  });
+
   it("removes a caller-supplied cut range as sponsor-cut", () => {
     const range = sponsorRange();
 
