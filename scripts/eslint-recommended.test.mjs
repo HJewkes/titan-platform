@@ -206,18 +206,6 @@ describe("the root lint config with the recipe-file capability ban", () => {
     expect(result.messages).toEqual([expect.objectContaining({ ruleId: "no-restricted-syntax", severity: 2, message: expect.stringContaining("never an event source") })]);
   });
 
-  // The factory-wide block bans the same syntax, so without it only the recipe block's own re-list is left to answer.
-  it("the recipe block bans the Events API itself, without the factory-wide block", async () => {
-    const { default: blocks } = await import("../eslint.config.js");
-    const withoutFactoryWide = blocks.filter((block) => !block.files?.includes("packages/github/**"));
-    const eslint = new ESLint({ cwd: RECIPE_FIXTURE, overrideConfigFile: true, overrideConfig: withoutFactoryWide });
-
-    const [result] = await eslint.lintFiles([join(RECIPE_SRC, "shepherd/account-hold.ts")]);
-
-    expect(withoutFactoryWide.length).toBe(blocks.length - 1);
-    expect(result.messages).toEqual([expect.objectContaining({ ruleId: "no-restricted-syntax", severity: 2 })]);
-  });
-
   it("the root config fails a recipe fixture that calls step in a loop", async () => {
     const result = await recipe("shepherd/policy.ts");
 

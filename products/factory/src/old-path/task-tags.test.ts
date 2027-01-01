@@ -38,12 +38,8 @@ describe("old-path task tags", () => {
   it("a task missing from its initiative is no-task, and an rpc failure or timeout is task-unread; both refuse under an active freeze", async () => {
     const missing = judgeOldPath({ tags: { tags: async () => undefined }, exitedDir: exitedDir() });
     const failing = judgeOldPath({ tags: { tags: async () => Promise.reject(new Error("daemon down")) }, exitedDir: exitedDir() });
-    // A call made with no abort signal is answered, so a dropped timeout fails the assertion below instead of hanging.
     const hangingFetch: typeof fetch = (_url, init) =>
-      new Promise((resolve, reject) => {
-        if (!init?.signal) return resolve(envelope([{ id: "TP-1" }]));
-        init.signal.addEventListener("abort", () => reject(init.signal?.reason));
-      });
+      new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
     const slow = judgeOldPath({ tags: activeWorkTaskTags({ origin: "http://127.0.0.1:1", fetch: hangingFetch, timeoutMs: 20 }), exitedDir: exitedDir() });
 
     const results = await Promise.all([missing, failing, slow].map((judge) => judge(REPO, [frozen], "TP-1", "feature")));

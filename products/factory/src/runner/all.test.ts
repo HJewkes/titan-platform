@@ -18,7 +18,7 @@ import { all } from "./all.js";
 afterEach(() => vi.useRealTimers());
 
 const red = (id: string) => new StepFailedError(id, 0, "red");
-const later = <T,>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+const later = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
 function runtime(runner: StepRunner, db: Db = openDatabase(":memory:")): WorkflowRuntime {
   runMigrations(db, [gateMigration(1), workflowMigration(2), workflowOwnershipMigration(3), gateResolverMigration(4)]);
@@ -30,10 +30,10 @@ describe("all", () => {
     const finished: string[] = [];
     const sibling = (id: string, ms: number) => later(ms, id).then((v) => (finished.push(v), v));
 
-    const out = await all([sibling("a", 5), Promise.reject(red("b")), sibling("c", 10)]).catch((e: unknown) => e);
+    const out = await all([sibling("a", 5), Promise.reject(red("b")), sibling("c", 10)]);
 
     expect(finished).toEqual(["a", "c"]);
-    expect(out).toMatchObject([{ ok: true, value: "a" }, { ok: false, red: { stepId: "b" } }, { ok: true, value: "c" }]);
+    expect(out.map((o) => (o.ok ? o.value : o.red.stepId))).toEqual(["a", "b", "c"]);
   });
 
   it("all adds no deadline: a child that resolves after a fake hour is awaited", async () => {
