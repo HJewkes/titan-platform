@@ -15,6 +15,7 @@ import { readSessionObservations } from "./session-observations.js";
 import { SessionSummaryAccumulator } from "./session-summary.js";
 import { asObject } from "./text.js";
 import { toolFamily } from "./tool-family.js";
+import { WRITE_TOOLS } from "./tool-sets.js";
 
 export const RECOVERY_MESSAGE_CHARS = 2000;
 export const RECOVERY_FIRST_LINE_CHARS = 200;
@@ -83,7 +84,6 @@ export interface RecoverSessionOptions {
   root: string;
 }
 
-const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const ACTIVE_WORK = /^active-work(?: |$)/;
 const GIT_OR_GH = /^(?:git|gh)(?: |$)/;
 

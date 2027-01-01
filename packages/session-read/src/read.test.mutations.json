@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "NotebookEdit is not a write tool",
+      "file": "packages/session-read/src/tool-sets.ts",
+      "find": "new Set([\"Write\", \"Edit\", \"MultiEdit\", \"NotebookEdit\"])",
+      "replace": "new Set([\"Write\", \"Edit\", \"MultiEdit\"])",
+      "kills": [
+        "extractTranscript records a file for a NotebookEdit call and a subagent for a Task call"
+      ]
+    },
+    {
+      "name": "the legacy Task name is not a spawn tool",
+      "file": "packages/session-read/src/tool-sets.ts",
+      "find": "new Set([\"Agent\", \"Task\"])",
+      "replace": "new Set([\"Agent\"])",
+      "kills": [
+        "extractTranscript records a file for a NotebookEdit call and a subagent for a Task call"
+      ]
+    }
+  ]
+}

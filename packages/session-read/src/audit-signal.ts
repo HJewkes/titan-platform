@@ -4,6 +4,7 @@ import type { LineContext, LineReader } from "./line-reader.js";
 import { toRepoRelative } from "./refs.js";
 import { str, type Json } from "./text.js";
 import { toolFamily } from "./tool-family.js";
+import { SPAWN_TOOLS, WRITE_TOOLS } from "./tool-sets.js";
 
 /** Provisional vocabulary: every signal is read from one `tool_use` block, never across lines. */
 export interface AuditSignal {
@@ -17,7 +18,6 @@ const WRAP = /\b(?:active-work|aw)\s+(?:session\s+)?(wrap|record)\b/;
 const PR_CREATE = /^gh\s+pr\s+create\b/;
 const ACTIVE_WORK_SKILL = /(^|:)active-work$/;
 const MARKDOWN = /\.md$/i;
-const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const DETAIL_CAP = 256;
 
 /** Signals any tool call can carry; Bash command verbs are read separately by `bashSignals`. */
@@ -28,7 +28,7 @@ export function toolUseSignals(name: string, input: Json | null): AuditSignal[] 
 function actSignals(name: string, input: Json | null): AuditSignal[] {
   if (name === "Write") return markdownSignal(str(input, "file_path"));
   if (name === "Skill") return ACTIVE_WORK_SKILL.test(str(input, "skill") ?? "") ? [{ signal: "task_wrap", detail: "skill" }] : [];
-  if (name === "Agent" || name === "Task") return [{ signal: "agent_spawn", detail: str(input, "subagent_type") }];
+  if (SPAWN_TOOLS.has(name)) return [{ signal: "agent_spawn", detail: str(input, "subagent_type") }];
   if (toolFamily(name).family !== "mcp_agentchat") return [];
   const verb = name.slice(name.lastIndexOf("__") + 2);
   if (verb === "agent_spawn") return [{ signal: "agent_spawn", detail: str(input, "name") }];

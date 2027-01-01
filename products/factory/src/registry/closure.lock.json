@@ -1,6 +1,6 @@
 {
   "ci-wait": {
-    "closure": "debc63e8556fbe2af7bf70c9d0585cd76cc52ec5db715d6e7167bcf0c3f0e626",
+    "closure": "a38c1a0cab299614eec92f03a56820b1acff842dd7f889f781c3f0f1f096f5e7",
     "schemaHash": "26cea498a3de6ee618690121d1b57f68d71faffbfb84d4a16a4f669aee9e1756",
     "bump": 27
   },
@@ -10,7 +10,7 @@
     "bump": 10
   },
   "sh-await-verdict": {
-    "closure": "2e8bc4fca03932910c34521ddfbdff01a9fe1be40f141120379fc10b1b33366a",
+    "closure": "065867a9c1adb8c1f3892e3896dec1670ae649a4d23390e5a61d52330e55f75f",
     "schemaHash": "6f4d75d5cca4f78c055944d7c010146786701b94b787f8cdc950e3117fcb7dac",
     "bump": 16
   }
