@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "extensionSelect drops every extension code",
+      "file": "packages/style-profile/src/exporters/ruff-rules.ts",
+      "find": "    .flatMap(extensionPrefixes);\n",
+      "replace": "    .flatMap((): string[] => []);\n",
+      "kills": [
+        "generateRuffExport selects the prefix of a rule's ruff extension codes"
+      ]
+    }
+  ]
+}

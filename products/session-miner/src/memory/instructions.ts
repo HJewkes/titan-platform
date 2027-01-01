@@ -104,13 +104,23 @@ function sectionsOf(file: string, ref: Omit<InstructionSection, "heading" | "bod
   return text === undefined ? [] : splitSections(text).map((section) => ({ ...ref, path: file, ...section }));
 }
 
+// Catches only around a project's file, so an unreadable global CLAUDE.md still throws.
+function projectSections(file: string, ref: Omit<InstructionSection, "heading" | "body">): InstructionSection[] {
+  try {
+    return sectionsOf(file, ref);
+  } catch (error) {
+    if (!isDenied(error)) throw error;
+    return [];
+  }
+}
+
 function rootSections({ root, account, host }: TranscriptRoot): InstructionSection[] {
   const origin = { account, ...(host ? { host } : {}) };
   const global = sectionsOf(path.join(path.dirname(root), CLAUDE_MD), { ...origin, project: GLOBAL_PROJECT, path: "" });
   // A mirror's project folders name paths on another machine, so only a local root's can be decoded.
   const projects = host ? [] : listDir(root).flatMap((project) => {
     const dir = decodeProjectDir(project);
-    return dir ? sectionsOf(path.join(dir, CLAUDE_MD), { ...origin, project, path: "" }) : [];
+    return dir ? projectSections(path.join(dir, CLAUDE_MD), { ...origin, project, path: "" }) : [];
   });
   return [...global, ...projects];
 }
