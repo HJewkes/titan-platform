@@ -6,6 +6,7 @@ import type { ZodType } from "zod";
 import { BetSchema, FreezeSchema, IntentLineSchema, OutcomeSchema, OutOfScopeSchema } from "../planning.js";
 import type { Bet, Freeze, IntentLine, OutOfScope, Outcome } from "../planning.js";
 import { PlanStoreError } from "./plan-errors.js";
+import { assertInitiativeSlug } from "./plan-lock.js";
 
 /*
  * Planning records: one validated file per record under <activeRoot>/<initiative>/plan/<kind dir>/, named by the
@@ -73,6 +74,7 @@ async function readRecordFile<T>(filePath: string, schema: ZodType<T>): Promise<
 
 /** Every record of one kind in one initiative, in filename order; a missing folder holds none. */
 export async function loadPlanRecords<K extends PlanKind>(activeRoot: string, initiative: string, kind: K): Promise<PlanRecords[K][]> {
+  assertInitiativeSlug(initiative);
   const dir = planKindDir(activeRoot, initiative, kind);
   let files: string[];
   try {

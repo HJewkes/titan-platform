@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync,mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -54,6 +54,24 @@ describe("the plan store", () => {
     writeFileSync(path.join(root, "alpha/plan/bets/B2.yml"), "id: alpha/B2\n");
 
     await expect(readPlanRecord(root, "bet", "alpha/B2")).rejects.toThrow(/Schema validation failed/);
+  });
+
+  it("refuses an initiative that is not a slug, and touches nothing outside the active root", async () => {
+    const nested = path.join(root, "active");
+    mkdirSync(nested);
+    let ran = false;
+
+    const locked = withPlanLock(nested, "..", async () => {
+      ran = true;
+    });
+    await expect(locked).rejects.toBeInstanceOf(PlanStoreError);
+    await expect(locked).rejects.toMatchObject({ kind: "not-found" });
+    const loaded = loadPlanRecords(nested, "..", "freeze");
+    await expect(loaded).rejects.toBeInstanceOf(PlanStoreError);
+    await expect(loaded).rejects.toMatchObject({ kind: "not-found" });
+
+    expect(ran).toBe(false);
+    expect(existsSync(path.join(root, "plan"))).toBe(false);
   });
 
   it("numbers the next id one above the highest in use", () => {
