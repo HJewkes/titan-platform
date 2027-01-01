@@ -35,8 +35,8 @@
       "find": "      const resetsAt = limitResetOf(error, askedAt);\n",
       "replace": "      const resetsAt = undefined as number | undefined;\n      if (accountLimitRefusal(error) !== undefined) throw error;\n",
       "kills": [
-        "the agent-chat implementer runner defers an account-limit refusal until the reset time it names instead of failing the step",
-        "the agent-chat implementer runner backs off like a load deferral when an account-limit refusal names no reset"
+        "defers an account-limit refusal until the reset time it names instead of failing the step",
+        "backs off like a load deferral when an account-limit refusal names no reset"
       ]
     }
   ]
