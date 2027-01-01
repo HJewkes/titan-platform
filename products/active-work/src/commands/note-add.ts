@@ -4,8 +4,8 @@ import { z } from 'zod';
 import {
   NOTE_READ_IF_MAX_LENGTH,
   NOTE_TITLE_MAX_LENGTH,
+  NoteInputSchema,
   NoteKindSchema,
-  NoteReadIfSchema,
 } from '../schemas/note.js';
 import { jaccard } from '@titan-design/memory';
 import { loadNotesFromDir, writeNoteFile } from '../notes/note-file.js';
@@ -19,17 +19,9 @@ import { warn } from './_categories.js';
 const ArgsSchema = z
   .object({
     slug: z.string().min(1),
-    kind: NoteKindSchema,
-    title: z
-      .string()
-      .min(1)
-      .max(NOTE_TITLE_MAX_LENGTH, {
-        message: `Title must be at most ${NOTE_TITLE_MAX_LENGTH} characters — it is slugified into the filename`,
-      }),
+    ...NoteInputSchema.shape,
     body: z.string().optional(),
     body_file: z.string().optional(),
-    tags: z.array(z.string().min(1)).optional(),
-    read_if: NoteReadIfSchema.optional(),
     session: z.string().min(1).optional(),
   })
   .superRefine((value, ctx) => {
