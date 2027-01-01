@@ -759,7 +759,8 @@ declare function realCommand(raw: string): string;
  * corpus, and the session's own `cwd` is frequently somewhere else entirely —
  * a state directory, a scratch dir. Attributing the branch to the session's
  * `cwd` therefore named the wrong repo, or none (AW-91). `git -C <dir>` wins
- * over a leading `cd` because it is the more specific of the two.
+ * over a leading `cd` because it is the more specific of the two. Both are read
+ * from parsed words, so a quoted message or heredoc body never sets the cwd.
  */
 declare function commandCwd(raw: string, sessionCwd: string | null): string | null;
 interface GitIntent {
