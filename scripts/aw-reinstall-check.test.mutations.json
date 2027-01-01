@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a current install is reinstalled anyway",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (contains(deps, installed, latest)) {\n",
+      "replace": "  if (false) {\n",
+      "kills": ["does nothing when the installed sha already contains that commit"]
+    },
+    {
+      "name": "an unknown installed sha is treated as behind",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (result.status === 1) return false;\n",
+      "replace": "  return false;\n",
+      "kills": ["reports and does not reinstall when the installed sha is unknown to git"]
+    },
+    {
+      "name": "a link outside the staged builds is accepted",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (!/^[0-9a-f]{40}$/.test(sha)) throw",
+      "replace": "  if (false) throw",
+      "kills": ["reports a link under a directory that is not a sha and does not reinstall"]
+    }
+  ]
+}

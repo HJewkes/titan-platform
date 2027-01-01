@@ -1,0 +1,12 @@
+# Starts aw-reinstall.service when the installed active-work lacks origin/main's last products/active-work commit (TP-7052).
+# A stale or unreadable install is logged to the journal: `journalctl --user -u aw-reinstall-check`.
+# Install steps: scripts/aw-reinstall-install.sh.
+[Unit]
+Description=active-work staleness check: queue a reinstall when behind origin/main
+
+[Service]
+Type=oneshot
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/node %h/projects/titan-platform/scripts/aw-reinstall-check.mjs
+TimeoutStartSec=5min
+Nice=10

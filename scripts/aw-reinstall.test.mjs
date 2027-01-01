@@ -83,3 +83,21 @@ describe("aw-reinstall-install.sh --dry-run", () => {
     expect(out).toContain("systemctl --user daemon-reload");
   });
 });
+
+describe("aw-reinstall-check units", () => {
+  const unit = (name) => readFileSync(join(SCRIPTS, "..", "ops", "systemd", name), "utf8");
+
+  it("installs all three units and enables the timer after the daemon-reload", () => {
+    const out = run("aw-reinstall-install.sh", "--dry-run");
+    for (const name of ["aw-reinstall.service", "aw-reinstall-check.service", "aw-reinstall-check.timer"]) {
+      expect(out).toMatch(new RegExp(`install -m 0644 \\S+/ops/systemd/${name} `));
+    }
+    expect(out.indexOf("enable --now aw-reinstall-check.timer")).toBeGreaterThan(out.indexOf("daemon-reload"));
+  });
+
+  it("runs the check script as a oneshot on an hourly timer", () => {
+    expect(unit("aw-reinstall-check.service")).toMatch(/^Type=oneshot$/m);
+    expect(unit("aw-reinstall-check.service")).toMatch(/^ExecStart=.*scripts\/aw-reinstall-check\.mjs$/m);
+    expect(unit("aw-reinstall-check.timer")).toMatch(/^OnCalendar=hourly$/m);
+  });
+});
