@@ -224,11 +224,13 @@ function assertDistinctIds(leaves: readonly Box[], groups: Map<string, Box>): vo
 }
 
 /** Nest every box under the `sys` group and add the level-0 actors, externals and arrows. */
-function withContext(plan: MapPlan, context: RepoMapContext): MapPlan {
+function withContext(plan: MapPlan, context: RepoMapContext, nodes: readonly GraphNode[]): MapPlan {
   const nest = (b: Box): Box => ({ ...b, chain: [SYS_ID, ...b.chain] });
   const groups = new Map([...plan.groups].map(([id, b]) => [id, nest(b)]));
   const packageIds = new Set([...groups.values()].filter((g) => g.kind === "package").map((g) => g.id));
-  const { system, outsiders, edges } = planContext(context, packageIds);
+  // Every input file, not only the drawn ones: a file folded into `+N more` still owns its id.
+  const fileIds = new Set(nodes.filter((n) => n.kind === "file").map((n) => n.id));
+  const { system, outsiders, edges } = planContext(context, packageIds, fileIds);
   groups.set(SYS_ID, system);
   const leaves = [...plan.leaves.map(nest), ...outsiders];
   assertDistinctIds(leaves, groups);
@@ -299,7 +301,7 @@ function planSha(plan: MapPlan, label: LabelMetrics, layoutOptions: Record<strin
 export async function emitRepoMap(input: GraphInput, options: RepoMapOptions = {}): Promise<MapLayout> {
   const { maxFilesPerBox = 6, label = MAP_LABEL_METRICS, layoutOptions = COMPOUND_LAYOUT_OPTIONS } = options;
   const base = planRepoMap(input, Math.max(2, maxFilesPerBox), options.protocolEdges);
-  const plan = options.context ? withContext(base, options.context) : base;
+  const plan = options.context ? withContext(base, options.context, input.nodes) : base;
   const chains = new Map(plan.leaves.map((l) => [l.id, l.chain]));
   const laid = await computeCompoundLayoutStrict(
     { snapshotId: input.snapshotId, nodes: plan.leaves.map(asGraphNode), edges: plan.edges.map(asGraphEdge) },

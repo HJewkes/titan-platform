@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a shared context id is accepted",
+      "file": "packages/graph-layout/src/repo-map-context.ts",
+      "find": "if (seen.has(id)) throw",
+      "replace": "if (false) throw",
+      "kills": [
+        "emitRepoMap duplicate context ids and links rejects an id shared by two actors",
+        "emitRepoMap duplicate context ids and links rejects an id shared by two externals",
+        "emitRepoMap duplicate context ids and links rejects an id shared by an actor and an external"
+      ]
+    },
+    {
+      "name": "a context id that names a file is accepted",
+      "file": "packages/graph-layout/src/repo-map-context.ts",
+      "find": "if (fileIds.has(id)) throw",
+      "replace": "if (false) throw",
+      "kills": [
+        "emitRepoMap duplicate context ids and links rejects an actor whose id matches a file",
+        "emitRepoMap duplicate context ids and links rejects an external whose id matches a file"
+      ]
+    },
+    {
+      "name": "only drawn files are checked against context ids",
+      "file": "packages/graph-layout/src/repo-map.ts",
+      "find": "withContext(base, options.context, input.nodes)",
+      "replace": "withContext(base, options.context, base.leaves)",
+      "kills": [
+        "emitRepoMap duplicate context ids and links rejects an actor whose id matches a file folded into an overflow box"
+      ]
+    },
+    {
+      "name": "a repeated from/to pair is accepted",
+      "file": "packages/graph-layout/src/repo-map-context.ts",
+      "find": "if (seen.has(pair)) throw",
+      "replace": "if (false) throw",
+      "kills": [
+        "emitRepoMap duplicate context ids and links rejects a from/to pair linked twice, even under another label"
+      ]
+    },
+    {
+      "name": "a pair and its reverse count as one link",
+      "file": "packages/graph-layout/src/repo-map-context.ts",
+      "find": "JSON.stringify([from, to])",
+      "replace": "JSON.stringify([from, to].sort())",
+      "kills": [
+        "emitRepoMap duplicate context ids and links accepts the same two ends linked once in each direction"
+      ]
+    }
+  ]
+}

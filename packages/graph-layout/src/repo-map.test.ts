@@ -5,6 +5,7 @@ import type { GraphEdge, GraphNode } from "@titan-design/code-graph";
 import { collapseToDirectories } from "./collapse-directories.js";
 import { collapseToPackages } from "./collapse-packages.js";
 import { ELK_VERSION, MAP_LABEL_METRICS, emitRepoMap } from "./repo-map.js";
+import type { RepoMapContext } from "./repo-map-context.js";
 import type { MapBox, MapLayout, MapNode, MapPoint } from "./repo-map-types.js";
 import type { GraphInput } from "./types.js";
 
@@ -186,5 +187,48 @@ describe("emitRepoMap", () => {
 
     expect(sourceOf(USERS_ROUTE, DB)).toBe("call");
     expect(sourceOf(NOTES_ROUTE, NOTES_STORE)).toBe("import");
+  });
+});
+
+describe("emitRepoMap duplicate context ids and links", () => {
+  const author = { id: "actor:author", label: "Author" };
+  const sync = { id: "ext:sync", label: "Sync service" };
+  const writes = { from: author.id, to: "sys", label: "writes notes" };
+  const emit = (context: Partial<RepoMapContext>) =>
+    emitRepoMap(threePackages, { context: { actors: [], externals: [], links: [], ...context } });
+
+  it.each([
+    ["two actors", { actors: [author, author] }, author.id],
+    ["two externals", { externals: [sync, sync] }, sync.id],
+    ["an actor and an external", { actors: [author], externals: [{ ...sync, id: author.id }] }, author.id],
+  ])("rejects an id shared by %s", async (_case, context, id) => {
+    await expect(emit(context)).rejects.toThrow(`context id ${id} is used by more than one actor or external`);
+  });
+
+  it.each([
+    ["an actor", { actors: [{ ...author, id: APP }] }],
+    ["an external", { externals: [{ ...sync, id: APP }] }],
+  ])("rejects %s whose id matches a file", async (_case, context) => {
+    await expect(emit(context)).rejects.toThrow(`context id ${APP} is also a file`);
+  });
+
+  it("rejects an actor whose id matches a file folded into an overflow box", async () => {
+    const context = { actors: [{ ...author, id: LIST }], externals: [], links: [] };
+
+    const emitted = emitRepoMap(threePackages, { maxFilesPerBox: 2, context });
+
+    await expect(emitted).rejects.toThrow(`context id ${LIST} is also a file`);
+  });
+
+  it("rejects a from/to pair linked twice, even under another label", async () => {
+    const links = [writes, { ...writes, label: "edits notes" }];
+
+    await expect(emit({ actors: [author], links })).rejects.toThrow(`context link ${author.id}->sys is repeated`);
+  });
+
+  it("accepts the same two ends linked once in each direction", async () => {
+    const map = await emit({ actors: [author], links: [writes, { from: "sys", to: author.id, label: "notifies" }] });
+
+    expect(map.edges.filter((e) => e.level === 0)).toHaveLength(2);
   });
 });
