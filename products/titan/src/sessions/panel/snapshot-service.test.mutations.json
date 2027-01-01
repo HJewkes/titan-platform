@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a failed read is not passed on",
+      "file": "products/titan/src/sessions/panel/snapshot-service.ts",
+      "find": "this.#report(error);",
+      "replace": "",
+      "kills": ["panel snapshot contents a failed read passes its error on, and the page gets only the generic line"]
+    },
+    {
+      "name": "the same failure is passed on at every read",
+      "file": "products/titan/src/sessions/panel/snapshot-service.ts",
+      "find": "if (failure === this.#failure) return;",
+      "replace": "",
+      "kills": ["panel snapshot contents reports a failure again only after it changed or a read succeeded"]
+    },
+    {
+      "name": "a good read does not clear the failure",
+      "file": "products/titan/src/sessions/panel/snapshot-service.ts",
+      "find": "this.#failure = null;\n      return",
+      "replace": "return",
+      "kills": ["panel snapshot contents reports a failure again only after it changed or a read succeeded"]
+    }
+  ]
+}

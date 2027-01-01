@@ -24,7 +24,8 @@ function beatStartsS(beats: readonly ScriptBeat[]): Map<string, number> {
 /** A term's planned seconds from its chapter's start to its first spoken word, or undefined when no beat speaks it. */
 function motivationS(beats: readonly ScriptBeat[], starts: ReadonlyMap<string, number>, term: string): number | undefined {
   for (const beat of beats) {
-    const words = plainWords(beat.spoken).map(normal);
+    // A hyphen or apostrophe splits a term in two, so the spoken words have to split the same way.
+    const words = plainWords(beat.spoken).flatMap((word) => normal(word).split(" ")).filter(Boolean);
     const at = termWordIndex(words, term);
     if (at === -1) continue;
     const chapterStart = starts.get(beats.find((other) => other.chapter === beat.chapter)!.id)!;
