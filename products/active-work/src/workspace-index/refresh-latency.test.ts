@@ -189,7 +189,8 @@ describe('refreshWorkspace mention text cache', () => {
   });
 
   it('matches a cold full refresh after a source edit and a task edit', async () => {
-    writeFile(root, sourcePath(1), 'Source 1 now points at AL-1500 and AL-1501.\n');
+    // Same byte length as the seeded text, so only the mtime can show the edit.
+    writeFile(root, sourcePath(1), 'Source 1 points at AL-900.\n');
     writeFile(root, taskPath(7), taskText(7, 'Task seven follows AL-1600'));
 
     await refreshWorkspace(graph, { activeRoot: root, readText });

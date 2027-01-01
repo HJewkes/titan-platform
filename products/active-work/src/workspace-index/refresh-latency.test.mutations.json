@@ -18,7 +18,7 @@
       "find": "hit.mtime === file.mtime && hit.size === file.size",
       "replace": "hit.size === file.size",
       "kills": [
-        "refreshWorkspace note body cache produces the same edges as a fresh full refresh after an edit"
+        "refreshWorkspace mention text cache matches a cold full refresh after a source edit and a task edit"
       ]
     },
     {
