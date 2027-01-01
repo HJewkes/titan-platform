@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the relay follows a redirect with the broker token",
+      "file": "apps/console/server/events-relay.ts",
+      "find": "{ headers, redirect: \"error\", signal: connection.signal }",
+      "replace": "{ headers, signal: connection.signal }",
+      "kills": ["the events relay's agent-chat dial does not follow a redirect, so the broker token never reaches a second server"]
+    }
+  ]
+}
