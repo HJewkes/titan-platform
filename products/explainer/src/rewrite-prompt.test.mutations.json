@@ -38,12 +38,12 @@
       ]
     },
     {
-      "name": "the prompt drops the cuts line",
+      "name": "a cut that holds a cue word is offered for deletion like any other",
       "file": "products/explainer/src/rewrite-prompt.ts",
-      "find": "    ...(cuts ? [`- Cuts: delete each of ${quoted(cuts)}, or fold what it says into a neighbouring sentence; never reword it.`] : []),\n",
-      "replace": "",
+      "find": "cued: cuedWordsIn(cut, beat.visual) }",
+      "replace": "cued: [] as string[] }",
       "kills": [
-        "renderRewritePrompt quotes each cut sentence verbatim and says to delete or fold it, never reword it"
+        "renderRewritePrompt names the cue word in each cut that holds one and directs a fold, not a delete"
       ]
     }
   ]
