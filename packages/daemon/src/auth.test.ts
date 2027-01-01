@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -564,6 +565,131 @@ describe("two-step login", () => {
       expect((await postLogin(app, body)).status).toBe(401);
     },
   );
+});
+
+const SITE = "localhost:7500";
+
+/** Runs the page's own script against stub elements, so what the box sends reaches the real route. */
+async function typeCode(app: Hono, typed: string, headers: Record<string, string> = {}) {
+  const page = await app.request("/", { headers: { host: SITE, accept: "text/html" } });
+  const script = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(await page.text())?.[1] ?? "";
+  const status = { textContent: "" };
+  const reload = vi.fn();
+  const answers: Response[] = [];
+  let submit: ((event: { preventDefault(): void }) => Promise<void>) | undefined;
+  const elements: Record<string, unknown> = {
+    status,
+    code: { value: typed },
+    signin: { addEventListener: (_type: string, listener: typeof submit) => (submit = listener) },
+  };
+  const fetch = async (url: string, init: RequestInit) => {
+    const sent = new Headers(init.headers);
+    for (const [name, value] of Object.entries({ host: SITE, origin: `http://${SITE}`, ...headers })) sent.set(name, value);
+    const res = await app.request(url, { ...init, headers: sent });
+    answers.push(res);
+    return res;
+  };
+  runInNewContext(script, { document: { getElementById: (id: string) => elements[id] }, location: { reload }, fetch });
+  const preventDefault = vi.fn();
+  await submit?.({ preventDefault });
+  return { answers, status, reload, preventDefault };
+}
+
+describe("sign in by typed code", () => {
+  function signedOut() {
+    const { auth, secret } = setup();
+    return { app: buildDaemonApp(auth), secret };
+  }
+
+  it("signs in once with a code pasted with stray whitespace, then reloads the page", async () => {
+    const { app, secret } = signedOut();
+
+    const { answers, reload, preventDefault } = await typeCode(app, `  ${mintLoginCode(secret, T0)}\n`);
+
+    expect(answers.map((r) => r.status)).toEqual([200]);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
+    const cookie = withCookie(sessionFrom(answers[0]!)).headers.cookie;
+    expect((await app.request("/health", { headers: { host: SITE, cookie } })).status).toBe(200);
+  });
+
+  it("refuses a typed code a second time and says why", async () => {
+    const { app, secret } = signedOut();
+    const code = mintLoginCode(secret, T0);
+    await typeCode(app, code);
+
+    const second = await typeCode(app, code);
+
+    expect(second.answers.map((r) => r.status)).toEqual([401]);
+    expect(second.answers[0]!.headers.get("set-cookie")).toBeNull();
+    expect(second.reload).not.toHaveBeenCalled();
+    expect(second.status.textContent).toContain("This code is invalid, expired, or already used.");
+  });
+
+  it("refuses an expired typed code", async () => {
+    const { app, secret } = signedOut();
+    const code = mintLoginCode(secret, T0);
+    vi.setSystemTime(T0 + LOGIN_CODE_TTL_MS);
+
+    const { answers, reload } = await typeCode(app, code);
+
+    expect(answers.map((r) => r.status)).toEqual([401]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cross-site post of a code and leaves the code unspent", async () => {
+    const { app, secret } = signedOut();
+    const code = mintLoginCode(secret, T0);
+
+    const foreign = await typeCode(app, code, { origin: "https://evil.example" });
+    const formPost = await app.request("/auth/login", {
+      method: "POST",
+      headers: { host: SITE, origin: `http://${SITE}`, "content-type": "text/plain" },
+      body: JSON.stringify({ code }),
+    });
+
+    expect(foreign.answers.map((r) => r.status)).toEqual([403]);
+    expect(foreign.answers[0]!.headers.get("set-cookie")).toBeNull();
+    expect(formPost.status).toBe(415);
+    expect((await typeCode(app, code)).answers.map((r) => r.status)).toEqual([200]);
+  });
+
+  it("serves the box uncached, unframeable, and unable to submit the code natively", async () => {
+    const { app } = signedOut();
+
+    const page = await app.request("/", { headers: { host: SITE, accept: "text/html" } });
+    const html = await page.text();
+
+    const policy = page.headers.get("content-security-policy") ?? "";
+    const nonce = /script-src 'nonce-([^']+)'/.exec(policy)?.[1];
+    expect(html).toContain(`<script nonce="${nonce}">`);
+    expect(policy).toContain("form-action 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(html).toMatch(/<input id="code"(?![^>]*\sname=)[^>]*>/);
+  });
+
+  it("escapes the sign-in hint inside the box's script", async () => {
+    ensureTokenFile(tokenFile);
+    const app = buildGatedApp(createDaemonAuth({ tokenFile, signInHint: "Run acme </script>." }));
+
+    const html = await (await app.request("/", { headers: { accept: "text/html" } })).text();
+
+    expect(html).toContain("This code is invalid, expired, or already used. Run acme \\u003c/script>.");
+    expect(html).not.toContain("</script>.");
+  });
+
+  it("offers no box where there is no sign-in route", async () => {
+    const { auth } = setup();
+    const app = new Hono();
+    app.use("*", authGate(auth, { login: false }));
+
+    const html = await (await app.request("/", { headers: { accept: "text/html" } })).text();
+
+    expect(html).toContain("Not signed in");
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<script");
+  });
 });
 
 describe("POST /auth/logout", () => {

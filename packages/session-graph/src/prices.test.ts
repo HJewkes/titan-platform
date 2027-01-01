@@ -65,6 +65,49 @@ describe("syncPrices", () => {
     const rows = graph.db.prepare("SELECT model, table_version, source FROM price").all();
     expect(rows).toEqual([{ model: "claude-fable-5-1", table_version: 2, source: "test" }]);
   });
+
+  describe("session_cost", () => {
+    const SENTINEL = 123;
+    const usd = () => graph.db.prepare<[], { usd: number }>("SELECT usd FROM session_cost WHERE session_id = 's'").get()?.usd;
+
+    beforeEach(() => {
+      addRequest({ request_id: "r", input_tokens: 1_000_000 });
+      graph.db.prepare("INSERT INTO session_cost (session_id, requests, usd, unpriced) VALUES ('s', 1, ?, 0)").run(SENTINEL);
+    });
+
+    it("keeps the rollup when the stored table already equals the synced one", () => {
+      const count = syncPrices(graph, [FABLE_BASE, OPUS, FABLE], { tableVersion: 1 });
+
+      expect(count).toBe(3);
+      expect(usd()).toBe(SENTINEL);
+    });
+
+    it("rebuilds the rollup when one rate changed", () => {
+      syncPrices(graph, [{ ...OPUS, input: 9 }, FABLE, FABLE_BASE], { tableVersion: 1 });
+
+      expect(usd()).toBe(9);
+    });
+
+    it("rewrites when the table version or source differs", () => {
+      syncPrices(graph, [OPUS, FABLE, FABLE_BASE], { tableVersion: 2 });
+      expect(usd()).toBe(5);
+
+      graph.db.prepare("UPDATE session_cost SET usd = ?").run(SENTINEL);
+      syncPrices(graph, [OPUS, FABLE, FABLE_BASE], { tableVersion: 2, source: "test" });
+      expect(usd()).toBe(5);
+    });
+
+    it("rewrites when a stored row is absent from the synced table", () => {
+      syncPrices(graph, [OPUS, FABLE], { tableVersion: 1 });
+
+      expect(usd()).toBe(5);
+      expect(graph.db.prepare("SELECT COUNT(*) AS n FROM price").get()).toEqual({ n: 2 });
+    });
+
+    it("still fails on a duplicate key in a table as long as the stored one", () => {
+      expect(() => syncPrices(graph, [OPUS, FABLE, OPUS], { tableVersion: 1 })).toThrow(/UNIQUE/);
+    });
+  });
 });
 
 describe("request_cost", () => {
