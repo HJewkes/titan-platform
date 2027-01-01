@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Alert, Badge, BreadcrumbItem, Breadcrumbs, Button, ButtonText, Card, CardContent, DataRow, DateTime, HStack, Link, Typography, VStack } from "@titan-design/react-ui";
+import { Alert, Badge, BreadcrumbItem, Breadcrumbs, Button, ButtonText, Card, CardContent, DataRow, DateTime, HStack, Link, TaskStagePill, Typography, VStack } from "@titan-design/react-ui";
 import { Spinner } from "../shell/Loading.js";
 import { EXIT } from "@titan-design/registry";
 import type { ConsoleCommands } from "../../server/commands.js";
@@ -7,7 +7,7 @@ import { useInvalidate, useQuery } from "../data/rpc.js";
 import { useAnswerSource } from "../data/submit.js";
 import { open } from "../router.js";
 import { StatePill } from "./AgentParts.js";
-import { GuessedCaption, RefLink, TaskStageBadge } from "./TaskParts.js";
+import { GuessedCaption, RefLink } from "./TaskParts.js";
 
 type Detail = ConsoleCommands["work.task"]["result"];
 type Mention = ConsoleCommands["work.taskMentions"]["result"]["mentions"][number];
@@ -88,7 +88,7 @@ function Header({ task }: { task: Detail["task"] }): ReactNode {
     <Panel>
       <HStack gap={3} align="center" wrap>
         <Typography variant="h3">{`${task.id} ${task.title}`}</Typography>
-        <TaskStageBadge stage={task.stage} />
+        <TaskStagePill stage={task.stage} />
       </HStack>
       {task.stageGuessed ? <GuessedCaption /> : <Typography variant="caption" color="secondary">{task.stageReason}</Typography>}
       <DataRow label="Initiative" value={<Link color="primary" onPress={() => open({ view: "initiatives", id: task.slug })}>{task.slug}</Link>} />
