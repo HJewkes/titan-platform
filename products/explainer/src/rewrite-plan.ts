@@ -2,7 +2,7 @@ import type { L0Result } from "./eval-l0.js";
 import { hallmarkHits } from "./lint-hallmarks.js";
 import { MAX_SPOKEN_NUMBERS_PER_BEAT, REGISTER_BANDS, numberSpans, phraseSpans, spokenText, triadSpans } from "./lint-register.js";
 import { MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
-import type { BeatRejectionRule } from "./rewrite-guard.js";
+import { withoutCuts, type BeatRejectionRule } from "./rewrite-guard.js";
 import { collapsible, cuedWordsIn, numberUnits } from "./rewrite-spans.js";
 import type { ScriptBeat } from "./script-schema.js";
 import { spokenIds } from "./spoken-ids.js";
@@ -206,12 +206,25 @@ function spanDirectives(beat: PlanBeat, rows: readonly L0Result[]): Pick<BeatDir
 
 const ownMean = (beat: PlanBeat): number => beatWords(beat) / Math.max(1, sentenceLengths(beat).length);
 
-/** Round 2: plans only the beats whose own sentence mean is still under the floor, so a beat already long enough is left alone. */
-function planStillShort(beats: readonly PlanBeat[], cap: number): ShapeCandidate {
-  const short = beats.flatMap((beat, i) => (ownMean(beat) < meanBand.min! ? [i] : []));
-  const subset = planShape(short.map((i) => beats[i]!), cap);
-  const shapes = beats.map((_, i) => subset.shapes[short.indexOf(i)]);
+/** Plans the shape of the beats `wants` picks, and projects it over the whole script. */
+function planPicked(beats: readonly PlanBeat[], wants: (beat: PlanBeat) => boolean, cap: number): ShapeCandidate {
+  const picked = beats.flatMap((beat, i) => (wants(beat) ? [i] : []));
+  const subset = planShape(picked.map((i) => beats[i]!), cap);
+  const shapes = beats.map((_, i) => subset.shapes[picked.indexOf(i)]);
   return { shapes, projected: project(shapes.flatMap((shape, i) => shape ?? sentenceLengths(beats[i]!))) };
+}
+
+/**
+ * Shapes are planned on the words the cuts leave, so a beat with none left gets no shape. Round 2 plans only the beats
+ * whose own sentence mean is still under the floor, so a beat already long enough is left alone.
+ */
+function planShapes(beats: readonly PlanBeat[], cuts: ReadonlyMap<string, string[]>, round: RewriteRound, cap: number): ShapeCandidate {
+  const uncut = beats.map((beat) => {
+    const own = cuts.get(beat.id);
+    return own ? { ...beat, spoken: withoutCuts(beat.spoken, own) } : beat;
+  });
+  const wants = (beat: PlanBeat): boolean => beatWords(beat) > 0 && (round === 1 || ownMean(beat) < meanBand.min!);
+  return planPicked(uncut, wants, cap);
 }
 
 /**
@@ -276,9 +289,9 @@ function idsFor(beat: PlanBeat): Pick<BeatDirective, "ids"> {
 export function planRegisterEdits(script: { beats: readonly PlanBeat[] }, rows: readonly L0Result[], options: PlanOptions = {}): RegisterEditPlan {
   const { round = 1, cap = MAX_VETTED_SENTENCE_WORDS, refused } = options;
   if (!isRound(round)) throw new RangeError(`rewrite round ${round} is outside 1..${MAX_REWRITE_ROUNDS}`);
-  const shape = shapeFailing(rows) ? (round === 1 ? planShape(script.beats, cap) : planStillShort(script.beats, cap)) : undefined;
-  const aimed = phrasesAimed(script.beats, rows);
   const cuts = cutsByBeat(script.beats, rows);
+  const shape = shapeFailing(rows) ? planShapes(script.beats, cuts, round, cap) : undefined;
+  const aimed = phrasesAimed(script.beats, rows);
   const directives = script.beats.flatMap((beat, i): BeatDirective[] => {
     const planned = shape?.shapes[i];
     const directive = { ...spanDirectives(beat, rows), ...cutsFor(cuts, beat.id), ...(planned ? { shape: planned } : {}), ...phrasesFor(beat, aimed), ...idsFor(beat) };

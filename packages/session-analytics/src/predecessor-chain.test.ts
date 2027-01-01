@@ -87,6 +87,58 @@ describe("predecessorChain", () => {
     ]);
   });
 
+  const spawned = (ts: string, name: string, agentId: string) => ({ ts, event: "agent_spawned", name, agentId });
+
+  it("leaves out a later agent that reuses the predecessor's seat name", () => {
+    const { db, agentSessions } = seed([
+      { id: "a", name: "impl-a", agentId: "ia" },
+      { id: "b", name: "impl-a-s1", agentId: "ib", predecessor: "impl-a" },
+      { id: "late", name: "impl-a", agentId: "il" },
+    ]);
+    // The offset stamp sorts after the successor's as a string and before it as a time.
+    const broker = [spawned("2026-10-01T02:00:00+02:00", "impl-a", "ia"), spawned("2026-10-01T01:00:00Z", "impl-a-s1", "ib"), spawned("2026-10-01T03:00:00Z", "impl-a", "il")];
+
+    const chain = predecessorChain(db, "b", input(agentSessions, [], broker));
+
+    expect(summary(chain)).toEqual([
+      ["impl-a", "ia", ["a"], "predecessor"],
+      ["impl-a-s1", "ib", ["b"], "generation"],
+    ]);
+  });
+
+  it("does not fall back to the later agent when no record times the real predecessor", () => {
+    const { db, agentSessions } = seed([
+      { id: "a", name: "impl-a", agentId: "ia" },
+      { id: "b", name: "impl-a-s1", agentId: "ib", predecessor: "impl-a" },
+      { id: "late", name: "impl-a", agentId: "il" },
+    ]);
+    const broker = [spawned("2026-10-01T01:00:00Z", "impl-a-s1", "ib"), spawned("2026-10-01T03:00:00Z", "impl-a", "il")];
+
+    const chain = predecessorChain(db, "b", input(agentSessions, [], broker));
+
+    expect(summary(chain)).toEqual([
+      ["impl-a", "ia", ["a"], "predecessor"],
+      ["impl-a-s1", "ib", ["b"], "generation"],
+    ]);
+  });
+
+  it("keeps a predecessor that started after an earlier holder of the successor's name", () => {
+    const { db, agentSessions } = seed([
+      { id: "old", name: "impl-a-s1", agentId: "io" },
+      { id: "a", name: "impl-a", agentId: "ia" },
+      { id: "b", name: "impl-a-s1", agentId: "ib", predecessor: "impl-a" },
+    ]);
+    const broker = [spawned("2026-10-01T00:00:00Z", "impl-a-s1", "io"), spawned("2026-10-01T01:00:00Z", "impl-a", "ia"), spawned("2026-10-01T02:00:00Z", "impl-a-s1", "ib")];
+
+    const chain = predecessorChain(db, "b", input(agentSessions, [], broker));
+
+    expect(summary(chain)).toEqual([
+      ["impl-a", "ia", ["a"], "predecessor"],
+      ["impl-a-s1", "io", ["old"], "generation"],
+      ["impl-a-s1", "ib", ["b"], "generation"],
+    ]);
+  });
+
   it("stops when a predecessor points back into the chain", () => {
     const { db, agentSessions } = seed([
       { id: "x", name: "alpha", agentId: "xg", predecessor: "beta" },
