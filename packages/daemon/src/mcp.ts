@@ -14,6 +14,7 @@ import {
   type BaseContext,
   type JsonEnvelope,
   type McpToolDescriptor,
+  type ToolSchemaOptions,
 } from "@titan-design/registry";
 import type { SurfaceOptions } from "./surface.js";
 
@@ -23,6 +24,8 @@ export interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends
   /** Server identity reported in the MCP handshake. */
   name: string;
   version: string;
+  /** Zod projection controls applied to every listed tool's `inputSchema`. */
+  toolSchema?: ToolSchemaOptions;
 }
 
 export interface ToolCallOutcome {
@@ -33,7 +36,7 @@ export interface ToolCallOutcome {
 /** Every command that has not opted out with `mcp: false`, as an MCP tool, sorted by the registry. */
 export function listTools<Ctx extends BaseContext>(options: McpServerOptions<Ctx>): McpToolDescriptor[] {
   const offered = options.registry.list().filter((cmd) => cmd.mcp !== false);
-  return offered.map((cmd) => commandToTool(cmd, { prefix: options.toolPrefix }));
+  return offered.map((cmd) => commandToTool(cmd, { prefix: options.toolPrefix }, options.toolSchema));
 }
 
 /** Resolve a tool name to its command and run it. Always returns an envelope; never throws. */

@@ -40,6 +40,26 @@ describe("listTools", () => {
     expect(greet?.inputSchema).toMatchObject({ type: "object", properties: { name: { type: "string" } } });
     expect(greet?.inputSchema).not.toHaveProperty("$schema");
   });
+
+  it("applies a schema override to the listed tool's inputSchema", () => {
+    const toolSchema: McpServerOptions<TestContext>["toolSchema"] = {
+      override: ({ jsonSchema }) => {
+        if (jsonSchema.type === "string") jsonSchema.description = "overridden";
+      },
+    };
+
+    const greet = listTools({ ...options, toolSchema }).find((t) => t.name === "test__greet");
+
+    expect(greet?.inputSchema).toMatchObject({ properties: { name: { type: "string", description: "overridden" } } });
+  });
+
+  it("emits the default inputSchema byte for byte when no schema options are given", () => {
+    const greet = listTools(options).find((t) => t.name === "test__greet");
+
+    expect(JSON.stringify(greet?.inputSchema)).toBe(
+      '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}',
+    );
+  });
 });
 
 describe("a command declaring mcp: false", () => {
