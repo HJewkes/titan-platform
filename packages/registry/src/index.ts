@@ -12,12 +12,14 @@ export {
   collectCliArgs,
   collectOptionParser,
   commandPath,
+  ensureGroup,
   flagToKey,
   optionFlagSpec,
   optionDefault,
   positionalSpec,
   readCommanderOption,
 } from "./cli-options.js";
+export type { CommandGroup } from "./cli-options.js";
 export type { InProcessCall, Invocation, InvokeOptions } from "./invoke.js";
 export { inProcessCaller, invokeCommand } from "./invoke.js";
 export type { McpToolDescriptor, ToolNaming, ToolSchemaOptions } from "./mcp.js";
