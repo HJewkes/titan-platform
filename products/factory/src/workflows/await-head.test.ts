@@ -59,9 +59,11 @@ describe("awaitHeadOrExit with a review asked at the waited head", () => {
 
   it("ends asked at the unchanged head once an untaken ask stands there", async () => {
     const { fake, sleep } = world();
-    let reads = 0;
+    let asks = 0;
+    // A later push ends a wait that ignored the ask, so it fails the assertion instead of running on.
+    fake.onGetPr = (pr, reads) => void (reads === 5 && (pr.headSha = H2));
 
-    const outcome = await awaitHeadOrExit(githubPort(fake.wire), asking, abort(), { sleep, reviewAsked: (_repo, _pr, head) => ++reads >= 2 && head === H1 });
+    const outcome = await awaitHeadOrExit(githubPort(fake.wire), asking, abort(), { sleep, reviewAsked: (_repo, _pr, head) => ++asks >= 2 && head === H1 });
 
     expect(outcome).toEqual({ pr: expect.objectContaining({ headSha: H1, state: "open" }), exited: false, asked: true });
   });

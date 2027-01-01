@@ -1,6 +1,6 @@
 import type { AuthorizeRequest, WorkflowContext } from "@titan-design/workflow";
 import { describe, expect, it, vi } from "vitest";
-import { defineWorkflow, guardedContext } from "./definition.js";
+import { assertRegistered, defineWorkflow, guardedContext } from "./definition.js";
 
 const REQUEST: AuthorizeRequest = { action: "merge", subject: { repo: "example/widgets", pr: "7", headSha: "a1b2c3" } };
 
@@ -60,8 +60,16 @@ describe("guardedContext registry", () => {
   it("A17: a call to an unregistered step id fails the run", async () => {
     const ctx = fakeContext();
 
-    await expect(guardedContext(ctx, both, registry).authorize("merge-authorize", REQUEST)).rejects.toThrow('authorize("merge-authorize") is not a registered step');
+    const refusal = await guardedContext(ctx, both, registry)
+      .authorize("merge-authorize", REQUEST)
+      .then(() => "allowed", (error: Error) => error.message);
+
+    expect(refusal).toContain('authorize("merge-authorize") is not a registered step');
 
     expect(ctx.authorize).not.toHaveBeenCalled();
+  });
+
+  it("a workflow declaring a step the registry lacks is refused by name", () => {
+    expect(() => assertRegistered(both, registry)).toThrow("workflow governed: declared steps with no registry entry: merge-authorize");
   });
 });

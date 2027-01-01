@@ -36,6 +36,15 @@ describe("Q-D17 planned cue gaps", () => {
 
     expect(row.detail_beats).not.toContain("lanes-1");
   });
+
+  it("counts no cue on a button, whose kind has no emphasis target for one to light", () => {
+    const cues = [cue("label-1", "turn"), cue("label-1", "first"), cue("label-1", "big"), cue("label-1", "tomorrow")];
+    const script = dailyWith("ask-1", { plannedS: 20, spoken: LONG_REFLECTION, visual: { cues } });
+
+    const row = l0Row(script, "Q-D17");
+
+    expect(row.detail_beats).toContain("ask-1");
+  });
 });
 
 describe("Q-D17 on a claim-card, whose one cue target is its claim", () => {
