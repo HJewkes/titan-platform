@@ -105,6 +105,17 @@ describe("reaping the processes an exiting run-agent leaves behind", () => {
     expect(t.pids().sort()).toEqual([100, 910, 911, 912]);
   });
 
+  it("spares a caller that neither its command nor its session marks as a daemon", () => {
+    const t = table({
+      100: { env: launch("a1", 100), command: "node /x/run.js", ppid: 1, sid: 5 },
+      201: { env: launch("a1", 100), command: "yes", ppid: 1, sid: 5 },
+    });
+
+    reapOwnLaunch("a1", 100, { table: t, log: () => undefined, ...noSleep });
+
+    expect(t.signals).toEqual([[201, "SIGTERM"]]);
+  });
+
   it("sends TERM first, then KILL only to what survived, and reports what outlives both", () => {
     const t = table({
       700: { env: launch("a1", 100), command: "polite" },

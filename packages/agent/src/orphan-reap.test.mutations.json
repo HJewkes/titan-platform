@@ -7,6 +7,13 @@
       "find": "    chain.add(pid);\n",
       "replace": "",
       "kills": ["sparing the reaping caller's own ancestors spares a parent and grandparent that carry the launch identity"]
+    },
+    {
+      "name": "the reaper's caller chain starts empty, so the caller itself is not spared",
+      "file": "packages/agent/src/orphan-reap.ts",
+      "find": "const chain = new Set<number>([self]);",
+      "replace": "const chain = new Set<number>();",
+      "kills": ["reaping the processes an exiting run-agent leaves behind spares a caller that neither its command nor its session marks as a daemon"]
     }
   ]
 }
