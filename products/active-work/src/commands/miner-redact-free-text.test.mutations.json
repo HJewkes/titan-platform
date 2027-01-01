@@ -4,10 +4,11 @@
     {
       "name": "a name is matched in its own letter case",
       "file": "products/active-work/src/commands/_miner-redact.ts",
-      "find": "name.toLowerCase().split(/[^a-z0-9-]+/)",
-      "replace": "name.split(/[^A-Za-z0-9-]+/)",
+      "find": "name.toLowerCase().replace(/[_\\s]+/g, '-').split(/[^a-z0-9-]+/)",
+      "replace": "name.replace(/[_\\s]+/g, '-').split(/[^A-Za-z0-9-]+/)",
       "kills": [
-        "miner outcomes free text for a non-owner folds a seat and an agent that spell an owner-only slug in another letter case"
+        "miner outcomes free text for a non-owner folds a seat and an agent that spell an owner-only slug in another letter case",
+        "miner outcomes free text spelling a slug with underscores or spaces folds every kind of name and still serves a longer word"
       ]
     },
     {
@@ -26,6 +27,15 @@
       "replace": "",
       "kills": [
         "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals"
+      ]
+    },
+    {
+      "name": "underscores and whitespace split a slug into words",
+      "file": "products/active-work/src/commands/_miner-redact.ts",
+      "find": ".replace(/[_\\s]+/g, '-')",
+      "replace": "",
+      "kills": [
+        "miner outcomes free text spelling a slug with underscores or spaces folds every kind of name and still serves a longer word"
       ]
     }
   ]
