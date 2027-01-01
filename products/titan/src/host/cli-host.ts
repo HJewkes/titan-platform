@@ -1,6 +1,7 @@
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Command } from "commander";
+import { stateRoots } from "../config/report.js";
 import { hostDoctor, type HostDoctorReport } from "./doctor.js";
 import { registerServices, type ServicesIo } from "./services/cli-services.js";
 
@@ -19,7 +20,8 @@ function registerDoctor(host: Command, io: HostIo): void {
     .option("--json", "print the report as one JSON object")
     .action(async (opts: { json?: boolean }) => {
       const projectsRoot = io.env.TITAN_PROJECTS_ROOT ?? join(io.home, "projects");
-      const report = await hostDoctor(io.ports, { host: hostname(), platform: io.platform, home: io.home, projectsRoot });
+      const roots = stateRoots(io.env, io.home);
+      const report = await hostDoctor(io.ports, { host: hostname(), platform: io.platform, home: io.home, projectsRoot, ...roots });
       io.stdout(opts.json ? `${JSON.stringify(report)}\n` : renderReport(report));
       io.setExitCode(report.ok ? 0 : 1);
     });
