@@ -22,32 +22,49 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+const TREE: SessionSourceDescriptor["provenance"] = { kind: "codex-rollout", sessionTreeId: "tree-1", historyMode: "paginated" };
+
 function descriptor(overrides: Partial<SessionSourceDescriptor> = {}): SessionSourceDescriptor {
   return {
     sourceId: "source-1",
     harness: "codex",
     format: "codex-rollout",
+    formatVersion: null,
     namespace: "host-a",
     path: "/synthetic/session.jsonl",
     conversation: { harness: "codex", namespace: "host-a", nativeId: "thread-1" },
-    provenance: { kind: "codex-rollout", sessionTreeId: "tree-1" },
+    provenance: TREE,
     ...overrides,
-  } as SessionSourceDescriptor;
+  };
 }
 
-/** Emits each located line's evidence as an observation, so the test sees exactly what the stream fed it. */
+/** Emits each located line as an observation, so the test sees exactly what the stream fed it. */
 const echoDecoder: SessionFormatDecoder<never> = {
-  async decode(request, emit) {
-    for await (const line of request.lines) await emit({ ...line.evidence, raw: line.raw } as unknown as NormalizedSessionObservation);
-    return { resumeBoundary: request.resume.emitFrom, checkpoint: null };
+  decoderId: "echo",
+  checkpointVersion: "1",
+  readText: () => Promise.resolve(null),
+  async decode({ source: from, lines, resume }, emit) {
+    for await (const line of lines) {
+      emit({
+        kind: "unknown",
+        nativeKind: "line",
+        value: line.raw,
+        id: { sourceId: from.sourceId, byteOffset: line.evidence.byteOffset, subrecordIndex: 0 },
+        conversation: from.conversation,
+        historyOrigin: null,
+        timestamp: null,
+        evidence: { line: line.evidence, subrecord: { index: 0, path: [] } },
+      });
+    }
+    return { resumeBoundary: resume.emitFrom, checkpoint: null };
   },
-} as SessionFormatDecoder<never>;
+};
 
 async function collect(options: ReadSessionObservationOptions = {}, decoder = echoDecoder) {
-  const observations: Array<Record<string, unknown>> = [];
+  const observations: NormalizedSessionObservation[] = [];
   let result: SessionObservationReadResult | undefined;
   for await (const observation of streamObservations(source, decoder, options, (done) => (result = done))) {
-    observations.push(observation as unknown as Record<string, unknown>);
+    observations.push(observation);
   }
   return { observations, result };
 }
@@ -56,8 +73,8 @@ describe("streamObservations", () => {
   it("feeds the decoder every line with its byte position and hash", async () => {
     const { observations, result } = await collect();
 
-    expect(observations).toEqual(
-      LINES.map((raw, i) => ({ sourceId: "source-1", byteOffset: i * LINE_BYTES, byteLength: raw.length, contentHash: hashLine(raw), lineNumber: i + 1, nativeOrdinal: null, raw })),
+    expect(observations.map((o) => o.evidence.line)).toEqual(
+      LINES.map((raw, i) => ({ sourceId: "source-1", byteOffset: i * LINE_BYTES, byteLength: raw.length, contentHash: hashLine(raw), lineNumber: i + 1, nativeOrdinal: null })),
     );
     expect(result).toMatchObject({ startByteOffset: 0, restartedFromZero: false });
   });
@@ -65,7 +82,7 @@ describe("streamObservations", () => {
   it("stops after the line that reaches untilByteOffset", async () => {
     const { observations } = await collect({ untilByteOffset: 2 * LINE_BYTES });
 
-    expect(observations.map((o) => o.raw)).toEqual(LINES.slice(0, 2));
+    expect(observations.map((o) => o.kind === "unknown" && o.value)).toEqual(LINES.slice(0, 2));
   });
 
   it("resumes from a boundary whose prefix is unchanged", async () => {
@@ -83,7 +100,7 @@ describe("streamObservations", () => {
   });
 
   it("surfaces a decoder failure to the consumer", async () => {
-    const failing = { decode: () => Promise.reject(new Error("bad record")) } as unknown as SessionFormatDecoder<never>;
+    const failing: SessionFormatDecoder<never> = { ...echoDecoder, decode: () => Promise.reject(new Error("bad record")) };
 
     await expect(collect({}, failing)).rejects.toThrow("bad record");
   });
@@ -99,8 +116,16 @@ describe("streamObservations", () => {
   });
 });
 
-const locator = (overrides: Partial<SessionSourceDescriptor> = {}): SourceTextLocator =>
-  ({ source: descriptor(overrides), evidence: { line: { sourceId: "source-1" } } }) as unknown as SourceTextLocator;
+const select = (path: readonly (string | number)[], textIndex?: number): SourceTextLocator["selector"] => ({ kind: "subrecord-text", path, textIndex });
+
+const locator = (overrides: Partial<SessionSourceDescriptor> = {}): SourceTextLocator => ({
+  source: descriptor(overrides),
+  evidence: {
+    line: { sourceId: "source-1", byteOffset: 0, byteLength: 1, contentHash: "h", lineNumber: 1, nativeOrdinal: null },
+    subrecord: { index: 0, path: [] },
+  },
+  selector: select([]),
+});
 
 describe("resolveSource", () => {
   it("follows a source that moved, matching on identity alone", () => {
@@ -120,7 +145,7 @@ describe("resolveSource", () => {
   });
 
   it("refuses a source from another session tree", () => {
-    const other = descriptor({ provenance: { kind: "codex-rollout", sessionTreeId: "tree-2" } as SessionSourceDescriptor["provenance"] });
+    const other = descriptor({ provenance: { kind: "codex-rollout", sessionTreeId: "tree-2", historyMode: "paginated" } });
 
     expect(resolveSource(locator(), [other])).toBeNull();
   });
@@ -134,15 +159,15 @@ describe("selectedText", () => {
   const record = { payload: { content: [{ text: "first" }, { text: "x".repeat(SPAN_TEXT_CAP + 1) }] } };
 
   it("reads the text under a path of keys and indexes", () => {
-    expect(selectedText(record, { path: ["payload", "content", 0] })).toBe("first");
+    expect(selectedText(record, select(["payload", "content", 0]))).toBe("first");
   });
 
   it("caps the one leaf picked by textIndex", () => {
-    expect(selectedText(record, { path: ["payload", "content"], textIndex: 1 })).toHaveLength(SPAN_TEXT_CAP);
+    expect(selectedText(record, select(["payload", "content"], 1))).toHaveLength(SPAN_TEXT_CAP);
   });
 
   it("answers null when the path or the leaf is missing", () => {
-    expect(selectedText(record, { path: ["payload", "absent"] })).toBeNull();
-    expect(selectedText(record, { path: ["payload", "content"], textIndex: 9 })).toBeNull();
+    expect(selectedText(record, select(["payload", "absent"]))).toBeNull();
+    expect(selectedText(record, select(["payload", "content"], 9))).toBeNull();
   });
 });

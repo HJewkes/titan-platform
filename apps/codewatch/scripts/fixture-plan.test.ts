@@ -1,12 +1,12 @@
 // Mutation caught: `total >= PAGE_SIZE` in tableCalls records a second page that holds no row.
 import { describe, expect, it } from "vitest";
-import type { SnapshotInfo } from "@titan-design/code-read";
 import { errorEnvelope, successEnvelope } from "@titan-design/rpc-protocol";
+import { z } from "zod";
 import { PAGE_SIZE } from "../src/data/page-size.js";
 import { drillCalls, readFindings, tableCalls, timelineCalls, type FindingsPage } from "./fixture-plan.js";
 
 const argsOf = (calls: ReadonlyArray<{ args: unknown }>): Array<Record<string, unknown>> =>
-  calls.map((call) => call.args as Record<string, unknown>);
+  calls.map((call) => z.record(z.string(), z.unknown()).parse(call.args));
 
 const page = (overrides: Partial<FindingsPage> = {}): FindingsPage => ({ rows: [], total: 0, ...overrides });
 
@@ -14,7 +14,9 @@ const worstNode = (kind: string, id: string, name: string): FindingsPage =>
   page({ rows: [{ id: "f1", node: { id, kind, name } }], total: 1 });
 
 const filtered = (calls: ReturnType<typeof tableCalls>, key: "rule" | "severity"): unknown[] =>
-  argsOf(calls).flatMap((args) => ((args[key] as string[]).length > 0 ? [args[key]] : []));
+  argsOf(calls)
+    .map((args) => z.array(z.string()).parse(args[key]))
+    .filter((values) => values.length > 0);
 
 describe("tableCalls", () => {
   it("records each non-default sort", () => {
@@ -74,7 +76,8 @@ describe("drillCalls", () => {
 
 describe("timelineCalls", () => {
   it("lists snapshots, then asks each node at every snapshot oldest first", () => {
-    const newestFirst = [{ id: 2 }, { id: 1 }] as SnapshotInfo[];
+    const info = (id: number) => ({ id, ref: `v${id}`, commit: `c${id}`, takenAt: "2026-01-01T00:00:00Z", indexVersion: "1" });
+    const newestFirst = [info(2), info(1)];
 
     const calls = timelineCalls(newestFirst, ["x", "y"]);
 
@@ -83,7 +86,7 @@ describe("timelineCalls", () => {
       { command: "snapshot.list", args: { limit: 500 } },
     ]);
     expect(argsOf(calls.slice(2)).map((args) => [args.id, args.snapshot])).toEqual([["x", 1], ["x", 2], ["y", 1], ["y", 2]]);
-    expect(newestFirst.map((info) => info.id)).toEqual([2, 1]);
+    expect(newestFirst.map((snapshot) => snapshot.id)).toEqual([2, 1]);
   });
 });
 

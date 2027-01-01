@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createQueryResolver, type QueryResolver } from "@titan-design/code-read/query";
 import { errorEnvelope } from "@titan-design/rpc-protocol";
+import { z } from "zod";
 import { datasetSource } from "../src/data/dataset.js";
 import { FIXTURE_SNAPSHOT_ID, fixtureDataset } from "../src/test/fixture.js";
 import { firstPaintCalls } from "./plan.js";
@@ -15,9 +16,8 @@ describe("firstPaintCalls", () => {
     const calls = firstPaintCalls(FIXTURE_SNAPSHOT_ID, resolve);
 
     expect(calls.slice(0, 4).map((call) => call.command)).toEqual(["api.describe", "findings.list", "hierarchy.get", "findings.list"]);
-    expect(calls.slice(4).map((call) => [call.command, (call.args as { id: string }).id]).sort()).toEqual(
-      fixtureDataset().snapshots[0]!.findings.map((finding) => ["finding.get", finding.id]).sort(),
-    );
+    const detail = calls.slice(4).map((call) => `${call.command} ${z.object({ id: z.string() }).parse(call.args).id}`);
+    expect(detail.sort()).toEqual(fixtureDataset().snapshots[0]!.findings.map((finding) => `finding.get ${finding.id}`).sort());
   });
 
   it("asks the overview tree only for metrics the catalogue holds", () => {

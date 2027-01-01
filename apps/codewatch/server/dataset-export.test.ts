@@ -1,7 +1,7 @@
 // Mutation caught: climbing only one parent (`if` for `while` in fileOf) loses the text of a method's finding.
 import { describe, expect, it } from "vitest";
 import type { LiveSource } from "@titan-design/code-read";
-import { datasetSource, type ReportDataset } from "../src/data/dataset.js";
+import { datasetSource, isReportDataset, type ReportDataset } from "../src/data/dataset.js";
 import { FIXTURE_SNAPSHOT_ID, fixtureDataset } from "../src/test/fixture.js";
 import { encodeDataset } from "./dataset-export.js";
 
@@ -33,7 +33,9 @@ describe("encodeDataset", () => {
     const source = liveSource();
     const model = source.model(FIXTURE_SNAPSHOT_ID);
 
-    const [data] = (JSON.parse(JSON.stringify(encode(source))) as ReportDataset).snapshots;
+    const parsed: unknown = JSON.parse(JSON.stringify(encode(source)));
+    if (!isReportDataset(parsed)) throw new Error("not a report dataset");
+    const [data] = parsed.snapshots;
 
     expect(data!.snapshot).toEqual(model.snapshot);
     expect(data!.nodes).toEqual([...model.nodes]);
