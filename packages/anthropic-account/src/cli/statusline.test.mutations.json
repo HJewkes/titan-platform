@@ -7,6 +7,10 @@
       "find": "weekly === undefined ||",
       "replace": "weekly === undefined || row.windows.five_hour === undefined ||",
       "kills": [
+        "status --statusline scoped cap and severity fills fields 5-8 from the scoped cap and the severities",
+        "status --statusline with a null window or an unlisted config dir statusline reads a fresh poll in a config dir outside the profiles directory",
+        "status --statusline with a null window or an unlisted config dir statusline renders a reading whose five_hour is null",
+        "status --statusline without five_hour leaves the 5h field empty in the current line and in the other| line",
         "status --statusline without five_hour prefers a fresh seven_day-only poller file over a 2-day-old session file with both windows"
       ]
     },

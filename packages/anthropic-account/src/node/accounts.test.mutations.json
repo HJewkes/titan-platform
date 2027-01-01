@@ -7,7 +7,25 @@
       "find": "(profile) => safeIdentify(identify, profile.configDir));",
       "replace": "(profile) => profile.configDir);",
       "kills": [
-        "readAccounts gives two config dirs on one login a single row naming both dirs"
+        "readAccounts auth_fail on darwin fails a row whose only login is expired-no-refresh",
+        "readAccounts auth_fail on darwin fails a row whose only login is missing",
+        "readAccounts auth_fail on darwin fails a row whose only login is refused",
+        "readAccounts auth_fail on darwin fails the shared row when one member's login is expired-no-refresh",
+        "readAccounts auth_fail on darwin fails the shared row when one member's login is missing",
+        "readAccounts auth_fail on darwin fails the shared row when one member's login is refused",
+        "readAccounts auth_fail on darwin keeps a shared row healthy when every member's login is healthy",
+        "readAccounts auth_fail on linux fails a row whose only login is expired-no-refresh",
+        "readAccounts auth_fail on linux fails a row whose only login is missing",
+        "readAccounts auth_fail on linux fails a row whose only login is refused",
+        "readAccounts auth_fail on linux fails the shared row when one member's login is expired-no-refresh",
+        "readAccounts auth_fail on linux fails the shared row when one member's login is missing",
+        "readAccounts auth_fail on linux fails the shared row when one member's login is refused",
+        "readAccounts auth_fail on linux keeps a shared row healthy when every member's login is healthy",
+        "readAccounts gives two config dirs on one login a single row naming both dirs",
+        "readAccounts keeps each dir whose identity cannot be read as its own row",
+        "status --json schema 2 prints one row per login in the schema 2 golden shape",
+        "status --statusline over readAccounts renders default and personal as one cell under the personal label",
+        "status --statusline over readAccounts shows no other cell for the login the current default dir shares"
       ]
     },
     {
@@ -16,7 +34,8 @@
       "find": "(profile) => safeIdentify(identify, profile.configDir));",
       "replace": "(profile) => safeIdentify(identify, profile.configDir) ?? \"unread\");",
       "kills": [
-        "readAccounts keeps each dir whose identity cannot be read as its own row"
+        "readAccounts keeps each dir whose identity cannot be read as its own row",
+        "status --json schema 2 prints one row per login in the schema 2 golden shape"
       ]
     },
     {
@@ -35,6 +54,7 @@
       "replace": "members[0]",
       "kills": [
         "readAccounts gives two config dirs on one login a single row naming both dirs",
+        "status --json schema 2 prints one row per login in the schema 2 golden shape",
         "status --statusline over readAccounts renders default and personal as one cell under the personal label"
       ]
     },

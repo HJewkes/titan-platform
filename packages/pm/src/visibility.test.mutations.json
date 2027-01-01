@@ -7,8 +7,9 @@
       "find": "if (!parsed.success) return false;",
       "replace": "if (!parsed.success) return true;",
       "kills": [
-        "isAgentVisible withholds an initiative whose brief could not be parsed",
-        "isAgentVisible withholds a visibility value outside the closed set"
+        "agentAccess reads a missing brief the charter does not list as alpha",
+        "isAgentVisible withholds a visibility value outside the closed set",
+        "isAgentVisible withholds an initiative whose brief could not be parsed"
       ]
     },
     {
@@ -38,8 +39,9 @@
       "find": "return input.humanOnly === false && isAgentVisible(input)",
       "replace": "return isAgentVisible(input)",
       "kills": [
+        "agentAccess reads a transitional initiative the charter lists human-only as titan-platform",
         "agentAccess reads an agent-visible brief the charter lists human-only as garden-plan",
-        "agentAccess reads a transitional initiative the charter lists human-only as titan-platform"
+        "agentAccess reads an agent-visible brief under an unreadable charter as alpha"
       ]
     }
   ]

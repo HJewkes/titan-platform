@@ -7,7 +7,12 @@
       "find": "const CHARS_PER_TOKEN = 4;",
       "replace": "const CHARS_PER_TOKEN = 1;",
       "kills": [
-        "bootPacket counts tokens, not characters, so a packet longer than the budget in characters keeps every section"
+        "bootPacket counts tokens, not characters, so a packet longer than the budget in characters keeps every section",
+        "bootPacket cuts a section over its cap by whole excerpts and keeps each fence closed",
+        "bootPacket drops whole sections from the lowest priority up when the budget is tight",
+        "bootPacket excerpts the touch points a caller names instead of the plan's",
+        "bootPacket follows a caller's priority when choosing what to drop",
+        "bootPacket gives every section for a task with a plan and a repo, within the budget"
       ]
     },
     {
@@ -16,7 +21,8 @@
       "find": "for (let last = kept.at(-1); last !== undefined && count(join()) > budget; last = kept.at(-1)) {\n    dropped.unshift(last);\n    kept.pop();",
       "replace": "for (let last = kept.at(0); last !== undefined && count(join()) > budget; last = kept.at(0)) {\n    dropped.push(last);\n    kept.shift();",
       "kills": [
-        "bootPacket drops whole sections from the lowest priority up when the budget is tight"
+        "bootPacket drops whole sections from the lowest priority up when the budget is tight",
+        "bootPacket follows a caller's priority when choosing what to drop"
       ]
     }
   ]

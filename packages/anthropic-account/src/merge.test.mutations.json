@@ -27,7 +27,11 @@
       "file": "packages/anthropic-account/src/merge.ts",
       "find": "  return Math.min(reading.written_at, expiresAt - ttlSeconds(reading.prompt_cache?.ttl));",
       "replace": "  return reading.written_at;",
-      "kills": ["an account read is as old as its rate_limits, not its last redraw a session redrawing 35 h old rate_limits reads as 35 h old", "an account read is as old as its rate_limits, not its last redraw a 5m ttl is honoured"]
+      "kills": [
+        "an account read is as old as its rate_limits, not its last redraw a 5m ttl is honoured",
+        "an account read is as old as its rate_limits, not its last redraw a session redrawing 35 h old rate_limits reads as 35 h old",
+        "an account read is as old as its rate_limits, not its last redraw with every file stale, the youngest is returned and marked stale"
+      ]
     },
     {
       "name": "a lender lends a window whose reset has passed",
