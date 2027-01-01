@@ -71,6 +71,21 @@ describe('note.read', () => {
     });
   });
 
+  it('names the failing frontmatter field as `field: message`', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const rel = 'sources/notes/2026-01-04-untitled.md';
+      await put(root, rel, "---\nkind: gotcha\ncreated: '2026-01-03'\n---\nbody\n");
+
+      const err = await noteReadCmd
+        .run({ slug: SLUG, note: rel }, ctx)
+        .catch((e: unknown) => e);
+
+      expect((err as Error).message).toBe(
+        `Not a valid note: ${rel}: title: Invalid input: expected string, received undefined`,
+      );
+    });
+  });
+
   it('rejects a ---js note as invalid without running it', async () => {
     await withEmptyActiveRoot(async (root) => {
       await put(
