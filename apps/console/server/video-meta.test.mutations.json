@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the theater's video fields lose the explainer block",
+      "file": "apps/console/server/video-meta.ts",
+      "find": "  explainer: explainerBlock.optional(),\n",
+      "replace": "",
+      "kills": [
+        "video sidecars reads the sidecar the explainer writes, with no gap",
+        "video sidecars explainer block exposes a valid block on the row"
+      ]
+    }
+  ]
+}
