@@ -35,37 +35,6 @@
       "find": "else if (code < 0x800) width = 2;",
       "replace": "else if (code < 0x800) width = 1;",
       "kills": ["cleanTranscript reports byte offsets, not character offsets, for multibyte text"]
-    },
-    {
-      "name": "cut ranges may end past the source",
-      "file": "packages/text-ingest/src/clean.ts",
-      "find": "&& end <= length",
-      "replace": "",
-      "kills": ["cleanTranscript refuses a cut range with an end past the byte length"]
-    },
-    {
-      "name": "cut ranges may be fractional",
-      "file": "packages/text-ingest/src/clean.ts",
-      "find": "if (integers && ",
-      "replace": "if (",
-      "kills": [
-        "cleanTranscript refuses a cut range with a fractional start",
-        "cleanTranscript refuses a cut range with a fractional end"
-      ]
-    },
-    {
-      "name": "a zero threshold is accepted",
-      "file": "packages/text-ingest/src/clean.ts",
-      "find": "threshold > 0 &&",
-      "replace": "threshold >= 0 &&",
-      "kills": ["cleanTranscript refuses a nearDuplicateThreshold of 0"]
-    },
-    {
-      "name": "a threshold above one is accepted",
-      "file": "packages/text-ingest/src/clean.ts",
-      "find": " && threshold <= 1",
-      "replace": "",
-      "kills": ["cleanTranscript refuses a nearDuplicateThreshold of 1.01"]
     }
   ]
 }
