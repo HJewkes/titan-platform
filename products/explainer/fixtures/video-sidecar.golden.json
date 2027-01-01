@@ -1,0 +1,20 @@
+{
+  "schema": "titan-console/video-meta@1",
+  "title": "Daily 2026-11-13",
+  "description": "You can tell which scans the desk trusts",
+  "purpose": "daily",
+  "series": "daily-overview",
+  "subject": { "kind": "day", "id": "2026-11-13" },
+  "alias": "daily-2026-11-13",
+  "take": "v1",
+  "status": "review",
+  "posterAtS": 60,
+  "poster": "parcel-desk-poster.jpg",
+  "explainer": {
+    "videoId": "run-a",
+    "runIds": ["run-a", "run-b"],
+    "profile": "daily-overview",
+    "scriptSha": "0123abcd",
+    "fingerprint": { "beats": [] }
+  }
+}
