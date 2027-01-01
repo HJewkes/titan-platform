@@ -16,7 +16,9 @@ import {
   collectCliArgs,
   collectOptionParser,
   commandPath,
+  ensureGroup,
   fieldSchema,
+  invokeCommand,
   optionFlagSpec,
   positionalSpec,
   schemaKind,
@@ -28,25 +30,6 @@ import { expandFileValue } from './cli-file-values.js';
 import { exitAfterFlush } from './utils/exit.js';
 import { attachSpawnCommand } from './spawn/args.js';
 import { processSpawnDeps } from './spawn/run.js';
-
-/**
- * Walk/create a chain of `commander` sub-commands for the given group
- * parts (e.g. `['task']` for `task.add`). Returns the leaf parent so the
- * caller can attach the final action sub-command.
- */
-function ensureGroup(root: Command, parts: string[]): Command {
-  let current = root;
-  for (const part of parts) {
-    const existing = current.commands.find((c) => c.name() === part);
-    if (existing) {
-      current = existing;
-      continue;
-    }
-    const next = current.command(part).description(`${part} commands`);
-    current = next;
-  }
-  return current;
-}
 
 interface InvocationOutput {
   exitCode: number;
@@ -133,24 +116,13 @@ async function invoke(
     emitError('--quiet and --json cannot be combined', EXIT.USAGE, format);
     return { exitCode: EXIT.USAGE, success: false };
   }
-  let parsed: unknown;
-  try {
-    parsed = cmd.args.parse(raw);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    emitError(`invalid arguments: ${message}`, EXIT.USAGE, format);
-    return { exitCode: EXIT.USAGE, success: false };
-  }
-
-  try {
-    const result = await cmd.run(parsed, ctx);
-    await emitSuccess(cmd, result, ctx);
-    return { exitCode: EXIT.OK, success: true };
-  } catch (err) {
-    const { message, code } = formatError(err);
-    emitError(message, code, format);
-    return { exitCode: code, success: false };
-  }
+  const { envelope, exitCode } = await invokeCommand(cmd, raw, ctx, {
+    formatError,
+    invalidArgsCode: EXIT.USAGE,
+  });
+  if (envelope.ok) await emitSuccess(cmd, envelope.data, ctx);
+  else emitError(envelope.error, exitCode, format);
+  return { exitCode, success: envelope.ok };
 }
 
 /** Single-tag flags: commander would keep only the last of a repeat and drop the rest silently. */

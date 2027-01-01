@@ -128,6 +128,29 @@ export function commandPath(name: string): string[] {
   return name.split(".");
 }
 
+/** The part of a commander `Command` that `ensureGroup` uses; structural so this package needs no commander. */
+export interface CommandGroup<T> {
+  readonly commands: readonly T[];
+  name(): string;
+  command(name: string): T;
+  description(text: string): unknown;
+}
+
+/** Walk or create the sub-command chain for `parts` and return its leaf, the parent of the action sub-command. */
+export function ensureGroup<T extends CommandGroup<T>>(root: T, parts: string[]): T {
+  let current = root;
+  for (const part of parts) {
+    const existing = current.commands.find((c) => c.name() === part);
+    if (existing) {
+      current = existing;
+      continue;
+    }
+    current = current.command(part);
+    current.description(`${part} commands`);
+  }
+  return current;
+}
+
 /** Explicit zod default for a command field, for the product's Commander option wiring. */
 export function optionDefault(cmd: AnyCommand<never>, key: string): unknown {
   return schemaDefault(fieldSchema(cmd.args, key));
