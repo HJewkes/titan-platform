@@ -46,7 +46,7 @@ export function assertCodexRecordIdentity(record: Json, payload: Json | null, ex
   const sessionMeta = record.type === "session_meta" ? str(payload, "id") : null;
   for (const observedId of [explicit, sessionMeta]) {
     if (observedId && observedId !== expectedThreadId) {
-      throw new SessionIdentityError(`Codex rollout record belongs to native thread ${observedId}, expected ${expectedThreadId}`, "foreign_native_session");
+      throw new SessionIdentityError(`Codex rollout record belongs to native thread ${observedId}, expected ${expectedThreadId}: identity does not match`, "foreign_native_session");
     }
   }
 }
