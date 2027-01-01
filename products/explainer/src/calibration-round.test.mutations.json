@@ -7,7 +7,8 @@
       "find": "return `${slug.slice(0, CONSOLE_ID_MAX - HASH_LENGTH - 1)}-${hash}`;",
       "replace": "return slug.slice(0, CONSOLE_ID_MAX);",
       "kills": [
-        "gives two long slugs sharing a 32-character prefix different ids"
+        "sectionId gives two long slugs sharing a 32-character prefix different ids",
+        "sectionId does not collide across a set of distinct long slugs"
       ]
     },
     {
@@ -16,7 +17,9 @@
       "find": "if (slug.length <= CONSOLE_ID_MAX) return slug;",
       "replace": "return slug;",
       "kills": [
-        "fits the console id rule for a 41-character slug, the same on every call"
+        "sectionId fits the console id rule for a 41-character slug, the same on every call",
+        "sectionId does not collide across a set of distinct long slugs",
+        "calibrationRound gives every section and question id a queue builds a console-valid form"
       ]
     },
     {
@@ -25,7 +28,7 @@
       "find": "run: z.string().optional(),",
       "replace": "run: z.string(),",
       "kills": [
-        "parse without configId or run, and agreement runs on them"
+        "round-1 key entries parse without configId or run, and agreement runs on them"
       ]
     }
   ]

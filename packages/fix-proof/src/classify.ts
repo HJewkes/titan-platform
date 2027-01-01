@@ -5,8 +5,12 @@ export const TEST_CLASSES = ["reproduces", "passes-on-base", "new-api", "fails-o
 export type TestClass = (typeof TEST_CLASSES)[number];
 
 /** `refused` is never classified: fix-proof-run.sh prints it for a base that is not the default branch, and it ran nothing. */
-export const VERDICTS = ["reproduced", "unproven", "vacuous", "no-tests", "error", "refused"] as const;
-export type Verdict = (typeof VERDICTS)[number];
+export const FIX_PROOF_VERDICTS = ["reproduced", "unproven", "vacuous", "no-tests", "error", "refused"] as const;
+export type FixProofVerdict = (typeof FIX_PROOF_VERDICTS)[number];
+/** @deprecated Use `FIX_PROOF_VERDICTS`; other packages export their own `VERDICTS`. */
+export const VERDICTS = FIX_PROOF_VERDICTS;
+/** @deprecated Use `FixProofVerdict`; other packages export their own `Verdict`. */
+export type Verdict = FixProofVerdict;
 
 export type FileState = "ran" | "load-error" | "hook-error" | "not-collected";
 
@@ -37,7 +41,7 @@ export interface FileOutcome {
 }
 
 export interface Classification {
-  verdict: Verdict;
+  verdict: FixProofVerdict;
   tests: TestOutcome[];
   files: FileOutcome[];
   error?: string;
@@ -87,7 +91,7 @@ function errorResult(error: string): Classification {
   return { verdict: "error", tests: [], files: [], error };
 }
 
-function verdictOf(tests: TestOutcome[]): Verdict {
+function verdictOf(tests: TestOutcome[]): FixProofVerdict {
   if (tests.some((test) => test.class === "reproduces")) return "reproduced";
   if (tests.some((test) => test.class === "new-api")) return "unproven";
   return "vacuous";

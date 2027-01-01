@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyReports, type ClassifyInput } from "./classify.js";
+import { FIX_PROOF_VERDICTS, VERDICTS } from "./index.js";
 import { provedByMutants, toResult } from "./result-line.js";
 
 const ROOT = "/work/repo";
@@ -34,6 +35,13 @@ function input(selected: string[], base: unknown, head: unknown): ClassifyInput 
 
 const passing = (name: string): FakeTest => ({ name, status: "passed" });
 const failing = (name: string, failure = "AssertionError: expected 2 to be 3"): FakeTest => ({ name, status: "failed", failure });
+
+describe("FIX_PROOF_VERDICTS", () => {
+  it("is exported beside the deprecated VERDICTS alias, which is the same list", () => {
+    expect(FIX_PROOF_VERDICTS).toEqual(["reproduced", "unproven", "vacuous", "no-tests", "error", "refused"]);
+    expect(VERDICTS).toBe(FIX_PROOF_VERDICTS);
+  });
+});
 
 describe("classifyReports", () => {
   it("counts a test that fails on base and passes on head as a reproduction", () => {
