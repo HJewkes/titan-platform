@@ -11,13 +11,39 @@ const DATA = new URL("./capabilities-data.json", import.meta.url);
 
 const runActiveWork = (args) => spawnSync("active-work", args, { encoding: "utf8" });
 
+function failure(verb, result, error) {
+  const reason = error || result.stderr?.trim() || result.error?.message || `exit ${result.status}`;
+  return new Error(`active-work task ${verb} failed: ${reason}`);
+}
+
+// With --json the CLI writes its error envelope to stdout.
+function errorOf(stdout) {
+  try {
+    return JSON.parse(stdout).error;
+  } catch {
+    return undefined;
+  }
+}
+
+// `task list` skips tasks/archive/, where done tasks move after 30 days; `task show` reads it.
+function showArchivedStatus(id, run) {
+  const result = run(["task", "show", INITIATIVE, id, "--json"]);
+  if (result.status === 0) return JSON.parse(result.stdout).data.status;
+  const error = errorOf(result.stdout);
+  // Exit 66 also means a missing initiative, so only the message tells a missing task apart.
+  if (error?.startsWith(`task ${id} not found in ${INITIATIVE}`)) return undefined;
+  throw failure("show", result, error);
+}
+
 export function readTaskStatuses(ids, run = runActiveWork) {
   const result = run(["task", "list", INITIATIVE, "--id", ids.join(","), "--status", "all", "--json"]);
-  if (result.status !== 0) {
-    const reason = result.stderr?.trim() || result.error?.message || `exit ${result.status}`;
-    throw new Error(`active-work task list failed: ${reason}`);
+  if (result.status !== 0) throw failure("list", result, errorOf(result.stdout));
+  const statuses = new Map(JSON.parse(result.stdout).data.tasks.map((task) => [task.id, task.status]));
+  for (const id of ids.filter((id) => !statuses.has(id))) {
+    const status = showArchivedStatus(id, run);
+    if (status) statuses.set(id, status);
   }
-  return new Map(JSON.parse(result.stdout).data.tasks.map((task) => [task.id, task.status]));
+  return statuses;
 }
 
 const knownGapIds = () => JSON.parse(readFileSync(DATA, "utf8")).knownGaps.map((gap) => gap.id);
