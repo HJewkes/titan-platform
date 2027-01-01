@@ -39,16 +39,13 @@
       ]
     },
     {
-      "name": "a rewrite round keeps a beat the guard rejects",
+      "name": "a rewrite round keeps a beat the guard rejects for anything but a lost cue",
       "file": "products/explainer/src/rewrite-pass.ts",
       "find": "  if (rejections.length > 0) {\n    merged.rejected.push(",
-      "replace": "  if (rejections.length > 99) {\n    merged.rejected.push(",
+      "replace": "  if (rejections.some((rejection) => rejection.rule === \"cue-lost\")) {\n    merged.rejected.push(",
       "kills": [
-        "rewriteScript guard and revert keeps a beat whose rewrite cuts the number a cue lands on, and reports the lost cue",
-        "rewriteScript guard and revert keeps a beat whose rewrite drops a cue word, and reports why",
         "rewriteScript rounds tells round 2 why round 1 refused a beat, and says nothing to a beat round 1 accepted",
-        "rewriteScript with a speech verdict keeps a long sentence speech-vet calls clean, which an unclean verdict refuses",
-        "rewriteScript spells before it vets counts the spelled words, so the plain cap rejects a line that fits only in digits"
+        "rewriteScript with a speech verdict keeps a long sentence speech-vet calls clean, which an unclean verdict refuses"
       ]
     }
   ]
