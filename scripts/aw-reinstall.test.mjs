@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 const run = (script, ...rest) => {
@@ -65,6 +65,87 @@ describe("aw-reinstall.sh --dry-run", () => {
 
   it("rejects an unknown argument", () => {
     expect(() => run("aw-reinstall.sh", "--bogus")).toThrow();
+  });
+});
+
+describe("aw-reinstall.sh with a fake corepack and systemctl", () => {
+  const PREVIOUS = "1".repeat(40);
+  const OLDER = "2".repeat(40);
+  let dir;
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const executable = (path, body) => {
+    writeFileSync(path, `#!/bin/sh\n${body}\n`);
+    chmodSync(path, 0o755);
+  };
+
+  // The first `failedRestarts` calls to the fake systemctl exit 1.
+  function reinstall({ failedRestarts = 0 } = {}) {
+    dir = mkdtempSync(join(tmpdir(), "aw-reinstall-run-"));
+    const at = (...parts) => join(dir, ...parts);
+    for (const name of ["repo/products/active-work/dist", "shims", "bin", "stage/manual"]) mkdirSync(at(name), { recursive: true });
+    for (const sha of [PREVIOUS, OLDER]) mkdirSync(at("stage", sha));
+    symlinkSync(at("stage", PREVIOUS, "products/active-work/dist/cli.js"), at("bin", "active-work"));
+
+    writeFileSync(at("repo", "package.json"), JSON.stringify({ packageManager: "pnpm@9.15.0" }, null, 2));
+    for (const bin of ["cli.js", "aw.js"]) executable(at("repo/products/active-work/dist", bin), "exit 0");
+    const git = (...args) => execFileSync("git", ["-C", at("repo"), ...args], { encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init");
+    git("remote", "add", "origin", at("repo"));
+
+    executable(at("shims", "corepack"), "exit 0");
+    executable(at("shims", "systemctl"), `echo "$*" >> "${at("systemctl.log")}"\n[ "$(wc -l < "${at("systemctl.log")}")" -gt ${failedRestarts} ]`);
+
+    const result = spawnSync("bash", [join(SCRIPTS, "aw-reinstall.sh")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${at("shims")}:${process.env.PATH}`,
+        XDG_RUNTIME_DIR: at("no-runtime"),
+        DBUS_SESSION_BUS_ADDRESS: "",
+        AW_REPO: at("repo"),
+        AW_STAGE_ROOT: at("stage"),
+        AW_BIN_DIR: at("bin"),
+        AW_LOG: at("aw.log"),
+        AW_RETRY_DELAY: "0",
+      },
+    });
+    return {
+      status: result.status,
+      sha: git("rev-parse", "HEAD").trim(),
+      stages: readdirSync(at("stage")).sort(),
+      restarts: readFileSync(at("systemctl.log"), "utf8").trim().split("\n"),
+      logged: existsSync(at("aw.log")),
+    };
+  }
+
+  const RESTART = "--user restart active-work.service";
+
+  it("keeps the linked stage and the one it replaced, and removes older sha directories only", () => {
+    const { status, sha, stages, restarts } = reinstall();
+
+    expect(status).toBe(0);
+    expect(restarts).toEqual([RESTART]);
+    expect(stages).toEqual([PREVIOUS, sha, "manual"].sort());
+  });
+
+  it("retries a failed daemon restart once and finishes the reinstall", () => {
+    const { status, restarts, logged } = reinstall({ failedRestarts: 1 });
+
+    expect(status).toBe(0);
+    expect(restarts).toEqual([RESTART, RESTART]);
+    expect(logged).toBe(true);
+  });
+
+  it("fails after a second failed restart and removes no stage", () => {
+    const { status, restarts, stages } = reinstall({ failedRestarts: 2 });
+
+    expect(status).not.toBe(0);
+    expect(restarts).toEqual([RESTART, RESTART]);
+    expect(stages).toContain(OLDER);
   });
 });
 
