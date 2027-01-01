@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BY_REC_SOURCES, byRecRecommendationSchema } from "./by-rec-facts.js";
+import { BY_REC_SOURCES, byRecFactsSchema, byRecRecommendationSchema } from "./by-rec-facts.js";
 import { BY_REC_RESOLVER } from "./schema.js";
 
 const MIN_WAIT_HOURS = 24;
@@ -7,12 +7,36 @@ const MIN_WAIT_HOURS = 24;
 const timestamp = z.iso.datetime({ offset: true });
 const note = z.string().trim().min(1).max(500);
 
+const facts = byRecFactsSchema.shape;
+
+/** Each field is spelled by the schema of the fact it is matched against, so the two cannot drift apart. */
+const exclusionValues = {
+  source: facts.source,
+  id: facts.id,
+  class: facts.decisionClass.unwrap(),
+  hold: facts.holdClasses.element,
+  category: facts.category.unwrap(),
+  by: byRecRecommendationSchema.shape.by,
+  path: facts.paths.element,
+  authority: facts.authority.unwrap().shape.ruleId,
+};
+
+type ExclusionField = keyof typeof exclusionValues;
+
 /** `hold`, `path` and `authority` exclude by prefix, the rest by exact value. */
-const exclusionSchema = z.strictObject({
-  field: z.enum(["source", "id", "class", "hold", "category", "by", "path", "authority"]),
-  value: z.string().trim().min(1).max(200),
-  note: note.optional(),
-});
+const exclusionSchema = z
+  .strictObject({
+    field: z.enum(Object.keys(exclusionValues) as [ExclusionField, ...ExclusionField[]]),
+    value: z.string().trim().min(1).max(200),
+    note: note.optional(),
+  })
+  .transform((exclusion, context) => {
+    const spelled = exclusionValues[exclusion.field].safeParse(exclusion.value);
+    if (spelled.success) return { ...exclusion, value: spelled.data };
+    const reason = spelled.error.issues[0]?.message;
+    context.addIssue({ code: "custom", path: ["value"], message: `this ${exclusion.field} exclusion can never match: ${reason}` });
+    return z.NEVER;
+  });
 
 /**
  * The owner's policy file. It can turn the sweeps off, lengthen the wait, set a confidence floor and add exclusions.
