@@ -60,7 +60,12 @@ function namesOfRun(testFile) {
   }
 }
 
-const git = (...args) => spawnSync("git", args, { encoding: "utf8" }).stdout;
+/** Throws on any failure: empty output would read as "nothing changed" and pass the audit. */
+function git(...args) {
+  const run = spawnSync("git", args, { encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.error?.message ?? run.stderr}`);
+  return run.stdout;
+}
 
 function missedChangeOf(path, testFile, sidecar, base) {
   if (base === null) return [];

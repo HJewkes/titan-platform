@@ -156,6 +156,36 @@ describe("the sidecar:kills run", () => {
   });
 });
 
+describe("the --base run", () => {
+  const runBase = (base) => {
+    const dir = mkdtempSync(join(tmpdir(), "mutation-kills-audit-test-"));
+    try {
+      const git = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+      git("init", "--quiet");
+      git("commit", "--quiet", "--allow-empty", "-m", "seed");
+      const script = fileURLToPath(new URL("./mutation-kills-audit.mjs", import.meta.url));
+      return spawnSync(process.execPath, [script, "--base", base], { cwd: dir, encoding: "utf8" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("exits non-zero with git's error for a base that does not resolve", () => {
+    const run = runBase("no-such-ref");
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/git diff .*no-such-ref\.\.\.HEAD.* failed.*fatal: /s);
+    expect(run.stdout).not.toContain("0 problems");
+  });
+
+  it("exits zero for a base that resolves and changes nothing", () => {
+    const run = runBase("HEAD");
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("0 sidecars, 0 problems\n");
+  });
+});
+
 describe("sidecarsOfChanged", () => {
   const exists = (path) => path === "src/a.test.mutations.json";
 
