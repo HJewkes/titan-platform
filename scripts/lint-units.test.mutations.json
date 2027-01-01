@@ -7,7 +7,7 @@
       "find": "      const code = await runUnit(unit, `lint chunk ${i + 1}/${units.length}`, run, log);\n      worst = Math.max(worst, code);",
       "replace": "      worst = Math.max(worst, await runUnit(unit, `lint chunk ${i + 1}/${units.length}`, run, log));",
       "kills": [
-        "exits 2 when one package's baseline is stale and a sibling unit started earlier finishes clean after it (TP-4651)"
+        "lint exit codes exits 2 when one package's baseline is stale and a sibling unit started earlier finishes clean after it (TP-4651)"
       ]
     }
   ]
