@@ -7,7 +7,11 @@
       "find": "weekly === undefined ||",
       "replace": "weekly === undefined || row.windows.five_hour === undefined ||",
       "kills": [
-        "prefers a fresh seven_day-only poller file over a 2-day-old session file with both windows"
+        "status --statusline scoped cap and severity fills fields 5-8 from the scoped cap and the severities",
+        "status --statusline with a null window or an unlisted config dir statusline reads a fresh poll in a config dir outside the profiles directory",
+        "status --statusline with a null window or an unlisted config dir statusline renders a reading whose five_hour is null",
+        "status --statusline without five_hour leaves the 5h field empty in the current line and in the other| line",
+        "status --statusline without five_hour prefers a fresh seven_day-only poller file over a 2-day-old session file with both windows"
       ]
     },
     {
@@ -16,7 +20,7 @@
       "find": "isPoller(a.reading) && a.age <= POLLER_RECORD_SECONDS",
       "replace": "isPoller(a.reading)",
       "kills": [
-        "falls back to a newer session file once the poller file is older than 360 seconds"
+        "status --statusline without five_hour falls back to a newer session file once the poller file is older than 360 seconds"
       ]
     },
     {
@@ -25,7 +29,7 @@
       "find": "(window?.rolled ? undefined : window)",
       "replace": "window",
       "kills": [
-        "prints unknown when every reading's seven_day window has already reset"
+        "status --statusline without five_hour prints unknown when every reading's seven_day window has already reset"
       ]
     },
     {
@@ -34,7 +38,7 @@
       "find": "windowSchema.nullable()",
       "replace": "windowSchema",
       "kills": [
-        "statusline renders a reading whose five_hour is null"
+        "status --statusline with a null window or an unlisted config dir statusline renders a reading whose five_hour is null"
       ]
     }
   ]
