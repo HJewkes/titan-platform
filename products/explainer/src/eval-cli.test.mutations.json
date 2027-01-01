@@ -9,6 +9,16 @@
       "kills": [
         "explainer eval l0 eval l0 with a camera track writes four camera rows; without it, none"
       ]
+    },
+    {
+      "name": "eval l0 leaves the unvetted sentences out of the run record",
+      "file": "products/explainer/src/eval-cli.ts",
+      "find": "const plain = { checks, unvetted: pending };",
+      "replace": "const plain = { checks, unvetted: [] };",
+      "kills": [
+        "explainer eval l0 records the long sentences of a run without --speech-vet, and none for a vetted run",
+        "explainer eval l0 records the long sentences when the vetter cannot be built"
+      ]
     }
   ]
 }

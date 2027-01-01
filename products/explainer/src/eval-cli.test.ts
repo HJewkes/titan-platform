@@ -10,8 +10,10 @@ import { spineCheck } from "./lint-spine.js";
 import { paceCheck } from "./lint-pace.js";
 import { layout } from "./map-fixtures.test-helpers.js";
 import { DEFAULT_RULES_PATH } from "./rules.js";
+import type { SentenceVet } from "./speech-vet-gate.js";
 import { scriptWith } from "./script-fixtures.test-helpers.js";
 import { v4FullScript } from "./spike-fixtures.test-helpers.js";
+import { tour, withBeat } from "./voice-flow-fixtures.test-helpers.js";
 
 const RULES = "schema: rules/v1\nrules:\n  - { id: Q-D2, rule: one job per beat, fields: [beats.visual.job], owner_support: none, l0: { severity: error, status: pending, owner: SQ5 } }\n";
 const fourBoxes = scriptWith({
@@ -46,6 +48,24 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("explainer eval l0", () => {
+  const LONG = `${Array.from({ length: 30 }, () => "scan").join(" ")}.`;
+  const lastRun = (): { unvetted_sentences?: string[] } => JSON.parse(readFileSync(join(dir, "bench/evals/runs.jsonl"), "utf8").trim().split("\n").at(-1)!);
+  const longRun = async (speechVet: () => Promise<SentenceVet>, ...extra: string[]) => {
+    const script = write("script.json", tour(withBeat("w2", { spoken: LONG })));
+    await runEvalCli(["eval", "l0", script, "--config", "c", "--rules", join(dir, "rules.yaml"), "--bench", join(dir, "bench"), ...extra], { checks: [mapLintCheck], speechVet });
+    return lastRun().unvetted_sentences;
+  };
+  const accepting = async (): Promise<SentenceVet> => async () => ({ status: "accepted" });
+
+  it("records the long sentences of a run without --speech-vet, and none for a vetted run", async () => {
+    expect(await longRun(accepting)).toEqual([LONG]);
+    expect(await longRun(accepting, "--speech-vet")).toBeUndefined();
+  });
+
+  it("records the long sentences when the vetter cannot be built", async () => {
+    expect(await longRun(() => Promise.reject(new Error("no transformers peer")), "--speech-vet")).toEqual([LONG]);
+  });
+
   it("records a passing run: frozen script, one row per map rule carrying rules_sha, and a zero-cost run record", async () => {
     const script = write("script.json", scriptWith());
 
