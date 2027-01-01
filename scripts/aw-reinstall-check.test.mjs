@@ -15,11 +15,21 @@ const LINK = `/stage/${INSTALLED}/products/active-work/dist/cli.js`;
 const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
 const fail = (status, stderr) => ({ status, stdout: "", stderr });
 
-function harness({ readlink = () => LINK, fetch = ok(), log = ok(`${LATEST}\n`), ancestor = fail(1, ""), start = ok() } = {}) {
+function harness({
+  readlink = () => LINK,
+  fetch = ok(),
+  log = ok(`${LATEST}\n`),
+  ancestor = fail(1, ""),
+  start = ok(),
+  show = ok("active\n"),
+  restart = ok(),
+} = {}) {
   const gitCalls = [];
   const starts = [];
+  const queries = [];
   const lines = [];
   const answers = { fetch, log, "merge-base": ancestor };
+  const units = { start, show, restart };
   const code = checkAwReinstall({
     repo: "/repo",
     binDir: "/bin-dir",
@@ -30,12 +40,12 @@ function harness({ readlink = () => LINK, fetch = ok(), log = ok(`${LATEST}\n`),
       return answers[args[2]];
     },
     systemctl: (args) => {
-      starts.push(args);
-      return start;
+      (args[1] === "show" ? queries : starts).push(args);
+      return units[args[1]];
     },
     log: (line) => lines.push(line),
   });
-  return { code, gitCalls, starts, output: lines.join("\n") };
+  return { code, gitCalls, starts, queries, output: lines.join("\n") };
 }
 
 describe("checkAwReinstall", () => {
@@ -53,6 +63,25 @@ describe("checkAwReinstall", () => {
     expect(code).toBe(0);
     expect(starts).toEqual([]);
     expect(output).toContain("current");
+  });
+
+  it("reports and restarts a failed daemon when the install is current", () => {
+    const { code, starts, queries, output } = harness({ ancestor: ok(), show: ok("failed\n") });
+
+    expect(code).toBe(0);
+    expect(queries).toEqual([["--user", "show", "--property=ActiveState", "--value", "active-work.service"]]);
+    expect(starts).toEqual([["--user", "restart", "active-work.service"]]);
+    expect(output).toContain("active-work.service is failed");
+  });
+
+  it.each([
+    ["the daemon restart fails", { show: ok("failed\n"), restart: fail(1, "Job failed") }, "Job failed"],
+    ["the daemon state cannot be read", { show: fail(1, "Failed to connect to bus") }, "Failed to connect to bus"],
+  ])("fails when the install is current and %s", (_name, answers, expected) => {
+    const { code, output } = harness({ ancestor: ok(), ...answers });
+
+    expect(code).toBe(1);
+    expect(output).toContain(expected);
   });
 
   it("asks whether main's last products/active-work commit is an ancestor of the installed sha, after a fetch", () => {
