@@ -95,6 +95,21 @@ describe("renderRewritePrompt", () => {
     expect(findPromptLeaks(prompt, loadDoctrine(), loadRuleRegistry())).toEqual([]);
   });
 
+  it("names the cue word in each cut that holds one and directs a fold, not a delete", () => {
+    const plain = "That little whistle is called the vent note.";
+    const cuts = ["The ledger is the quiet judge here.", plain, "The desk and the ledger, that is the whole trick."];
+    const cutting: RegisterEditPlan = { round: 1, directives: [{ beat: "w2", chapter: "ch2", cuts }] };
+
+    const prompt = renderRewritePrompt(chapter, chapterBeats, cutting);
+
+    expect(prompt.split("\n").filter((line) => line.startsWith("- Cuts:"))).toEqual([
+      `- Cuts: delete each of "${plain}", or fold what it says into a neighbouring sentence; never reword it.`,
+      `- Cuts: "${cuts[0]}" holds the screen's cue on "ledger": fold what it says into a neighbouring sentence and keep saying "ledger"; do not just delete it.`,
+      `- Cuts: "${cuts[2]}" holds the screen's cue on "ledger", "desk": fold what it says into a neighbouring sentence and keep saying "ledger", "desk"; do not just delete it.`,
+    ]);
+    expect(findPromptLeaks(prompt, loadDoctrine(), loadRuleRegistry())).toEqual([]);
+  });
+
   it("names the cue word a collapsing list holds as the item that stays in the line", () => {
     const cuedList: RegisterEditPlan = { round: 1, directives: [{ beat: "w2", chapter: "ch2", triads: ["the desk, the row and the label."] }] };
 
