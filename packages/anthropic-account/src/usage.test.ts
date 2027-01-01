@@ -139,6 +139,7 @@ describe("usageFromOAuthResponse limits", () => {
   it("ignores a limit kind it does not know", () => {
     const body = { ...oauthUsage, limits: [{ kind: "daily_burst", percent: 99, severity: "critical" }, ...limits] };
 
+    expect(() => usageFromOAuthResponse(body, { writtenAt: WRITTEN_AT })).not.toThrow();
     const reading = usageFromOAuthResponse(body, { writtenAt: WRITTEN_AT });
 
     expect(reading?.scoped?.used_pct).toBe(87.6);
