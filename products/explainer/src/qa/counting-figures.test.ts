@@ -1,5 +1,6 @@
 import type { ProbedMoment } from "@titan-design/render-qa";
 import { describe, expect, it } from "vitest";
+import { countingFigures } from "./counting-figures.js";
 import { narrationFactsReport, type ScreenText } from "./narration-facts.js";
 import { readingHold, timingProfile } from "./timing-gates.js";
 
@@ -27,6 +28,18 @@ describe("sibling counting figures", () => {
     const report = narrationFactsReport(moments, () => "twelve lanes, forty cards, seven runners and nine tags");
 
     expect(report.findings.map((finding) => finding.fact)).toEqual(["41"]);
+  });
+});
+
+describe("figures with no probed position", () => {
+  it("no lookup of one names a counting figure", () => {
+    const tiles = ["5", "19"].map((text) => ({ text, element: "div.tile" }));
+    const keyOf = countingFigures([{ texts: tiles }]);
+
+    const keys = () => tiles.map(keyOf);
+
+    expect(keys).not.toThrow();
+    expect(keys()).toEqual([undefined, undefined]);
   });
 });
 

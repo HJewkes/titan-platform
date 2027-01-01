@@ -309,6 +309,11 @@ interface ParkLocalBackingCandidate {
 /** Called lazily only when ordinary origin backing did not prove the captured HEAD. */
 type ParkLocalBackingReader = (observation: Readonly<ParkLocalBackingObservation>) => Promise<readonly ParkLocalBackingCandidate[]>;
 
+/** Caller policy: extra ignored paths that count as disposable. `*` matches within a segment, `**` across segments; a pattern also covers everything beneath a match. */
+interface IgnoredFilesPolicy {
+    readonly disposable: readonly string[];
+}
+
 /** A fresh package-owned ignored-file observation, not caller-supplied clearance. */
 interface ParkIgnoredFilesObservation {
     readonly worktree: string;
@@ -370,11 +375,6 @@ declare function parkWorktree(target: WorktreeRecord, recheck?: () => string | u
     reason: string;
 }>;
 
-/** Caller policy: extra ignored paths that count as disposable. `*` matches within a segment, `**` across segments; a pattern also covers everything beneath a match. */
-interface IgnoredFilesPolicy {
-    readonly disposable: readonly string[];
-}
-
 interface ReleaseCheck {
     name: "dirty" | "pushed" | "landed" | "gh";
     ok: boolean;
@@ -407,7 +407,7 @@ interface WorktreeReleaseSafety {
  * PR looks once the host deletes the remote branch. Nothing is fetched: a stale
  * local main makes this refuse until someone pulls.
  */
-declare function inspectForRelease(gitRoot: string, worktreePath: string, branch: string, baseRef: string, releaseProof?: ReleaseProof, ghTimeoutMs?: number, ignoredFiles?: IgnoredFilesPolicy): Promise<WorktreeReleaseSafety>;
+declare function inspectForRelease(gitRoot: string, worktreePath: string, branch: string, baseRef: string, releaseProof?: ReleaseProof, ghTimeoutMs?: number, ignoredFiles?: IgnoredFilesPolicy | ParkIgnoredFilesPolicy): Promise<WorktreeReleaseSafety>;
 /** The failed checks, as one line a coordinator can act on. */
 declare function describeRefusal(safety: WorktreeReleaseSafety): string;
 
@@ -476,8 +476,8 @@ interface SweepOptions {
     now?: () => number;
     /** Synchronous presentation of an already classified holds-work observation; cannot change its status. */
     formatSafetyDetail?: (safety: Readonly<Pick<WorktreeReleaseSafety, "dirty" | "unmerged">>) => string;
-    /** Extra ignored paths that do not make a tree hold work; the built-in regenerable list always applies. */
-    ignoredFiles?: IgnoredFilesPolicy;
+    /** Which ignored paths do not make a tree hold work; the built-in regenerable list always applies. */
+    ignoredFiles?: IgnoredFilesPolicy | ParkIgnoredFilesPolicy;
 }
 declare const porcelain: GitLister;
 /** Every unlocked worktree in `gitRoot` whose branch carries `branchPrefix`, from git itself. */

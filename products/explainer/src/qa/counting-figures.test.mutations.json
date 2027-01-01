@@ -7,7 +7,8 @@
       "find": "return `${element}@${index}`;",
       "replace": "return `${element}@0`;",
       "kills": [
-        "sibling counting figures four sibling stat figures counting up are each judged on the value they settle on"
+        "sibling counting figures four sibling stat figures counting up are each judged on the value they settle on",
+        "sibling counting figures a sibling figure that settles on an unspoken number is still a finding"
       ]
     },
     {
@@ -16,6 +17,7 @@
       "find": "settled.set(key, settle(first.get(key)!, text));",
       "replace": "settled.set(key, first.get(key)!);",
       "kills": [
+        "sibling counting figures four sibling stat figures counting up are each judged on the value they settle on",
         "sibling counting figures a sibling figure that settles on an unspoken number is still a finding"
       ]
     },
@@ -25,7 +27,8 @@
       "find": "return (values.get(key)?.size ?? 0) > 1 && !shared.has(key) ? key : undefined;",
       "replace": "return values.has(key) && !shared.has(key) ? key : undefined;",
       "kills": [
-        "step numbers rising into place a number that moves more than a few pixels as it enters is held for its whole stay"
+        "step numbers rising into place a number that moves more than a few pixels as it enters is held for its whole stay",
+        "step numbers rising into place an unchanging number shown for less than the reading floor still fails the reading hold"
       ]
     },
     {
@@ -34,7 +37,7 @@
       "find": "element === undefined || !anchor ||",
       "replace": "element === undefined ||",
       "kills": [
-        "narration facts report a number changing in an element with no probed position is plain text, not a count"
+        "figures with no probed position no lookup of one names a counting figure"
       ]
     }
   ]

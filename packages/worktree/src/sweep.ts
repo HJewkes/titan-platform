@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { gitChildEnv } from "./git.js";
 import { parseWorktreeList } from "./layout.js";
 import { createWorktreeAllocator } from "./allocator.js";
+import type { ParkIgnoredFilesPolicy } from "./park-ignored-files.js";
 import { branchPrefixOf, RECLAIM_GRACE_MS } from "./options.js";
 import { inspectForRelease, type IgnoredFilesPolicy, type WorktreeReleaseSafety } from "./release-safety.js";
 
@@ -72,8 +73,8 @@ export interface SweepOptions {
   now?: () => number;
   /** Synchronous presentation of an already classified holds-work observation; cannot change its status. */
   formatSafetyDetail?: (safety: Readonly<Pick<WorktreeReleaseSafety, "dirty" | "unmerged">>) => string;
-  /** Extra ignored paths that do not make a tree hold work; the built-in regenerable list always applies. */
-  ignoredFiles?: IgnoredFilesPolicy;
+  /** Which ignored paths do not make a tree hold work; the built-in regenerable list always applies. */
+  ignoredFiles?: IgnoredFilesPolicy | ParkIgnoredFilesPolicy;
 }
 
 export const porcelain: GitLister = async (gitRoot) =>
@@ -122,7 +123,7 @@ async function classify(
   base: string,
   now: number,
   formatSafetyDetail: SweepOptions["formatSafetyDetail"],
-  ignoredFiles: IgnoredFilesPolicy | undefined
+  ignoredFiles: SweepOptions["ignoredFiles"]
 ): Promise<SweptWorktree> {
   const agent = owner && {
     agentId: owner.agentId,

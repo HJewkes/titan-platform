@@ -281,8 +281,8 @@ const verdict = worktreeTenancy(
 - `createWorktreeStrategy` is the strategy the host hands in. It takes `budget` and
   `reviewerBudget` readers, called on every spawn, and keeps implementer and reviewer trees
   in separate pools.
-- `unsavedWork` and `dispatchIgnoredFiles` are the one ignored-file policy for release and
-  park. It lets go of everything `@titan-design/worktree` does, and also of a few more build
+- `dispatchIgnoredFiles` is the one ignored-file policy for release, sweep and park.
+  `inspectForRelease` applies it with release wording. It lets go of everything `@titan-design/worktree` does, and also of a few more build
   outputs, an index-only `.codewatch/graph.db` and paths a committed `.agent-chat/generated`
   lists. Any failed read refuses.
 - `parkWorktree` removes a finished agent's tree and keeps its branch, under the same policy.
