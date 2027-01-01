@@ -7,11 +7,19 @@ const CUE_WINDOW_S = 1.0;
 
 const normal = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** Index of the first spoken word where the term's words run on in order, or -1 when the beat never speaks it. */
-function termWordIndex(spoken: string, term: string): number {
-  const words = plainWords(spoken).map(normal);
+/** Where a beat first speaks a term: `word` indexes plainWords; `part` and `parts` count words after hyphens and apostrophes split them. */
+interface TermPosition {
+  word: number;
+  part: number;
+  parts: number;
+}
+
+/** The one matcher for declared terms: the term's words run on in order, or undefined when the line never speaks it. */
+export function termPosition(spoken: string, term: string): TermPosition | undefined {
+  const parts = plainWords(spoken).flatMap((plain, word) => normal(plain).split(" ").filter(Boolean).map((text) => ({ text, word })));
   const wanted = normal(term).split(" ");
-  return words.findIndex((_, at) => wanted.every((word, offset) => words[at + offset] === word));
+  const part = parts.findIndex((_, at) => wanted.every((text, offset) => parts[at + offset]?.text === text));
+  return part === -1 ? undefined : { word: parts[part]!.word, part, parts: parts.length };
 }
 
 const shownOnScreen = (beat: ScriptBeat, term: string): boolean =>
@@ -25,7 +33,7 @@ function cueLandsOn(beat: ScriptBeat, wordIndex: number): boolean {
 }
 
 const termFails = (beat: ScriptBeat, term: string): boolean => {
-  const at = termWordIndex(beat.spoken, term);
+  const at = termPosition(beat.spoken, term)?.word ?? -1;
   return at === -1 || !shownOnScreen(beat, term) || !cueLandsOn(beat, at);
 };
 

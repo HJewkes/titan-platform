@@ -1,6 +1,7 @@
 import type { L0Check } from "./eval-l0.js";
 import { frameRefrainRow, parallelRecapRow, type HallmarkSentence } from "./lint-hallmarks-frames.js";
 import { sentenceLengths, spokenText } from "./lint-register.js";
+import { termPosition } from "./lint-terms.js";
 import { cappedRow, gateL0Row, MAX_SPANS, spansOf, type GateRow } from "./writing-gate.js";
 import { writingGatePolicy, type GateSeverity, type WritingGatePolicy } from "./writing-gate-policy.js";
 
@@ -107,10 +108,6 @@ function patternRow(id: string, sentences: readonly HallmarkSentence[], matches:
   return cappedRow(id, hits.length, cap, beatsOf(hits), spansOf(hits));
 }
 
-const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const speaks = (spoken: string, term: string): boolean =>
-  new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, "i").test(spokenText([spoken]).text);
-
 /** A term a beat declares in new_terms after an earlier beat already speaks it. */
 interface EarlyTerm {
   term: string;
@@ -121,7 +118,7 @@ interface EarlyTerm {
 /** Every term spoken before the beat that declares it; compares script positions, never ids. */
 export function earlyTerms(beats: readonly HallmarkBeat[]): EarlyTerm[] {
   return beats.flatMap((beat, at) => (beat.new_terms ?? []).flatMap((term) => {
-    const first = beats.findIndex((other) => speaks(other.spoken, term));
+    const first = beats.findIndex((other) => termPosition(other.spoken, term) !== undefined);
     return first !== -1 && first < at ? [{ term, spokenIn: beats[first]!.id, declaredIn: beat.id }] : [];
   }));
 }
