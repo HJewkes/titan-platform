@@ -20,7 +20,12 @@ function line(row: LedgerRow): string {
   return `- ${asked} Q: ${question} -> ${clip(row.answer ?? '', ANSWER_MAX)} (precedent ${row.key})`;
 }
 
-/** Answered rows this initiative claimed inside the window, newest first; null when there are none. */
+/** A decider auto-answer is not shown as the owner's; an overrule is the owner's answer. */
+function ownerAnswered(row: LedgerRow): boolean {
+  return row.answer !== null && row.answered_by !== 'decider';
+}
+
+/** Owner-answered rows this initiative claimed inside the window, newest first; null when there are none. */
 export function renderRecentDecisions(
   rows: readonly LedgerRow[],
   slug: string,
@@ -29,7 +34,7 @@ export function renderRecentDecisions(
 ): string | null {
   const since = now.getTime() - days * MS_PER_DAY;
   const recent = rows
-    .filter((row) => row.initiative === slug && row.answer !== null && askedMs(row) >= since)
+    .filter((row) => row.initiative === slug && ownerAnswered(row) && askedMs(row) >= since)
     .sort((a, b) => askedMs(b) - askedMs(a));
   if (recent.length === 0) return null;
   return ['# Recent owner answers', ...recent.slice(0, MAX_LINES).map(line)].join('\n');
