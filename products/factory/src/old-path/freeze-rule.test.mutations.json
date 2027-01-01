@@ -24,7 +24,8 @@
       "replace": "const FREEZE_MILESTONE = \"M1a\";",
       "kills": [
         "old-path freeze rule a PR touching products/factory/src/shepherd whose task has no carve-out tag is refused once M1b has exited",
-        "old-path freeze rule before M1b exits an untagged touch is recorded as advisory and does not refuse"
+        "old-path freeze rule before M1b exits an untagged touch is recorded as advisory and does not refuse",
+        "old-path freeze rule superseded-at naming an exited milestone is a stale carve-out and refuses"
       ]
     },
     {
