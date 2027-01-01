@@ -27,6 +27,24 @@
       "kills": [
         "addedFiles collects committed and staged additions and renames, and untracked files"
       ]
+    },
+    {
+      "name": "a directory guard drops off the list",
+      "file": "scripts/verify-changed.mjs",
+      "find": "  \"products/factory/src/ingress/structure.test.ts\",\n",
+      "replace": "",
+      "kills": [
+        "the tree-scan list against the tests on disk lists or excludes every test that walks a tree"
+      ]
+    },
+    {
+      "name": "a guard that walks through a helper drops off the list",
+      "file": "scripts/verify-changed.mjs",
+      "find": "  \"products/factory/src/shepherd/hold-writer-sites.test.ts\",\n",
+      "replace": "",
+      "kills": [
+        "the tree-scan list against the tests on disk lists or excludes every test that walks a tree"
+      ]
     }
   ]
 }

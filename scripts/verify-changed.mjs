@@ -132,9 +132,11 @@ function vitestCommand(changed, workspace, hasTimeout, spool) {
 
 /**
  * Tests that read the source tree off disk: no import reaches a brand-new file, so `vitest related` never selects them
- * for it (TP-7074). Add any new tree-walking test here.
+ * for it (TP-7074). verify-changed-tree-scan.test.mjs fails on a tree-walking test that is neither here nor excluded there.
  */
 export const TREE_SCAN_TESTS = [
+  "products/factory/src/eligibility/shadow/fence.test.ts",
+  "products/factory/src/eligibility/sheets/import.test.ts",
   "products/factory/src/event-log/agreement.test.ts",
   "products/factory/src/event-log/no-consumer.test.ts",
   "products/factory/src/github-api/no-consumer.test.ts",
@@ -142,17 +144,26 @@ export const TREE_SCAN_TESTS = [
   "products/factory/src/head-guard/classify-isolation.test.ts",
   "products/factory/src/head-guard/no-consumer.test.ts",
   "products/factory/src/import-scc.test.ts",
+  "products/factory/src/ingress/structure.test.ts",
+  "products/factory/src/markers/command.test.ts",
   "products/factory/src/merge-log.test.ts",
   "products/factory/src/needs-caller-boundary.test.ts",
   "products/factory/src/no-sync-agent-chat.test.ts",
   "products/factory/src/owner-identity-seams.test.ts",
   "products/factory/src/recipe-files.test.ts",
+  "products/factory/src/shepherd/g10-hold-closure.test.ts",
+  "products/factory/src/shepherd/g10-low-tier-closure.test.ts",
+  "products/factory/src/shepherd/gate-resolve-sites.test.ts",
+  "products/factory/src/shepherd/hold-table-coverage.test.ts",
+  "products/factory/src/shepherd/hold-writer-sites.test.ts",
   "products/factory/src/shepherd/visual-delta.test.ts",
   "products/factory/src/test-support/a17/structure.test.ts",
   "products/factory/src/test-support/shared-graph-hooks.test.ts",
   "scripts/fix-proof-runtime.test.mjs",
   "scripts/lint-units.test.mjs",
   "scripts/structure.test.mjs",
+  "scripts/sunset-manifest.test.mjs",
+  "scripts/verify-changed-tree-scan.test.mjs",
   "scripts/vitest-config.test.mjs",
 ];
 const TREE_SCAN_ROOT = "products/factory/src/";
