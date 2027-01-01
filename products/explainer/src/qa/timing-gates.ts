@@ -30,9 +30,9 @@ import { earlyReveal, holdThroughReference, textSpans, type TextSpan } from "./r
 export const STATIC_LEVEL = 10 / (FRAMEDIFF_WIDTH * FRAMEDIFF_HEIGHT);
 /** TD-856: no text on screen under 40 px. */
 export const TEXT_FLOOR_PX = 40;
-const FIRST_MOTION_S = 0.2;
-const HEADLINE_WORDS = 10;
-const LABEL_WORDS = 3;
+export const FIRST_MOTION_S = 0.2;
+export const HEADLINE_WORDS = 10;
+export const LABEL_WORDS = 3;
 /** G10's limit: a display text sharing this many narration words in a row repeats the sentence. */
 export const SHARED_RUN_WORDS = 5;
 /** Assertion-evidence slides averaged about 21 words against 41 for topic-bullet ones: the near-20 line, not a tested threshold. */
@@ -94,7 +94,7 @@ export interface TimingInput {
 }
 
 const r = (n: number, d = 3) => Number(n.toFixed(d));
-const tokens = (text: string) => text.toLowerCase().replace(/[^a-z0-9%\s-]/g, " ").split(/\s+/).filter(Boolean);
+export const tokens = (text: string): string[] => text.toLowerCase().replace(/[^a-z0-9%\s-]/g, " ").split(/\s+/).filter(Boolean);
 const uniq = (ids: readonly string[]) => [...new Set(ids)];
 
 function movedNear(input: TimingInput, globalS: number): boolean {
@@ -280,11 +280,15 @@ export function g8TextSize({ probed }: Pick<TimingInput, "probed">): TimingGate 
   return { id: "G8", value, threshold: `≥ ${TEXT_FLOOR_PX} px`, pass: small.length === 0, beats: uniq(small.map((t) => t.beat)) };
 }
 
+/** G9 reads an h1 or h2 as a headline and a text whose class names a label as a label. */
+export const isHeading = (shown: Pick<ProbedText, "tag">): boolean => shown.tag === "h1" || shown.tag === "h2";
+export const isLabel = (shown: Pick<ProbedText, "cls">): boolean => /label/.test(shown.cls);
+
 /** The probed headlines and labels past G9's word caps. */
 export const longLabels = ({ probed }: Pick<TimingInput, "probed">) =>
   probedTexts(probed).filter((t) => {
     const n = tokens(t.text).length;
-    return ((t.tag === "h1" || t.tag === "h2") && n > HEADLINE_WORDS) || (/label/.test(t.cls) && n > LABEL_WORDS);
+    return (isHeading(t) && n > HEADLINE_WORDS) || (isLabel(t) && n > LABEL_WORDS);
   });
 
 /** G9: a headline holds at most 10 words and a label at most 3. */
@@ -319,7 +323,7 @@ function g10Shared(input: TimingInput): TimingGate {
 
 /** Series chrome that repeats on every beat (the profile's `series.mayRepeat`): a listener reads it once, not per beat. */
 const FRAME_CHROME: ReadonlySet<string> = new Set(["xp-chapter", "xp-chapter-count", "xp-chip-kind", "ex-list-tick", "ex-list-ref", "ex-map-step"]);
-const isChrome = (cls: string): boolean => cls.split(/\s+/).some((name) => FRAME_CHROME.has(name));
+export const isChrome = (cls: string): boolean => cls.split(/\s+/).some((name) => FRAME_CHROME.has(name));
 
 /** The words on screen together in one probed frame, as words-per-frame counts them: series chrome is read once, not per frame. */
 export const frameWords = (texts: readonly Pick<ProbedText, "text" | "cls">[]): number =>
