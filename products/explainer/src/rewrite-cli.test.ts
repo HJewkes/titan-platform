@@ -40,7 +40,8 @@ const failing = fakeRewriter(compliant, () => "model_error: offline");
 // Joins h1 into one 30-word sentence: past the plain cap, inside the vetted one.
 const LONG_H1 =
   "When a courier asks for a label, the desk refuses ghost labels, so it looks for the parcel row and waits for the ledger before it prints anything at all.";
-const longH1: Rewriter = (id, prompt) => (id === "h1" ? { id, spoken: LONG_H1, labels_added: [] } : compliant(id, prompt));
+const SPLIT_H1 = "When a courier asks for a label, the desk refuses ghost labels. So it looks for the parcel row and waits for the ledger before it prints anything at all.";
+const longH1: Rewriter =(id, prompt) => (id === "h1" ? { id, spoken: LONG_H1, labels_added: [] } : compliant(id, prompt));
 
 function fakeVet(status: string) {
   const vetted: string[] = [];
@@ -138,10 +139,32 @@ describe("explainer rewrite --speech-vet", () => {
     });
 
     expect(readReport().rounds[0]!.rewritten).toContain("h1");
-    expect(ScriptSchema.parse(readJson("out.json")).beats.find((beat) => beat.id === "h1")!.spoken).toBe(
-      "When a courier asks for a label, the desk refuses ghost labels. So it looks for the parcel row and waits for the ledger before it prints anything at all.",
-    );
+    expect(ScriptSchema.parse(readJson("out.json")).beats.find((beat) => beat.id === "h1")!.spoken).toBe(SPLIT_H1);
     expect(err).toContain(`speech-vet: vetted 1 sentence(s) of ${VETTED_RANGE} words: 1 rejected`);
+  });
+
+  it("records a vet that throws synchronously as an error verdict and finishes the run", async () => {
+    const speechVet = async () => (): Promise<{ status: string }> => {
+      throw new Error("vet crashed");
+    };
+
+    const { code, err } = await run(write("in.json", cuedChoppy({ h1: { spoken: LONG_H1, plannedS: 13 } })), ["--speech-vet", "--rounds", "1"], { speechVet });
+
+    expect(err).toContain(`speech-vet: vetted 1 sentence(s) of ${VETTED_RANGE} words: 1 error`);
+    expect(code).not.toBe(2);
+    expect(existsSync(join(dir, "out.json"))).toBe(true);
+  });
+
+  it("splits a sentence whose vet rejects its promise, since it was never vetted", async () => {
+    const speechVet = async () => () => Promise.reject(new Error("vet crashed"));
+
+    const { err } = await run(write("in.json", cuedChoppy({ h1: { plannedS: 13 } })), ["--speech-vet", "--rounds", "1"], {
+      harness: () => fakeRewriter(longH1).harness,
+      speechVet,
+    });
+
+    expect(ScriptSchema.parse(readJson("out.json")).beats.find((beat) => beat.id === "h1")!.spoken).toBe(SPLIT_H1);
+    expect(err).toContain(`speech-vet: vetted 1 sentence(s) of ${VETTED_RANGE} words: 1 error`);
   });
 
   it("vets nothing without the flag", async () => {
