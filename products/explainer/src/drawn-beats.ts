@@ -13,8 +13,8 @@ export const HEADLINE_FREE_KINDS: ReadonlySet<string> = new Set(["claim-card", "
 /** Page kinds own the whole canvas, chrome band included, so no source line shows either. */
 export const PAGE_KINDS: ReadonlySet<string> = new Set(["hook"]);
 
-/** qa's tokeniser for on-screen text (timing-gates.ts `tokens`). */
-export const screenTokens = (text: string): string[] => text.toLowerCase().replace(/[^a-z0-9%\s-]/g, " ").split(/\s+/).filter(Boolean);
+/** qa's tokeniser for on-screen text. */
+export { tokens as screenTokens } from "./qa/timing-gates.js";
 
 export type Slots = Record<string, unknown>;
 export const isSlots = (value: unknown): value is Slots => typeof value === "object" && value !== null && !Array.isArray(value);

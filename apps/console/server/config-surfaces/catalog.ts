@@ -116,6 +116,11 @@ function decisionsIn(comment: string | undefined): string[] {
 const isLeaf = (value: unknown): boolean => value === null || typeof value !== "object";
 const isFlat = (value: unknown): boolean => isLeaf(value) || (Array.isArray(value) && value.every(isLeaf));
 
+/** Whether a value already split out of its file may be shown: a pattern covers its path and it is flat. */
+export function showsValue(safeFields: readonly string[], field: FieldPath, value: unknown): boolean {
+  return isFlat(value) && safeFields.some((pattern) => covers(pattern.split("."), field));
+}
+
 /** The value to show at `field`, or undefined when the spec's projections and value rule keep it hidden. */
 function shownValue(walk: Walk, field: FieldPath, value: Node | null): { value: unknown } | undefined {
   const raw = value === null ? null : (value.toJSON() as unknown);

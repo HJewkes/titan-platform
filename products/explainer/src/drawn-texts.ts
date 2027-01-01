@@ -87,6 +87,5 @@ export function drawnTexts(beat: DrawnBeat): DrawnText[] | undefined {
   return stage && [...chromeTexts(beat), ...stage];
 }
 
-/** qa's G9 reads an h1 or h2 as a heading and a text whose class names a label as a label (timing-gates.ts g9Labels). */
-export const isHeading = (shown: DrawnText): boolean => shown.tag === "h1" || shown.tag === "h2";
-export const isLabel = (shown: DrawnText): boolean => /label/.test(shown.cls);
+/** qa's G9 reading of which drawn text is a heading and which a label. */
+export { isHeading, isLabel } from "./qa/timing-gates.js";
