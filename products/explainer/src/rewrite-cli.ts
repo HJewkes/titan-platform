@@ -9,7 +9,7 @@ import { l0Scorer, measureRewrite } from "./rewrite-measure-run.js";
 import { rewriteScript, type ChapterVerdict, type RewriteReport, type RewriteResult } from "./rewrite-pass.js";
 import { MAX_REWRITE_ROUNDS } from "./rewrite-plan.js";
 import { ScriptSchema, type ScriptV1 } from "./script-schema.js";
-import { verdictSummary, VETTED_RANGE, vetOneSentence, typeSentenceVerdict, type SentenceVet } from "./speech-vet-gate.js";
+import { verdictSummary, VETTED_RANGE, vetOneSentence, type SentenceVerdict, type SentenceVet } from "./speech-vet-gate.js";
 import { localSentenceVet } from "./speech-vet-local.js";
 
 const EXIT = { OK: 0, RED: 1, USAGE: 2 } as const;
