@@ -1,0 +1,4 @@
+[
+  { "step": "ci-wait", "closure": "debc63e8556fbe2af7bf70c9d0585cd76cc52ec5db715d6e7167bcf0c3f0e626", "branch": "agent-chat/tpo-tp6086" },
+  { "step": "sh-await-verdict", "closure": "2e8bc4fca03932910c34521ddfbdff01a9fe1be40f141120379fc10b1b33366a", "branch": "agent-chat/tpo-tp6086" }
+]

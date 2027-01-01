@@ -1,6 +1,5 @@
 import { CodexProjectionBuffer } from "./codex-projections.js";
-import { CALL_TYPES, RESULT_TYPES, readCanonicalMessage, selectedValue } from "./codex-values.js";
-import { SessionIdentityError } from "./recent-claude.js";
+import { CALL_TYPES, RESULT_TYPES, assertCodexRecordIdentity, readCanonicalMessage, selectedValue } from "./codex-values.js";
 import { asObject, booleanOrNull } from "./text.js";
 import type { Json } from "./text.js";
 import type { RecentFormatResult, RecentObservedValue, RecentSessionTurn } from "./recent-types.js";
@@ -35,22 +34,12 @@ class RecentCodexCollector {
     if (!record) return;
     const line = withNativeOrdinal(sourceLine, record);
     const payload = asObject(record.payload);
-    this.assertIdentity(record, payload);
+    assertCodexRecordIdentity(record, payload, this.expectedThreadId);
     const timestamp = text(record.timestamp);
     this.observeMetadata(record, payload, line);
     const type = text(record.type);
     if (type === "event_msg") this.eventMessage(payload, timestamp, line);
     if (type === "response_item") this.responseItem(payload, timestamp, line);
-  }
-
-  private assertIdentity(record: Json, payload: Json | null): void {
-    const explicit = text(record.thread_id) ?? text(payload?.thread_id);
-    const sessionMeta = record.type === "session_meta" ? text(payload?.id) : null;
-    for (const observedId of [explicit, sessionMeta]) {
-      if (observedId && observedId !== this.expectedThreadId) {
-        throw new SessionIdentityError(`Codex rollout record belongs to native thread ${observedId}, expected ${this.expectedThreadId}`, "foreign_native_session");
-      }
-    }
   }
 
   result(): RecentFormatResult {
