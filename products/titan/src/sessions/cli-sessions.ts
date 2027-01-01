@@ -4,12 +4,13 @@ import { registerLayouts } from "./cli-layouts.js";
 import { registerPanel } from "./cli-panel.js";
 import { findSession, SessionsRefused } from "./find-session.js";
 import { marksPatch, withMarkOptions, type MarkOptions } from "./mark-options.js";
-import { onMac, withStore, type SessionsIo } from "./on-mac.js";
+import { onMac, warn, withStore, type SessionsIo } from "./on-mac.js";
 import { renderClosed, renderMarks, renderRows } from "./render.js";
 import { matchesFilter } from "./row-facts.js";
 import { sessionRows } from "./rows.js";
-import { carryMarks, syncStore } from "./snapshot.js";
+import { carryMarks, observeLive, syncStore } from "./snapshot.js";
 import { clean, cleanJson } from "./text.js";
+import { transcriptLines, type TranscriptOwner } from "./transcripts.js";
 
 const EXIT_USAGE = 64;
 
@@ -69,14 +70,24 @@ async function mark(wanted: string, opts: MarkOptions, io: SessionsIo): Promise<
     return io.setExitCode(EXIT_USAGE);
   }
   await withStore(io, async (store) => {
-    const live = await syncStore(store, io);
+    // Not `syncStore`: the warning needs to know which live sessions had no stored marks.
+    const { live, unsettled } = await observeLive(store, io);
+    for (const running of unsettled) carryMarks(store, running);
     const found = findSession(wanted, live) ?? findSession(wanted, store.recentlyClosed(Number.MAX_SAFE_INTEGER));
     if (found === null) throw new SessionsRefused(`no running or recently closed session matches "${wanted}"`);
     const [session] = found;
     // `syncStore` settles running sessions only, and a session marked first can inherit nothing later.
     carryMarks(store, session);
+    if (unsettled.some((running) => running === session)) warnUnknownLineage(session, io);
     io.stdout(renderMarks(session.name, store.update(session, patch)));
   });
+}
+
+function warnUnknownLineage(session: TranscriptOwner & { name: string | null }, io: SessionsIo): void {
+  const lines = transcriptLines(session);
+  if (lines !== null && lines.length > 0) return;
+  const why = lines === null ? "unreadable" : "not written yet";
+  warn(io, `cannot tell what ${session.name ?? session.sessionId} was branched from (its transcript is ${why}); marks from an earlier session will not be inherited later`);
 }
 
 const closed = (io: SessionsIo): Promise<void> =>
