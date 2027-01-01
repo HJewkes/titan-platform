@@ -13,7 +13,7 @@
     {
       "name": "the primer skips the cards",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "inbox.shown(), cards?.()]",
+      "find": "inbox.shown(), cards?.(reader)]",
       "replace": "inbox.shown()]",
       "kills": [
         "coord.cards' first read after a restart is primed at serve start and on a factory reconnect, never on an active-work one"

@@ -49,16 +49,13 @@ function cacheWith(inner: ActiveWork, times: CacheTimes, invalidation: Invalidat
   });
 }
 
-interface CachedActiveWork extends ActiveWork {
-  /** As `read`, but resolves only once the upstream call behind the answer has. */
-  settled: ActiveWork["read"];
-}
-
-const isCached = (activeWork: ActiveWork): activeWork is CachedActiveWork => "settled" in activeWork;
+/** Each cached `read`'s twin that resolves only once the upstream call behind the answer has. */
+const settledReads = new WeakMap<ActiveWork["read"], ActiveWork["read"]>();
 
 /** TP-6749: the reads of a caller that counts its upstream calls in flight; an uncached client's reads already wait. */
 export function awaitingRefresh(activeWork: ActiveWork): ActiveWork {
-  return isCached(activeWork) ? { read: activeWork.settled } : activeWork;
+  const settled = settledReads.get(activeWork.read);
+  return settled === undefined ? activeWork : { read: settled };
 }
 
 /** A write moves the tree, so the next read must not be served the answer from before it. */
@@ -96,7 +93,9 @@ export function cachedActiveWork(inner: ActiveWork, invalidation?: Invalidation,
     }
     return read;
   };
-  const cached: CachedActiveWork = { read: through("read"), settled: through("settle") };
-  if (inner.write === undefined) return cached;
-  return { ...cached, write: staleAfter(inner.write.bind(inner), stale) };
+  const read = through("read");
+  settledReads.set(read, through("settle"));
+  if (inner.write === undefined) return { read };
+  const write = staleAfter(inner.write.bind(inner), stale);
+  return { read, write };
 }
