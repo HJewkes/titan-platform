@@ -60,6 +60,16 @@ describe("generateRuffConfig", () => {
     expect(config.lint?.select).toContain("N");
   });
 
+  it("selects the prefix of a rule's ruff extension codes", () => {
+    const config = generateRuffConfig({
+      ...baseProfile,
+      errorHandling: {
+        lineChecks: { convention: true, confidence: 0.9, extensions: { ruff: { codes: ["E501"] } } },
+      },
+    });
+    expect(config.lint?.select).toEqual(["E"]);
+  });
+
   it("includes I rules for import ordering", () => {
     const config = generateRuffConfig(sampleProfile);
     expect(config.lint?.select).toContain("I");

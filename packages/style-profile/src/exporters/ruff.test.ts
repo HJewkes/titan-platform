@@ -60,6 +60,26 @@ describe("generateRuffExport", () => {
     expect(file.content).toContain('"N"');
   });
 
+  it("selects the prefix of a rule's ruff extension codes", () => {
+    const profile = makeProfile({
+      errorHandling: {
+        lineChecks: { convention: true, confidence: 0.9, extensions: { ruff: { codes: ["E501"] } } },
+      },
+    });
+    const file = generateRuffExport(profile);
+    expect(file.content).toContain('select = ["E"]');
+  });
+
+  it("adds nothing for a ruff codes value that is not an array", () => {
+    const profile = makeProfile({
+      errorHandling: {
+        lineChecks: { convention: true, confidence: 0.9, extensions: { ruff: { codes: "E501" } } },
+      },
+    });
+    const file = generateRuffExport(profile);
+    expect(file.content).not.toContain("select");
+  });
+
   it("includes import ordering rules", () => {
     const profile = makeProfile({
       structure: {
