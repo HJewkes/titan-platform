@@ -1,23 +1,8 @@
 import { PRICE_TABLE_VERSION, priceRequest } from "@titan-design/agent-protocol/pricing";
+import type { CostEntry } from "../workflow/run-dir.js";
 
 /** The $19.10 notional cost of the seven-agent Opus run this product replaces. */
 export const BASELINE_USD = 19.1;
-
-/**
- * One model call as the run records it in `runs/<runId>/cost.json`. The cache fields mirror the
- * workflow's `StepUsage` and are absent when the runner did not report them.
- */
-export interface UsageEntry {
-  stage: string;
-  model: string;
-  inputTokens?: number;
-  cacheReadTokens?: number;
-  cacheWrite5mTokens?: number;
-  cacheWrite1hTokens?: number;
-  outputTokens?: number;
-  /** What the CLI itself reported, for the cross-check. */
-  cliCostUsd?: number;
-}
 
 export interface CostLine {
   stage: string;
@@ -53,7 +38,7 @@ function sumOptional(a: number | undefined, b: number | undefined): number | und
   return a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
 }
 
-function priceEntry(e: UsageEntry, asOf: string) {
+function priceEntry(e: CostEntry, asOf: string) {
   return priceRequest(
     {
       inputTokens: e.inputTokens,
@@ -67,7 +52,7 @@ function priceEntry(e: UsageEntry, asOf: string) {
   );
 }
 
-function foldLines(entries: UsageEntry[], asOf: string): { lines: CostLine[]; unpriced: Set<string> } {
+function foldLines(entries: CostEntry[], asOf: string): { lines: CostLine[]; unpriced: Set<string> } {
   const byKey = new Map<string, CostLine>();
   const unpriced = new Set<string>();
   for (const e of entries) {
@@ -86,11 +71,10 @@ function foldLines(entries: UsageEntry[], asOf: string): { lines: CostLine[]; un
   return { lines: [...byKey.values()], unpriced };
 }
 
-export function foldCost(entries: UsageEntry[], options: FoldOptions): CostReport {
+export function foldCost(entries: CostEntry[], options: FoldOptions): CostReport {
   const { lines, unpriced } = foldLines(entries, options.asOf);
   const totalUsd = lines.reduce((sum, l) => sum + l.usd, 0);
-  const cliUsd = entries.reduce((sum, e) => sum + (e.cliCostUsd ?? 0), 0);
-  const cliReported = entries.some((e) => e.cliCostUsd !== undefined);
+  const cliUsd = entries.reduce((sum, e) => sum + e.cliCostUsd, 0);
   return {
     lines,
     totalUsd,
@@ -98,7 +82,7 @@ export function foldCost(entries: UsageEntry[], options: FoldOptions): CostRepor
     baselineRatio: options.baselineUsd ? totalUsd / options.baselineUsd : undefined,
     hasCacheTokens: lines.some((l) => l.cacheReadTokens !== undefined || l.cacheWrite5mTokens !== undefined || l.cacheWrite1hTokens !== undefined),
     unpricedModels: [...unpriced],
-    cliGapExceeds1Pct: cliReported && totalUsd > 0 && Math.abs(cliUsd - totalUsd) / totalUsd > 0.01,
+    cliGapExceeds1Pct: totalUsd > 0 && Math.abs(cliUsd - totalUsd) / totalUsd > 0.01,
   };
 }
 
