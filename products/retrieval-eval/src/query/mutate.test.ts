@@ -45,6 +45,12 @@ describe("mutateQuery", () => {
     expect(out.query).not.toBe("notes zebra");
   });
 
+  it("mutates the next rarest term when the rarest is under 4 characters", () => {
+    const out = mutateQuery("notes owl zebra", df, "drop-letter", "p");
+    expect(out.skipped).toBe(false);
+    expect(out.query).toMatch(/^notes owl [a-z]{4}$/);
+  });
+
   it("leaves a term under 4 characters unchanged and counts it skipped", () => {
     expect(mutateQuery("cat", new Map(), "drop-letter", "p")).toEqual({ query: "cat", skipped: true });
   });

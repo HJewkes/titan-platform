@@ -50,15 +50,19 @@ function swapPair(letters: string[], hash: number): string[] {
   return letters;
 }
 
-/** Mutates the rarest term of the query; ties go to the earliest. */
+function isMutable(token: string): boolean {
+  return terms(token).length === 1 && [...token].length >= MIN_MUTABLE_LENGTH;
+}
+
+/** Mutates the rarest term long enough to carry a typo; ties go to the earliest. */
 export function mutateQuery(query: string, df: Map<string, number>, mutation: Mutation, seed: string): MutatedQuery {
   if (mutation === "none") return { query, skipped: false };
-  const tokens = [...query.matchAll(/[\p{L}\p{N}_]+/gu)].filter((match) => terms(match[0]).length === 1);
+  const tokens = [...query.matchAll(/[\p{L}\p{N}_]+/gu)].filter((match) => isMutable(match[0]));
   let rarest: RegExpMatchArray | undefined;
   for (const token of tokens) {
     if (!rarest || (df.get(token[0].toLowerCase()) ?? 0) < (df.get(rarest[0].toLowerCase()) ?? 0)) rarest = token;
   }
-  if (!rarest || [...rarest[0]].length < MIN_MUTABLE_LENGTH) return { query, skipped: true };
+  if (!rarest) return { query, skipped: true };
   const at = rarest.index!;
   const mutated = mutateTerm(rarest[0], mutation, seed);
   return { query: query.slice(0, at) + mutated + query.slice(at + rarest[0].length), skipped: false };
