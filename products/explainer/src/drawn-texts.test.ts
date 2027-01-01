@@ -13,8 +13,8 @@ const REASONS = [{ id: "reasons-1", text: "Both depot lanes keep their order" }]
 const slotsOf = (verdict: string, call?: string) => BEAT_SLOTS["verdict-card"].parse({ verdict, reasons: REASONS, ...(call === undefined ? {} : { call }) });
 
 function predicted(verdict: string, call?: string): DrawnText[] | undefined {
-  const filled = { id: "b1", spec: "verdict-card", ref: "verdict-card", slots: slotsOf(verdict, call), chips: [], hints: {} };
-  return drawnTexts({ filled: filled as unknown as FilledBeat, chapter: "" });
+  const filled: FilledBeat = { id: "b1", spec: "verdict-card", ref: "verdict-card", slots: slotsOf(verdict, call), generated: {}, overridden: [], reveals: [], emphases: [], chips: [], hints: {} };
+  return drawnTexts({ filled, chapter: "" });
 }
 
 /** The view's heading and chip texts, each with its parent tag and class as qa's probe reads them. */
