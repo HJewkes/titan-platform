@@ -6,7 +6,7 @@
 | --- | --- |
 | `off` (default) | Nothing is read, logged or sent |
 | `shadow` | Each notice is logged to `$TITAN_CONSOLE_STATE/push/shadow.jsonl`, and nothing leaves the machine |
-| `on` | Each notice is logged to `push/on.jsonl`, then sent. No sender reaches a phone yet, so for now `on` logs and sends nothing. Turning it on is an owner step |
+| `on` | Each notice is logged to `push/on.jsonl`, then sent. No sender reaches a phone yet, so for now `on` neither logs nor sends. Turning it on is an owner step |
 
 `policy.ts` is the one table of what may notify and when: the kinds, quiet hours, gather hours and limits. Its hours are
 the machine's local time.
