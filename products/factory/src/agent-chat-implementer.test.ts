@@ -62,6 +62,8 @@ const LIMIT_NOTICE = "Not spawned: reviewer account limit: account /synthetic/ac
 const RESET_AT = Date.UTC(1970, 0, 1, 15, 30);
 
 const signal = new AbortController().signal;
+/** The report, or the error's message, so a run that throws fails an assertion on it. */
+const outcomeOf = (run: Promise<unknown>) => run.catch((error: Error) => error.message);
 const spawn = (name: string) => ({ name, profile: "bd-implementer", cwd: "/tmp/demo", brief: "build it", task: "demo/DM-1", schema: ReportSchema });
 
 describe("the agent-chat implementer runner", () => {
@@ -106,9 +108,9 @@ describe("the agent-chat implementer runner", () => {
   it("waits out a spawn-gate deferral with a doubling, capped wait, then spawns and reads the report written after admission", async () => {
     const broker = fakeBroker(["none", "live", "exited"], [{ text: fenced(REPORT), writtenAt: 1_710 }], 3);
 
-    const result = await broker.runner.start(spawn(broker.name), signal);
+    const result = await outcomeOf(broker.runner.start(spawn(broker.name), signal));
 
-    expect(result.report).toEqual(REPORT);
+    expect(result).toMatchObject({ report: REPORT });
     expect(broker.slept.slice(0, 3)).toEqual([100, 200, 300]);
     expect(broker.spawned).toHaveLength(1);
   });
@@ -116,16 +118,18 @@ describe("the agent-chat implementer runner", () => {
   it("waits out a deferral on a fix round's resume too", async () => {
     const broker = fakeBroker(["live", "exited"], [{ text: fenced(REPORT), writtenAt: 1_105 }], 1);
 
-    const result = await broker.runner.resume(broker.name, "fix G4", ReportSchema, signal);
+    const result = await outcomeOf(broker.runner.resume(broker.name, "fix G4", ReportSchema, signal));
 
-    expect(result.report).toEqual(REPORT);
+    expect(result).toMatchObject({ report: REPORT });
     expect(broker.resumed).toEqual([{ name: broker.name, message: "fix G4" }]);
   });
 
   it("gives up, naming the gate's reason, once the deferrals outlast the retry bound", async () => {
     const broker = fakeBroker(["none"], [], 100);
 
-    await expect(broker.runner.start(spawn(broker.name), signal)).rejects.toThrow("bs-demo was not admitted within 0 minutes: load5 50.45 is past the limit 48");
+    const result = await outcomeOf(broker.runner.start(spawn(broker.name), signal));
+
+    expect(result).toBe("bs-demo was not admitted within 0 minutes: load5 50.45 is past the limit 48");
     expect(broker.spawned).toEqual([]);
   });
 
@@ -133,9 +137,9 @@ describe("the agent-chat implementer runner", () => {
     const refusal = new DispatchError(`${LIMIT_NOTICE}; resets Jan 1 at 3:30pm (UTC) [1970-01-01T15:30:00.000Z]\ncode: reviewer_account_limit retryable: true`);
     const broker = fakeBroker(["none", "live", "exited"], [{ text: fenced(REPORT), writtenAt: RESET_AT + 710 }], 1, refusal);
 
-    const result = await broker.runner.start(spawn(broker.name), signal);
+    const result = await outcomeOf(broker.runner.start(spawn(broker.name), signal));
 
-    expect(result.report).toEqual(REPORT);
+    expect(result).toMatchObject({ report: REPORT });
     expect(broker.slept[0]).toBe(RESET_AT - 1_000);
     expect(broker.spawned).toHaveLength(1);
   });
@@ -144,9 +148,9 @@ describe("the agent-chat implementer runner", () => {
     const refusal = new DispatchError(`${LIMIT_NOTICE}\ncode: reviewer_account_limit retryable: true`);
     const broker = fakeBroker(["none", "live", "exited"], [{ text: fenced(REPORT), writtenAt: 1_110 }], 1, refusal);
 
-    const result = await broker.runner.start(spawn(broker.name), signal);
+    const result = await outcomeOf(broker.runner.start(spawn(broker.name), signal));
 
-    expect(result.report).toEqual(REPORT);
+    expect(result).toMatchObject({ report: REPORT });
     expect(broker.slept[0]).toBe(100);
   });
 
