@@ -97,6 +97,26 @@ describe("task status (TP-20)", () => {
     expect(taskRows()).toEqual([{ task_ref: "task:AW-23", status: "done" }]);
   });
 
+  it("records the later of two statuses read in one pass", async () => {
+    writeFileSync(transcript.absolutePath, withCommands("active-work task done demo AW-23", "active-work task edit demo AW-23 status open"));
+    await refreshCorpus(graph, [transcript]);
+    expect(taskRows()).toEqual([{ task_ref: "task:AW-23", status: "open" }]);
+  });
+
+  it("records the later of two statuses stated by one compound command", async () => {
+    writeFileSync(transcript.absolutePath, withCommands("active-work task done demo AW-23 && active-work task edit demo AW-23 status open"));
+    await refreshCorpus(graph, [transcript]);
+    expect(taskRows()).toEqual([{ task_ref: "task:AW-23", status: "open" }]);
+  });
+
+  it("records the later of two statuses when the second is appended and refreshed separately", async () => {
+    writeFileSync(transcript.absolutePath, withCommands("active-work task done demo AW-23"));
+    await refreshCorpus(graph, [transcript]);
+    appendFileSync(transcript.absolutePath, render([assistant("2026-07-01T00:02:00Z", [tool("t9", "Bash", { command: "active-work task edit demo AW-23 status open" })])]));
+    await refreshCorpus(graph, [transcript]);
+    expect(taskRows()).toEqual([{ task_ref: "task:AW-23", status: "open" }]);
+  });
+
   it("keeps a status across a later chunk of the same transcript", async () => {
     writeFileSync(transcript.absolutePath, withCommands("active-work task done demo AW-23"));
     await refreshCorpus(graph, [transcript]);
