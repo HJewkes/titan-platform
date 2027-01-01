@@ -18,6 +18,21 @@ const CATEGORY_FIELDS = ['status', 'kind', 'cos', 'area', 'due'] as const;
 
 type CategoryField = (typeof CATEGORY_FIELDS)[number];
 
+// The kinds a root with no registry accepts. cos and area have no such list and go unchecked.
+const BUILT_IN_KINDS = [
+  'correctness',
+  'security',
+  'feature',
+  'refactor',
+  'test-only',
+  'unknown',
+  'epic',
+  'bug',
+  'chore',
+  'upkeep',
+  'design',
+];
+
 const DUE_FORMS = 'due must be YYYY-MM-DD, +Nd or +Nw (N a positive integer)';
 
 /** Resolves +Nd and +Nw against today, so the stored due is always an absolute date. */
@@ -54,7 +69,7 @@ export const CATEGORY_OPTIONS = {
 
 /**
  * The category registry, or null when the root has no categories.yml: such a root (a private
- * one) skips validation of kind, cos and area, and keeps the built-in statuses.
+ * one) checks kind against the built-in list, skips cos and area, and keeps the built-in statuses.
  */
 export async function loadCategoryRegistry(activeRoot: string): Promise<CategoryRegistry | null> {
   const file = categoriesPath(activeRoot);
@@ -79,6 +94,11 @@ function describe(error: CategoryError): string {
   return `Unknown ${error.axis}: ${error.value} (allowed: ${error.allowed.join(', ')})`;
 }
 
+function builtInKindErrors({ id, kind }: Task): CategoryError[] {
+  if (kind === undefined || BUILT_IN_KINDS.includes(kind)) return [];
+  return [{ kind: 'unknown-category', id, axis: 'kind', value: kind, allowed: BUILT_IN_KINDS }];
+}
+
 // Only the axes this write touches are checked, so a value that predates the registry does not
 // block an unrelated edit; changing cos or due re-checks the fixed-needs-due rule.
 function touches(error: CategoryError, changed: ReadonlySet<string>): boolean {
@@ -101,7 +121,9 @@ export async function assertCategories(
   if (changed.length === 0) return;
   const registry = await loadCategoryRegistry(activeRoot);
   const changedSet = new Set<string>(changed);
-  const errors = checkCategories(task, registry).filter((e) => touches(e, changedSet));
+  const found = checkCategories(task, registry);
+  if (registry === null) found.push(...builtInKindErrors(task));
+  const errors = found.filter((e) => touches(e, changedSet));
   if (errors.length === 0) return;
   throw new ValidationError(`${task.id}: ${errors.map(describe).join('; ')}`);
 }
