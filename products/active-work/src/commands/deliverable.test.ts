@@ -8,6 +8,7 @@ import deliverableSet from './deliverable-set.js';
 import deliverableShip from './deliverable-ship.js';
 import taskAdd from './task-add.js';
 import taskEdit from './task-edit.js';
+import { writeDeliverable } from './_deliverables.js';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import type { CommandContext } from '../registry/index.js';
 import { withTempActiveRoot } from '../test-support/test-helpers.js';
@@ -74,6 +75,25 @@ describe('deliverable add', () => {
   it('rejects a target that is not a date and writes nothing', async () => {
     await withTempActiveRoot(async (root) => {
       await expect(add(root, 'M1', { target: 'soon' })).rejects.toBeInstanceOf(ValidationError);
+      await expect(fs.access(recordPath(root, 'M1'))).rejects.toThrow();
+    });
+  });
+});
+
+describe('writeDeliverable', () => {
+  it('prints a schema failure as field: message and writes nothing', async () => {
+    await withTempActiveRoot(async (root) => {
+      const record = await add(root, 'M1');
+      await fs.rm(recordPath(root, 'M1'));
+
+      const error: unknown = await writeDeliverable(root, { ...record, owner_seat: '' }).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).message).toBe(
+        'Invalid deliverable M1: owner_seat: Too small: expected string to have >=1 characters',
+      );
       await expect(fs.access(recordPath(root, 'M1'))).rejects.toThrow();
     });
   });
