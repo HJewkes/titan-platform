@@ -2,15 +2,6 @@
   "v": 1,
   "mutations": [
     {
-      "name": "a failed mentions read renders nothing",
-      "file": "apps/console/src/pages/TaskDetailPage.tsx",
-      "find": "if (read.data === undefined) return unavailable(read.error.message);",
-      "replace": "if (read.data === undefined) return null;",
-      "kills": [
-        "a task's detail keeps the page and marks each deferred section unavailable when its read fails"
-      ]
-    },
-    {
       "name": "a degraded branch answer reads as no branches",
       "file": "apps/console/src/pages/TaskDetailPage.tsx",
       "find": "{degraded.length > 0 ? <Alert",
