@@ -6,28 +6,37 @@
       "file": "apps/console/server/push/service.ts",
       "find": "      await log.append(entry);\n      await deliver(sender, entry, targets);",
       "replace": "      await deliver(sender, entry, targets);\n      await log.append(entry);",
-      "kills": []
+      "kills": [
+        "the push service a restart between the log line and the send does not repeat the notice"
+      ]
     },
     {
       "name": "an inbox with gaps is swept anyway",
       "file": "apps/console/server/push/service.ts",
       "find": "if (gaps > 0) return gaps;",
       "replace": "",
-      "kills": []
+      "kills": [
+        "the push service an inbox with gaps sends nothing new and replaces nothing"
+      ]
     },
     {
       "name": "a message carries the item ids",
       "file": "apps/console/server/push/policy.ts",
       "find": "return { number, waiting, sentence: entry.sentence, sound: true, expiresAt: entry.expiresAt };",
       "replace": "return { number, waiting, sentence: entry.items.join(), sound: true, expiresAt: entry.expiresAt };",
-      "kills": []
+      "kills": [
+        "the push service an inbox with gaps sends nothing new and replaces nothing",
+        "the push service no push carries item text, only fixed words, a random number, a count and an expiry"
+      ]
     },
     {
       "name": "an interactive session's prompt pushes",
       "file": "apps/console/server/push/items.ts",
       "find": "row.meta[\"source\"] === BACKGROUND_SOURCE ? \"prompt\" : undefined",
       "replace": "BACKGROUND_SOURCE ? \"prompt\" : undefined",
-      "kills": []
+      "kills": [
+        "which inbox items may push reads a prompt's source from the broker row, so an interactive session's prompt never pushes"
+      ]
     }
   ]
 }

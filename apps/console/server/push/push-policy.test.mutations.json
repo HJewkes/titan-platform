@@ -6,28 +6,37 @@
       "file": "apps/console/server/push/policy.ts",
       "find": "if (isQuiet(input.now)) return [];",
       "replace": "",
-      "kills": []
+      "kills": [
+        "the push policy a synthetic week gives the expected send list"
+      ]
     },
     {
       "name": "the daily limit is ignored",
       "file": "apps/console/server/push/policy.ts",
       "find": "sentToday(history, now) < PUSH_POLICY.dailyLimit ?",
       "replace": "sentToday(history, now) < Infinity ?",
-      "kills": []
+      "kills": [
+        "the push policy past eight immediate notices in a day, the rest join the next gathered notice"
+      ]
     },
     {
       "name": "notices are never bundled",
       "file": "apps/console/server/push/policy.ts",
       "find": "now - last.at < PUSH_POLICY.bundleMs",
       "replace": "now - last.at < 0",
-      "kills": []
+      "kills": [
+        "the push policy a synthetic week gives the expected send list"
+      ]
     },
     {
       "name": "a prompt's push never expires",
       "file": "apps/console/server/push/policy.ts",
       "find": "return rule.expiresAfterMs === undefined ? null : openedAt + rule.expiresAfterMs;",
       "replace": "return rule.expiresAfterMs === undefined ? null : openedAt + Infinity;",
-      "kills": []
+      "kills": [
+        "the push policy a prompt's push expires 25 minutes after it opened, and an older prompt is not pushed",
+        "the push policy a synthetic week gives the expected send list"
+      ]
     }
   ]
 }
