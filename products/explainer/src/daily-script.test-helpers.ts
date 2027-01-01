@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import { runL0, type L0Result } from "./eval-l0.js";
 import { ScriptSchema, type ScriptBeat, type ScriptV1 } from "./script-schema.js";
 
@@ -89,4 +90,8 @@ export function dailyWith(id: string, patch: Patch, script: ScriptV1 = dailyScri
 }
 
 /** One row of the shipped L0 set, as the script stage runs it. */
-export const l0Row = (script: ScriptV1, checkId: string): L0Result => runL0(script).find((row) => row.check_id === checkId)!;
+export function l0Row(script: ScriptV1, checkId: string): L0Result {
+  const row = runL0(script).find((candidate) => candidate.check_id === checkId);
+  expect(row, `L0 ran no ${checkId} row`).toBeDefined();
+  return row!;
+}
