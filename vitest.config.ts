@@ -14,6 +14,7 @@ if (strayVitest) throw new Error(strayVitest);
 const needsProcess = [
   "packages/code-graph/src/extractors/ts-morph-extractor-type-roots.test.ts",
   "packages/session-read/src/discover-roots.test.ts",
+  "products/explainer/src/eval-harness.test.ts",
   "products/factory/src/shepherd/reviewer-dispatch.test.ts",
   "products/session-miner/src/commands/memory.test.ts",
   "products/session-miner/src/insights/blocked-flow.test.ts",

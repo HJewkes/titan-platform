@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createCodexExecAdapter, checkCodexAvailable, runAgent, type AgentRunResult, type HarnessAdapter, type HarnessRunResult } from "@titan-design/agent";
 import { foldUsage } from "@titan-design/agent-protocol";
+import { codexHome } from "@titan-design/session-read";
 import { toJSONSchema, z, type ZodType } from "zod";
 
 export const JUDGE_PROVIDERS = ["claude-print", "codex"] as const;
@@ -139,6 +139,6 @@ export function createJudgeHarness(config: JudgeConfig, deps: JudgeHarnessDeps =
 export async function codexUnavailable(config: Pick<JudgeConfig, "executable_path">, env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
   const available = await checkCodexAvailable({ executablePath: config.executable_path, env, requiredCapabilities: ["output_schema"] });
   if (!available.ok) return available.failure.reason;
-  const auth = join(env.CODEX_HOME ?? join(homedir(), ".codex"), "auth.json");
+  const auth = join(codexHome(env), "auth.json");
   return existsSync(auth) ? null : `codex is not logged in on this host (no ${auth}); run \`codex login\` with the judge's account, then rerun`;
 }
