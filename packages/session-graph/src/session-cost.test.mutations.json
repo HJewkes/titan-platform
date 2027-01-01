@@ -16,7 +16,8 @@
       "find": "WHERE copy_rank = 1 AND session_id IN",
       "replace": "WHERE session_id IN",
       "kills": [
-        "session_cost counts a request copied across two transcripts once"
+        "session_cost counts a request copied across two transcripts once",
+        "session_cost pricing parity with request_cost charges a request copied across two sessions to the same one as request_cost"
       ]
     },
     {
