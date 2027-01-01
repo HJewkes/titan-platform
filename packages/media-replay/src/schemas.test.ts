@@ -55,6 +55,35 @@ describe("ClipSchema", () => {
 
     expect(ClipSchema.safeParse(generatedClip({ kind: "video", ext: "mp4", format })).success).toBe(true);
   });
+
+  it("keeps both the audio and the video format fields of an av clip", () => {
+    const format = { sampleRate: 48_000, channels: 2, width: 320, height: 180, fps: 30, durationUs: 30_000_000 };
+
+    expect(ClipSchema.parse(generatedClip({ kind: "av", ext: "mp4", format })).format).toEqual(format);
+  });
+
+  it("accepts an av clip that carries only video format fields", () => {
+    const format = { width: 320, height: 180, fps: 30, durationUs: 30_000_000 };
+
+    expect(ClipSchema.parse(generatedClip({ kind: "av", ext: "mp4", format })).format).toEqual(format);
+  });
+
+  it("rejects a video clip with an audio-only format", () => {
+    expect(ClipSchema.safeParse(generatedClip({ kind: "video", ext: "mp4" })).success).toBe(false);
+  });
+
+  it.each([
+    ["word", { words: [{ word: "loose", t0_us: 500_000, t1_us: 499_999 }] }],
+    ["turn", { turns: [{ t0_us: 500_000, t1_us: 499_999, end: "pause" }] }],
+  ])("rejects a %s label that ends before it starts", (_name, labels) => {
+    expect(ClipSchema.safeParse(generatedClip({ labels })).success).toBe(false);
+  });
+
+  it("accepts word and turn labels of zero length", () => {
+    const labels = { words: [{ word: "loose", t0_us: 500_000, t1_us: 500_000 }], turns: [{ t0_us: 500_000, t1_us: 500_000, end: "pause" }] };
+
+    expect(ClipSchema.safeParse(generatedClip({ labels })).success).toBe(true);
+  });
 });
 
 describe("parseManifest", () => {
