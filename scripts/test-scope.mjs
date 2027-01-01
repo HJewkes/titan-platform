@@ -57,6 +57,7 @@ const RUNTIME_COUPLINGS = [
   { prefix: "scripts/areas", dirs: ["products/factory/"] },
   { prefix: "scripts/new-package.mjs", dirs: ["products/factory/"] },
   { prefix: "packages/pm/", dirs: ["products/factory/"] },
+  { prefix: "products/explainer/fixtures/video-sidecar.golden.json", dirs: ["apps/console/"] },
 ];
 
 const startsWithAny = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));

@@ -45,6 +45,15 @@
       "kills": [
         "vitestArgs names every project and the scoped dirs"
       ]
+    },
+    {
+      "name": "a golden video sidecar change no longer reaches console",
+      "file": "scripts/test-scope.mjs",
+      "find": "dirs: [\"apps/console/\"] },",
+      "replace": "dirs: [] },",
+      "kills": [
+        "readWorkspace on this repo, for a fixture only a test reads reaches console from the explainer's golden video sidecar, which console's video-meta test reads"
+      ]
     }
   ]
 }
