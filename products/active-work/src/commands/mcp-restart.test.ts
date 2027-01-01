@@ -56,6 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   if (hadPort) process.env.AW_PORT = prevPort;
+  else delete process.env.AW_PORT;
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -86,6 +87,23 @@ describe('mcp restart', () => {
 
     const args = vi.mocked(spawn).mock.calls[0]?.[1];
     expect(args).toEqual(expect.arrayContaining(['8123']));
+  });
+
+  it('hands the successor the AW_PORT port when there is no pid file', async () => {
+    process.env.AW_PORT = '8456';
+    stubHealth({ version: '0.1.0', pid: SPAWNED_PID, uptime_ms: 10, port: 8456 });
+
+    await expect(run()).resolves.toEqual({ pid: SPAWNED_PID, port: 8456 });
+
+    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toContain('8456');
+  });
+
+  it('falls through a recorded port of 0 to the daemon port rule', async () => {
+    process.env.AW_PORT = '8456';
+    await writePidFile(DEAD_PID, { port: 0, version: '0.1.0', started: 'x' });
+    stubHealth({ version: '0.1.0', pid: SPAWNED_PID, uptime_ms: 10, port: 8456 });
+
+    await expect(run()).resolves.toEqual({ pid: SPAWNED_PID, port: 8456 });
   });
 
   describe('when stopping the current daemon would kill the caller (TP-83)', () => {
