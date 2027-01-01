@@ -72,7 +72,7 @@ describe("coord.cards' first read after a restart", () => {
     seedSpawns(path.join(dir, "events.db"));
     const world = upstreams();
     const sources = sourcesOver(world);
-    await warmCards(sources);
+    await warmCards(sources, sources.activeWork);
     world.state.hang = true;
 
     const { envelope } = await invokeCommand(consoleCommands(sources)["coord.cards"]!, {}, LOOPBACK);

@@ -11,6 +11,7 @@ import {
   type SessionResolve,
 } from '../schemas/session.js';
 import { ValidationError } from '../errors.js';
+import { formatIssues } from '../utils/schema-issues.js';
 
 export const NextStepsSchema = z.array(NextStepSchema);
 export const ResolvesSchema = z.array(SessionResolveSchema);
@@ -133,7 +134,7 @@ export function parseLedger<T>(
   }
   const result = schema.safeParse(json);
   if (!result.success) {
-    throw new ValidationError(`Invalid --${field}: ${result.error.message}`);
+    throw new ValidationError(`Invalid --${field}: ${formatIssues(result.error)}`);
   }
   return result.data;
 }
@@ -148,7 +149,7 @@ export function parseFacts(raw: string | WorkerRecord | undefined): WorkerRecord
   }
   const result = WorkerRecordSchema.safeParse(json);
   if (!result.success) {
-    throw new ValidationError(`Invalid --facts: ${result.error.message}`);
+    throw new ValidationError(`Invalid --facts: ${formatIssues(result.error)}`);
   }
   return result.data;
 }
