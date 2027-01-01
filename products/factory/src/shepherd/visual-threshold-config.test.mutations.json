@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the visual threshold maxBytes has no ceiling",
+      "file": "products/factory/src/shepherd/visual-threshold-config.ts",
+      "find": "maxBytes: z.number().int().positive().max(20 * MI).optional(),",
+      "replace": "maxBytes: z.number().int().positive().optional(),",
+      "kills": ["the visual threshold schema accepts maxBytes at 20 MiB and refuses one byte more"]
+    }
+  ]
+}
