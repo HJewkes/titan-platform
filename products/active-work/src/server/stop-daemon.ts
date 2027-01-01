@@ -29,8 +29,8 @@ function signal(pid: number, sig: NodeJS.Signals): boolean {
     process.kill(pid, sig);
     return true;
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-    return false;
+    if (err instanceof Error && 'code' in err && err.code === 'ESRCH') return false;
+    throw err;
   }
 }
 

@@ -15,15 +15,15 @@ const DAEMON_PID = 424_242;
 let tmp: string;
 
 /** Every signal is intercepted, so no real process is ever touched. */
-function stubDaemon(diesOn: NodeJS.Signals | null): NodeJS.Signals[] {
-  const sent: NodeJS.Signals[] = [];
+function stubDaemon(diesOn: NodeJS.Signals | null): string[] {
+  const sent: string[] = [];
   let alive = true;
   vi.spyOn(process, 'kill').mockImplementation((_pid: number, sig?: string | number) => {
     if (sig === 0) {
       if (!alive) throw Object.assign(new Error('gone'), { code: 'ESRCH' });
       return true;
     }
-    sent.push(sig as NodeJS.Signals);
+    sent.push(String(sig));
     if (sig === diesOn) alive = false;
     return true;
   });
