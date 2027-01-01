@@ -1,6 +1,6 @@
 import type { TaskStage } from "@titan-design/react-ui";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { TASK_STAGES, deriveStage, taskIdsIn, type StageEvidence, type StagedTask } from "./task-stage.js";
+import { deriveStage, taskIdsIn, type TASK_STAGES, type StageEvidence, type StagedTask } from "./task-stage.js";
 
 describe("the stage vocabulary", () => {
   // Checked by tsc, not at run time: a stage react-ui adds or drops fails `pnpm typecheck` here.
