@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a refill send also calls the planner runner",
+      "file": "products/factory/src/eligibility/shadow/refill-ports.ts",
+      "find": "      await send(to, text);\n",
+      "replace": "      await send(to, text);\n      await verbs.deps.planner?.run?.(\"agent-chat\", [\"spawn\"]);\n",
+      "kills": [
+        "shadow dispatcher fence a tick that asks for a lane refill calls refillSend and nothing else outward"
+      ]
+    }
+  ]
+}
