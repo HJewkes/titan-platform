@@ -46,7 +46,8 @@
       "replace": "undefined",
       "kills": [
         "retire-agent forced refuses an agent exited 119 s ago, inside agent-chat's grace, and calls no retire",
-        "retire-agent forced refuses a row that carries no exitedAt and calls no retire"
+        "retire-agent forced refuses a row that carries no exitedAt and calls no retire",
+        "retire-agent forced refuses a row that carries a null exitedAt and calls no retire"
       ]
     }
   ]
