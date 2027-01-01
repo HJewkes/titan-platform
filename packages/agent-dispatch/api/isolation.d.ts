@@ -354,17 +354,103 @@ declare function inScope(agent: AgentIdentity, scope: RetireScope): boolean;
 declare function connectedBlocker(port: Pick<FinishedRetirePort, "presence">, agent: AgentIdentity): string | undefined;
 
 /**
+ * CC-1678: one PR's state for the broker's merged-PR retire. The read is async, since a blocking
+ * runner would stall every session, and the host decides which budget it spends: `refusal` lets a
+ * cooling lane turn the read away before it reaches GitHub, and `after` is where each call is logged
+ * and a rate limit starts a cooldown.
+ */
+/** A PR's head at the time it was read; what a park backs an agent's branch with. */
+interface PrHead {
+    number: number;
+    headSha: string;
+}
+interface PrState {
+    state: "OPEN" | "MERGED" | "CLOSED";
+    head: PrHead;
+}
+/** Rejects when the state cannot be told, which the sweep treats as a kept agent. */
+type PrStateReader = (pr: string) => Promise<PrState>;
+interface GhOutcome {
+    exitCode: number;
+    stdout: string;
+}
+interface PrStateDeps {
+    /** Why a `gh` read must not start now, or undefined. */
+    refusal(args: readonly string[]): Promise<string | undefined>;
+    gh(args: readonly string[]): Promise<GhOutcome>;
+    /** Runs after every call that started, whatever its exit code. */
+    after(args: readonly string[], outcome: GhOutcome): Promise<void>;
+}
+interface PrTarget {
+    repo: string;
+    pr: number;
+}
+/** `https://github.com/<owner>/<repo>/pull/<n>` or `<owner>/<repo>#<n>`; anything else is not a PR reference. */
+declare function prTarget(pr: string | undefined): PrTarget | undefined;
+/** `PR:` as `owner/repo#n`; a GitHub pull URL is rewritten to that form, and anything else is not a PR. */
+declare function reportPr(report: string): string | null;
+declare function parsePrState(stdout: string, number: number): PrState;
+declare const prStateReader: (deps: PrStateDeps) => PrStateReader;
+
+/**
+ * CC-1678: coordinators retired each exited worker by hand once its PR landed, so the broker does it.
+ * The PR is the one the worker's last report names. Every check errs towards keeping, as CC-921's
+ * do: a kept agent costs a later pass, a wrong retire costs work. Park keeps the branch and refuses
+ * unpushed work, with the PR's head as backing because a merge may have deleted its branch on origin.
+ */
+type Outcome$1 = {
+    ok: boolean;
+    reason?: string;
+};
+declare const MERGED_RETIRE_EVERY_MS: number;
+/** A backlog drains over passes, since an answer already held costs nothing. */
+declare const PR_READS_PER_PASS = 20;
+/** An open PR, or a failed read, is asked about again after this; a terminal state never is. */
+declare const PR_REREAD_MS: number;
+type PrRead = (pr: string) => Promise<PrState | undefined>;
+interface MergedRetirePort extends Pick<FinishedRetirePort, "roster" | "events" | "current" | "tracked" | "parking" | "presence"> {
+    /** The text of the agent's last report to its spawner in this run, if any. */
+    lastReport(agent: AgentIdentity): string | undefined;
+    /** Why a held burndown claim still reads `tree`, or undefined. */
+    treeHold(tree: string): string | undefined;
+    holds: FinishedHolds;
+    readPr: PrRead;
+    /** `agent park` by id, with the process check on and `head` as backing. */
+    park(agentId: string, head: PrHead): Promise<Outcome$1>;
+    /** Retire by id with a branch-keeping release. */
+    retire(agentId: string): Promise<Outcome$1>;
+}
+type MergedRetireResult = {
+    action: "kept";
+    name: string;
+    pr: string;
+    reason: string;
+} | {
+    action: "retired";
+    name: string;
+    pr: string;
+    parked: boolean;
+};
+declare const isWorkerProfile: (profile: string) => boolean;
+/** A pass's reader over answers that outlive it, so one PR costs one read however many agents name it. */
+declare function passPrReads(read: PrStateReader, clock?: () => number): () => PrRead;
+/** One sweep; retires one at a time, and one failure never stops the rest. An open PR reports nothing. */
+declare function retireMerged(port: MergedRetirePort): Promise<MergedRetireResult[]>;
+/** Runs `pass` on an unref'd interval, never two at once. Returns its cancel. */
+declare function startMergedRetireSweep(pass: () => Promise<void>, everyMs?: number): () => void;
+
+/**
  * CC-921: when an opted-in spawner's agent exits after a final `Status:` or `Verdict:`
  * report, the broker parks its clean, pushed tree and retires it, so seats stop spending
  * calls on closeout. The park keeps the branch and the retire keeps it too: nothing on this
  * path deletes a branch. Every check errs towards keeping: a kept tree costs a manual
  * retire, a wrong retire costs work or a Shepherd fix round.
  */
-type Outcome$1 = {
+type Outcome = {
     ok: boolean;
     reason?: string;
 };
-interface ReportRetirePort {
+interface ReportRetirePort extends Pick<MergedRetirePort, "treeHold" | "presence" | "parking"> {
     current(agentId: string): AgentIdentity | undefined;
     roster(): AgentIdentity[];
     events(): readonly JournalRow[];
@@ -376,9 +462,9 @@ interface ReportRetirePort {
     tracked(agentId: string): boolean;
     holds: Pick<FinishedHolds, "shepherd">;
     /** `agent park` by id: refuses a live-cwd, dirty, off-branch or unpushed tree, and keeps the branch. */
-    park(agentId: string): Promise<Outcome$1>;
+    park(agentId: string): Promise<Outcome>;
     /** Retire by id with a branch-keeping release. */
-    retire(agentId: string): Promise<Outcome$1>;
+    retire(agentId: string): Promise<Outcome>;
 }
 type ReportRetireResult = {
     action: "off";
@@ -446,92 +532,6 @@ declare const NO_VERDICT = "no final Verdict report";
 declare const isVerdictText: (text: string) => boolean;
 declare function parkImplementerAtExit(port: ImplementerParkPort, agentId: string): Promise<ParkAtExitResult>;
 declare function parkReviewerAtReport(port: ReviewerParkPort, agentId: string): Promise<ParkAtExitResult>;
-
-/**
- * CC-1678: one PR's state for the broker's merged-PR retire. The read is async, since a blocking
- * runner would stall every session, and the host decides which budget it spends: `refusal` lets a
- * cooling lane turn the read away before it reaches GitHub, and `after` is where each call is logged
- * and a rate limit starts a cooldown.
- */
-/** A PR's head at the time it was read; what a park backs an agent's branch with. */
-interface PrHead {
-    number: number;
-    headSha: string;
-}
-interface PrState {
-    state: "OPEN" | "MERGED" | "CLOSED";
-    head: PrHead;
-}
-/** Rejects when the state cannot be told, which the sweep treats as a kept agent. */
-type PrStateReader = (pr: string) => Promise<PrState>;
-interface GhOutcome {
-    exitCode: number;
-    stdout: string;
-}
-interface PrStateDeps {
-    /** Why a `gh` read must not start now, or undefined. */
-    refusal(args: readonly string[]): Promise<string | undefined>;
-    gh(args: readonly string[]): Promise<GhOutcome>;
-    /** Runs after every call that started, whatever its exit code. */
-    after(args: readonly string[], outcome: GhOutcome): Promise<void>;
-}
-interface PrTarget {
-    repo: string;
-    pr: number;
-}
-/** `https://github.com/<owner>/<repo>/pull/<n>` or `<owner>/<repo>#<n>`; anything else is not a PR reference. */
-declare function prTarget(pr: string | undefined): PrTarget | undefined;
-/** `PR:` as `owner/repo#n`; a GitHub pull URL is rewritten to that form, and anything else is not a PR. */
-declare function reportPr(report: string): string | null;
-declare function parsePrState(stdout: string, number: number): PrState;
-declare const prStateReader: (deps: PrStateDeps) => PrStateReader;
-
-/**
- * CC-1678: coordinators retired each exited worker by hand once its PR landed, so the broker does it.
- * The PR is the one the worker's last report names. Every check errs towards keeping, as CC-921's
- * do: a kept agent costs a later pass, a wrong retire costs work. Park keeps the branch and refuses
- * unpushed work, with the PR's head as backing because a merge may have deleted its branch on origin.
- */
-type Outcome = {
-    ok: boolean;
-    reason?: string;
-};
-declare const MERGED_RETIRE_EVERY_MS: number;
-/** A backlog drains over passes, since an answer already held costs nothing. */
-declare const PR_READS_PER_PASS = 20;
-/** An open PR, or a failed read, is asked about again after this; a terminal state never is. */
-declare const PR_REREAD_MS: number;
-type PrRead = (pr: string) => Promise<PrState | undefined>;
-interface MergedRetirePort extends Pick<FinishedRetirePort, "roster" | "events" | "current" | "tracked" | "parking" | "presence"> {
-    /** The text of the agent's last report to its spawner in this run, if any. */
-    lastReport(agent: AgentIdentity): string | undefined;
-    /** Why a held burndown claim still reads `tree`, or undefined. */
-    treeHold(tree: string): string | undefined;
-    holds: FinishedHolds;
-    readPr: PrRead;
-    /** `agent park` by id, with the process check on and `head` as backing. */
-    park(agentId: string, head: PrHead): Promise<Outcome>;
-    /** Retire by id with a branch-keeping release. */
-    retire(agentId: string): Promise<Outcome>;
-}
-type MergedRetireResult = {
-    action: "kept";
-    name: string;
-    pr: string;
-    reason: string;
-} | {
-    action: "retired";
-    name: string;
-    pr: string;
-    parked: boolean;
-};
-declare const isWorkerProfile: (profile: string) => boolean;
-/** A pass's reader over answers that outlive it, so one PR costs one read however many agents name it. */
-declare function passPrReads(read: PrStateReader, clock?: () => number): () => PrRead;
-/** One sweep; retires one at a time, and one failure never stops the rest. An open PR reports nothing. */
-declare function retireMerged(port: MergedRetirePort): Promise<MergedRetireResult[]>;
-/** Runs `pass` on an unref'd interval, never two at once. Returns its cancel. */
-declare function startMergedRetireSweep(pass: () => Promise<void>, everyMs?: number): () => void;
 
 /**
  * CC-233: a reviewer profile denies Write and Edit but allows Bash, and shell syntax has too many

@@ -6,8 +6,7 @@ import type { LineContext, LineReader } from "./line-reader.js";
 import { RELATIONS, agentRef, branchRef, repoForCwd, sessionRef, taskRef } from "./refs.js";
 import { parseReviewVerdicts } from "./review-verdict.js";
 import { asObject, blocks, str, type Json } from "./text.js";
-
-const FILE_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit"]);
+import { SPAWN_TOOLS, WRITE_TOOLS } from "./tool-family.js";
 
 export function readAssistantLine(reader: LineReader, ctx: LineContext): void {
   const message = asObject(ctx.line.message);
@@ -30,12 +29,12 @@ function readToolUse(reader: LineReader, ctx: LineContext, block: Json, blockInd
   const input = asObject(block.input);
   if (!name) return;
   emitSignals(reader, ctx, block, blockIndex, toolUseSignals(name, input));
-  if (FILE_TOOLS.has(name)) {
+  if (name === "Read" || WRITE_TOOLS.has(name)) {
     const raw = str(input, "file_path") ?? str(input, "notebook_path");
     if (raw) reader.recordFile(ctx, raw, RELATIONS.TOUCHED);
     return;
   }
-  if (name === "Agent") return readAgent(reader, ctx, block, input);
+  if (SPAWN_TOOLS.has(name)) return readAgent(reader, ctx, block, input);
   if (name === "Artifact") return readArtifact(reader, ctx, block, input);
   if (name === "Bash") return readBash(reader, ctx, block, input, blockIndex);
   if (name.endsWith("__chat_send")) return readChatSend(reader, ctx, block, input);

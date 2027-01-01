@@ -84,14 +84,14 @@ function caseFromCard(input: FlagInput): EvalCase {
   };
 }
 
-/** An existing score case keeps its label, inputs and output and takes the gold; `newCase` is only built when there is none. */
-export function addGold(casesDir: string, id: string, gold: Gold, newCase: () => EvalCase): string {
+/** An existing score case keeps its label, inputs and output and takes the gold built from its prior gold; `newCase` is only built when there is none. */
+export function addGold(casesDir: string, id: string, goldFrom: (prior: Gold | undefined) => Gold, newCase: () => EvalCase): string {
   const existing = readCases(casesDir).find((c) => c.step === "score" && c.video_id === id);
-  return writeCase(casesDir, { ...(existing ?? newCase()), gold });
+  return writeCase(casesDir, { ...(existing ?? newCase()), gold: goldFrom(existing?.gold) });
 }
 
 /** Records the transcript's path and sha256, never its text. A flag on an existing case needs no card: a schema failure never wrote one. */
 export function flagCase(casesDir: string, input: FlagInput): string {
   const gold: Gold = { verdict: input.verdict, ...(input.goldTotal !== undefined && { total: input.goldTotal }), ...(input.note && { note: input.note }) };
-  return addGold(casesDir, input.id, gold, () => caseFromCard(input));
+  return addGold(casesDir, input.id, () => gold, () => caseFromCard(input));
 }
