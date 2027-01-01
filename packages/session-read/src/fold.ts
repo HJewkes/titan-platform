@@ -189,15 +189,13 @@ export class EventFolder {
   }
 
   /**
-   * `keyed` keeps the first event for a key, but a session usually reads a task
-   * before it closes one: `task list TP-1`, then `task done TP-1`. A status-
-   * bearing mention therefore upgrades a bare one, never the other way round.
+   * `keyed` keeps the first event for a key, but a task's status moves during a
+   * session. The latest status-bearing mention wins, as it does in the upsert
+   * across chunks; a bare mention never erases one.
    */
   private foldTask(event: EventOf<"task">): void {
     const map = this.mapFor("tasks");
-    const found = map.get(event.taskRef);
-    const existing = found?.kind === "task" ? found : undefined;
-    if (!existing || (event.status !== null && existing.status === null)) map.set(event.taskRef, event);
+    if (!map.has(event.taskRef) || event.status !== null) map.set(event.taskRef, event);
   }
 
   private keyed(name: string, key: string, event: SessionEvent): void {

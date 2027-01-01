@@ -312,9 +312,8 @@ export function parseTaskIntents(command: string): TaskIntent[] {
   for (const match of command.matchAll(RE_TASK)) {
     const [, verb, taskId, tail] = match;
     if (!taskId) continue;
-    const intent = { taskId, status: statusFrom(verb, tail) };
-    const seen = byId.get(taskId);
-    if (!seen || (intent.status !== null && seen.status === null)) byId.set(taskId, intent);
+    const status = statusFrom(verb, tail);
+    if (!byId.has(taskId) || status !== null) byId.set(taskId, { taskId, status });
   }
   return [...byId.values()];
 }
