@@ -95,7 +95,33 @@ describe("recovery steps", () => {
 
     const { timingsMs } = await engine.search("q");
 
-    expect(Object.keys(timingsMs).sort()).toEqual(["recovery:stem", "stub"]);
+    expect(Object.keys(timingsMs).sort()).toEqual(["recovery:stem", "recovery:stem:stub", "stub"]);
+  });
+
+  const failingOn = (bad: string) => ({
+    name: "flaky",
+    retrieve: async (query: string) => (query === bad ? Promise.reject(new Error("down")) : []),
+  });
+
+  it("reports a retriever that fails only on the winning rewrite, with its rewrite timing", async () => {
+    const engine = createRetrievalEngine({ retrievers: [onlyFor("q2", ["a"]), failingOn("q2")], recovery: [{ name: "stem", run: () => "q2" }] });
+
+    const response = await engine.search("q");
+
+    expect(response.degraded).toEqual([{ retriever: "flaky", reason: "error", message: "down" }]);
+    expect(Object.keys(response.timingsMs).sort()).toEqual(["flaky", "recovery:stem", "recovery:stem:flaky", "recovery:stem:stub", "stub"]);
+  });
+
+  it("times a rewrite that finds nothing but drops its degradations", async () => {
+    const engine = createRetrievalEngine({
+      retrievers: [onlyFor("q3", ["a"]), failingOn("q2")],
+      recovery: [{ name: "miss", run: () => "q2" }, { name: "hit", run: () => "q3" }],
+    });
+
+    const response = await engine.search("q");
+
+    expect(response.degraded).toEqual([]);
+    expect(Object.keys(response.timingsMs)).toEqual(expect.arrayContaining(["recovery:miss:stub", "recovery:miss:flaky", "recovery:hit:flaky"]));
   });
 
   it("lets trigger replace the empty test", async () => {
