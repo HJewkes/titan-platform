@@ -36,6 +36,10 @@ Options: `cutRanges` (byte ranges to drop, tagged `sponsor-cut`) and `nearDuplic
 (drops a paragraph whose three-word-shingle Jaccard against an earlier paragraph is at or above
 it, tagged `near-duplicate`).
 
+`cleanTranscript` throws a `RangeError` naming the option when a cut range is not a pair of
+integers with `0 <= start <= end <= byteLength(source)`, or when `nearDuplicateThreshold`
+is outside `(0, 1]`. Nothing is clamped.
+
 ## What it deliberately does not do
 
 It does not fetch SponsorBlock segments or map them to byte ranges; the caller supplies the
