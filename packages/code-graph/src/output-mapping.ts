@@ -51,7 +51,7 @@ export function createSourceMapper(repoRoot: string, source: ManifestSource): (a
     let mappings = byDir.get(dir);
     if (!mappings) {
       const isPackage = source.fileExists(path.join(repoRoot, dir, "package.json"));
-      mappings = isPackage ? outputMappings(repoRoot, dir, source) : [distToSrc(dir)];
+      mappings = isPackage ? mappingTiers(repoRoot, dir, source).flat() : [distToSrc(dir)];
       byDir.set(dir, mappings);
     }
     return mappings;
@@ -81,7 +81,18 @@ function toId(repoRoot: string, abs: string): string | null {
   return rel === "" ? "." : rel;
 }
 
-export function outputMappings(repoRoot: string, dir: string, source: ManifestSource): OutputMapping[] {
+/**
+ * Mappings in the order to try them: what the tsconfigs name, then the `dist`/`src`
+ * convention, for a bundled build whose configured `rootDir` does not hold the source.
+ */
+export function mappingTiers(repoRoot: string, dir: string, source: ManifestSource): OutputMapping[][] {
+  const configured = configuredMappings(repoRoot, dir, source);
+  const fallback = distToSrc(dir);
+  const named = configured.some((m) => m.outDir === fallback.outDir && m.rootDir === fallback.rootDir);
+  return (named ? [configured] : [configured, [fallback]]).filter((tier) => tier.length > 0);
+}
+
+function configuredMappings(repoRoot: string, dir: string, source: ManifestSource): OutputMapping[] {
   const mappings: OutputMapping[] = [];
   for (const name of BUILD_TSCONFIGS) {
     const { outDir, rootDir } = compilerDirs(path.join(repoRoot, dir, name), source, 0);
@@ -89,7 +100,7 @@ export function outputMappings(repoRoot: string, dir: string, source: ManifestSo
     const root = rootDir === undefined ? null : toId(repoRoot, rootDir);
     if (out !== null && root !== null) mappings.push({ outDir: out, rootDir: root });
   }
-  return mappings.length > 0 ? mappings : [distToSrc(dir)];
+  return mappings;
 }
 
 function distToSrc(dir: string): OutputMapping {

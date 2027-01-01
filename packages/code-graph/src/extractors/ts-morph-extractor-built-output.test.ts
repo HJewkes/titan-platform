@@ -81,6 +81,25 @@ describe("imports of a workspace package's built types", () => {
     );
   });
 
+  it("point at src when the tsconfig's rootDir holds no source for a bundled dist file", async () => {
+    const compilerOptions = { outDir: "dist", rootDir: "." };
+
+    await expectEdgesInto(
+      { types: "./dist/index.d.ts", emitted: "dist/index.d.ts", source: "src/index.ts", compilerOptions },
+      "packages/lib/src/index.ts",
+    );
+  });
+
+  it("point at the tsconfig's rootDir source over a src file of the same name", async () => {
+    await write("packages/lib/src/index.ts", HELLO);
+    const compilerOptions = { outDir: "dist", rootDir: "." };
+
+    await expectEdgesInto(
+      { types: "./dist/index.d.ts", emitted: "dist/index.d.ts", source: "index.ts", compilerOptions },
+      "packages/lib/index.ts",
+    );
+  });
+
   it("point past a package.json the build wrote inside its output dir", async () => {
     await expectEdgesInto(
       {

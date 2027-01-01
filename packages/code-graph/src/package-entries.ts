@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { workingTreeSource, type IndexSource } from "./index-source.js";
 import { manifestTargets } from "./manifest-targets.js";
-import { isObject, joinId, outputMappings, remapOutput, sourceCandidates, type OutputMapping } from "./output-mapping.js";
+import { isObject, joinId, mappingTiers, remapOutput, sourceCandidates, type OutputMapping } from "./output-mapping.js";
 
 type ManifestSource = Pick<IndexSource, "fileExists" | "readFile">;
 
@@ -41,9 +41,16 @@ function packageDirs(repoRoot: string, ids: ReadonlySet<string>, source: Manifes
 function entriesOf(repoRoot: string, dir: string, ids: ReadonlySet<string>, source: ManifestSource): string[] {
   const manifest = readJsonObject(source, path.join(repoRoot, dir, "package.json"));
   if (!manifest) return [];
-  const mappings = outputMappings(repoRoot, dir, source);
-  const matches = (target: string) =>
+  const tiers = mappingTiers(repoRoot, dir, source);
+  const matchesThrough = (target: string, mappings: readonly OutputMapping[]) =>
     (target === "." ? packageRootTargets(dir, mappings) : [joinId(dir, target)]).flatMap((t) => matchTarget(t, mappings, ids));
+  const matches = (target: string) => {
+    for (const mappings of tiers) {
+      const found = matchesThrough(target, mappings);
+      if (found.length > 0) return found;
+    }
+    return [];
+  };
   return manifestTargets(manifest).flatMap(({ target, excluding }) => {
     const excluded = new Set(excluding.flatMap(matches));
     return matches(target).filter((id) => !excluded.has(id));
