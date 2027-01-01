@@ -10,7 +10,7 @@ import type { ArtifactStore, Provenance } from "./artifacts.js";
 import type { StageOutcome } from "./records.js";
 import { TakeCache, takeKey, type Take } from "./tts-cache.js";
 import { realign } from "./tts-realign.js";
-import { beatStarts, DEFAULT_PADDING, shiftWords, trueDuration, type Padding, type TimedWord } from "./tts-truing.js";
+import { beatStarts, DEFAULT_PADDING, isStillBeat, shiftWords, trueDuration, type Padding, type TimedWord } from "./tts-truing.js";
 
 /** A provider and the build it runs; the build joins every take's cache key, so a new engine re-voices every beat. */
 export interface TtsEngine {
@@ -118,9 +118,6 @@ interface Voicing {
   padding: Padding;
 }
 
-/** A beat the script holds still, by `heldS` or the held band, as qa reads it. */
-const isHeld = (beat: ScriptV1["beats"][number], rate: BeatRate): boolean => rate.band === "held" || (beat.heldS ?? 0) > 0;
-
 /** Truing reads the calibrated take, so a beat's length is the length of speech at its band's rate. */
 async function voiceBeat(beat: ScriptV1["beats"][number], rate: BeatRate, { voice, engine, cache, padding }: Voicing): Promise<VoicedBeat> {
   const take = await takeFor(beat.spoken, rate.rateWpm, voice, engine, cache);
@@ -128,7 +125,7 @@ async function voiceBeat(beat: ScriptV1["beats"][number], rate: BeatRate, { voic
   const speechS = take.audio.samples.length / take.audio.sampleRate;
   return {
     id: beat.id, ...rate, spoken: beat.spoken, wordCount: script.length, plannedS: beat.plannedS, speechS: Math.round(speechS * 1000) / 1000,
-    durationS: trueDuration(beat.plannedS, speechS, padding, isHeld(beat, rate)), cached: take.cached, speed: take.speed, wpm: take.wpm,
+    durationS: trueDuration(beat.plannedS, speechS, padding, isStillBeat(rate.band, beat.heldS)), cached: take.cached, speed: take.speed, wpm: take.wpm,
     words: shiftWords(realign(script, take.words), padding.leadS), heard: shiftWords(take.words, padding.leadS), wav: padded(take.audio, padding.leadS),
   };
 }

@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "resultSchemaFor stops refusing a result that lacks a metric the keep rule reads",
+      "file": "packages/autoresearch/src/schemas.ts",
+      "find": "    for (const name of required.filter((key) => result.metrics[key] === undefined)) issues.addIssue({ code: \"custom\", path: [\"metrics\", name], message: `missing metric ${name}` });\n",
+      "replace": "",
+      "kills": [
+        "result schema for a target rejects a result that omits the single_caller_delta metric the keep rule reads",
+        "result schema for a target rejects a result that omits the accepted_tasks metric the keep rule reads"
+      ]
+    }
+  ]
+}

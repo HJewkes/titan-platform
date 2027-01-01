@@ -321,7 +321,7 @@ declare class TsMorphGraphExtractor implements Extractor<GraphFragment> {
     private readonly ownsProject;
     private readonly source;
     private readonly retired;
-    private readonly fileExists;
+    private readonly toSource;
     constructor(options: TsMorphGraphExtractorOptions);
     extract(file: ParsedFile): GraphFragment[];
     private retire;

@@ -32,8 +32,16 @@ describe("the linux service catalog", () => {
     expect(byId.backup?.source).toBe("render");
     expect(byId["health-sampler"]).toMatchObject({ source: "delegate", commands: ["titan health install"] });
     expect(byId["usage-refresh"]?.source).toBe("delegate");
-    expect(byId["usage-refresh"]?.commands?.join("\n")).toContain("@titan-design/anthropic-account");
     expect(byId["memory-sampler"]).toMatchObject({ source: "deferred", task: "TP-792" });
+  });
+
+  it("installs the usage poller through the package's own install command", async () => {
+    const usage = (await rows("linux"))["usage-refresh"];
+
+    expect(usage?.commands).toEqual([
+      "npm install -g --prefix ~/.local @titan-design/anthropic-account",
+      "anthropic-account install",
+    ]);
   });
 
   it("renders both backup units into the user unit dir, running the script beside the bin", async () => {

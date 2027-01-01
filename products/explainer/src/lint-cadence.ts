@@ -124,9 +124,9 @@ export function longestCueGapS(beat: ScriptBeat): number | undefined {
   return Math.max(0, ...stretches(planned.cues.map((cue) => cue.s), planned.endS).map(([from, to]) => to - from));
 }
 
-const isHeld = (beat: ScriptBeat): boolean => beat.band === "held" || (beat.heldS ?? 0) > 0;
+const isHeld = (beat: ScriptBeat): boolean => (beat.heldS ?? 0) > 0;
 
-/** The beats the script declares held, by `heldS` or the held speech band, as qa's timing gates read them. */
+/** The beats the script declares held by `heldS`, as qa's G12 counts them. */
 export const heldBeats = (beats: readonly ScriptBeat[]): string[] => beats.filter(isHeld).map((beat) => beat.id);
 
 /** Body beats whose voiced words fall under the fill floor of their cap; a held beat is quiet on purpose. */
