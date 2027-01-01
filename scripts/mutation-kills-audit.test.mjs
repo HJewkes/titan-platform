@@ -186,6 +186,49 @@ describe("the --base run", () => {
   });
 });
 
+describe("the sidecars a run picks", () => {
+  // Two test files per sidecar stem make the audit report the sidecar without running vitest, so the problem lines
+  // show which sidecars the arguments picked. Only one of the two changes after origin/main, so it is listed once.
+  const picked = (...args) => {
+    const dir = mkdtempSync(join(tmpdir(), "mutation-kills-audit-test-"));
+    try {
+      const git = (...gitArgs) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...gitArgs], { cwd: dir });
+      const commit = (...files) => {
+        for (const file of files) writeFileSync(join(dir, file), file.endsWith(".json") ? specText("flip") : "");
+        git("add", ".");
+        git("commit", "--quiet", "-m", "fixture");
+      };
+      git("init", "--quiet");
+      commit("old.test.ts", "old.test.mjs", "old.test.mutations.json", "new.test.ts");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      commit("new.test.mjs", "new.test.mutations.json");
+      const script = fileURLToPath(new URL("./mutation-kills-audit.mjs", import.meta.url));
+      const run = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: "utf8" });
+      return run.stdout.split("\n").filter((line) => line.endsWith("no single test file beside it") || line.includes(" sidecars, "));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const unpaired = (stem) => `${stem}.test.mutations.json: no single test file beside it`;
+
+  it("audits only the sidecars changed against origin/main when given no arguments", () => {
+    expect(picked()).toEqual([unpaired("new"), expect.stringMatching(/^1 sidecars, /)]);
+  });
+
+  it("audits every tracked sidecar with --all", () => {
+    expect(picked("--all")).toEqual([unpaired("new"), unpaired("old"), expect.stringMatching(/^2 sidecars, /)]);
+  });
+
+  it("audits only the named sidecar when given a path", () => {
+    expect(picked("old.test.mutations.json")).toEqual([unpaired("old"), expect.stringMatching(/^1 sidecars, /)]);
+  });
+
+  it("still checks the finds of every tracked sidecar when --finds has no scope", () => {
+    expect(picked("--finds")).toEqual([expect.stringMatching(/^2 sidecars, /)]);
+  });
+});
+
 describe("sidecarsOfChanged", () => {
   const exists = (path) => path === "src/a.test.mutations.json";
 

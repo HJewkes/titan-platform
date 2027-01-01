@@ -1340,9 +1340,10 @@ Key exports:
 - `classify-session`: `classifySession`
 - `bands`: `bandOf`, `contextBand`, `gapBand`
 - `cost-report`: `costReport`, `costReportSchema`
+- `time-bound`: `normalizeTimeBound`
 - `turn-action`: `classifyRequest`
 - `request-owner`: `readRequestToolCalls`
-- `wake-episodes`: `buildWakeEpisodes`, `summarizeWakeEpisodes`
+- `wake-episodes`: `buildWakeEpisodes`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/session-analytics)
 
 <a id="cap-session-graph"></a>
