@@ -140,6 +140,18 @@ async function closeWatcher(
   }
 }
 
+/** Together, so two stuck watchers cost one cap rather than two. */
+async function closeWatchers(
+  precedentWatch: ReturnType<typeof startPrecedentWatch>,
+  indexWatch: SessionIndexWatcher | null,
+  log: Logger,
+): Promise<void> {
+  await Promise.all([
+    closeWatcher(precedentWatch, 'precedent watcher', log),
+    closeWatcher(indexWatch, 'session index watcher', log),
+  ]);
+}
+
 export async function runDaemon(options: RunDaemonOptions = {}): Promise<void> {
   // Before the logger, the socket or any watcher: a refused host touches nothing (TP-1777).
   const refusal = hostLeaseRefusal();
@@ -166,11 +178,7 @@ export async function runDaemon(options: RunDaemonOptions = {}): Promise<void> {
   const precedentWatch = startPrecedentWatch(log, deps.precedent);
 
   await untilSignalled(log, async () => {
-    // Together, so two stuck watchers cost one cap rather than two.
-    await Promise.all([
-      closeWatcher(precedentWatch, 'precedent watcher', log),
-      closeWatcher(indexWatch, 'session index watcher', log),
-    ]);
+    await closeWatchers(precedentWatch, indexWatch, log);
     await closeHandle(handle, log);
   });
 }
