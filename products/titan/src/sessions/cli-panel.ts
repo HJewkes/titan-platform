@@ -17,7 +17,7 @@ export function registerPanel(sessions: Command, io: SessionsIo): void {
 async function servePanel(io: SessionsIo): Promise<void> {
   const assets = readPanelAssets(join(dirname(io.titanBin), "panel"));
   const onError = (error: unknown): void => warn(io, `panel: ${error instanceof Error ? error.message : String(error)}`);
-  const listener = await startPanelListener({ service: new SnapshotService(io), assets, onError });
+  const listener = await startPanelListener({ service: new SnapshotService(io, onError), assets, onError });
   // Asked for before the file exists, so no signal can leave the file behind.
   const stopped = io.ports.stopSignal();
   try {

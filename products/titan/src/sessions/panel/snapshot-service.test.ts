@@ -12,10 +12,12 @@ const branchedFrom = (id: string) => ({ type: "derived-from", v: 1, sessions: [{
 
 let mac: FakeMac;
 let service: SnapshotService;
+let failures: unknown[];
 
 beforeEach(() => {
   mac = new FakeMac();
-  service = new SnapshotService(mac.host());
+  failures = [];
+  service = new SnapshotService(mac.host(), (error) => failures.push(error));
 });
 
 afterEach(() => mac.remove());
@@ -175,6 +177,35 @@ describe("panel snapshot contents", () => {
     const recovered = await nextRead();
     expect(recovered.problem).toBeUndefined();
     expect(recovered).toMatchObject({ sessions: [{ name: "example session" }], closed: [] });
+  });
+
+  it("a failed read passes its error on, and the page gets only the generic line", async () => {
+    mac.start();
+    writeFileSync(mac.pidFile(101), "{");
+
+    const { problem } = await service.read();
+
+    expect(failures).toEqual([expect.objectContaining({ message: expect.stringContaining(mac.pidFile(101)) })]);
+    expect(problem).toBe("A session file could not be read, so this list may be out of date.");
+  });
+
+  it("reports a failure again only after it changed or a read succeeded", async () => {
+    mac.start();
+    writeFileSync(mac.pidFile(101), "{");
+    await nextRead();
+    await nextRead();
+    expect(failures).toHaveLength(1);
+
+    writeFileSync(mac.pidFile(101), "{}");
+    await nextRead();
+    await nextRead();
+    expect(failures).toHaveLength(2);
+
+    mac.start();
+    await nextRead();
+    writeFileSync(mac.pidFile(101), "{}");
+    await nextRead();
+    expect(failures).toHaveLength(3);
   });
 });
 
