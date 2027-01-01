@@ -197,7 +197,7 @@ export default defineCommand<Args, Result>({
       notes: {
         long: '--notes',
         description:
-          'JSON array of durable notes to file under sources/notes/: [{"kind":"process|gotcha|fyi|decision","title","body","tags"?}]',
+          'JSON array of durable notes to file under sources/notes/: [{"kind":"process|gotcha|fyi|decision","title","body","tags"?,"read_if"?}]. title is at most 120 characters; read_if is one line of at most 160.',
       },
       no_notes: {
         long: '--no-notes',
