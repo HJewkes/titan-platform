@@ -6,7 +6,7 @@
       "file": "products/factory/src/recipe-files.json",
       "find": "  \"audit/workflow.ts\",\n",
       "replace": "",
-      "kills": ["every factory source file that calls a step op is listed as a recipe file, and every listed file exists"]
+      "kills": ["recipe-files.json every factory source file that calls a step op is listed as a recipe file, and every listed file exists"]
     }
   ]
 }
