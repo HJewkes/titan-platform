@@ -22,12 +22,12 @@
       ]
     },
     {
-      "name": "a chat approval keeps blocking for four days, not one",
+      "name": "a sitting is sectioned by the item's own op, not its current step's",
       "file": "apps/console/server/inbox-blocking.ts",
-      "find": "ageOf(item, facts.now) > CHAT_APPROVAL_STALE_MS",
-      "replace": "ageOf(item, facts.now) > AGED_AFTER_MS",
+      "find": "const byOp = op === undefined ? undefined : opBlocks(op, row);",
+      "replace": "const byOp = item.op === undefined ? undefined : opBlocks(item.op, row);",
       "kills": [
-        "an agent-chat approval stops blocking a day after it was asked, since its prompt has timed out or been relayed"
+        "a sitting is sectioned by its current step's merge-at-head op, not by its asker's liveness"
       ]
     },
     {
