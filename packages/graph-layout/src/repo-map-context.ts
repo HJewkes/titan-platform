@@ -61,15 +61,35 @@ function contextEdge(link: ContextLink): ContextEdge {
   return { srcId, dstId, kind: "calls", level: CONTEXT_LEVEL, weight: 1, edgeSource: "protocol", id: `context:${srcId}->${dstId}`, label };
 }
 
-/** Plan the level-0 boxes and arrows; a link end that is not sys, a package, an actor or an external throws. */
-export function planContext(context: RepoMapContext, packageIds: ReadonlySet<string>): ContextPlan {
-  const outsiders = [...context.actors.map(outsider("actor")), ...context.externals.map(outsider("external"))];
-  const known = new Set([SYS_ID, ...packageIds, ...outsiders.map((o) => o.id)]);
-  for (const link of context.links) {
-    for (const end of [link.from, link.to]) {
+function assertOutsiderIds(outsiders: readonly ContextBox[], fileIds: ReadonlySet<string>): void {
+  const seen = new Set<string>();
+  for (const { id } of outsiders) {
+    if (seen.has(id)) throw new Error(`repo-map: context id ${id} is used by more than one actor or external`);
+    if (fileIds.has(id)) throw new Error(`repo-map: context id ${id} is also a file`);
+    seen.add(id);
+  }
+}
+
+function assertLinks(links: readonly ContextLink[], known: ReadonlySet<string>): void {
+  const seen = new Set<string>();
+  for (const { from, to } of links) {
+    for (const end of [from, to]) {
       if (!known.has(end)) throw new Error(`repo-map: context link end ${end} is not sys, a package, an actor or an external`);
     }
+    const pair = JSON.stringify([from, to]);
+    if (seen.has(pair)) throw new Error(`repo-map: context link ${from}->${to} is repeated`);
+    seen.add(pair);
   }
+}
+
+/**
+ * Plan the level-0 boxes and arrows. Throws on an actor or external id that is shared or names a file,
+ * on a link end that is not sys, a package, an actor or an external, and on a repeated from/to pair.
+ */
+export function planContext(context: RepoMapContext, packageIds: ReadonlySet<string>, fileIds: ReadonlySet<string>): ContextPlan {
+  const outsiders = [...context.actors.map(outsider("actor")), ...context.externals.map(outsider("external"))];
+  assertOutsiderIds(outsiders, fileIds);
+  assertLinks(context.links, new Set([SYS_ID, ...packageIds, ...outsiders.map((o) => o.id)]));
   const system: ContextBox = { id: SYS_ID, label: "System", level: CONTEXT_LEVEL, kind: "system", chain: [] };
   return { system, outsiders, edges: context.links.map(contextEdge) };
 }
