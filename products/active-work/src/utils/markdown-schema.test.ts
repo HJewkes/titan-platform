@@ -24,7 +24,8 @@ describe('readMarkdownWithSchema', () => {
 
     const error = await readMarkdownWithSchema(target, Schema).catch((e: unknown) => e);
 
-    expect((error as Error).message).toBe(
+    expect(error).toHaveProperty(
+      'message',
       `Frontmatter validation failed for ${target}: title: Invalid input: expected string, received number; tags.1: Invalid input: expected string, received number`,
     );
   });
