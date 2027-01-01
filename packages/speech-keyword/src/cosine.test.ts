@@ -15,6 +15,16 @@ describe("cosine", () => {
   it("refuses embeddings of different lengths", () => {
     expect(() => cosine([1, 2], [1, 2, 3])).toThrow(/differ in length: 2 and 3/);
   });
+
+  it.each([NaN, Infinity, -Infinity])("refuses a %s component in either embedding", (bad) => {
+    expect(() => cosine([bad, 1], [1, 2])).toThrow(/non-finite/);
+    expect(() => cosine([1, 2], [1, bad])).toThrow(/non-finite/);
+  });
+
+  it.each([NaN, Infinity])("refuses a %s component even against an all-zero embedding", (bad) => {
+    expect(() => cosine([0, 0], [bad, 1])).toThrow(/non-finite/);
+    expect(() => cosine([bad, 1], [0, 0])).toThrow(/non-finite/);
+  });
 });
 
 describe("enrol", () => {
@@ -36,5 +46,10 @@ describe("enrol", () => {
     expect(() => enrol([])).toThrow(/at least one/);
     expect(() => enrol([[1, 0], [1, 0, 0]])).toThrow(/differ in length/);
     expect(() => enrol([[1, 0], [0, 0]])).toThrow(/all-zero/);
+  });
+
+  it.each([NaN, Infinity, -Infinity])("refuses a %s component in any embedding", (bad) => {
+    expect(() => enrol([[bad, 1], [1, 0]])).toThrow(/non-finite/);
+    expect(() => enrol([[1, 0], [1, bad]])).toThrow(/non-finite/);
   });
 });

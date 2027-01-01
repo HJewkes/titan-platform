@@ -105,6 +105,18 @@ describe("readLiveClaudeSessions on an unreadable pid file", () => {
     await expect(read).rejects.toThrow(`bad.json ${reason}`);
   });
 
+  it("refuses an empty sessionId: rejects by default, leaves the file out when asked to", async () => {
+    writePidFile("100", { pid: 100, sessionId: "" });
+    writePidFile("101", { pid: 101, sessionId: "live-session" });
+    const probes = running({ 100: "claude", 101: "claude" });
+
+    const refusal: unknown = await readLiveClaudeSessions([configDir], { probes }).catch((error: unknown) => error);
+    const listed = await readLiveClaudeSessions([configDir], { onUnreadable: "skip", probes });
+
+    expect(refusal).toBeInstanceOf(UnreadablePidFileError);
+    expect(listed.map((s) => s.sessionId)).toEqual(["live-session"]);
+  });
+
   it("rejects by default when a pid file exists but cannot be read", async () => {
     mkdirSync(path.join(configDir, "sessions", "105.json"));
 
