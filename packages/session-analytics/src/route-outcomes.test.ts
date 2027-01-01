@@ -99,6 +99,20 @@ describe("routeOutcomes", () => {
     expect(group(groups, { profile: FULL })).toMatchObject({ agreement: "differ", spawns: 1, mergedPrs: 1, cleanFirstPassPct: 100 });
   });
 
+  // Catches: a second, narrower role rule that drops the adversary panel member's spend (all-in stays at one session's cost).
+  it("adds a PR-linked fable-reviewer's spend to the all-in cost per merged PR", () => {
+    addSpawn({ id: "impl", profile: LITE, wanted: LITE });
+    linkPr("impl", 1);
+    insertOrigin(fixture.graph.db, { sessionId: "adversary", depth: 1, profile: "fable-reviewer" });
+    addRequest("adversary");
+    linkPr("adversary", 1);
+
+    const [only] = routeOutcomes(fixture.openReadOnly(), { shepherdRuns: [run(1, 1)] });
+
+    expect(only!.implementerUsdPerMergedPr).toBeCloseTo(sessionCost());
+    expect(only!.allInUsdPerMergedPr).toBeCloseTo(2 * sessionCost());
+  });
+
   // Catches: a task-only run join, which gives each slice both PRs' review rounds (4 rounds and 0% clean in each band).
   it("joins a run on its PR and task, so two slices of one task do not share each other's PR", () => {
     addSpawn({ id: "slice-a", profile: LITE, wanted: LITE, estimate: 1 });
