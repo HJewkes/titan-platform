@@ -63,6 +63,64 @@ describe("the compare-tree diff", () => {
   });
 });
 
+function editFile(file: string, find: string, replace: string): void {
+  writeFileSync(file, readFileSync(file, "utf8").replace(find, replace));
+}
+
+describe("compare-tree values reaching a LAN caller", () => {
+  it("names a changed seat key outside the seat surface without its values", async () => {
+    const source = await importedStore();
+    editFile(path.join(source.autonomyTree, "seat-a.md"), "/home/user/work/dir-a", "/home/user/work/dir-z");
+
+    const result = await rpcCompare(source);
+
+    expect(result.state === "compared" && result.changes).toStrictEqual([{ path: "seats.seat-a.cwd", kind: "changed" }]);
+  });
+
+  it("names a seat added after the import without its contents", async () => {
+    const source = await importedStore();
+    const seat = {
+      schema: "autonomy-seat/v1",
+      name: "seat-c",
+      prefix: "pz",
+      pool: "pool-c",
+      config_dir: "/home/user/cfg/pool-c",
+      concurrency: { implementers: 1, reviewers: 1, planners: 1 },
+      spend: {},
+    };
+    writeFileSync(path.join(source.autonomyTree, "seat-c.md"), `---\n${JSON.stringify(seat)}\n---\n`);
+
+    const result = await rpcCompare(source);
+
+    expect(result).toMatchObject({ state: "compared" });
+    expect(result.state === "compared" && result.changes).toStrictEqual([{ path: "seats.seat-c", kind: "added" }]);
+  });
+
+  it("shows the values of a field the seat surface shows", async () => {
+    const source = await importedStore();
+    editFile(path.join(source.autonomyTree, "seat-a.md"), '"implementers": 4', '"implementers": 6');
+
+    const result = await rpcCompare(source);
+
+    expect(result.state === "compared" && result.changes).toStrictEqual([{ path: "seats.seat-a.concurrency.implementers", kind: "changed", before: 4, after: 6 }]);
+  });
+
+  it("shows charter fields and a repo's remote, but no other repo key", async () => {
+    const source = await importedStore();
+    const seat = path.join(source.autonomyTree, "seat-a.md");
+    editFile(seat, '"org-a/repo-1"', '"org-a/repo-9"');
+    editFile(seat, '"live_after": "event-a"', '"live_after": "event-z"');
+    editFile(path.join(source.autonomyTree, "charter.md"), '"force-push",', "");
+
+    const result = await rpcCompare(source);
+
+    const changes = result.state === "compared" ? result.changes : [];
+    expect(changes).toContainEqual({ path: "repos.repo-1.remote", kind: "changed", before: "org-a/repo-1", after: "org-a/repo-9" });
+    expect(changes).toContainEqual({ path: "repos.repo-1.live_after", kind: "changed" });
+    expect(changes).toContainEqual(expect.objectContaining({ path: "policy.hard_stops", before: expect.arrayContaining(["force-push"]) }));
+  });
+});
+
 describe("compare-tree read errors reaching a LAN caller", () => {
   const asRoot = process.getuid?.() === 0;
 
