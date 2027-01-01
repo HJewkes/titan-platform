@@ -9,6 +9,7 @@ import taskEdit from './task-edit.js';
 import { ValidationError } from '../errors.js';
 import type { CommandContext } from '../registry/index.js';
 import { asTask } from '../test-support/as-task.js';
+import { runCliInProcess } from '../test-support/cli-runner.js';
 import { withTempActiveRoot } from '../test-support/test-helpers.js';
 
 const SLUG = 'sample-initiative';
@@ -93,9 +94,9 @@ describe('task add with categories', () => {
     });
   });
 
-  it('skips kind, cos and area validation in a root with no categories.yml', async () => {
+  it('skips cos and area validation in a root with no categories.yml', async () => {
     await withTempActiveRoot(async (root) => {
-      const args = { kind: 'anything', cos: 'whatever', area: 'nowhere' };
+      const args = { cos: 'whatever', area: 'nowhere' };
 
       const created = await taskAdd.run({ slug: SLUG, title: 'Free', ...args }, ctx(root));
 
@@ -163,17 +164,62 @@ describe('task edit with categories', () => {
 
   it('does not re-check an untouched axis that predates the registry', async () => {
     await withTempActiveRoot(async (root) => {
-      await edit(root, { kind: 'legacy' });
+      await edit(root, { kind: 'refactor' });
       await writeRegistry(root);
 
       await edit(root, { area: 'store' });
 
-      expect(await readTask(root, 'SI-1')).toMatchObject({ kind: 'legacy', area: 'store' });
+      expect(await readTask(root, 'SI-1')).toMatchObject({ kind: 'refactor', area: 'store' });
     });
   });
 
   it('rejects a due date that is not YYYY-MM-DD', () => {
     expect(taskEdit.args.safeParse({ slug: SLUG, id: 'SI-1', due: 'soon' }).success).toBe(false);
+  });
+});
+
+describe('kind in a root with no categories.yml', () => {
+  const allowed =
+    'allowed: correctness, security, feature, refactor, test-only, unknown, epic, bug, chore, upkeep, design';
+
+  function cli(root: string, args: string[]) {
+    return runCliInProcess(['task', ...args], { ACTIVE_ROOT: root });
+  }
+
+  it('makes task add exit non-zero on an unknown kind and create nothing', async () => {
+    await withTempActiveRoot(async (root) => {
+      const before = await taskFiles(root);
+
+      const res = await cli(root, ['add', SLUG, '--title', 'Bad', '--draft', '--kind', 'nonsense']);
+
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain(`Unknown kind: nonsense (${allowed})`);
+      expect(await taskFiles(root)).toEqual(before);
+    });
+  });
+
+  it.each([
+    ['--kind', ['--kind', 'nonsense']],
+    ['field', ['kind', 'nonsense']],
+  ])('makes task edit exit non-zero on an unknown kind in the %s form', async (_form, args) => {
+    await withTempActiveRoot(async (root) => {
+      const file = path.join(root, SLUG, 'tasks', 'SI-1.yml');
+      const before = await fs.readFile(file, 'utf8');
+
+      const res = await cli(root, ['edit', SLUG, 'SI-1', ...args]);
+
+      expect(res.status).not.toBe(0);
+      expect(await fs.readFile(file, 'utf8')).toBe(before);
+    });
+  });
+
+  it('accepts a built-in kind', async () => {
+    await withTempActiveRoot(async (root) => {
+      const res = await cli(root, ['edit', SLUG, 'SI-1', '--kind', 'bug']);
+
+      expect(res.status).toBe(0);
+      expect(await readTask(root, 'SI-1')).toMatchObject({ kind: 'bug' });
+    });
   });
 });
 

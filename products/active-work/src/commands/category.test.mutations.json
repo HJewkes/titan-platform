@@ -1,0 +1,22 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "no built-in kind check without a registry",
+      "file": "products/active-work/src/commands/_categories.ts",
+      "find": "if (registry === null) found.push(...builtInKindErrors(task));",
+      "replace": "",
+      "kills": [
+        "kind in a root with no categories.yml makes task add exit non-zero on an unknown kind and create nothing",
+        "kind in a root with no categories.yml makes task edit exit non-zero on an unknown kind in the --kind form"
+      ]
+    },
+    {
+      "name": "a listed kind is refused",
+      "file": "products/active-work/src/commands/_categories.ts",
+      "find": "if (kind === undefined || BUILT_IN_KINDS.includes(kind)) return [];",
+      "replace": "if (kind === undefined) return [];",
+      "kills": ["kind in a root with no categories.yml accepts a built-in kind"]
+    }
+  ]
+}
