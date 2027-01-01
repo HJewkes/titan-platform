@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Queues aw-reinstall.service when the installed active-work is behind origin/main (TP-7052). Run by aw-reinstall-check.timer.
+// Queues aw-reinstall.service when the installed active-work is behind origin/main (TP-7052), and restarts a failed daemon
+// when it is not. Run by aw-reinstall-check.timer.
 // Env: AW_REPO, AW_STAGE_ROOT, AW_BIN_DIR, with the same defaults as aw-reinstall.sh.
 import { spawnSync } from "node:child_process";
 import { readlinkSync, realpathSync } from "node:fs";
@@ -9,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const PRODUCT = "products/active-work";
 const SERVICE = "aw-reinstall.service";
+const DAEMON = "active-work.service";
 
 const run = (command) => (args) => spawnSync(command, args, { encoding: "utf8" });
 
@@ -46,11 +48,22 @@ function contains({ repo, git }, installed, commit) {
   throw failure("git merge-base", result);
 }
 
+// aw-reinstall.sh re-points the bins before it restarts the daemon, so a failed restart leaves a current install.
+function restartFailedDaemon({ systemctl, log }) {
+  const shown = systemctl(["--user", "show", "--property=ActiveState", "--value", DAEMON]);
+  if (shown.status !== 0) throw failure(`systemctl show ${DAEMON}`, shown);
+  if (shown.stdout.trim() !== "failed") return;
+  log(`${DAEMON} is failed; restarting it`);
+  const restarted = systemctl(["--user", "restart", DAEMON]);
+  if (restarted.status !== 0) throw failure(`systemctl restart ${DAEMON}`, restarted);
+}
+
 function check(deps) {
   const installed = installedSha(deps);
   const latest = latestProductSha(deps);
   if (contains(deps, installed, latest)) {
     deps.log(`current: installed ${installed} contains ${latest}`);
+    restartFailedDaemon(deps);
     return;
   }
   deps.log(`stale: installed ${installed} lacks ${latest} (${PRODUCT}); starting ${SERVICE}`);
