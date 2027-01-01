@@ -8,6 +8,7 @@
       "replace": "name.replace(/[_\\s]+/g, '-').split(/[^A-Za-z0-9-]+/)",
       "kills": [
         "miner outcomes free text for a non-owner folds a seat and an agent that spell an owner-only slug in another letter case",
+        "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals",
         "miner outcomes free text spelling a slug with underscores or spaces folds every kind of name and still serves a longer word"
       ]
     },
@@ -17,7 +18,8 @@
       "find": "    byKind: fold(report.byKind, nameFor, sumOutcome),\n",
       "replace": "",
       "kills": [
-        "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals"
+        "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals",
+        "miner outcomes free text spelling a slug with underscores or spaces folds every kind of name and still serves a longer word"
       ]
     },
     {
@@ -26,7 +28,8 @@
       "find": "    byValue: fold(report.byValue, nameFor, sumOutcome),\n",
       "replace": "",
       "kills": [
-        "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals"
+        "miner outcomes free text for a non-owner folds a kind and a value that carry an owner-only slug and keeps the totals",
+        "miner outcomes free text spelling a slug with underscores or spaces folds every kind of name and still serves a longer word"
       ]
     },
     {
