@@ -173,7 +173,7 @@ describe("redrawing", () => {
 
   it("the list does not redraw between a press and its release", async () => {
     await open(session("a"));
-    get(".name").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    get(".name").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 }));
     server.show(session("b"));
 
     await nextPoll();
@@ -181,6 +181,19 @@ describe("redrawing", () => {
 
     document.dispatchEvent(new Event("pointerup"));
     await nextPoll();
+    expect(names()).toEqual(["b"]);
+  });
+
+  it.each([
+    { press: "a right-click", init: { button: 2 } },
+    { press: "a ctrl-click", init: { button: 0, ctrlKey: true } },
+  ])("the list still redraws after $press that is never released", async ({ init }) => {
+    await open(session("a"));
+    get(".name").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, ...init }));
+    server.show(session("b"));
+
+    await nextPoll();
+
     expect(names()).toEqual(["b"]);
   });
 
