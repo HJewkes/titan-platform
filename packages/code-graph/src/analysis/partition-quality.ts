@@ -168,27 +168,23 @@ function buildBarrelTargetMap(
     list.push(e.dstId);
   }
 
-  const resolved = new Map<string, string[]>();
-  const resolve = (barrel: string, visiting: Set<string>): string[] => {
-    if (resolved.has(barrel)) return resolved.get(barrel)!;
-    const direct = directReExports.get(barrel);
-    if (!direct) return [barrel];
-    if (visiting.has(barrel)) return []; // cycle guard
-    visiting.add(barrel);
+  // One walk per barrel with no shared memo: inside a cycle, any list computed
+  // for an inner barrel is partial.
+  const chainEnds = (root: string): string[] => {
     const out: string[] = [];
-    for (const target of direct) {
-      if (barrelIds.has(target)) {
-        for (const inner of resolve(target, visiting)) out.push(inner);
-      } else {
-        out.push(target);
+    const reached = new Set([root]);
+    // A Set iterator also visits the entries added while it runs.
+    for (const barrel of reached) {
+      const direct = directReExports.get(barrel);
+      if (!direct) out.push(barrel);
+      for (const target of direct ?? []) {
+        if (barrelIds.has(target)) reached.add(target);
+        else out.push(target);
       }
     }
-    visiting.delete(barrel);
-    resolved.set(barrel, out);
     return out;
   };
-  for (const id of barrelIds) resolve(id, new Set());
-  return resolved;
+  return new Map([...barrelIds].map((id) => [id, chainEnds(id)]));
 }
 
 /**

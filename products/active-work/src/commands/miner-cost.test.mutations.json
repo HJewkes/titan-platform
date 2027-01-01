@@ -9,6 +9,20 @@
       "kills": [
         "miner cost for a non-owner (TP-5556 S2a) serves an owner-only initiative as owner-only to an agent and by name to the owner"
       ]
+    },
+    {
+      "name": "miner cost passes --since raw",
+      "file": "products/active-work/src/commands/miner-cost.ts",
+      "find": "    const since = args.since === undefined ? undefined : normalizeTimeBound(args.since, '--since');",
+      "replace": "    const since = args.since;",
+      "kills": ["miner cost normalises an offset --since to UTC before comparing against request timestamps"]
+    },
+    {
+      "name": "miner cost passes --until raw",
+      "file": "products/active-work/src/commands/miner-cost.ts",
+      "find": "    const until = args.until === undefined ? undefined : normalizeTimeBound(args.until, '--until');",
+      "replace": "    const until = args.until;",
+      "kills": ["miner cost rejects an unparseable --until, even beside --days"]
     }
   ]
 }
