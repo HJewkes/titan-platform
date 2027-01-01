@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a seeded snapshot keeps its commit",
+      "file": "scripts/dag-check-seed.mjs",
+      "find": "    forgetSeedCommits(store);\n",
+      "replace": "",
+      "kills": [
+        "opening a seed that holds commits (needs pnpm build for code-graph's dist) clears the commit of every snapshot in a usable seed"
+      ]
+    }
+  ]
+}

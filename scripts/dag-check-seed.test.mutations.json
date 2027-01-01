@@ -34,7 +34,13 @@
       "find": "`dag-check-seed.v${schemaVersion}.db`",
       "replace": "\"dag-check-seed.v1.db\"",
       "kills": [
-        "machineSeedPath names one seed per schema version, beside the lock by default"
+        "machineSeedPath names one seed per schema version, beside the lock by default",
+        "asking for the seed while verify:changed plans, before the build leaves the dist unloaded, so a later import sees what the build wrote",
+        "seeds of several schema versions keeps two versions side by side, neither rewriting the other",
+        "seeds of several schema versions keeps the newest three versions, comparing them as numbers",
+        "seeds of several schema versions never evicts the version just written, even the oldest",
+        "seeds of several schema versions deletes the unversioned seed when the first versioned one is written, and ignores it afterwards",
+        "seeds of several schema versions evicts nothing after a run whose graph may be partial"
       ]
     },
     {
@@ -43,7 +49,8 @@
       "find": "slice(SEED_VERSIONS_KEPT - 1);",
       "replace": "slice(others.length);",
       "kills": [
-        "seeds of several schema versions keeps the newest three versions, comparing them as numbers"
+        "seeds of several schema versions keeps the newest three versions, comparing them as numbers",
+        "seeds of several schema versions never evicts the version just written, even the oldest"
       ]
     }
   ]

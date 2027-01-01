@@ -319,22 +319,6 @@ describe("opening a seeded work graph", () => {
     }
   });
 
-  it("clears the commit of every snapshot in a usable seed", async () => {
-    const graph = await import(ENTRY.href);
-    const dir = mkdtempSync(path.join(tmpdir(), "dead-seed-"));
-    dirs.push(dir);
-    const db = path.join(dir, "graph.db");
-    const seed = graph.openCodeGraph(db);
-    seed.db.prepare("UPDATE snapshot SET commit_hash = 'abc'").run();
-    seed.close();
-    const store = openSeededWorkGraph(graph, db);
-    try {
-      expect(store.db.prepare("SELECT COUNT(*) AS n FROM snapshot WHERE commit_hash IS NOT NULL").get().n).toBe(0);
-    } finally {
-      store.close();
-    }
-  });
-
   it("refuses the cold fallback when a verify:changed run over the budget forbids it", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "dead-seed-"));
     const db = path.join(dir, "graph.db");

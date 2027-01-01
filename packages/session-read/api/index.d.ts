@@ -432,9 +432,9 @@ declare class EventFolder {
     /** Timestamps merge as min/max: a branch is seen from many chunks and many transcripts. */
     private foldBranch;
     /**
-     * `keyed` keeps the first event for a key, but a session usually reads a task
-     * before it closes one: `task list TP-1`, then `task done TP-1`. A status-
-     * bearing mention therefore upgrades a bare one, never the other way round.
+     * `keyed` keeps the first event for a key, but a task's status moves during a
+     * session. The latest status-bearing mention wins, as it does in the upsert
+     * across chunks; a bare mention never erases one.
      */
     private foldTask;
     private keyed;
