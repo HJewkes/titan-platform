@@ -39,16 +39,16 @@ describe("byRecPolicySchema", () => {
   });
 
   it("a policy file with a well-formed exclusion parses", () => {
-    expect(policy({ exclude: [{ field: "class", value: "money", note: "ask me" }] }).success).toBe(true);
+    expect(policy({ exclude: [{ field: "class", value: "D1", note: "ask me" }] }).success).toBe(true);
   });
 
   it.each([
-    ["an unknown field", { field: "title", value: "money" }],
-    ["an unknown key", { field: "class", value: "money", allow: true }],
-    ["an empty value", { field: "class", value: "" }],
-    ["a blank value", { field: "class", value: "   " }],
-  ])("an exclusion with %s does not parse", (_case, entry) => {
-    expect(policy({ exclude: [entry] }).success).toBe(false);
+    ["an unknown field", { field: "title", value: "money" }, "invalid_value"],
+    ["an unknown key", { field: "class", value: "D1", allow: true }, "unrecognized_keys"],
+    ["an empty value", { field: "class", value: "" }, "too_small"],
+    ["a blank value", { field: "class", value: "   " }, "too_small"],
+  ])("an exclusion with %s does not parse", (_case, entry, code) => {
+    expect(policy({ exclude: [entry] }).error?.issues.map((issue) => issue.code)).toContain(code);
   });
 
   it.each([0, 1])("minConfidence %s parses", (minConfidence) => {
