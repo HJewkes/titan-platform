@@ -211,11 +211,11 @@ type CardsWarmSources = Pick<ConsoleSources, "coordinator" | "shepherd"> & Requi
  * TP-6756: after a restart, coord.cards' first read waited on a timeline per merged run and then on its titles read. The
  * primer reads the cards once, so the merge times and the titles' kept answer are there before the owner's first read.
  */
-export async function warmCards({ coordinator, shepherd, inboxCache }: CardsWarmSources): Promise<void> {
+export async function warmCards({ coordinator, shepherd, inboxCache }: CardsWarmSources, activeWork: ActiveWork): Promise<void> {
   const cards = coordinator?.cards;
   if (coordinator === undefined || cards === undefined) return;
   const now = coordinator.now ?? Date.now;
-  await readCards({ ...cards, shepherd: keptFinished(shepherd, inboxCache) }, { roots: coordinator.roots, dayStart: coordinator.dayStart, now: now() });
+  await readCards({ ...cards, activeWork, shepherd: keptFinished(shepherd, inboxCache) }, { roots: coordinator.roots, dayStart: coordinator.dayStart, now: now() });
 }
 
 /** The coordinator view's reads, each served only when its source is wired. */
