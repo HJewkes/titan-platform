@@ -67,7 +67,7 @@ describe("morning join over the 2026-09-30 pair", () => {
   it("counts an unparseable line, an unknown number, a bare number for a prefixed item, a multi-item line and a duplicate", async () => {
     const { counts, rows } = await fixtureJoin();
 
-    expect(counts).toEqual({ unparseable: 1, unmatched: 2, ambiguous: 1, duplicate: 1 });
+    expect(counts).toEqual({ unparseable: 1, unmatched: 2, ambiguous: 1, duplicate: 1, bulk: 2 });
     expect(rows.map((r) => r.key).filter((k) => /\/(99|12)$/.test(k))).toEqual([]);
     expect(rows.find((r) => r.key.endsWith("/ws4"))?.answer).toBe("yes, archive it");
   });
@@ -158,6 +158,67 @@ describe("answer lines naming several items", () => {
   });
 });
 
+describe("one answer line covering several items", () => {
+  const list = [
+    "26. **Recommend rotate the logs weekly.**",
+    "41. **Recommend keep the blue theme.**",
+    "42. **Recommend file the cleanup task.**",
+    "[vc-4] **Recommend a.**",
+    "[vc-5] **Recommend b.**",
+    "[vc-8] **Recommend c.**",
+    "[vc-10] **Recommend d.**",
+    "[vc-65] **Recommend 'ok ZZ-343 defaults' (6 Qs in ZZ-343-plan).**",
+    "[vc-70] **Recommend restart the widget service.**",
+  ].join("\n");
+  const join = (answers: string) => joinMorning("2026-10-04", list, answers, "a.md");
+  const stored = (answers: string) => join(answers).rows.map((row) => LedgerRowSchema.parse(row));
+
+  it.each([
+    ["26/41/42: go", ["26", "41", "42"]],
+    ["vc 4,5,8,10: accept the recommendations", ["vc4", "vc5", "vc8", "vc10"]],
+  ])("stores every row of %j as bulk, covering the ids on the line", (line, ids) => {
+    const rows = stored(`${line}\n`);
+
+    expect(rows.map((r) => [r.key, r.outcome, r.covers])).toEqual(ids.map((id) => [`morning:2026-10-04/${id}`, "bulk", ids.length]));
+    expect(join(`${line}\n`).counts.bulk).toBe(ids.length);
+  });
+
+  it("counts an id with no item toward what the line covers", () => {
+    const rows = stored("26/99: go\n");
+
+    expect(rows.map((r) => [r.key, r.covers])).toEqual([["morning:2026-10-04/26", 2]]);
+  });
+
+  it("stores a one-id 'ok' to a plural-defaults recommendation as bulk with the count it names", () => {
+    const rows = stored("vc-65: ok\n");
+
+    expect(rows.map((r) => [r.outcome, r.covers])).toEqual([["bulk", 6]]);
+    expect(join("vc-65: ok\n").counts.bulk).toBe(1);
+  });
+
+  it("keeps a one-id per-item 'yes' as accept with no covers", () => {
+    const { rows, counts } = join("vc-70: yes\n");
+
+    expect(rows.map((r) => r.covers)).toEqual([null]);
+    expect(stored("vc-70: yes\n").map((r) => [r.outcome, r.covers])).toEqual([["accept", null]]);
+    expect(counts.bulk).toBe(0);
+  });
+
+  it("keeps a redirect on a multi-id line and does not count it as bulk", () => {
+    const { counts } = join("26/41: no, neither of those\n");
+
+    expect(stored("26/41: no, neither of those\n").map((r) => r.outcome)).not.toContain("bulk");
+    expect(counts.bulk).toBe(0);
+  });
+
+  it("joins nothing from a line that names more items in its text", () => {
+    const { rows, counts } = join("26 and 41: go\n");
+
+    expect(rows).toEqual([]);
+    expect(counts).toMatchObject({ ambiguous: 1, bulk: 0 });
+  });
+});
+
 describe("sub-item ids", () => {
   const list = "[vc-65.1] **Recommend the strict rule.**\n[vc-651] **Recommend blue.**\n";
   const join = (answers: string) => joinMorning("2026-10-04", list, answers, "a.md");
@@ -170,7 +231,7 @@ describe("sub-item ids", () => {
     const { rows, counts } = join("vc-65.1: yes\n");
 
     expect(rows.map((r) => r.key)).toEqual(["morning:2026-10-04/vc65.1"]);
-    expect(counts).toEqual({ unparseable: 0, unmatched: 0, ambiguous: 0, duplicate: 0 });
+    expect(counts).toEqual({ unparseable: 0, unmatched: 0, ambiguous: 0, duplicate: 0, bulk: 0 });
   });
 
   it("joins an answer to item 651 and not to sub-item 65.1", () => {
@@ -220,7 +281,7 @@ describe("morning source", () => {
 
     const summary = await extractSource(store, source((_, c) => seen.push(c)), policy);
 
-    expect(seen).toEqual([{ unparseable: 1, unmatched: 2, ambiguous: 1, duplicate: 1, unresolved: 7 }]);
+    expect(seen).toEqual([{ unparseable: 1, unmatched: 2, ambiguous: 1, duplicate: 1, bulk: 2, unresolved: 7 }]);
     expect(summary.excluded["personal-data"]).toBe(1);
     expect(summary.written).toBe(6);
   });
