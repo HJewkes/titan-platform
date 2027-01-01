@@ -56,14 +56,18 @@ describe('gray-matter round-trip', () => {
     await expect(
       // @ts-expect-error – exercising runtime guard
       writeFrontmatter(target, { title: 'x', state: 'wrong' }, 'body', Schema),
-    ).rejects.toThrow(/Frontmatter validation failed/);
+    ).rejects.toThrow(
+      `Frontmatter validation failed for ${target}: state: Invalid option: expected one of "focused"|"paused"`,
+    );
     await expect(fs.access(target)).rejects.toThrow();
   });
 
   it('rejects reads whose frontmatter fails the schema', async () => {
     const target = path.join(dir, 'broken.md');
     await fs.writeFile(target, '---\ntitle: 1\nstate: nope\n---\nbody\n');
-    await expect(readFrontmatter(target, Schema)).rejects.toThrow(/Frontmatter validation failed/);
+    await expect(readFrontmatter(target, Schema)).rejects.toThrow(
+      `Frontmatter validation failed for ${target}: title: Invalid input: expected string, received number; state: Invalid option: expected one of "focused"|"paused"`,
+    );
   });
 });
 
