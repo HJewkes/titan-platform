@@ -41,6 +41,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const within = <T>(work: Promise<T>, ms: number): Promise<T | 'timed out'> =>
+  Promise.race([work, new Promise<'timed out'>((resolve) => setTimeout(resolve, ms, 'timed out').unref())]);
+
 /** The message of each logged record, whether pino got `(fields, msg)` or `(msg)`. */
 function messages(fn: typeof log.info): string[] {
   return fn.mock.calls.map((args) => args.find((arg): arg is string => typeof arg === 'string')!);
@@ -91,4 +94,37 @@ describe('daemon shutdown ordering', () => {
       expect(existsSync(refreshLockHolderPath())).toBe(false);
     });
   });
+
+  it('a SIGTERM during a precedent pass that never finishes stops at the cap', async () => {
+    vi.stubEnv('AW_SHUTDOWN_INDEX_MS', '100');
+    vi.stubEnv('CLAUDE_CONFIG_DIRS', path.join(os.tmpdir(), 'aw-no-transcripts'));
+    log.warn.mockClear();
+    let started!: () => void;
+    const passStarted = new Promise<'started'>((resolve) => (started = () => resolve('started')));
+    let release = (): void => undefined;
+    const extract = () =>
+      new Promise<{ sources: [] }>((resolve) => {
+        release = () => resolve({ sources: [] });
+        started();
+      });
+    await withEmptyActiveRoot(async () => {
+      const running = runDaemon({
+        port: 0,
+        deps: {
+          getLogger: () => log,
+          watch: { deps: { readPressure: calm, gate, refresh: yieldForever } },
+          precedent: { extract, startDelayMs: 0 },
+        },
+      });
+      const pass = await within(passStarted, 2_000);
+
+      process.emit('SIGTERM', 'SIGTERM');
+      const stop = await within(running.then(() => 'stopped' as const), 2_000);
+      release();
+      await running;
+
+      expect({ pass, stop }).toEqual({ pass: 'started', stop: 'stopped' });
+      expect(messages(log.warn)).toContain('precedent watcher still closing; stopping anyway');
+    });
+  }, 10_000);
 });
