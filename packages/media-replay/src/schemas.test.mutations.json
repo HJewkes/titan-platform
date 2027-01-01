@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an av format is stripped to one stream",
+      "file": "packages/media-replay/src/schemas.ts",
+      "find": "z.union([AvFormatSchema, AudioFormatSchema, VideoFormatSchema])",
+      "replace": "z.union([AudioFormatSchema, VideoFormatSchema])",
+      "kills": ["ClipSchema keeps both the audio and the video format fields of an av clip"]
+    },
+    {
+      "name": "a video clip takes any format",
+      "file": "packages/media-replay/src/schemas.ts",
+      "find": "clip.kind !== \"video\" || \"width\" in clip.format",
+      "replace": "true",
+      "kills": ["ClipSchema rejects a video clip with an audio-only format"]
+    },
+    {
+      "name": "a label may end before it starts",
+      "file": "packages/media-replay/src/schemas.ts",
+      "find": "span.t1_us >= span.t0_us",
+      "replace": "true",
+      "kills": ["ClipSchema rejects a word label that ends before it starts", "ClipSchema rejects a turn label that ends before it starts"]
+    },
+    {
+      "name": "a zero-length label is refused",
+      "file": "packages/media-replay/src/schemas.ts",
+      "find": "span.t1_us >= span.t0_us",
+      "replace": "span.t1_us > span.t0_us",
+      "kills": ["ClipSchema accepts word and turn labels of zero length"]
+    }
+  ]
+}
