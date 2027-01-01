@@ -4,7 +4,7 @@ import { checkEdges, readEdges, type EdgeError } from '@titan-design/pm';
 import { ValidationError } from '../errors.js';
 import { listInitiativeSlugs } from '../sessions/initiatives.js';
 import type { Task } from '../schemas/task.js';
-import { getActiveRoot, getInitiativeDir } from '../utils/paths.js';
+import { getActiveRoot } from '../utils/paths.js';
 import { loadExistingTasks } from '../utils/task-seq.js';
 
 /**
@@ -42,9 +42,9 @@ export function buildEdgeIndex(
 }
 
 /** Archived ids by file name alone: an archived file may be malformed and must not block a write. */
-async function archivedIds(slug: string): Promise<string[]> {
+async function archivedIds(activeRoot: string, slug: string): Promise<string[]> {
   try {
-    const names = await fs.readdir(path.join(getInitiativeDir(slug), 'tasks', 'archive'));
+    const names = await fs.readdir(path.join(activeRoot, slug, 'tasks', 'archive'));
     return names.filter((name) => name.endsWith('.yml')).map((name) => name.slice(0, -4));
   } catch (err) {
     if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return [];
@@ -64,12 +64,28 @@ async function loadInitiativeTasks(slug: string): Promise<Task[]> {
   }
 }
 
-export async function loadEdgeIndex(): Promise<EdgeIndex> {
-  const bySlug = new Map<string, Task[]>();
+/** Where an index reads from. The reader decides what a task file that cannot be read does. */
+interface EdgeSource {
+  activeRoot: string;
+  slugs: readonly string[];
+  /** Must read `slug` under `activeRoot`. */
+  readTasks: (slug: string) => Promise<readonly Task[]>;
+}
+
+/** The write path's source: the operator's root, and a bad live file refuses the write. */
+async function writeSource(): Promise<EdgeSource> {
+  const activeRoot = getActiveRoot();
+  const slugs = await listInitiativeSlugs(activeRoot);
+  return { activeRoot, slugs, readTasks: loadInitiativeTasks };
+}
+
+export async function loadEdgeIndex(source?: EdgeSource): Promise<EdgeIndex> {
+  const { activeRoot, slugs, readTasks } = source ?? (await writeSource());
+  const bySlug = new Map<string, readonly Task[]>();
   const archived = new Set<string>();
-  for (const slug of await listInitiativeSlugs(getActiveRoot())) {
-    bySlug.set(slug, await loadInitiativeTasks(slug));
-    for (const id of await archivedIds(slug)) archived.add(id);
+  for (const slug of slugs) {
+    bySlug.set(slug, await readTasks(slug));
+    for (const id of await archivedIds(activeRoot, slug)) archived.add(id);
   }
   return buildEdgeIndex(bySlug, archived);
 }
