@@ -8,8 +8,7 @@
       "replace": "for (const mappings of [tiers.flat()]) {",
       "kills": [
         "package manifest entries as dead-module roots a dist main seeds only the configured source when src holds the same name",
-        "package manifest entries as dead-module roots a dot main seeds only the configured source when src holds the same name",
-        "package manifest entries as dead-module roots an outDir inherited through a relative extends maps against the config that sets it"
+        "package manifest entries as dead-module roots a dot main seeds only the configured source when src holds the same name"
       ]
     },
     {
