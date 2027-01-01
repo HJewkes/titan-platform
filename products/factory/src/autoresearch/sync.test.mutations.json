@@ -9,6 +9,24 @@
       "kills": [
         "the fixture's git fixture git calls ignore a machine hook set in global config or in the environment"
       ]
+    },
+    {
+      "name": "a resolved commit's frozen changes are never held",
+      "file": "products/factory/src/autoresearch/sync.ts",
+      "find": "filter((path) => !input.allowedFrozen?.includes(path));",
+      "replace": "filter(() => false);",
+      "kills": [
+        "a sync the loop must hold at its gate returns a resolved commit's frozen edit that no answer allowed and pushes nothing"
+      ]
+    },
+    {
+      "name": "the allowed frozen paths are ignored",
+      "file": "products/factory/src/autoresearch/sync.ts",
+      "find": "!input.allowedFrozen?.includes(path)",
+      "replace": "Boolean(path)",
+      "kills": [
+        "a sync the loop must hold at its gate fast-forwards a resolved commit whose frozen changes the answer allows"
+      ]
     }
   ]
 }
