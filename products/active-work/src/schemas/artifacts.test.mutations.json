@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "duplicate worktree name goes unreported",
+      "file": "products/active-work/src/schemas/artifacts.ts",
+      "find": "if (names.has(entry.name)) {",
+      "replace": "if (false) {",
+      "kills": [
+        "ArtifactsSchema worktree invariants reports a duplicate name on the second entry that uses it"
+      ]
+    },
+    {
+      "name": "unnamed default goes unreported",
+      "file": "products/active-work/src/schemas/artifacts.ts",
+      "find": "if (entry.default === true && entry.name === undefined) {",
+      "replace": "if (false) {",
+      "kills": [
+        "ArtifactsSchema worktree invariants reports a default worktree that has no name"
+      ]
+    },
+    {
+      "name": "two defaults are allowed",
+      "file": "products/active-work/src/schemas/artifacts.ts",
+      "find": "filter((entry) => entry.default === true).length > 1",
+      "replace": "filter((entry) => entry.default === true).length > 2",
+      "kills": [
+        "ArtifactsSchema worktree invariants reports more than one default once, on the list"
+      ]
+    }
+  ]
+}
