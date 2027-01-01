@@ -1,3 +1,5 @@
+import { isHumanOnlyInitiative } from "./normalize.js";
+
 /**
  * The owner's exclusion data. The caller loads it from the charter and the owner overlay;
  * this package never reads either.
@@ -69,15 +71,15 @@ function mentionsPersonalData(subject: ExclusionSubject, patterns: ExclusionPoli
 
 /** Decide, before a row is written, whether it may enter the ledger and whether it is unclaimed. */
 export function isExcluded(subject: ExclusionSubject, policy: ExclusionPolicy): ExclusionVerdict {
-  const humanOnly = new Set(policy.humanOnlyInitiatives);
-  if (subject.initiative !== null && humanOnly.has(subject.initiative)) {
+  const humanOnly = (name: string | null): boolean => isHumanOnlyInitiative(name, policy.humanOnlyInitiatives);
+  if (humanOnly(subject.initiative)) {
     return { excluded: true, reason: "human-only-initiative" };
   }
-  if (subject.mentionedInitiatives?.some((name) => humanOnly.has(name))) {
+  if (subject.mentionedInitiatives?.some(humanOnly)) {
     return { excluded: true, reason: "human-only-initiative" };
   }
   const fromCwd = initiativeForCwd(subject.cwd, policy);
-  if (fromCwd !== null && humanOnly.has(fromCwd)) return { excluded: true, reason: "human-only-cwd" };
+  if (humanOnly(fromCwd)) return { excluded: true, reason: "human-only-cwd" };
   if (mentionsPersonalData(subject, policy.personalDataPatterns)) {
     return { excluded: true, reason: "personal-data" };
   }
