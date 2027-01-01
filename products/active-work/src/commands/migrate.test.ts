@@ -36,6 +36,17 @@ async function scaffold(root: string, slug: string): Promise<void> {
   await fs.writeFile(path.join(dir, 'handoff.md'), '# Current state\n\nin flight\n', 'utf8');
 }
 
+async function rootAtVersion(root: string, version: number): Promise<void> {
+  await scaffold(root, 'alpha');
+  await fs.writeFile(path.join(root, '.schema-version'), `${version}\n`, 'utf8');
+  const proposal = path.join(root, 'proposal.json');
+  await fs.writeFile(proposal, JSON.stringify({ initiatives: [] }), 'utf8');
+  process.env[PROPOSAL_PATH_ENV] = proposal;
+}
+
+const schemaVersion = async (root: string): Promise<string> =>
+  (await fs.readFile(path.join(root, '.schema-version'), 'utf8')).trim();
+
 afterEach(() => {
   delete process.env[PROPOSAL_PATH_ENV];
 });
@@ -93,6 +104,31 @@ describe('active-work migrate', () => {
       await expect(migrate.run({ apply: true }, ctxFor(root))).rejects.toThrow(
         /this root is at schema v1/,
       );
+    });
+  });
+
+  it('--apply on a v2 root migrates it and stamps v3', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      await rootAtVersion(root, 2);
+
+      const result = await migrate.run({ apply: true }, ctxFor(root));
+
+      expect(result.applied).toBe(true);
+      expect(await schemaVersion(root)).toBe('3');
+      await expect(fs.access(path.join(root, 'alpha', 'handoff.md'))).rejects.toThrow();
+    });
+  });
+
+  it('refuses --apply on a v3 root, leaving it untouched', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      await rootAtVersion(root, 3);
+
+      await expect(migrate.run({ apply: true }, ctxFor(root))).rejects.toThrow(
+        /this root is at schema v3/,
+      );
+
+      expect(await schemaVersion(root)).toBe('3');
+      await expect(fs.access(path.join(root, 'alpha', 'handoff.md'))).resolves.toBeUndefined();
     });
   });
 
