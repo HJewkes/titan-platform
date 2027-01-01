@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a dispatch that started no reviewer is mapped without the not-started bound",
+      "file": "products/factory/src/shepherd/review-round.ts",
+      "find": "import { notDispatched } from \"./not-reviewed.js\";",
+      "replace": "import { notReviewed as notDispatched } from \"./not-reviewed.js\";",
+      "kills": [
+        "holds the run as no-reviewer after the third busy-refused dispatch at one head"
+      ]
+    }
+  ]
+}
