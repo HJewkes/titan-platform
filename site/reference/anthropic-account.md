@@ -480,7 +480,8 @@ contents, response bodies and error messages are never printed.
 
 ### Installing the poll timer
 
-`systemd/` ships three units. The package installs and enables nothing.
+`systemd/` ships three units. Installing the package enables nothing; `anthropic-account install`
+writes the units and enables the timer.
 
 - `anthropic-account-poll.service`, a oneshot running
   `%h/.local/bin/anthropic-account poll --write --refresh`, with `NoNewPrivileges` and
@@ -516,14 +517,14 @@ The host operator runs:
 
 ```sh
 npm install -g --prefix ~/.local @titan-design/anthropic-account
-mkdir -p ~/.config/systemd/user
-cp "$(npm root -g --prefix ~/.local)/@titan-design/anthropic-account/systemd/"anthropic-account-poll* ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now anthropic-account-poll.timer
+anthropic-account install
 ```
 
-Because the service passes `--refresh`, the timer writes credentials files. Remove the flag
-from `ExecStart` before enabling to keep it read-only. Each run's output lands in
+`install` writes the units under `$XDG_CONFIG_HOME/systemd/user` (`~/.config` when unset),
+reloads systemd and enables the timer in one step. Because the service passes `--refresh`, the
+timer writes credentials files. To keep it read-only, remove the flag from `ExecStart` in the
+installed service, then run `systemctl --user daemon-reload`; a run may already have refreshed
+by then, and running `install` again restores the flag. Each run's output lands in
 `journalctl --user -u anthropic-account-poll.service`.
 
 ## What it deliberately does not do
