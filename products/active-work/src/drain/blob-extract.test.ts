@@ -139,6 +139,21 @@ describe('extractBlobs', () => {
     expect(failing[0]?.eligible).toBe(true);
   });
 
+  it.each([
+    ['tsc', "src/a.ts(3,5): error TS2322: Type 'x' is not assignable to type 'y'.\nDone in 1s"],
+    ['vitest', ' Tests  1 failed | 3 passed (4)\n Duration  1s'],
+  ])('keeps successful Bash output that reports a %s failure', (_runner, stdout) => {
+    const line = userLine({ toolUseResult: { stdout, stderr: '' } });
+    expect(extractBlobs(line, new Map([['toolu_1', 'Bash']]))[0]?.eligible).toBe(true);
+  });
+
+  it('applies the test-runner rules to the Bash partition only', () => {
+    const line = userLine({
+      toolUseResult: { stdout: 'src/a.ts(3,5): error TS2322: bad type\nDone in 1s', stderr: '' },
+    });
+    expect(extractBlobs(line, new Map([['toolu_1', 'Read']]))[0]?.eligible).toBe(false);
+  });
+
   it('prefers the error text over toolUseResult when the result is an error', () => {
     const line = userLine({
       toolUseResult: { stdout: 'ignored', stderr: '' },

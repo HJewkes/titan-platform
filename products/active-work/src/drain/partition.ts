@@ -8,6 +8,8 @@
  * happen to overlap.
  */
 
+import { DEFAULT_ANCHOR_CONFIGS, type AnchorConfigs } from '@titan-design/cluster';
+
 type ToolType = 'Bash' | 'Read' | 'Edit' | 'generic';
 
 const KNOWN_TOOL_TYPES: Record<string, ToolType> = {
@@ -21,3 +23,9 @@ const KNOWN_TOOL_TYPES: Record<string, ToolType> = {
 export function toolTypeFor(toolName: string): ToolType {
   return KNOWN_TOOL_TYPES[toolName] ?? 'generic';
 }
+
+/** `tsc` and `vitest` run through Bash, so that partition takes the test-runner anchor rules. */
+export const ANCHOR_CONFIGS: AnchorConfigs = Object.freeze({
+  ...DEFAULT_ANCHOR_CONFIGS,
+  Bash: DEFAULT_ANCHOR_CONFIGS.test!,
+});

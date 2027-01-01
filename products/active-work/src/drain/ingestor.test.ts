@@ -62,6 +62,25 @@ describe('MinerIngestor.ingestBlob', () => {
     expect(bash.templateId).not.toBe(read.templateId);
   });
 
+  it.each([
+    [
+      'tsc',
+      "Exit code 2\nsrc/a.ts(3,5): error TS2322: Type 'x' is not assignable to type 'y'.\nDone in 1s",
+      'error TS<NUM>:',
+    ],
+    [
+      'vitest',
+      'Exit code 1\n × adds numbers\n Tests  1 failed | 3 passed (4)\n Duration  1s',
+      'failed | ',
+    ],
+  ])('anchors a Bash %s failure on its error line', async (_runner, rawText, errorText) => {
+    const ingestor = await MinerIngestor.create(dir);
+    await ingestor.ingestBlob(blob({ rawText }));
+
+    const templates = await loadTemplates(dir);
+    expect(templates[0]?.maskedSignature).toContain(errorText);
+  });
+
   it('appends one occurrence per ingested blob', async () => {
     const ingestor = await MinerIngestor.create(dir);
     await ingestor.ingestBlob(blob({ sessionId: 'session-1' }));
