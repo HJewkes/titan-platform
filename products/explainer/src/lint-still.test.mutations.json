@@ -7,7 +7,7 @@
       "find": "  stillStretchCheck,\n",
       "replace": "",
       "kills": [
-        "Q-D22 planned still stretches, qa's static-window at script time a beat with a 5 s planned gap between revealing cues fails and names the gap"
+        "Q-D22 planned still stretches, qa's static-window at script time a beat with a planned gap past 3 s between revealing cues fails and names the gap"
       ]
     },
     {

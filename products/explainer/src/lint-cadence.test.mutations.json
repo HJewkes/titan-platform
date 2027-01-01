@@ -34,7 +34,7 @@
       "find": "return kind === undefined ? [] : [cuelessMove(beat, kind, failS)];",
       "replace": "return [];",
       "kills": [
-        "Q-D17 on a claim-card, a kind that takes no cue the repair hint offers a move the claim-card kind can take"
+        "Q-D17 on a claim-card, whose one cue target is its claim the repair hint offers a move the claim-card kind can take"
       ]
     },
     {
