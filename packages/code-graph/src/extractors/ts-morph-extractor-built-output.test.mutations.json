@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a tsconfig's outDir and rootDir are ignored",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "return mappings.length > 0 ? mappings : [distToSrc(dir)];",
+      "replace": "return [distToSrc(dir)];",
+      "kills": ["point at the source for an outDir named by the tsconfig"]
+    },
+    {
+      "name": "only .d.ts declaration files are mapped",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "const DECLARATION_FILE = /\\.d\\.[mc]?ts$/;",
+      "replace": "const DECLARATION_FILE = /\\.d\\.ts$/;",
+      "kills": ["point at the source for .d.mts types"]
+    },
+    {
+      "name": "only the nearest ancestor dir is tried",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "if (dir === \".\") return abs;",
+      "replace": "return abs;",
+      "kills": ["point at the source for a manifest inside the output dir"]
+    },
+    {
+      "name": "call edges keep the built declaration path",
+      "file": "packages/code-graph/src/extractors/ts-calls.ts",
+      "find": "const abs = ctx.toSource(sf.getFilePath());",
+      "replace": "const abs = sf.getFilePath();",
+      "kills": ["point at the source for a dist dir with no dirs named by a tsconfig"]
+    }
+  ]
+}
