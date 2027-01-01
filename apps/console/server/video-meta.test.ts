@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { syntheticMp4 } from "./test-support.js";
 import { MAX_FINGERPRINT_BYTES, MAX_META_BYTES, VIDEO_FOLDER_SCHEMA, VIDEO_META_SCHEMA } from "./video-meta.js";
 import { scanVideos } from "./videos.js";
@@ -89,7 +90,7 @@ describe("video sidecars", () => {
   });
 
   it("reads the sidecar the explainer writes, with no gap", async () => {
-    const { schema, ...meta } = JSON.parse(await readFile(EXPLAINER_SIDECAR, "utf8")) as Record<string, unknown>;
+    const { schema, ...meta } = z.record(z.string(), z.unknown()).parse(JSON.parse(await readFile(EXPLAINER_SIDECAR, "utf8")));
     await put("orbit/cut.mp4");
     await copyFile(EXPLAINER_SIDECAR, path.join(root, "orbit/cut.video.json"));
 
