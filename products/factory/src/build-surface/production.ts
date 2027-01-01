@@ -25,10 +25,14 @@ const COMMAND_TIMEOUT_MS = 2 * 60 * 60_000;
 const LAND_POLL_MS = 60_000;
 const OUTPUT_CAP = 1_000_000;
 
-/** Repo commands are the repo's own scripts in the owner's clone: they get PATH and the build's BS_* names, nothing else. */
+function passedEnv(names: readonly string[] = []): Record<string, string> {
+  return Object.fromEntries(names.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
+}
+
+/** Repo commands are the repo's own scripts in the owner's clone: they get PATH, HOME, USER, the build's BS_* names and what the spec's `passEnv` names. */
 function runCommand(argv: readonly string[], request: CommandRequest): Promise<CommandRun> {
   return new Promise((resolve, reject) => {
-    const env = { ...minimalEnv(), ...(process.env.PATH && { PATH: process.env.PATH }), ...request.env };
+    const env = { ...passedEnv(request.passEnv), ...minimalEnv(), ...(process.env.PATH && { PATH: process.env.PATH }), ...request.env };
     const child = spawn(argv[0]!, argv.slice(1), { cwd: request.cwd, env, signal: request.signal, timeout: COMMAND_TIMEOUT_MS, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";

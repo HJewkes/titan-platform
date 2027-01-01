@@ -11,12 +11,14 @@ export interface CommandInput {
   argv: string[];
   cwd: string;
   env: Record<string, string>;
+  passEnv?: string[];
 }
 
 export interface ValidateInput {
   argv?: string[];
   cwd: string;
   env: Record<string, string>;
+  passEnv?: string[];
   payload: unknown;
   /** Rejections the workflow found itself, before the repo's validator runs. */
   builtIn: string[];

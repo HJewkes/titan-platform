@@ -45,7 +45,7 @@ async function plan(ports: BuildSurfacePorts, input: I.PlanInput) {
 }
 
 async function command(ports: BuildSurfacePorts, input: I.CommandInput, signal: AbortSignal) {
-  const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, signal });
+  const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, passEnv: input.passEnv, signal });
   return { pass: done.status === 0, status: done.status, detail: done.status === 0 ? tail(done.stdout) : `exited ${done.status}: ${tail(done.stderr || done.stdout)}` };
 }
 
@@ -60,7 +60,7 @@ function infraFailure(done: CommandRun, lines: string[]): string | undefined {
 async function validate(ports: BuildSurfacePorts, input: I.ValidateInput, signal: AbortSignal): Promise<Validation> {
   const rejections = [...input.builtIn];
   if (input.argv) {
-    const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, input: JSON.stringify(input.payload), signal });
+    const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, passEnv: input.passEnv, input: JSON.stringify(input.payload), signal });
     const lines = done.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
     const infra = infraFailure(done, lines);
     if (infra && rejections.length === 0) return { accepted: false, rejections: [infra], infra: true };
@@ -121,7 +121,7 @@ async function branch(ports: BuildSurfacePorts, input: I.BranchInput, signal: Ab
 
 /** Exit 0 and every gate's record passing at this head is green. */
 async function gates(ports: BuildSurfacePorts, input: I.GatesInput, signal: AbortSignal): Promise<GateRun> {
-  const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, signal });
+  const done = await ports.run(input.argv, { cwd: input.cwd, env: input.env, passEnv: input.passEnv, signal });
   const { gates: records, problems } = await recordedGates(ports, input.evidenceDir, input.head);
   if (done.status !== 0 && records.every((record) => record.pass)) problems.push(`gate command exited ${done.status}: ${tail(done.stderr)}`);
   return { head: input.head, exitCode: done.status, pass: done.status === 0 && problems.length === 0 && records.every((record) => record.pass), gates: records, problems };
