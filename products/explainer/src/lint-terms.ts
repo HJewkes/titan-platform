@@ -8,7 +8,7 @@ const CUE_WINDOW_S = 1.0;
 const normal = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Where a beat first speaks a term: `word` indexes plainWords; `part` and `parts` count words after hyphens and apostrophes split them. */
-export interface TermPosition {
+interface TermPosition {
   word: number;
   part: number;
   parts: number;
