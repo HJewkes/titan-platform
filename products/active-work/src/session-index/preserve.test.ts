@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resetIndex } from '@titan-design/session-graph';
+import { resetIndex, syncPrices } from '@titan-design/session-graph';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openGraph, type WorkspaceGraph } from './graph.js';
@@ -351,6 +351,35 @@ describe('preserved audit rows', () => {
     expect(graph.db.prepare('SELECT agent_name FROM session_origin').all()).toEqual([
       { agent_name: 'resolved-again' },
     ]);
+  });
+
+  it('a restored session gets the session_cost row its requests price to', () => {
+    seedPrunedSession();
+    syncPrices(
+      graph,
+      [
+        {
+          modelPrefix: REQUEST.model,
+          effectiveFrom: '2026-01-01',
+          input: 1,
+          cacheRead: 1,
+          cacheWrite5m: 1,
+          cacheWrite1h: 1,
+          output: 10,
+        },
+      ],
+      { tableVersion: 1 },
+    );
+    preserveUnreachable(graph, 'test');
+    resetIndex(graph);
+
+    replayPreserved(graph);
+
+    const priced = graph.db
+      .prepare('SELECT session_id, SUM(cost_usd) usd FROM request_cost GROUP BY session_id')
+      .all();
+    expect(priced).toEqual([{ session_id: 'pruned', usd: (120 * 10) / 1e6 }]);
+    expect(graph.db.prepare('SELECT session_id, usd FROM session_cost').all()).toEqual(priced);
   });
 
   it('replay is idempotent for request rows', () => {
