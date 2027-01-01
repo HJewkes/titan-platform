@@ -2,6 +2,7 @@ import { readlinkSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { isExcludedDir, shouldIncludeFile, type FilterLanguage } from "@titan-design/code-parser";
 import { Project, type FileSystemHost, type RuntimeDirEntry } from "ts-morph";
+import { isPrunedDir, VIRTUALENV_MARKER } from "./file-walk.js";
 import { detectGitToplevel } from "./history/git.js";
 import { listTreeBlobs, readBlobs, resolveCommit } from "./history/git-tree.js";
 import { overlayHost, type TreeAnswers } from "./git-tree-host.js";
@@ -222,12 +223,26 @@ class CommitTree {
   }
 }
 
+/** Whether `walkSourceFiles` would prune any dir between `rootDir` and the file at `rel` beneath it. */
+function underPrunedDir(tree: CommitTree, rootDir: string, rel: string): boolean {
+  let dir = rootDir;
+  return rel
+    .split(path.sep)
+    .slice(0, -1)
+    .some((name) => {
+      dir = path.join(dir, name);
+      const inRepo = relativeInside(tree.root, dir);
+      const marker = inRepo === null ? undefined : tree.children(inRepo)?.get(VIRTUALENV_MARKER);
+      return isPrunedDir(name, marker === "file");
+    });
+}
+
 /** The tree's files under `rootDir` that `walkSourceFiles` would ingest from a checkout. */
 function* ingestedUnder(tree: CommitTree, rootDir: string, languages: readonly FilterLanguage[]): Generator<string> {
   for (const abs of tree.files()) {
     const rel = relativeInside(rootDir, abs);
     if (rel === null) continue;
-    if (path.dirname(rel).split(path.sep).some(isExcludedDir)) continue;
+    if (underPrunedDir(tree, rootDir, rel)) continue;
     if (shouldIncludeFile(rel, [...languages])) yield abs;
   }
 }
