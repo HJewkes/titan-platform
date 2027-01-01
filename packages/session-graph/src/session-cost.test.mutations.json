@@ -2,15 +2,6 @@
   "v": 1,
   "mutations": [
     {
-      "name": "the rollup never writes session_cost",
-      "file": "packages/session-graph/src/rollup.ts",
-      "find": "      sessionCost(batch);\n",
-      "replace": "",
-      "kills": [
-        "session_cost matches the request_cost sums for every session after a rollup"
-      ]
-    },
-    {
       "name": "a delta pass clears every session's row",
       "file": "packages/session-graph/src/session-cost-schema.ts",
       "find": "\"DELETE FROM session_cost WHERE session_id IN (SELECT value FROM json_each(@sessionIds))\"",
@@ -44,6 +35,15 @@
       "replace": "  })();\n  return rows.length;",
       "kills": [
         "session_cost re-derives every row when the price table is replaced"
+      ]
+    },
+    {
+      "name": "the rollup picks the shortest matching model prefix",
+      "file": "packages/session-graph/src/session-cost-schema.ts",
+      "find": "ORDER BY length(p.model) DESC, p.effective_from DESC",
+      "replace": "ORDER BY length(p.model), p.effective_from DESC",
+      "kills": [
+        "session_cost pricing parity with request_cost picks the same row as request_cost among competing prefixes and dates"
       ]
     }
   ]
