@@ -73,7 +73,7 @@ export async function defaultSupervisorActive(): Promise<{
   return {
     kind: supervisor.kind,
     active: await supervisor.isActive({}),
-    path: supervisor.definitionPath(os.homedir()),
+    path: supervisor.definitionPath(os.homedir(), process.env.XDG_CONFIG_HOME),
   };
 }
 
