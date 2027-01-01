@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Task } from '@titan-design/pm';
 import { describe, expect, it } from 'vitest';
 import { withEmptyActiveRoot } from '../test-support/test-helpers.js';
-import { lintEdges, loadTaskIndex } from './edges.js';
+import { lintEdges, loadTaskIndex, type TaskIndex } from './edges.js';
 
 interface Spec {
   id: string;
@@ -37,6 +38,25 @@ async function lintBoth(
   const slugs = Object.keys(specs);
   const index = await loadTaskIndex(root, slugs);
   return Object.fromEntries(slugs.map((s) => [s, lintEdges(s, index).map((f) => f.message)]));
+}
+
+function memoryIndex(slugCount: number, perSlug: number): TaskIndex {
+  const tasks = Array.from({ length: slugCount * perSlug }, (_, n) => {
+    const slug = `s${Math.floor(n / perSlug)}`;
+    const task: Task = {
+      id: `AA-${n}`,
+      title: 't',
+      priority: 1,
+      status: 'open',
+      created: '2026-05-09',
+      updated: '2026-05-10',
+      done_at: null,
+      // Chains of ten, so each task has dep edges to walk.
+      dep: n % perSlug === 0 ? [] : [`AA-${n - 1}`],
+    };
+    return { slug, task };
+  });
+  return { tasks, archivedIds: new Set() };
 }
 
 describe('lintEdges', () => {
@@ -95,5 +115,66 @@ describe('lintEdges', () => {
       });
       expect(Object.values(out).flat()).toEqual([]);
     });
+  });
+
+  it('reports overlapping dep cycles once, through their smallest id', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const out = await lintBoth(root, {
+        alpha: [
+          { id: 'AA-1', fields: ['dep: [AA-2]'] },
+          { id: 'AA-2', fields: ['dep: [AA-3, AA-1]'] },
+          { id: 'AA-3', fields: ['dep: [AA-2]'] },
+        ],
+      });
+      expect(out.alpha).toEqual(['task AA-1 is in a dep cycle: AA-1 -> AA-2 -> AA-1']);
+    });
+  });
+
+  it('reports a task that depends on itself', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const out = await lintBoth(root, { alpha: [{ id: 'AA-1', fields: ['dep: [AA-1]'] }] });
+      expect(out.alpha).toEqual(['task AA-1 is in a dep cycle: AA-1 -> AA-1']);
+    });
+  });
+
+  it('reports a parent cycle before a dep cycle on the same task', async () => {
+    await withEmptyActiveRoot(async (root) => {
+      const out = await lintBoth(root, {
+        alpha: [
+          { id: 'AA-1', fields: ['parent: AA-2', 'dep: [AA-2]'] },
+          { id: 'AA-2', fields: ['parent: AA-1', 'dep: [AA-1]'] },
+        ],
+      });
+      expect(out.alpha).toEqual([
+        'task AA-1 is in a parent cycle: AA-1 -> AA-2 -> AA-1',
+        'task AA-1 is in a dep cycle: AA-1 -> AA-2 -> AA-1',
+      ]);
+    });
+  });
+
+  it('reports one cycle for a 5000-task dep ring', () => {
+    const index = memoryIndex(1, 5000);
+    index.tasks[0].task.dep = ['AA-4999'];
+
+    const findings = lintEdges('s0', index);
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain('AA-0 -> AA-4999 -> AA-4998');
+  });
+
+  // Counted reads, not a clock: one graph build per index reads each task's `dep` field once.
+  it('reads the edges of 5000 tasks once across 500 initiatives', { timeout: 120_000 }, () => {
+    const index = memoryIndex(500, 10);
+    const slugs = [...new Set(index.tasks.map((entry) => entry.slug))];
+    let reads = 0;
+    for (const { task } of index.tasks) {
+      const dep = task.dep;
+      Object.defineProperty(task, 'dep', { get: () => (reads++, dep) });
+    }
+
+    const findings = slugs.flatMap((slug) => lintEdges(slug, index));
+
+    expect(reads).toBe(5000);
+    expect(findings).toEqual([]);
   });
 });
