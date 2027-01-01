@@ -2,25 +2,25 @@
   "v": 1,
   "mutations": [
     {
-      "name": "a null recommendation is admitted, so a question with none can read as answerable",
+      "name": "a null recommendation is admitted",
       "file": "packages/owner-queue/src/by-rec-facts.ts",
       "find": "  recommendation: byRecRecommendationSchema,",
       "replace": "  recommendation: byRecRecommendationSchema.nullable(),",
-      "kills": ["a null fact with no null form is malformed: recommendation"]
+      "kills": ["byRecFactsSchema a null fact with no null form is malformed: recommendation"]
     },
     {
       "name": "a null humanOnly is admitted and reads as false",
       "file": "packages/owner-queue/src/by-rec-facts.ts",
       "find": "  humanOnly: z.boolean(),",
       "replace": "  humanOnly: z.boolean().nullable(),",
-      "kills": ["a null fact with no null form is malformed: humanOnly"]
+      "kills": ["byRecFactsSchema a null fact with no null form is malformed: humanOnly"]
     },
     {
       "name": "a null path list is admitted and reads as touching nothing",
       "file": "packages/owner-queue/src/by-rec-facts.ts",
       "find": "  paths: z.array(repoPath),",
       "replace": "  paths: z.array(repoPath).nullable(),",
-      "kills": ["a null fact with no null form is malformed: paths"]
+      "kills": ["byRecFactsSchema a null fact with no null form is malformed: paths"]
     }
   ]
 }
