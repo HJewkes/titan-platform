@@ -19,7 +19,8 @@
       "replace": "if (false) throw",
       "kills": [
         "emitRepoMap duplicate context ids and links rejects an actor whose id matches a file",
-        "emitRepoMap duplicate context ids and links rejects an external whose id matches a file"
+        "emitRepoMap duplicate context ids and links rejects an external whose id matches a file",
+        "emitRepoMap duplicate context ids and links rejects an actor whose id matches a file folded into an overflow box"
       ]
     },
     {
