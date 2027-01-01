@@ -12,6 +12,8 @@
  *   redirect that began cross-site may not carry a SameSite=Strict cookie. The page's script
  *   then makes a same-origin JSON `POST`, which consumes the code and sets the cookie.
  * - A non-browser client sends `Authorization: Bearer <secret>`.
+ *   The signed-out page offers a box for the same code and sends that same `POST`, for a web view
+ *   or home-screen app that cannot open the link where its own cookies are.
  * - Rewriting the file, in place or by rename, ends every session and voids every code.
  *
  * Every comparison runs through {@link safeEqual}: both sides are HMAC'd to an equal length
@@ -193,7 +195,7 @@ export function authGate(auth: DaemonAuth, { login = true }: { login?: boolean }
     const secret = currentSecret(auth);
     if (secret === null) return unavailable(c);
     const facts = authenticate(c, secret, Date.now());
-    if (!facts) return unauthorized(c, auth);
+    if (!facts) return unauthorized(c, auth, login);
     requestAuth.set(c.req.raw, { ...facts, peerLocal: isPeerLocal(c) });
     await next();
   };
@@ -237,11 +239,13 @@ function unavailable(c: Context): Response {
   return c.json(errorEnvelope("Authentication is unavailable", EXIT.CONFIG), 503);
 }
 
-function unauthorized(c: Context, auth: DaemonAuth): Response {
+function unauthorized(c: Context, auth: DaemonAuth, login: boolean): Response {
   c.header("WWW-Authenticate", 'Bearer realm="daemon"');
   c.header("Cache-Control", "no-store");
   if (c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html")) {
-    return c.html(unauthorizedPageHtml(auth.signInHint), 401);
+    // A content origin has no sign-in route, so its page must not offer a box that cannot work.
+    const nonce = login ? setPageHeaders(c) : null;
+    return c.html(unauthorizedPageHtml(nonce, auth.signInHint), 401);
   }
   return c.json(errorEnvelope("Authentication required", EXIT.USAGE), 401);
 }
@@ -293,16 +297,24 @@ async function readLoginCode(c: Context): Promise<string | null> {
 
 /** Inert: it never reads the code server-side, never reflects it, and leaks no Referer. */
 function loginPage(c: Context, auth: DaemonAuth): Response {
-  const nonce = randomBytes(16).toString("base64");
   c.header("Cache-Control", "no-store");
+  return c.html(loginPageHtml(setPageHeaders(c), auth.signInHint));
+}
+
+/** The headers of a page that sends a login code; returns the nonce its one script must carry. */
+function setPageHeaders(c: Context): string {
+  const nonce = randomBytes(16).toString("base64");
   c.header("Referrer-Policy", "no-referrer");
   c.header("X-Content-Type-Options", "nosniff");
   c.header(
     "Content-Security-Policy",
     `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   );
-  return c.html(loginPageHtml(nonce, auth.signInHint));
+  return nonce;
 }
+
+/** The one way a page spends a code, as script text: a same-origin JSON `POST` of `code`. */
+const POST_CODE_SCRIPT = `await fetch(${JSON.stringify(LOGIN_PATH)}, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) })`;
 
 function loginPageHtml(nonce: string, signInHint: string): string {
   return `<!doctype html>
@@ -316,7 +328,7 @@ function loginPageHtml(nonce: string, signInHint: string): string {
 document.getElementById("go").addEventListener("click", async () => {
   const status = document.getElementById("status");
   const code = new URLSearchParams(location.search).get("code") || "";
-  const res = await fetch(${JSON.stringify(LOGIN_PATH)}, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+  const res = ${POST_CODE_SCRIPT};
   if (res.ok) location.replace("/");
   else status.textContent = ${scriptString(`This link is invalid, expired, or already used. ${signInHint} ${LINK_FACTS}`)};
 });
@@ -336,7 +348,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-function unauthorizedPageHtml(signInHint: string): string {
+function unauthorizedPageHtml(nonce: string | null, signInHint: string): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Not signed in</title></head>
 <body style="font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 28rem; padding: 0 1rem">
@@ -344,6 +356,26 @@ function unauthorizedPageHtml(signInHint: string): string {
 <p>${escapeHtml(signInHint)}</p>
 <p>${escapeHtml(LINK_FACTS)}</p>
 <p>${escapeHtml(SESSION_FACTS)}</p>
-<p>With a fresh link open, <a href="">reload this page</a>.</p>
+<p>With a fresh link open, <a href="">reload this page</a>.</p>${nonce === null ? "" : codeBoxHtml(nonce, signInHint)}
 </body></html>`;
+}
+
+/** The input has no `name`, so even a native submit could not put the code in a URL. */
+function codeBoxHtml(nonce: string, signInHint: string): string {
+  return `
+<form id="signin">
+<p><label for="code">Or type or paste a sign-in code: the part of a sign-in link after <code>code=</code>.</label></p>
+<input id="code" type="text" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="box-sizing: border-box; width: 100%; font-size: 1rem; padding: 0.4rem">
+<p><button type="submit">Sign in</button></p>
+</form>
+<p id="status" role="status"></p>
+<script nonce="${nonce}">
+document.getElementById("signin").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const code = document.getElementById("code").value.trim();
+  const res = ${POST_CODE_SCRIPT};
+  if (res.ok) location.reload();
+  else document.getElementById("status").textContent = ${scriptString(`This code is invalid, expired, or already used. ${signInHint} ${LINK_FACTS}`)};
+});
+</script>`;
 }
