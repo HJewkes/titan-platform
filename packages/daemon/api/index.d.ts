@@ -1,4 +1,4 @@
-import { BaseContext, CommandRegistry, ErrorDescription, JsonEnvelope, McpToolDescriptor } from '@titan-design/registry';
+import { BaseContext, CommandRegistry, ErrorDescription, ToolSchemaOptions, JsonEnvelope, McpToolDescriptor } from '@titan-design/registry';
 import { Hono } from 'hono';
 import { SseMessage } from '@titan-design/rpc-protocol';
 export { CLIENT_HEADER, SseMessage } from '@titan-design/rpc-protocol';
@@ -381,6 +381,8 @@ interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends Surfac
     /** Server identity reported in the MCP handshake. */
     name: string;
     version: string;
+    /** Zod projection controls applied to every listed tool's `inputSchema`. */
+    toolSchema?: ToolSchemaOptions;
 }
 interface ToolCallOutcome {
     isError: boolean;
