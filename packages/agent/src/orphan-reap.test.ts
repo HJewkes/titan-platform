@@ -151,3 +151,18 @@ describe("reaping the processes an exiting run-agent leaves behind", () => {
     expect(events).toEqual(["orphan_reap_skipped"]);
   });
 });
+
+describe("sparing the reaping caller's own ancestors", () => {
+  it("spares a parent and grandparent that carry the launch identity", () => {
+    const t = table({
+      40: { env: launch("a1", 100), command: "node supervisor.js", ppid: 1 },
+      50: { env: launch("a1", 100), command: "node wrapper.js", ppid: 40 },
+      100: { env: launch("a1", 100), command: "agent-chat run-agent a1", ppid: 50 },
+      201: { env: launch("a1", 100), command: "yes", ppid: 1 },
+    });
+
+    reapOwnLaunch("a1", 100, { table: t, log: () => undefined, ...noSleep });
+
+    expect(t.signals).toEqual([[201, "SIGTERM"]]);
+  });
+});
