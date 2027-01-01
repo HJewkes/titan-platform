@@ -46,7 +46,7 @@ describe("a permission prompt's input in the read-back", () => {
     renderPrompt(JSON.stringify({ command, run_in_background: true }), true);
 
     expect(input().textContent).toBe(command);
-    expect(screen.getByTestId("inbox-readback-other-input").textContent).toBe('{\n  "run_in_background": true\n}');
+    expect(screen.queryByTestId("inbox-readback-other-input")?.textContent).toBe('{\n  "run_in_background": true\n}');
   });
 
   it("shows another tool's input indented and whole", () => {
