@@ -122,6 +122,23 @@ describe("predecessorChain", () => {
     ]);
   });
 
+  it("keeps a predecessor that started after an earlier holder of the successor's name", () => {
+    const { db, agentSessions } = seed([
+      { id: "old", name: "impl-a-s1", agentId: "io" },
+      { id: "a", name: "impl-a", agentId: "ia" },
+      { id: "b", name: "impl-a-s1", agentId: "ib", predecessor: "impl-a" },
+    ]);
+    const broker = [spawned("2026-10-01T00:00:00Z", "impl-a-s1", "io"), spawned("2026-10-01T01:00:00Z", "impl-a", "ia"), spawned("2026-10-01T02:00:00Z", "impl-a-s1", "ib")];
+
+    const chain = predecessorChain(db, "b", input(agentSessions, [], broker));
+
+    expect(summary(chain)).toEqual([
+      ["impl-a", "ia", ["a"], "predecessor"],
+      ["impl-a-s1", "io", ["old"], "generation"],
+      ["impl-a-s1", "ib", ["b"], "generation"],
+    ]);
+  });
+
   it("stops when a predecessor points back into the chain", () => {
     const { db, agentSessions } = seed([
       { id: "x", name: "alpha", agentId: "xg", predecessor: "beta" },

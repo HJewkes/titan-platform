@@ -15,6 +15,13 @@ export interface ChainLink {
 
 export type PredecessorChainInput = Omit<SeatGenerationsInput, "seat" | "since">;
 
+/** The agent to walk next. `successorStart` is when the agent that named it started. */
+interface Anchor {
+  name: string;
+  id: string | null;
+  successorStart: string | null;
+}
+
 interface AgentRow {
   agent_id: string | null;
   agent_name: string | null;
@@ -34,13 +41,11 @@ export function predecessorChain(db: Db, sessionId: string, input: PredecessorCh
   if (!origin?.agent_name) return [{ agentName: null, agentId: origin?.agent_id ?? null, sessionIds: [sessionId], start: null, end: null, kind: "generation" }];
   const newestFirst: ChainLink[] = [];
   const seen = new Set<string>();
-  let anchor: { name: string; id: string | null } | null = { name: origin.agent_name, id: origin.agent_id };
+  let anchor: Anchor | null = { name: origin.agent_name, id: origin.agent_id, successorStart: null };
   let kind: ChainLinkKind = "generation";
-  let successorStart: string | null = null;
   while (anchor && !seen.has(anchor.name)) {
     seen.add(anchor.name);
-    const segment = seatSegment(db, input, anchor.name, anchor.id, kind, successorStart);
-    successorStart = segment[0]!.start;
+    const segment = seatSegment(db, input, anchor, kind);
     newestFirst.push(...[...segment].reverse());
     anchor = predecessorOf(db, segment);
     kind = "predecessor";
@@ -52,7 +57,7 @@ export function predecessorChain(db: Db, sessionId: string, input: PredecessorCh
  * The seat's generations oldest first up to the anchor agent; the anchor carries `kind`, earlier ones are generations.
  * An anchor known only by name drops generations that started after the successor, which belong to a later reuse of the name.
  */
-function seatSegment(db: Db, input: PredecessorChainInput, name: string, agentId: string | null, kind: ChainLinkKind, successorStart: string | null): ChainLink[] {
+function seatSegment(db: Db, input: PredecessorChainInput, { name, id: agentId, successorStart }: Anchor, kind: ChainLinkKind): ChainLink[] {
   const bound = agentId ? null : successorStart;
   const generations = seatGenerations({ ...input, seat: name });
   const later = new Set(generations.filter((g) => bound && g.start && Date.parse(g.start) > Date.parse(bound)).map((g) => g.agentId));
@@ -75,12 +80,12 @@ function lookupAgent(db: Db, ref: string, excluded: ReadonlySet<string> = new Se
 }
 
 /** The agent the segment's oldest session that names a predecessor succeeds. */
-function predecessorOf(db: Db, segmentOldestFirst: readonly ChainLink[]): { name: string; id: string | null } | null {
+function predecessorOf(db: Db, segmentOldestFirst: readonly ChainLink[]): Anchor | null {
   const select = db.prepare<[string], AgentRow>(ORIGIN_OF_SESSION);
   for (const link of segmentOldestFirst) {
     for (const sessionId of link.sessionIds) {
       const ref = select.get(sessionId)?.predecessor;
-      if (ref) return resolveRef(db, ref);
+      if (ref) return { ...resolveRef(db, ref), successorStart: link.start };
     }
   }
   return null;
