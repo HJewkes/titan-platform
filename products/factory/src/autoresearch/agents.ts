@@ -123,7 +123,8 @@ const holding = <T>(host: Host, hold: Hold, at: string, work: () => Promise<T>):
 async function explore(host: Host, input: ImplementRequest, signal: AbortSignal): Promise<Done> {
   const tag = runTag(input.runId);
   const name = implementerName(tag, input.round, input.idea.id);
-  return holding(host, { agent: name, tree: input.tree, from: { offset: 0 } }, input.tree, () => host.stagger(tag)(input.round, async (responded) => {
+  // The latch is claimed before the hold's git calls, so the round's first caller stays its first lane.
+  return host.stagger(tag)(input.round, (responded) => holding(host, { agent: name, tree: input.tree, from: { offset: 0 } }, input.tree, async () => {
     // The implementer profile isolates in a worktree, which ignores cwd and cuts from the clone's default branch; adopting the tree keeps the work at the ratchet head.
     await spawnOrJoin(host, name, host.options.profiles.implementer, input.tree, implementBrief(input), input.tree);
     await untilResponded(host, name, responded, signal);
