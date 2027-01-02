@@ -95,6 +95,49 @@ describe("claude-print harness", () => {
     expect(args[args.indexOf("--max-turns") + 1]).toBe("2");
   });
 
+  it.each(["see @/etc/hosts", "see @notes.txt", 'see @"/a b"', "@notes.txt opens the prompt"])("sends %j to the CLI with no ASCII at sign", async prompt => {
+    const result = await runAgent(printConfig({ prompt }), { env: fakeEnv() });
+
+    expect(result.ok).toBe(true);
+    expect(recorded("stdin.txt")).toBe(prompt.replace("@", "\uFF20"));
+  });
+
+  it("escapes mentions in the text part of a prompt sent with an image", async () => {
+    const image = join(dir, "sheet.png");
+    writeFileSync(image, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    const result = await runAgent(printConfig({ prompt: "see @notes.txt", images: [image] }), { env: fakeEnv() });
+
+    expect(result.ok).toBe(true);
+    const line = JSON.parse(recorded("stdin.txt")) as { message: { content: { text?: string }[] } };
+    expect(line.message.content.at(-1)?.text).toBe("see \uFF20notes.txt");
+  });
+
+  it.each([
+    ["structured", { structured_output: { name: "\uFF20titan-design/x" } }, { outputSchema: z.object({ name: z.string() }) }, { name: "@titan-design/x" }],
+    ["text", { result: "\uFF20titan-design/x" }, {}, "@titan-design/x"],
+  ])("gives back the ASCII at sign in a %s reply", async (_kind, reply, overrides: Partial<AgentRunConfig<unknown>>, output) => {
+    writeFileSync(join(dir, "result.json"), JSON.stringify(cannedResult(reply)));
+
+    const result = await runAgent(printConfig({ prompt: "Name the package like @titan-design/y", ...overrides }), { env: fakeEnv() });
+
+    expect(result).toMatchObject({ ok: true, output });
+  });
+
+  it.each([
+    ["cache reads", { cacheReadInputTokens: 50_000, cacheCreationInputTokens: 0 }],
+    ["cache writes", { cacheReadInputTokens: 0, cacheCreationInputTokens: 50_000 }],
+  ])("fails with the usage when %s push the call over maxInputTokens", async (_source, cached) => {
+    const modelUsage = { "claude-sonnet-5": { inputTokens: 2, outputTokens: 5, costUSD: 0.01, ...cached } };
+    writeFileSync(join(dir, "result.json"), JSON.stringify(cannedResult({ modelUsage })));
+
+    const over = await runAgent(printConfig({ maxInputTokens: 50_001 }), { env: fakeEnv() });
+    const within = await runAgent(printConfig({ maxInputTokens: 50_002 }), { env: fakeEnv() });
+
+    expect(over).toMatchObject({ ok: false, failure: { kind: "runtime_error", reason: expect.stringContaining("50002") }, usage: { modelUsage } });
+    expect(within.ok).toBe(true);
+  });
+
   it("passes the requested effort to the CLI as --effort", async () => {
     const result = await runAgent(printConfig({ effort: "low" }), { env: fakeEnv() });
 

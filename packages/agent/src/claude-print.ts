@@ -8,7 +8,8 @@ import { classifyResult, usageFromResult } from "./failures.js";
 import { CLAUDE_PRINT_UNSUPPORTED_OPTIONS, type HarnessCapabilityDescriptor } from "./harness-contracts.js";
 import { capabilityRecord } from "./capability-record.js";
 import { readImageAttachments, type ImageAttachment } from "./image-attachments.js";
-import type { AgentFailure, AgentInit, AgentRunConfig, AgentRunResult } from "./types.js";
+import { escapeMentions, restoreMentions } from "./mention-escape.js";
+import type { AgentFailure, AgentInit, AgentRunConfig, AgentRunResult, AgentUsage } from "./types.js";
 
 /** SIGTERM alone has been ignored by the CLI in the repo-review pipeline, so SIGKILL follows. */
 export const CLAUDE_PRINT_KILL_GRACE_MS = 5_000;
@@ -118,7 +119,7 @@ export async function runClaudePrint<T>(
   const child = spawn(bin, buildClaudePrintArgs(config), {
     cwd: config.cwd, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
   });
-  const outcome = await supervise(child, config, claudePrintStdin(config.prompt, attached.images));
+  const outcome = await supervise(child, config, claudePrintStdin(escapeMentions(config.prompt), attached.images));
   return settle(outcome, config, clock.now() - clock.startedAt);
 }
 
@@ -173,7 +174,7 @@ function settle<T>(outcome: ChildOutcome, config: AgentRunConfig<T>, durationMs:
   if (!result) return { ok: false, failure: exitFailure(outcome, "printed no JSON result") };
   config.onMessage?.(result);
   const usage = usageFromResult(result, durationMs);
-  const failure = loginFailure(result) ?? maxTurnsFailure(result, config) ?? classifyResult(result) ?? (outcome.code === 0 ? undefined : exitFailure(outcome, "reported success"));
+  const failure = loginFailure(result) ?? maxTurnsFailure(result, config) ?? classifyResult(result) ?? (outcome.code === 0 ? undefined : exitFailure(outcome, "reported success")) ?? inputTokensFailure(usage, config.maxInputTokens);
   const sessionId = typeof result.session_id === "string" ? result.session_id : undefined;
   if (failure) return { ok: false, failure, ...(sessionId ? { sessionId } : {}), usage };
   if (!sessionId) return { ok: false, failure: { kind: "runtime_error", reason: "the JSON result carried no session_id", raw: result }, usage };
@@ -214,11 +215,20 @@ function maxTurnsFailure(result: LooseResult, config: AgentRunConfig<unknown>): 
   return { kind: "runtime_error", reason: `claude -p reached --max-turns ${claudePrintMaxTurns(config)}: ${text}`, raw: result };
 }
 
+/** Cached tokens count: text the CLI pulled into the prompt by itself is mostly reported as cache reads and writes. */
+function inputTokensFailure(usage: AgentUsage, limit: number | undefined): AgentFailure | undefined {
+  if (limit === undefined) return undefined;
+  const used = Object.values(usage.modelUsage).reduce((sum, m) => sum + m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens, 0);
+  if (used <= limit) return undefined;
+  return { kind: "runtime_error", reason: `claude -p read ${used} input tokens, over maxInputTokens ${limit}` };
+}
+
 /** The CLI validated against the JSON Schema already; the zod parse makes the value the one TypeScript promises. */
 function readOutput<T>(result: SDKResultMessage, config: AgentRunConfig<T>): { value: T } | { failure: AgentFailure } {
   const text = result.subtype === "success" ? result.result : "";
-  if (!config.outputSchema) return { value: text as T };
-  const raw: unknown = (result.subtype === "success" ? result.structured_output : undefined) ?? parseJson(text);
+  if (!config.outputSchema) return { value: restoreMentions(text, config.prompt) as T };
+  const reply: unknown = (result.subtype === "success" ? result.structured_output : undefined) ?? parseJson(text);
+  const raw = restoreMentions(reply, config.prompt);
   const parsed = config.outputSchema.safeParse(raw);
   if (parsed.success) return { value: parsed.data };
   return { failure: { kind: "schema_invalid", reason: "structured output did not match the supplied schema", error: parsed.error, raw } };

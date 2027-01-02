@@ -171,6 +171,24 @@ durable dispatcher cannot use it; claude-print is selectable only through `runAg
 Without `systemPrompt` the default Claude Code prompt costs about 7,600 input
 tokens per call. A short `systemPrompt` brings that down to about 1,000.
 
+### File mentions are escaped
+
+`claude -p` replaces a mention such as `@/abs/path` or `@notes.txt` in the prompt with
+that file's contents, even with every tool off. The harness therefore sends each `@` that
+could start a mention as U+FF20, the full-width at sign. Email addresses are untouched, and
+so is `systemPrompt`, which the CLI does not expand. U+FF20 in the reply becomes `@` again
+before the schema parse, unless the prompt already held one. `onMessage` and a failure's
+`raw` carry the CLI's message as it came. There is no way to turn this off: put a file's
+text in the prompt when the model should read it.
+
+`maxInputTokens` fails a call whose fresh, cache-read and cache-creation input tokens add up
+to more than the limit, as a `runtime_error` with its `usage`. It is checked after the call,
+so it detects unexpected input and does not prevent the spend. Leave room for the second
+turn a schema call can take. The SDK harness ignores it.
+
+Neither covers the Agent SDK path (`harness: "claude-code"`) or code that starts its own
+`claude -p`, as the evals bench does for its agent arms.
+
 `usage.input_tokens` in the CLI's JSON result counts only the non-cached input
 tokens. A live triage run saw `input_tokens: 2` beside 2,100 to 37,000
 `cache_creation_input_tokens` per call. `modelUsage` splits input the same way.
