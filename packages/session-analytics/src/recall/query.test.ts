@@ -1,6 +1,6 @@
 import { lineSourceFromTexts, verifyCitation } from "@titan-design/evidence";
 import { describe, expect, it } from "vitest";
-import { formatCitation, neighbours, openLineageIndex, recall, refreshLineageIndex, type LineageIndex, type LineageLink } from "../recall-entry.js";
+import { formatCitation, neighbours, openLineageIndex, recall, refreshLineageIndex, type LineageIndex, type LineageLink, type RecallCitation } from "../recall-entry.js";
 import { link, message, pathOf, returns, says, typed, World } from "./recall.fixture.js";
 
 async function indexed(world: World, lineage: LineageLink[]): Promise<LineageIndex> {
@@ -8,7 +8,7 @@ async function indexed(world: World, lineage: LineageLink[]): Promise<LineageInd
   await refreshLineageIndex(index, lineage, world.ports);
   return index;
 }
-const t = (generation: number, line: number) => ({ kind: "transcript", session8: `aaaa000${generation}`, line });
+const t = (generation: number, line: number): RecallCitation => ({ kind: "transcript", session8: `aaaa000${generation}`, line });
 
 describe("recall", () => {
   it("finds from generation 3 a fact stated only in generation 1", async () => {
@@ -84,7 +84,7 @@ describe("recall", () => {
       const body = citation.kind === "event" ? world.events[0]!.body! : texts[citation.line - 1]!;
       expect(quote!.length).toBeLessThanOrEqual(400);
       expect(quote).toContain("walnut");
-      expect(quote!.isWellFormed()).toBe(true);
+      expect(Buffer.from(quote!).toString()).toBe(quote);
       expect(verifyCitation(lineSourceFromTexts({ source: body }), { path: "source", lineStart: 1, lineEnd: body.split("\n").length, quote: quote! })).toMatchObject({ ok: true });
     }
   });
