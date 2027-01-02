@@ -8,6 +8,7 @@
       "replace": "if (item.asker === undefined) throw",
       "kills": [
         "withdrawDeposit refuses a seat that did not file the deposit",
+        "withdrawDeposit still refuses another seat and an answered deposit after resolving a prefix",
         "restoreDeposit refuses a seat that did not file the deposit and leaves it withdrawn"
       ]
     },
@@ -17,7 +18,9 @@
       "find": "const withdrawal = { reason, by: as, actor, at:",
       "replace": "const withdrawal = { reason, by: as, at:",
       "kills": [
-        "withdrawDeposit marks the asker's own deposit withdrawn, writes no answer, and logs asker, actor, when and why"
+        "withdrawDeposit marks the asker's own deposit withdrawn, writes no answer, and logs asker, actor, when and why",
+        "restoreDeposit opens a withdrawn deposit again and logs the restore after the withdraw",
+        "withdrawMatching withdraws only the asker's open deposits that carry one of the keys"
       ]
     },
     {
@@ -40,12 +43,13 @@
       ]
     },
     {
-      "name": "withdrawMatching records the asker as actor",
+      "name": "restore deletes the marker before the log is written",
       "file": "packages/owner-queue/src/withdraw.ts",
-      "find": "{ reason, as: asker, actor, now }",
-      "replace": "{ reason, as: asker, actor: asker, now }",
+      "find": "await appendLog(dir, { op: \"restore\"",
+      "replace": "await unlink(marker); await appendLog(dir, { op: \"restore\"",
       "kills": [
-        "withdrawMatching withdraws only the asker's open deposits that carry one of the keys"
+        "restoreDeposit opens a withdrawn deposit again and logs the restore after the withdraw",
+        "restoreDeposit leaves the deposit withdrawn when the restore cannot be logged"
       ]
     }
   ]
