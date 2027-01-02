@@ -1,4 +1,4 @@
 [
-  { "step": "ci-wait", "closure": "5580fcc56ede3e5615acdee73004a0e07cfed35f8664a52eb4b3b74b8d51431b", "branch": "agent-chat/tpo-tp7330" },
-  { "step": "merge", "closure": "e3a4a9dd79ef49af5a8432bb60d9db12a3d2f7cc5b411eed1ccc873020a6bea9", "branch": "agent-chat/tpo-tp7330" }
+  { "step": "ci-wait", "closure": "29136283a0b18f3d1c1e6f34d1912b7d389c6c57502f4951e6b2f5c94007b872", "branch": "agent-chat/tpo-tp7330" },
+  { "step": "merge", "closure": "66b400982f833675c56a2368141d38a983968004f385b2112bfe544189c6b834", "branch": "agent-chat/tpo-tp7330" }
 ]
