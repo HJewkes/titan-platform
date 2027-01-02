@@ -6,11 +6,11 @@ import { CapabilityOutsideStepError, NO_CAPABILITIES, inStepBody, seedBody } fro
 import { renderGuarded } from "./guarded-render.js";
 import { briefFields } from "./gate-brief.js";
 import { assistedGateId, cancelOwnPending, gateIdFor, gateIsPending, memoKey, otherKeyShape, recordedAfter } from "./gate-ids.js";
-import type { CompletedStep, ContextDeps, Memo, RecoveredStep } from "./context-deps.js";
+import type { CompletedStep, ContextDeps, DispatchCall, Memo, RecoveredStep } from "./context-deps.js";
 import { announceRecovery, isRecoverable, parkForRecovery, runLegacyStep } from "./recovery.js";
 import { ReplayGuard } from "./replay-frontier.js";
 import { messageOf } from "./runtime-values.js";
-import { reportingStepFailure } from "./step-failure.js";
+import { completedResult, failedResult, reportingStepFailure } from "./step-failure.js";
 import { completedTiming, dispatchTiming, newActiveStep, resumeCounts, resumedUsage, tryTiming } from "./step-timing.js";
 import { parseStepOutput } from "./step-output.js";
 import { addUsage } from "./usage.js";
@@ -19,15 +19,6 @@ import { StepFailedError, StepOutputInvalidError, throwIfRecordedFailure } from 
 import type { ActiveStep, AssistedOptions, AuthorizeOptions, AuthorizeRequest, AuthorizeResult, DispatchOptions, DurableStepOutcome, SeedResult, StepOperation, StepResult, StepRunInput, WorkflowContext, WorkflowRun } from "./types.js";
 
 export type { ContextDeps, RecoveredStep } from "./context-deps.js";
-
-interface DispatchCall {
-  stepId: string;
-  iteration: number;
-  iterKey: string;
-  prompt: string;
-  options: DispatchOptions<unknown>;
-  recovered: RecoveredStep | undefined;
-}
 
 /** Memoized workflow view. Every mutation is written through the runtime's owner fence. */
 export class RunContext implements WorkflowContext {
@@ -99,21 +90,7 @@ export class RunContext implements WorkflowContext {
     else this.throwIfCancelled();
     const prompt = await renderGuarded(this.deps, this.run, stepId, template, options.vars);
     const { completed, data } = await this.completedStep({ stepId, iteration, iterKey, prompt, options, recovered });
-    const result: StepResult = {
-      stepId,
-      iteration,
-      operation: "dispatch",
-      agentId: completed.runnerRef,
-      signal: this.deps.parseSignal(completed.output),
-      completedAt: nowIso(),
-      startedAt: completed.startedAt,
-      firstStartedAt: completed.firstStartedAt,
-      restarts: completed.restarts,
-      output: completed.output,
-      ...(data ? { data } : {}),
-      ...(completed.usage ? { usage: completed.usage } : {}),
-      attempt: completed.attempt,
-    };
+    const result = completedResult({ stepId, iteration }, completed, this.deps.parseSignal(completed.output), data);
     delete this.run.activeSteps[stepId];
     this.record(iterKey, result);
     this.deps.emit({ type: "step_complete", runId: this.runId, stepId, iteration, signal: result.signal });
@@ -131,12 +108,10 @@ export class RunContext implements WorkflowContext {
   }
 
   /** The error text is redacted, not refused, since a refusal here would lose the failure it describes. */
-  private recordFailed(iterKey: string, { stepId, iteration, reason, retryable, errorClass, usage }: StepFailedError): void {
-    const error = this.deps.capabilities?.redact(reason) ?? reason;
-    const failure = { error, retryable, ...(errorClass === undefined ? {} : { errorClass }) };
-    const result: StepResult = { stepId, iteration, operation: "dispatch", agentId: null, signal: null, completedAt: nowIso(), ...(usage ? { usage } : {}), failure };
+  private recordFailed(iterKey: string, failed: StepFailedError): void {
+    const result = failedResult(failed, this.deps.capabilities?.redact(failed.reason) ?? failed.reason);
     this.record(iterKey, result);
-    this.bump(stepId, result);
+    this.bump(failed.stepId, result);
   }
 
   /** Throws a recorded failure again; else re-derives `data` from the output under the current schema, leaving the stored result as it was. */

@@ -3,7 +3,7 @@ import type { CapabilityVault } from "./capabilities.js";
 import type { TemplateRenderer } from "./prompt.js";
 import type { WorkflowAuthorityOptions } from "./runtime-options.js";
 import type { SignalParser } from "./signals.js";
-import type { ActiveStep, DurableStepOutcome, RecoverableActiveStep, StepResult, StepRunner, StepUsage, WorkflowEvent, WorkflowRun } from "./types.js";
+import type { ActiveStep, DispatchOptions, DurableStepOutcome, RecoverableActiveStep, StepResult, StepRunner, StepUsage, WorkflowEvent, WorkflowRun } from "./types.js";
 
 /** What a step run produced, before the context turns it into a recorded result. */
 export interface CompletedStep {
@@ -22,6 +22,16 @@ export interface Memo {
   index: number;
   key: string;
   cached: StepResult | undefined;
+}
+
+/** One live dispatch: its place in the record, what it sends and what a prior host left of it. */
+export interface DispatchCall {
+  stepId: string;
+  iteration: number;
+  iterKey: string;
+  prompt: string;
+  options: DispatchOptions<unknown>;
+  recovered: RecoveredStep | undefined;
 }
 
 export type RecoveredStep =

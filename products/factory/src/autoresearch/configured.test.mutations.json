@@ -9,6 +9,15 @@
       "kills": [
         "a configured factory binds a host and hears an event through both the routes' own hooks and autoresearch's"
       ]
+    },
+    {
+      "name": "a pin that is not on main is retried",
+      "file": "products/factory/src/autoresearch/routes.ts",
+      "find": "= [\"pin-fetch\"];",
+      "replace": "= [\"pin-fetch\", \"pin-not-on-main\"];",
+      "kills": [
+        "a configured factory fails a run pinned off main at its pin step, through the configured ports"
+      ]
     }
   ]
 }

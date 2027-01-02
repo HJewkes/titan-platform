@@ -1,5 +1,5 @@
 [
-  { "step": "ci-wait", "closure": "616ffd3fcf0545028fc9a933480d901e427abe547de7e99e6bba195348cbe0ea", "branch": "agent-chat/tpo-tp7152" },
-  { "step": "merge", "closure": "bf8dc536d41c0a4feeddd882732e18e991370a9090bf7c61fff96ac0cc67fad2", "branch": "agent-chat/tpo-tp7152" },
-  { "step": "sh-await-verdict", "closure": "111c74f9c426f80906a6b9ea0d74e7df19ce80867b89594f96d02baa7d1f0bb0", "branch": "agent-chat/tpo-tp7152" }
+  { "step": "ci-wait", "closure": "66ab2d2af0cba1a7db2db572627d38c923636bb3af9e757c586a85f7cc2f3359", "branch": "agent-chat/tpo-tp7152" },
+  { "step": "merge", "closure": "fe00a2116a18b207ee53b75fb6fcf9ebc0a6ac2e28beda7e1ea79ba9134dbcac", "branch": "agent-chat/tpo-tp7152" },
+  { "step": "sh-await-verdict", "closure": "35651497d892edae9756cabe4356c7adcd46ee2d93be00bcf697668174e474d7", "branch": "agent-chat/tpo-tp7152" }
 ]
