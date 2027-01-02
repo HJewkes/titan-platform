@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { silentLogger } from "@titan-design/daemon";
 import { inProcessCaller, type InProcessCall } from "@titan-design/registry";
 import type { ConsoleContext } from "../owner-guard.js";
@@ -20,12 +20,29 @@ const TIME_TEST_TIMEOUT_MS = 300_000;
 let dir: string;
 let fixture: PerfFixture;
 
+const realFetch = globalThis.fetch;
+const inFlight = new Set<Promise<Response>>();
+/** A test's hold on the next upstream request to a URL, so it can choose when that request goes out. */
+let hold: { suffix: string; released: Promise<void> } | undefined;
+
+function trackedFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+  const held = hold !== undefined && String(input).endsWith(hold.suffix) ? hold.released : undefined;
+  if (held) hold = undefined;
+  const call = held ? held.then(() => realFetch(input, init)) : realFetch(input, init);
+  inFlight.add(call);
+  const done = (): boolean => inFlight.delete(call);
+  void call.then(done, done);
+  return call;
+}
+
 beforeAll(async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(trackedFetch);
   dir = await mkdtemp(path.join(tmpdir(), "console-perf-budgets-"));
   fixture = await buildPerfFixture(dir);
 });
 
 afterAll(async () => {
+  vi.restoreAllMocks();
   await fixture.close();
   await rm(dir, { recursive: true, force: true });
 });
@@ -47,7 +64,14 @@ function readCommandNames(): string[] {
   return commands.filter((command) => "commandClass" in command && command.commandClass === "read").map((command) => command.name);
 }
 
+/** Resolves once every upstream request issued so far has been answered, and so counted by its fake. */
+async function upstreamsIdle(): Promise<void> {
+  while (inFlight.size > 0) await Promise.allSettled(inFlight);
+}
+
 async function callCounted(rpc: InProcessCall, budget: RpcBudget): Promise<{ envelope: unknown; calls: Record<string, number>; total: number; bytes: number }> {
+  // The row before may have left a cache refresh on its way to the fakes, which would count against this one.
+  await upstreamsIdle();
   fixture.calls.reset();
   const envelope = await rpc(budget.rpc, budget.args);
   return { envelope, calls: fixture.calls.counts(), total: fixture.calls.total(), bytes: fixture.calls.bytes() };
@@ -74,6 +98,28 @@ describe("console read budgets on the large-state fixture", () => {
 
     expect(reads.filter((name) => !budgetFor(name))).toEqual([]);
     expect(RPC_BUDGETS.map((budget) => budget.rpc).filter((name) => !reads.includes(name))).toEqual([]);
+  });
+
+  // TP-7305: on a loaded host a read outlives the cache's fresh window, and the next call refreshes behind its answer.
+  it("does not count a refresh the previous read left running against the next one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const previous = freshCaller();
+      await callCounted(previous, budgetFor("work.task")!);
+      vi.setSystemTime(Date.now() + 6_000);
+      let release = (): void => undefined;
+      hold = { suffix: "/rpc/task.list", released: new Promise<void>((resolve) => (release = resolve)) };
+      await callCounted(previous, budgetFor("work.task")!);
+
+      const next = callCounted(freshCaller(), budgetFor("work.taskArtifacts")!);
+      release();
+      await next;
+      await upstreamsIdle();
+
+      expect(fixture.calls.counts()).toEqual({ "active-work artifact.list": 1 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(rows)("%s answers within its bytes and upstream-call budgets", async (_rpc, budget) => {
