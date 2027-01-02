@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@titan-design/evidence": "workspace:^",
     "@titan-design/speech-stt": "workspace:^"
   },
   "peerDependencies": {
