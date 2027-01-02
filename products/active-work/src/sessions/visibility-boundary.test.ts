@@ -46,6 +46,7 @@ const CHARTER_READERS: Record<string, string> = {
   'sessions/charter.ts': 'defines the charter read',
   'commands/_list-scope.ts': 'sets the human_only export flag on rows already filtered through Shown',
   'decider/extract.ts': 'excludes human-only answers from the precedent ledger it writes',
+  'doctor/checks-data.ts': 'reports only whether the list can be read; names no initiative on it',
 };
 
 const WIRE_EMITTERS: Record<string, string> = {
