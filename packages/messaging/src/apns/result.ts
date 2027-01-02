@@ -14,8 +14,9 @@ export type ApnsResult = { ok: true; apnsId?: string } | { ok: false; error: Apn
 
 function reasonOf(body: string): string {
   try {
-    const { reason } = JSON.parse(body) as { reason?: unknown };
-    return typeof reason === "string" ? reason : "";
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed !== "object" || parsed === null || !("reason" in parsed)) return "";
+    return typeof parsed.reason === "string" ? parsed.reason : "";
   } catch {
     return "";
   }

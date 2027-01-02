@@ -9,7 +9,7 @@ export interface Connection {
   ready: Promise<void>;
 }
 
-export interface ExchangeInput {
+interface ExchangeInput {
   headers: OutgoingHttpHeaders;
   body: string;
   timeoutMs: number;

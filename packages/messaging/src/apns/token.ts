@@ -4,7 +4,7 @@ import type { KeyObject } from "node:crypto";
 /** Apple refuses a token over an hour old, and one renewed more than once in 20 minutes. */
 const RENEW_AFTER_MS = 50 * 60_000;
 
-export interface ProviderTokenConfig {
+interface ProviderTokenConfig {
   teamId: string;
   keyId: string;
   /** The PEM text of the `.p8` push key. */

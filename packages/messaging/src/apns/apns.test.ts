@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { connect, createServer } from "node:http2";
 import type { IncomingHttpHeaders, ServerHttp2Session, ServerHttp2Stream } from "node:http2";
 import { createServer as createTcpServer } from "node:net";
-import type { AddressInfo } from "node:net";
+import type { Server } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApnsSender } from "./index.js";
 import type { ApnsConfig } from "./index.js";
@@ -28,6 +28,12 @@ const answer =
     stream.end(body === undefined ? undefined : JSON.stringify(body));
   };
 
+function urlOf(scheme: "http" | "https", server: Server): string {
+  const address = server.address();
+  if (typeof address !== "object" || address === null) throw new Error("the fake server is not listening");
+  return `${scheme}://127.0.0.1:${address.port}`;
+}
+
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
@@ -38,8 +44,7 @@ async function fakeApns(reply: Reply = answer(200)) {
   const received: Received[] = [];
   const sessions: ServerHttp2Session[] = [];
   const server = createServer();
-  server.on("session", (session) => sessions.push(session));
-  server.on("stream", (stream, headers) => {
+  const record = (stream: ServerHttp2Stream, headers: IncomingHttpHeaders) => {
     let body = "";
     stream.setEncoding("utf8");
     stream.on("data", (chunk: string) => (body += chunk));
@@ -48,6 +53,10 @@ async function fakeApns(reply: Reply = answer(200)) {
       received.push({ headers, body });
       reply(stream);
     });
+  };
+  server.on("session", (session) => {
+    sessions.push(session);
+    session.on("stream", record);
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -55,7 +64,7 @@ async function fakeApns(reply: Reply = answer(200)) {
     for (const session of sessions) session.destroy();
     server.close();
   });
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const url = urlOf("http", server);
   return { url, received, sessions, server };
 }
 
@@ -219,7 +228,7 @@ describe("ApnsSender failures without an answer", () => {
     silent.listen(0, "127.0.0.1");
     await once(silent, "listening");
     cleanups.push(() => silent.close());
-    const { sender, origins } = senderTo(`https://127.0.0.1:${(silent.address() as AddressInfo).port}`, { timeoutMs: 200 });
+    const { sender, origins } = senderTo(urlOf("https", silent), { timeoutMs: 200 });
 
     expect(await sender.send(push)).toMatchObject({ ok: false, error: { kind: "indeterminate" } });
     await sender.send(push);

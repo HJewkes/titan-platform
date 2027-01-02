@@ -56,7 +56,9 @@ export class ApnsSender {
   #connection: Connection | undefined;
 
   constructor(config: ApnsConfig) {
-    const origin: string | undefined = ORIGINS[config.environment];
+    // A JavaScript caller can pass anything, and no value may fall through to a host.
+    const origins: Partial<Record<string, string>> = ORIGINS;
+    const origin = origins[config.environment];
     if (origin === undefined) throw new Error('ApnsSender needs environment "production" or "sandbox"');
     this.#origin = origin;
     this.#topic = config.topic;
