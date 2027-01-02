@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "discovery serves every hit whoever asks",
+      "file": "products/active-work/src/discover/index.ts",
+      "find": "if (!(matches.length > 0 ? matches : [null]).every((slug) => shown(slug))) continue;",
+      "replace": "",
+      "kills": [
+        "runDiscovery visibility returns no hit for an owner-only initiative session to an agent",
+        "runDiscovery visibility returns a shown initiative session to an agent and withholds an unmatched one",
+        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
+      ]
+    },
+    {
+      "name": "discovery judges a hit by its first match alone",
+      "file": "products/active-work/src/discover/index.ts",
+      "find": "(matches.length > 0 ? matches : [null]).every",
+      "replace": "[matches[0] ?? null].every",
+      "kills": [
+        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
+      ]
+    }
+  ]
+}
