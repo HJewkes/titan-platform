@@ -9,6 +9,15 @@
       "kills": [
         "loops ledger rows adds the platform ledger's open rows for the slug, each row naming its source"
       ]
+    },
+    {
+      "name": "loops marks every pr loop merged whatever GitHub reports",
+      "file": "products/active-work/src/commands/loops.ts",
+      "find": "prs.merged.has(loop.ref) && loop.targetRef ?",
+      "replace": "loop.targetRef ?",
+      "kills": [
+        "loops trigger marking marks a pr loop whose PR GitHub reports merged"
+      ]
     }
   ]
 }
