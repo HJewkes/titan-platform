@@ -1,5 +1,5 @@
 [
-  { "step": "ci-wait", "closure": "b3a0655cf7f33af05cc7cfe606fec3d476bb3d00224aaac1ae714b4a217cf356", "branch": "agent-chat/aw-prose-s1b" },
-  { "step": "merge", "closure": "f161fdf00a20349d3e408b3df2d26301232800419c7ed0574f6305320275f29d", "branch": "agent-chat/aw-prose-s1b" },
+  { "step": "ci-wait", "closure": "dd998c724c11e70f0e3547a62932454203cefe8b4ee1509907277ed370011717", "branch": "agent-chat/aw-prose-s1b" },
+  { "step": "merge", "closure": "459150097e3cf8b3dca5f3b16a98df36f9d345a1ead69ddcfa0b379a68292e58", "branch": "agent-chat/aw-prose-s1b" },
   { "step": "sh-await-verdict", "closure": "7bb609f95ccff4f1318949ba42a99a742251d602861e3b5a37897e7f33b91411", "branch": "agent-chat/aw-prose-s1b" }
 ]
