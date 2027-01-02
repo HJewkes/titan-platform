@@ -100,6 +100,10 @@ export class ScorecardWorld {
     this.factory.prepare("UPDATE workflow_run SET step_results = ? WHERE id = ?").run(JSON.stringify(steps), runId);
   }
 
+  complete(runId: string, at: string): void {
+    this.factory.prepare("UPDATE workflow_run SET status = 'completed', completed_at = ? WHERE id = ?").run(at, runId);
+  }
+
   successor(runId: string, at: string): void {
     this.factory.prepare("INSERT INTO shepherd_lineage (run_id, agent_id, name, role, at) VALUES (?, ?, 'worker-two', 'successor', ?)").run(runId, `agent-${at}`, at);
   }
