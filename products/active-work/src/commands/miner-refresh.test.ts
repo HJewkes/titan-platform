@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type * as timers from 'node:timers/promises';
+import { isObjectLike } from '@titan-design/rpc-protocol/narrow';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandContext } from '../registry/types.js';
 import { withRefreshLock } from '../session-index/refresh-lock.js';
@@ -12,7 +14,7 @@ const MINUTE = 60_000;
 const clock = vi.hoisted(() => ({ ms: 0, onSleep: async (): Promise<void> => {} }));
 
 vi.mock('node:timers/promises', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('node:timers/promises')>()),
+  ...(await importOriginal<typeof timers>()),
   setTimeout: async (ms: number) => {
     clock.ms += ms;
     await clock.onSleep();
@@ -46,7 +48,7 @@ function context(extra: Partial<CommandContext> = {}): CommandContext {
 function refresh(ctx: CommandContext): Promise<string> {
   return minerRefresh.run({}, ctx).then(
     () => 'refreshed',
-    (err: unknown) => (err as { code?: string }).code ?? String(err),
+    (err: unknown) => String(isObjectLike(err) ? err.code : err),
   );
 }
 
