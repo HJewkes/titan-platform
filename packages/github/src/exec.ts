@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { transportOfStatus, type GhTransport } from "./transport.js";
+import { transportOfDeadline, transportOfStatus, type GhTransport } from "./transport.js";
 
 export interface GhResult {
   code: number;
@@ -40,6 +40,26 @@ export class GhError extends Error {
   }
 }
 
+/** A `gh` killed at its deadline. Its own class so the retries in this package never send the call again. */
+export class GhTimeoutError extends GhError {}
+
+/** Flags that name a method or carry a body; `gh api` given any of them may be writing. */
+const MAY_WRITE = /^(-X|-f|-F|--method|--field|--raw-field|--input)/;
+
+/** `gh api` sends a GET unless told otherwise; what cannot be read as a method counts as a write. */
+function ghApiMethod(args: readonly string[]): string {
+  const named = args.findIndex((arg) => arg === "-X" || arg === "--method");
+  if (named >= 0) return args[named + 1] ?? "POST";
+  return args.some((arg) => MAY_WRITE.test(arg)) ? "POST" : "GET";
+}
+
+function deadlineError(command: string, args: readonly string[], timeoutMs: number): Error {
+  const said = `${command} ${args.slice(0, 2).join(" ")} timed out after ${timeoutMs} ms`;
+  if (command !== "gh") return new Error(said);
+  const transport = args[0] === "api" ? transportOfDeadline(ghApiMethod(args)) : "none";
+  return new GhTimeoutError(args, { code: 1, stdout: "", stderr: said }, undefined, "", transport);
+}
+
 const DEFAULT_MAX_BUFFER = 32 * 1024 * 1024;
 
 /** Uses the caller's existing `gh` login; this module never sees a token. */
@@ -59,7 +79,7 @@ function execCommand(command: string, args: readonly string[], input: string | u
       { maxBuffer: maxBufferBytes, ...(env === undefined ? {} : { env: { ...process.env, ...env } }), ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: "SIGKILL" as const }) },
       (error, stdout, stderr) => {
         if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return reject(new Error(`${command} ${args.slice(0, 2).join(" ")} output exceeded ${maxBufferBytes} bytes`));
-        if (timeoutMs !== undefined && error?.killed) return reject(new Error(`${command} ${args.slice(0, 2).join(" ")} timed out after ${timeoutMs} ms`));
+        if (timeoutMs !== undefined && error?.killed) return reject(deadlineError(command, args, timeoutMs));
         if (typeof error?.code === "string") return resolve({ code: 1, stdout, stderr: stderr || error.message });
         const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         resolve({ code, stdout, stderr });
