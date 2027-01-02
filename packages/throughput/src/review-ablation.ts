@@ -1,5 +1,6 @@
 import { intervalCoverage, meanPinballLoss } from "./backtest-metrics.js";
 import { type ThroughputConfig } from "./class-table.js";
+import { parseMs, validHorizon } from "./fit.js";
 import { perTarget, REVIEW_TARGETS, reviewFeatureKey, reviewFor, reviewTable, reviewTarget, type ReviewKey, type ReviewTable, type ReviewTarget } from "./review-model.js";
 import { isEligible, type ThroughputRow } from "./rows.js";
 import { type Quantiles } from "./weighted-quantiles.js";
@@ -80,12 +81,6 @@ interface TargetTally {
 
 type Tallies = Record<ReviewTarget, TargetTally>;
 
-function parseMs(value: string, what: string): number {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new RangeError(`${what} ${JSON.stringify(value)} is not a date`);
-  return ms;
-}
-
 function datedRows(rows: readonly ThroughputRow[]): DatedRow[] {
   return rows.map((row) => ({
     row,
@@ -156,11 +151,6 @@ function runOrigin(dated: readonly DatedRow[], startMs: number, endMs: number, c
     targets: train.length > 0 ? summarizeAll(tallies) : null,
   };
   return { result, tallies };
-}
-
-function validHorizon(horizonDays: number): number {
-  if (!(horizonDays > 0) || !Number.isFinite(horizonDays)) throw new RangeError(`horizonDays must be a positive number, got ${horizonDays}`);
-  return horizonDays;
 }
 
 /**

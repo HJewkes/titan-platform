@@ -1,6 +1,6 @@
 # Presentations and slide design (talks-and-slides study §3): one rule per matrix id, outline, script, beat layout,
 # on-screen text and code. Assertion-evidence craft for beat headlines is Alley; Garner & Alley 2013. The word cap and the verb
-# test live in the Q-D7 L0 row (src/lint-headline.ts); ST11 is the planner's direction only. A split row (S2, T6, B4)
+# test live in the Q-D7 L0 row (src/lint-headline.ts); ST11 is the planner's direction only. A split row (S2, T1, T6, B4)
 # is two rules sharing a ref, the second with a `.2` suffix.
 schema: doctrine-craft/v1
 rules:
@@ -235,12 +235,19 @@ rules:
     stages: [plan]
   - id: talks-T1
     source: { doc: talks-and-slides, ref: T1 }
-    text: "Write headlines as full-sentence assertions of at most 2 lines, sentence case, no full stop, broken at a natural phrase. Never topic labels."
+    text: "Write headlines as full-sentence assertions of at most 2 lines. Never topic labels."
     evidence: []
     scope: { layer: U }
     enforcement: [lint]
     stages: [build, qa]
     check: { kind: qrule, ref: Q-D7, live: true }
+  - id: talks-T1.2
+    source: { doc: talks-and-slides, ref: T1 }
+    text: "Set each headline in sentence case with no full stop, and break a wrapped one at a natural phrase."
+    evidence: []
+    scope: { layer: U }
+    enforcement: [base]
+    stages: [build]
   - id: talks-T2
     source: { doc: talks-and-slides, ref: T2 }
     text: "Keep on-screen text to the headline plus labels on the visual. Never put narration sentences on screen while they are spoken. Captions are a separate layer."

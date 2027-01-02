@@ -8,7 +8,7 @@
  * whose read-back `inbox.prepare` takes from the factory's preview. Nothing here writes.
  */
 import { z } from "zod";
-import type { OwnerItem, OwnerOp, OwnerOpKind } from "@titan-design/owner-queue";
+import type { OwnerItem, OwnerOp, OwnerOpKind, SourceRef } from "@titan-design/owner-queue";
 import { readRoster, type AgentsSource } from "./agents.js";
 import { liveHeads, readFlow, type ApprovalsSources } from "./approvals.js";
 import { isG10Class } from "./g10-hold.js";
@@ -56,6 +56,8 @@ export interface InboxItem extends OwnerItem {
   questionCount?: number;
   /** The gates a round's row stands for: each at the PR head one of its merge-bound questions pins. */
   foldedGates?: string[];
+  /** The sources of every ask folded into this row, which `sources` leaves out: the other questions of its round, and its folded gates. */
+  covers?: SourceRef[];
   /** A blocking item open past four days: listed under "Older than 4 days", still blocking. */
   aged?: true;
 }
@@ -230,7 +232,7 @@ export function actionFor(item: OwnerItem, row: WatchRow | undefined, evidence: 
   }
 }
 
-const roundIdOf = (ref: string): string => (ref.includes("#") ? ref.slice(0, ref.indexOf("#")) : ref);
+export const roundIdOf = (ref: string): string => (ref.includes("#") ? ref.slice(0, ref.indexOf("#")) : ref);
 
 /** An active-work ref is `<slug>/<task id>`; the console's task route names the task id. */
 const taskRoute = (ref: string): string => `#/tasks/${encodeURIComponent(ref.slice(ref.lastIndexOf("/") + 1))}`;

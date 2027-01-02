@@ -182,7 +182,8 @@ rotateTokenFile(tokenFile);                    // ends every session and voids e
   `Referrer-Policy: no-referrer`, a nonce CSP) that neither reads nor spends the code, so a
   chat app's link preview cannot burn it. Its button sends a same-origin JSON
   `POST /auth/login { code }`, which spends the code, sets the cookie, and then the script
-  navigates to `/`.
+  navigates to `/`. The signed-out page's code box sends the same `POST`, then reloads the page
+  it is on.
 - **Session cookie.** `titan_session=v1.<issuedAt>.<mac>`, `HttpOnly; Secure; SameSite=Strict;
   Path=/`, `Max-Age` 30 days. It is stateless and survives restarts. The server refuses one from
   the future or 30 days old regardless of the browser. It is always `Secure`: the remote listener
@@ -192,8 +193,16 @@ rotateTokenFile(tokenFile);                    // ends every session and voids e
 - **Bearer.** Non-browser clients send `Authorization: Bearer <secret>`.
 - **Logout.** `POST /auth/logout` clears this browser's cookie only. A copied cookie stays valid
   until it expires or the secret rotates; rotation is the revocation.
-- **401s.** A browser `GET` asking for HTML gets a small page with a reload link; everything
-  else gets a JSON envelope. Neither names a product's login command.
+- **401s.** A browser `GET` asking for HTML gets a small page with the sign-in hint, a reload
+  link and a sign-in code box; everything else gets a JSON envelope. The daemon itself names no
+  product's login command.
+- **The code box.** It takes the part of a sign-in link after `code=`, for a web view or
+  home-screen app that cannot open the link where its own cookies are. The input has no `name`,
+  so a native submit cannot put the code in a URL. A page with the box is sent with
+  `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and a CSP that starts from
+  `default-src 'none'` and runs only the script carrying that response's nonce. A
+  [content origin](#a-content-origin) has no sign-in route, so its 401 page has no box and no
+  script.
 - **`createContext(surface, auth)`.** The gate records `{ credential: "session" | "bearer",
   issuedAt, peerLocal }` and `/rpc` passes it as `createContext`'s second argument, so a command
   can refuse a credential kind. It is `undefined` only on an ungated listener and on MCP; a gated
