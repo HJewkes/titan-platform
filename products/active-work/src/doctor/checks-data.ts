@@ -316,7 +316,7 @@ export async function checkLint(deps: DoctorDeps): Promise<DoctorCheck> {
   try {
     return lintCheck(await lintAll({ activeRoot, shown: deps.shown }));
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code ?? 'unknown error';
+    const code = err instanceof Error && 'code' in err ? String(err.code) : 'unknown error';
     return { name: 'lint', status: 'warn', detail: `the lint could not run (${code})` };
   }
 }
