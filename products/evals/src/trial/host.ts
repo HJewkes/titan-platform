@@ -54,11 +54,7 @@ export function createTrialHost(options: TrialHostOptions): TrialHost {
   runner.assertRoutes(variant.id, topology.steps);
   const { db, runtime } = openRuntime(options, runner, now);
 
-  let started = false;
-  const claim = (): void => {
-    if (started) throw new Error(`trial host for ${variant.id} already ran a trial; open one host per trial`);
-    started = true;
-  };
+  const claim = claimOnce(variant.id);
   const settle = (trial: TrialStartInput, runId: string) => settledRecord(runtime, observations, trial, runId);
   const start = (trial: TrialStartInput) => settle(trial, runtime.start(variant.id, trial.params ?? {}));
   return {
@@ -76,6 +72,14 @@ export function createTrialHost(options: TrialHostOptions): TrialHost {
       runtime.shutdown();
       db.close();
     },
+  };
+}
+
+function claimOnce(variantId: string): () => void {
+  let started = false;
+  return () => {
+    if (started) throw new Error(`trial host for ${variantId} already ran a trial; open one host per trial`);
+    started = true;
   };
 }
 
