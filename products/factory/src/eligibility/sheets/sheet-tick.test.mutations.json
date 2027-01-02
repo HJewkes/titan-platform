@@ -3,13 +3,21 @@
   "mutations": [
     {
       "name": "the sheet basis applies even when the store holds a selected bet",
-      "file": "products/factory/src/eligibility/sheets/sheet-eligibility.ts",
-      "find": "  if (records.bets.length > 0) return undefined;\n",
-      "replace": "",
+      "file": "products/factory/src/eligibility/active-work.ts",
+      "find": "records.bets.length > 0 ? records.bets : [...(context.betsWhenNoneSelected?.() ?? [])]",
+      "replace": "context.betsWhenNoneSelected ? [...context.betsWhenNoneSelected()] : records.bets",
       "kills": [
+        "shadow tick proposed-sheet basis a lane with selected bets has its plan and open tasks read once per tick",
         "shadow tick proposed-sheet basis one selected bet in the store keeps the selected basis and ignores the sheet",
         "shadow tick proposed-sheet basis a broken sheet does not touch a lane the owner has selected bets for"
       ]
+    },
+    {
+      "name": "a lane that may use a sheet reads the plan twice",
+      "file": "products/factory/src/eligibility/active-work.ts",
+      "find": "  const bets = records.bets.length > 0 ?",
+      "replace": "  if (context.betsWhenNoneSelected) await readPlanRecords(client, query, context.activeRoot);\n  const bets = records.bets.length > 0 ?",
+      "kills": ["shadow tick proposed-sheet basis a lane with selected bets has its plan and open tasks read once per tick"]
     },
     {
       "name": "the sheet week pin is ignored",
