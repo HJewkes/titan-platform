@@ -244,6 +244,7 @@ async function fakeRepo(): Promise<string> {
   const root = path.join(dir, "checkout");
   const worktreeGitDir = path.join(root, ".git", "worktrees", "live");
   await mkdir(worktreeGitDir, { recursive: true });
+  await writeFile(path.join(root, ".git", "HEAD"), "ref: refs/heads/main\n");
   await writeFile(path.join(root, ".git", "config"), '[remote "origin"]\n\turl = https://example.com/acme/widget.git\n');
   await writeFile(path.join(worktreeGitDir, "commondir"), "../..\n");
   await mkdir(path.join(root, ".worktrees", "live", "packages", "core"), { recursive: true });
@@ -292,7 +293,8 @@ describe("sessions.timeline touched files", () => {
   });
 
   it("leaves a path outside any repo unmapped, as plain text", async () => {
-    const outside = path.join(dir, "notes", "plan.md");
+    // Not under the temp dir: a real repo there or above it would rightly claim the path.
+    const outside = "/outside-any-repo/notes/plan.md";
 
     const [file] = await touchedFiles([outside]);
 

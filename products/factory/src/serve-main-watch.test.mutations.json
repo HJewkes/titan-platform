@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "serve stops passing the freeze store to the main CI watch",
+      "file": "products/factory/src/serve.ts",
+      "find": "openMainWatch(services, options.mainWatch, stateDir, log, services.freeze);",
+      "replace": "openMainWatch(services, options.mainWatch, stateDir, log);",
+      "kills": [
+        "serve's freeze store on the main CI watch thaws a frozen repo whose newer main is green"
+      ]
+    }
+  ]
+}

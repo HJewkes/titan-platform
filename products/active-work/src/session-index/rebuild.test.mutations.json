@@ -9,6 +9,15 @@
       "kills": [
         "rebuildGraph two rebuilds resuming the same .next at once: one swaps, the other is refused"
       ]
+    },
+    {
+      "name": "a rebuild swaps the files after losing the refresh lock",
+      "file": "products/active-work/src/session-index/rebuild.ts",
+      "find": "swapIn(livePath, nextPath, { ...seeded, passes }, options.force, signal)",
+      "replace": "swapIn(livePath, nextPath, { ...seeded, passes }, options.force, new AbortController().signal)",
+      "kills": [
+        "rebuildGraph leaves the live file and .next in place when the refresh lock is lost mid-swap"
+      ]
     }
   ]
 }

@@ -34,6 +34,7 @@ const SESSION_WORKER = 'sess-worker';
 function repo(root: string, name: string): string {
   const dir = path.join(root, 'projects', name);
   mkdirSync(path.join(dir, '.git'), { recursive: true });
+  writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   writeFileSync(
     path.join(dir, '.git', 'config'),
     `[remote "origin"]\n\turl = git@github.com:acme/${name}.git\n`,

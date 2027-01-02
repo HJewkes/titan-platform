@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a change during a walk starts an overlapping walk",
+      "file": "packages/daemon/src/file-watch.ts",
+      "find": "  if (tree.walking) {\n    tree.changedDuringWalk = true;\n    return;\n  }\n",
+      "replace": "",
+      "kills": ["watchTree rescans runs one walk at a time while changes keep landing (TP-7329)"]
+    },
+    {
+      "name": "a change during a walk gets no follow-up walk",
+      "file": "packages/daemon/src/file-watch.ts",
+      "find": "      scheduleRescan(tree);\n    }\n",
+      "replace": "    }\n",
+      "kills": ["watchTree rescans walks again for a change that landed during a walk"]
+    }
+  ]
+}
