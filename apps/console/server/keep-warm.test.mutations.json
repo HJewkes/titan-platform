@@ -23,13 +23,13 @@
       ]
     },
     {
-      "name": "a reconnected factory skips the finished runs",
+      "name": "the primer skips the other live statuses' task lists",
       "file": "apps/console/server/keep-warm.ts",
-      "find": "factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.(reader)],",
-      "replace": "factory: () => [inbox.factory?.list(), strips(), inbox.shown(), cards?.(reader)],",
+      "find": "otherLiveTasks(reader), repos];",
+      "replace": "repos];",
       "kills": [
         "keepWarm a failed read is logged once per pass and never rejects the pass",
-        "keepWarm a reconnected factory re-primes needs.list and finished runs",
+        "keepWarm a reconnected active-work re-primes only the whole-tree reads",
         "keepWarm serve start reads each whole-tree read once"
       ]
     },

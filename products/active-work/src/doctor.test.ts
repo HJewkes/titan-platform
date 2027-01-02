@@ -7,6 +7,7 @@ import * as paths from './utils/paths.js';
 import { NOTE_TITLE_MAX_LENGTH } from './schemas/note.js';
 import { recordArtifactHash } from './utils/artifact-hash.js';
 import { visibilityFor, type Shown } from './sessions/visibility.js';
+import { writeCharter } from './test-support/visibility.js';
 
 /** The owner's verdict: these checks are about install health, not about who may see what. */
 function ownerShown(activeRoot: string): Promise<Shown> {
@@ -92,6 +93,7 @@ describe('runDoctor', () => {
     await fs.mkdir(homeDir, { recursive: true });
     await writeMcpConfig();
     await writeSkill();
+    writeCharter(activeRoot);
     const report = await runDoctor(healthyDeps());
     expect(report.ok).toBe(true);
     for (const check of report.checks) {
@@ -116,6 +118,7 @@ describe('runDoctor', () => {
       'artifact-hashes',
       'session-leases',
       'workspace-index',
+      'charter',
     ]);
   });
 
