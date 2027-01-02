@@ -62,13 +62,13 @@ function holdWalks(): { started: () => number; release: () => void } {
   let release = (): void => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
   const readdir = fs.readdir.bind(fs);
-  vi.spyOn(fs, "readdir").mockImplementation((async (...args: Parameters<typeof readdir>) => {
+  vi.spyOn(fs, "readdir").mockImplementation(async (...args: Parameters<typeof readdir>) => {
     if (args[0] === root) {
       started += 1;
       await held;
     }
     return readdir(...args);
-  }) as typeof fs.readdir);
+  });
   return { started: () => started, release: () => release() };
 }
 
