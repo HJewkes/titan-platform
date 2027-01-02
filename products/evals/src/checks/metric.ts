@@ -40,9 +40,15 @@ const READERS: Partial<Record<MetricCheck["metric"], Reader>> = {
   step_failures: (record) => stepFailures(record.attempts),
 };
 
+/** The metric's value, or undefined when the record does not hold it. */
+export function readMetric(metric: MetricCheck["metric"], record: CheckRecord): number | undefined {
+  const value = READERS[metric]?.(record);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 export function evaluateMetric(check: MetricCheck, record: CheckRecord): CheckVerdict {
-  const value = READERS[check.metric]?.(record);
-  if (value === undefined || !Number.isFinite(value)) throw new Error(`metric not recorded: ${check.metric}`);
+  const value = readMetric(check.metric, record);
+  if (value === undefined) throw new Error(`metric not recorded: ${check.metric}`);
   const { min, max } = check;
   if (min !== undefined && value < min) return { status: "fail", detail: `${check.metric} ${value} is under min ${min}` };
   if (max !== undefined && value > max) return { status: "fail", detail: `${check.metric} ${value} is over max ${max}` };

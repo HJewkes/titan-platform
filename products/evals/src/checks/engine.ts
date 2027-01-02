@@ -3,7 +3,7 @@ import { addCost, emptyCost, type TrialCost } from "../trial/record.js";
 import { evaluateDeterministic, type CheckContext } from "./deterministic.js";
 import { evaluateMetric, type CheckRecord, type CheckVerdict } from "./metric.js";
 
-interface CheckResult {
+export interface CheckResult {
   id: string;
   role: CheckSpec["role"];
   critical: boolean;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHECK_ROLES } from "./check.js";
 import { count, fraction, nonempty, objectFor, sha256, timestamp, usd } from "./common.js";
 import type { SpecParseMode } from "./common.js";
 import { resolvedChampions } from "./trial.js";
@@ -16,9 +17,14 @@ function envFingerprint(mode: SpecParseMode) {
 
 function intervals(mode: SpecParseMode) {
   const object = objectFor(mode);
-  const rate = object({ successes: count, n: count, rate: fraction, lower: fraction, upper: fraction });
-  const meanCI = object({ mean: z.number(), lower: z.number(), upper: z.number(), n: count });
+  const rate = object({ successes: count, n: count, rate: fraction, lower: fraction, upper: fraction, confidence: fraction });
+  const meanCI = object({ mean: z.number(), lower: z.number(), upper: z.number(), n: count, confidence: fraction });
   return { rate, meanCI };
+}
+
+/** How one check settled over the scored trials; an errored check was never decided, so it is not a failure count. */
+function checkRow(mode: SpecParseMode) {
+  return objectFor(mode)({ role: z.enum(CHECK_ROLES), critical: z.boolean(), passed: count, failed: count, errored: count });
 }
 
 function perCaseRow(mode: SpecParseMode) {
@@ -27,7 +33,9 @@ function perCaseRow(mode: SpecParseMode) {
     trials: count,
     passed: count,
     errored: count,
-    costUsd: usd,
+    infraErrored: count,
+    /** Cost of the scored trials; null when one of them did not record it. */
+    costUsd: usd.nullable(),
   });
 }
 
@@ -47,8 +55,10 @@ export function scorecardSchema(mode: SpecParseMode) {
     n: object({ cases: count, trials: count, errored: count, infraErrored: count }),
     success: rate,
     passAllK: rate,
+    /** Kept apart by family and never summed: a unit's objective ranks scorecards, not a blended number. */
+    checks: object({ metric: z.record(nonempty, checkRow(mode)), deterministic: z.record(nonempty, checkRow(mode)) }),
     criteria: z.record(nonempty, meanCI),
-    metrics: z.record(nonempty, object({ median: z.number(), p90: z.number() })),
+    metrics: z.record(nonempty, object({ median: z.number(), p90: z.number(), n: count })),
     costPerSuccess: usd.nullable(),
     overhead: object({ judgeUsd: usd, simOwnerUsd: usd }),
     perCase: z.array(perCaseRow(mode)),

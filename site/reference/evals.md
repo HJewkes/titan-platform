@@ -89,6 +89,67 @@ const records = await runTrials({
 });
 ```
 
+## Checks
+
+`evaluateChecks(checks, record, context)` scores one record against a suite's checks, and
+`trialPassed(results)` says whether every `required` check passed. The record is a
+`CheckRecord`: a `TrialRunRecord` fits as it is, and so does one built from a transcript.
+
+- **Status.** A `CheckResult` is `pass`, `fail` or `error`. A check that throws, is not
+  implemented or needs a value the record does not hold is an `error`, never a pass. An
+  errored `required` check fails the trial.
+- **Implemented.** `metric` checks with `min` and `max`, and `output.regex`, `output.schema`,
+  `label.equals`, `trace.tool_called`, `trace.tool_absent`, `citation.verified` and `command`.
+  Every other type, and every judge check, is an `error` for now.
+- **Time limit for `command`.** Each `command` check has its own limit: 300,000 ms (5 minutes)
+  by default, or the check's `timeoutMs` param, which has no upper bound. At the
+  limit the command gets SIGTERM and the check is an `error`; one that ignores SIGTERM keeps
+  the check waiting, and its own child processes are not killed. No other check type has a
+  time limit.
+- **`command` is not a sandbox.** It runs an argv with no shell, in the trial workspace, with
+  only `PATH`, `HOME` and `USER` set. `HOME` is the operator's real home and nothing limits the
+  file system or network, so a command that runs agent-written code can read and change what
+  the operator can.
+
+## Scorecards
+
+`aggregateScorecard(trials, checks, keys, { snapshot, confidence })` turns one variant's
+trials into a `titan.scorecard/v1`. Each trial is its case hash, its record and its results.
+
+| Field | What it holds |
+|---|---|
+| `n` | cases and trials run; `errored` trials had a run that failed (turn limit, budget, wrong model) or a check that errored, `infraErrored` trials never tested the variant |
+| `success` | share of scored trials whose run finished and whose `required` checks all passed, with a Wilson interval |
+| `passAllK` | share of cases where every trial passed, with a Wilson interval; a case with an infra trial is left out |
+| `checks.metric`, `checks.deterministic` | passed, failed and errored trials per check |
+| `criteria` | judge criteria; empty until the judge runner lands |
+| `metrics` | median and p90 over the `n` trials that recorded the metric |
+| `costPerSuccess` | cost of the scored trials over the passes; null when nothing passed or a cost was not recorded |
+| `perCase` | one row per case, kept so two scorecards can be paired |
+
+- **No total.** Metric checks, deterministic checks and judge criteria keep separate rows, and
+  nothing adds them into an overall number.
+- **Intervals.** Every interval carries its `confidence` (0.95 unless set) and its `n`. With
+  `n` 0 the rate is unknown and the interval is 0 to 1.
+- **Infra trials** are counted in `n` and `perCase`, and left out of every rate, metric and cost.
+
+`pairedDelta(challenger, champion, metric)` pairs the two `perCase` lists by case hash and
+bootstraps the mean of challenger minus champion. On `success` a challenger win reads above 0;
+on `cost_usd` a cheaper challenger reads below 0. It refuses scorecards whose suite or judge
+hashes differ. Its `n` is the number of cases paired.
+
+```ts
+import { aggregateScorecard, evaluateChecks, pairedDelta } from "@titan-design/evals";
+
+const trials = records.map((record) => ({
+  case: record.identity.case,
+  record,
+  results: evaluateChecks(suite.checks, record, contextFor(record)),
+}));
+const scorecard = aggregateScorecard(trials, suite.checks, keys, { snapshot: { builtAt, split: "dev" } });
+const { delta, lower, upper } = pairedDelta(scorecard, championScorecard, "success");
+```
+
 ## Review outcome corpus
 
 `titan-evals corpus --db <factory.sqlite3> --repos-root <dir>` writes one JSONL row per
@@ -201,7 +262,7 @@ if (variant.schema === "titan.variant/v1") {
 
 ## What it deliberately does not do
 
-No check engine, judge runner or scorecard aggregation yet; those are slices E4 to E7. A
+No judge runner yet, and no CLI verb scores or compares trials; those are slices E6 and E7. A
 resumed trial records only the attempts made after the restart: steps that finished before
 the crash replay from the trial file without a dispatch, so their attempts and cost are not
 in the record. Skill trees and topology modules are hashed by their stored digests, not re-read.
