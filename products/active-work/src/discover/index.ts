@@ -1,6 +1,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getActiveRoot } from '../utils/paths.js';
+import { visibilityFor, type Shown } from '../sessions/visibility.js';
+import type { CommandContext } from '../registry/types.js';
 import type {
   DiscoveryConfig,
   DiscoveryHit,
@@ -16,10 +18,15 @@ import { discoverClaudeSessions } from './claude.js';
  * Run every discovery source the config asks for, aggregate hits, then
  * cross-reference against the set of known initiative slugs sitting in
  * `<activeRoot>/*` and suppress anything already triaged via
- * `<activeRoot>/.triaged.log`.
+ * `<activeRoot>/.triaged.log`. A caller is served only the hits `visibilityFor`
+ * shows it, so a non-owner gets no hit that matches no initiative, and a warning
+ * counts what was withheld.
  */
 
-export async function runDiscovery(config: DiscoveryConfig): Promise<DiscoveryResult> {
+export async function runDiscovery(
+  config: DiscoveryConfig,
+  ctx: Pick<CommandContext, 'caller' | 'warnings'>
+): Promise<DiscoveryResult> {
   const allHits: DiscoveryHit[] = [];
   const allErrors: DiscoverySourceError[] = [];
 
@@ -51,20 +58,43 @@ export async function runDiscovery(config: DiscoveryConfig): Promise<DiscoveryRe
   const slugs = await loadSlugs(activeRoot);
   const suppressed = await loadTriagedRefs(activeRoot);
 
-  const filtered: DiscoveryHit[] = [];
-  for (const hit of allHits) {
-    if (suppressed.has(hit.ref)) continue;
-    const match = matchSlug(hit, slugs);
+  const shown = await visibilityFor({ ...ctx, activeRoot });
+  const candidates = allHits.filter((hit) => !suppressed.has(hit.ref));
+  const hits = crossReference(candidates, slugs, shown);
+  noteWithheld(ctx.warnings, candidates.length - hits.length);
+
+  return { hits, errors: allErrors };
+}
+
+function crossReference(
+  hits: DiscoveryHit[],
+  slugs: string[],
+  shown: Shown
+): DiscoveryHit[] {
+  const served: DiscoveryHit[] = [];
+  for (const hit of hits) {
+    const matches = matchSlugs(hit, slugs);
+    // Every match, not just the stamped one: a shown slug can sit inside a hidden slug's path.
+    if (!(matches.length > 0 ? matches : [null]).every((slug) => shown(slug))) continue;
+    const match = matches[0];
     if (match) {
       hit.slug_match = match;
       hit.untracked = false;
     } else {
       hit.untracked = true;
     }
-    filtered.push(hit);
+    served.push(hit);
   }
+  return served;
+}
 
-  return { hits: filtered, errors: allErrors };
+/** A count only: naming a withheld hit would serve it. */
+function noteWithheld(warnings: string[], withheld: number): void {
+  if (withheld === 0) return;
+  const noun = withheld === 1 ? 'hit' : 'hits';
+  warnings.push(
+    `${withheld} discovery ${noun} withheld from a non-owner caller; run \`active-work discover\` from the owner's own terminal to see them`
+  );
 }
 
 async function loadSlugs(activeRoot: string): Promise<string[]> {
@@ -94,15 +124,14 @@ async function loadTriagedRefs(activeRoot: string): Promise<Set<string>> {
   return refs;
 }
 
-function matchSlug(hit: DiscoveryHit, slugs: string[]): string | undefined {
+function matchSlugs(hit: DiscoveryHit, slugs: string[]): string[] {
   const haystacks: string[] = [hit.ref.toLowerCase()];
   const cwd = hit.metadata?.cwd;
   if (typeof cwd === 'string') haystacks.push(cwd.toLowerCase());
-  for (const slug of slugs) {
+  return slugs.filter((slug) => {
     const needle = slug.toLowerCase();
-    if (haystacks.some((h) => h.includes(needle))) return slug;
-  }
-  return undefined;
+    return haystacks.some((h) => h.includes(needle));
+  });
 }
 
 export type { DiscoveryConfig, DiscoveryHit, DiscoveryResult } from './types.js';

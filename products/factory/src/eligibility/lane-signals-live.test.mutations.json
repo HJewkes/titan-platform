@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "only recently registered repos have their queue read",
+      "file": "products/factory/src/eligibility/lane-signals.ts",
+      "find": "[...recent, ...mapped]",
+      "replace": "[...recent]",
+      "kills": [
+        "liveLaneSignals Actions queue of mapped repos a tagged repo with no registration is read and does not hold its lane",
+        "liveLaneSignals Actions queue of mapped repos an old registration's initiative has its checked-in repos read",
+        "liveLaneSignals Actions queue of mapped repos a mapped repo whose queue is refused holds its own lane and no unmapped one"
+      ]
+    },
+    {
+      "name": "a mapped repo's failed read holds unmapped lanes too",
+      "file": "products/factory/src/eligibility/lane-signals.ts",
+      "find": "queue !== undefined || recent.includes(repo)",
+      "replace": "queue !== undefined || repo !== \"\"",
+      "kills": [
+        "liveLaneSignals Actions queue of mapped repos a mapped repo whose queue is refused holds its own lane and no unmapped one"
+      ]
+    },
+    {
+      "name": "registrations no longer name initiatives",
+      "file": "products/factory/src/eligibility/lane-signals.ts",
+      "find": "...registrations.map(({ task }) => task.split(\"/\")[0] ?? \"\")",
+      "replace": "",
+      "kills": [
+        "liveLaneSignals Actions queue of mapped repos an old registration's initiative has its checked-in repos read"
+      ]
+    }
+  ]
+}
