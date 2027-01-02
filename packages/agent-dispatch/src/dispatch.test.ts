@@ -80,6 +80,30 @@ describe("broker reply timeout", () => {
     expect(error).toBeInstanceOf(DispatchTimeoutError);
   });
 
+  // agent-chat's own text: BrokerTimeoutError with advice, and deliveryUnknownError.
+  const ADVISED =
+    "broker did not answer spawn_result: the broker may still deliver this message. Before retrying, check events.db for kind='message'.";
+  const UNKNOWN =
+    "broker restarting: the connection to the agent-chat broker was lost before its reply arrived. " +
+    "Delivery is unknown — it may already have been received and acted on. Check before retrying; " +
+    "the broker should be reachable again within 30 s.";
+
+  it.each([
+    ["an advised reply timeout", ADVISED],
+    ["a lost reply with delivery unknown", UNKNOWN],
+  ])("rejects a spawn whose stderr is %s with a timeout", async (_label, line) => {
+    const bin = fakeAgentChat(`cat >&2 <<'LINE'\n${line}\nLINE\nexit 1\n`);
+    const error = await dispatchToAgentChat(request(bin), 10_000).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DispatchTimeoutError);
+  });
+
+  it("keeps a delivery-unknown line on stdout a plain refusal", async () => {
+    const bin = fakeAgentChat(`cat <<'LINE'\n${UNKNOWN}\nLINE\nexit 1\n`);
+    const error = await dispatchToAgentChat(request(bin), 10_000).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DispatchError);
+    expect(error).not.toBeInstanceOf(DispatchTimeoutError);
+  });
+
   it("keeps the same text on stdout a plain refusal", async () => {
     const bin = fakeAgentChat(`echo "broker did not answer spawn_result"\nexit 1\n`);
     const error = await dispatchToAgentChat(request(bin), 10_000).catch((e: unknown) => e);
