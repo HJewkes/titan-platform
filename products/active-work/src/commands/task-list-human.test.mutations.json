@@ -16,25 +16,25 @@
       "kills": ["renderTaskList prints a No tasks line for an empty list"]
     },
     {
-      "name": "human format returns the object",
+      "name": "run returns the text in human format",
       "file": "products/active-work/src/commands/task-list.ts",
-      "find": "if (ctx.format === 'human') return",
-      "replace": "if (false) return",
-      "kills": ["task.list output format returns the line form in human format"]
+      "find": "return { tasks: listed };",
+      "replace": "return (ctx.format === 'human' ? renderTaskList(listed) : { tasks: listed }) as never;",
+      "kills": ["task.list output format returns the tasks object from run in human format", "task.list output format prints the line form from the CLI in human mode"]
     },
     {
-      "name": "plan.seed forwards the human format to task.list",
-      "file": "products/active-work/src/commands/plan-seed.ts",
-      "find": "{ ...ctx, format: 'json' }",
-      "replace": "ctx",
-      "kills": ["task.list output format keeps plan.seed working when the CLI runs it in human format"]
+      "name": "human mode skips the render hook",
+      "file": "products/active-work/src/program.ts",
+      "find": "cmd.renderHuman ? cmd.renderHuman(result) : result",
+      "replace": "result",
+      "kills": ["task.list output format prints the line form from the CLI in human mode"]
     },
     {
-      "name": "json format returns the text",
-      "file": "products/active-work/src/commands/task-list.ts",
-      "find": "if (ctx.format === 'human') return",
-      "replace": "if (ctx.format !== undefined) return",
-      "kills": ["task.list output format returns the tasks object in json format"]
+      "name": "json mode prints the rendered text",
+      "file": "products/active-work/src/program.ts",
+      "find": "if (ctx.format === 'json') {",
+      "replace": "if (ctx.format === 'json' && !cmd.renderHuman) {",
+      "kills": ["task.list output format prints the tasks envelope from the CLI in json mode"]
     }
   ]
 }
