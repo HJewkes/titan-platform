@@ -30,11 +30,14 @@
       "kills": ["the visibility boundary in active-work reads the caller only for provenance and write gates"]
     },
     {
-      "name": "another command borrows the owner view for a scan",
+      "name": "another command borrows the owner view for a scan and reads the charter",
       "file": "products/active-work/src/commands/artifact-list.ts",
       "find": "import { listSlugsForCaller } from '../sessions/visibility.js';",
-      "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';",
-      "kills": ["the visibility boundary in active-work borrows the owner view for a scan only where the reason is named"]
+      "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';\nexport { loadHumanOnlyInitiatives } from '../sessions/charter.js';",
+      "kills": [
+        "the visibility boundary in active-work borrows the owner view for a scan only where the reason is named",
+        "the visibility boundary in active-work reads the charter human-only list only where the reason is named"
+      ]
     }
   ]
 }

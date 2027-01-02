@@ -1,6 +1,7 @@
 import { intervalCoverage, meanPinballLoss } from "./backtest-metrics.js";
 import type { BacktestMetric, Coverage } from "./backtest.js";
 import { classTable, type ClassTable, type ThroughputConfig } from "./class-table.js";
+import { parseMs, validHorizon } from "./fit.js";
 import { forecastSet, type SetTask } from "./forecast-set.js";
 import { isEligible, type ThroughputRow } from "./rows.js";
 import { closureRates, isoWeekOf, weekEffects, type ClosureRates, type WeekEffect } from "./set-inputs.js";
@@ -118,12 +119,6 @@ interface RunContext {
   draws: number;
   config: BacktestSetsOptions["config"];
   weekMinTasks: number | undefined;
-}
-
-function parseMs(value: string, what: string): number {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new RangeError(`${what} ${JSON.stringify(value)} is not a date`);
-  return ms;
 }
 
 function byText(a: string, b: string): number {
@@ -258,11 +253,6 @@ function kindScores(scored: readonly ScoredSetGroup[], censored: readonly SetGro
 function positiveInteger(value: number, name: string): number {
   if (!Number.isInteger(value) || value <= 0) throw new RangeError(`${name} must be a positive integer, got ${value}`);
   return value;
-}
-
-function validHorizon(horizonDays: number): number {
-  if (!(horizonDays > 0) || !Number.isFinite(horizonDays)) throw new RangeError(`horizonDays must be a positive number, got ${horizonDays}`);
-  return horizonDays;
 }
 
 /**
