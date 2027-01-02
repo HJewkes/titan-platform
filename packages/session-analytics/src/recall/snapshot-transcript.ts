@@ -32,15 +32,14 @@ export function pullRequestIn(text: string): string | null {
 
 const time = (at: string): number => Date.parse(at);
 
-/** The facts in `generation`'s transcripts up to the cut; `briefed` when its agent was launched with a brief. */
-export async function readSession(ports: SnapshotPorts, generation: readonly LineageLink[], briefed: boolean, cut: SnapshotCut): Promise<SessionFacts> {
+/** The facts in `generation`'s transcripts up to the cut; a prompt that holds one of `briefs` is the launcher's, not the owner's. */
+export async function readSession(ports: SnapshotPorts, generation: readonly LineageLink[], briefs: readonly string[], cut: SnapshotCut): Promise<SessionFacts> {
   const facts: SessionFacts = { ownerMessages: [], opened: [], claims: new Map(), tasks: [], branches: [] };
+  const isBrief = briefMatcher(briefs);
   for (const link of new Map(generation.map((l) => [l.transcriptPath, l])).values()) {
     const calls = new Map<string, { call: ToolCall; line: TranscriptLine }>();
-    let prompts = 0;
     for await (const line of linesBefore(ports, link, cut, link.transcriptPath === generation.at(-1)?.transcriptPath)) {
-      // The first prompt of a briefed agent is its brief, whoever wrote it.
-      if (isPrompt(line.record) && ++prompts > (briefed ? 1 : 0)) noteTyped(facts, line);
+      if (isPrompt(line.record) && !isBrief(promptText(line.record))) noteTyped(facts, line);
       for (const tool of decodeClaudeToolLines([line.raw])) {
         const made = calls.get(tool.callId);
         if (tool.kind === "tool_call") calls.set(tool.callId, { call: tool, line });
@@ -49,6 +48,13 @@ export async function readSession(ports: SnapshotPorts, generation: readonly Lin
     }
   }
   return facts;
+}
+
+/** A brief pasted into a terminal looks typed. It can follow an initiative briefing, and a resumed session gets its own mid-transcript. */
+function briefMatcher(briefs: readonly string[]): (prompt: string) => boolean {
+  const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+  const known = briefs.map(squash).filter((brief) => brief !== "");
+  return (prompt) => known.some((brief) => squash(prompt).includes(brief));
 }
 
 async function* linesBefore(ports: SnapshotPorts, link: LineageLink, cut: SnapshotCut, isCurrent: boolean): AsyncGenerator<TranscriptLine> {

@@ -8,6 +8,8 @@ const event = (eventId: number, kind: string, actor: string, over: Partial<Event
 });
 const message = (eventId: number, from: string, to: string, body: string, over: Partial<EventRow> = {}) => event(eventId, "message", from, { target: to, body, ...over });
 const spawned = (eventId: number, by: string, name: string, meta: EventRow["meta"] = {}) => event(eventId, "agent_spawned", by, { target: name, msgId: `id-${name}`, meta });
+/** agent-chat writes the brief as the body of the spawn row, whoever launched the agent and however. */
+const launched = (eventId: number, by: string, name: string, brief: string, meta: EventRow["meta"] = {}) => ({ ...spawned(eventId, by, name, { surface: "tmux-window", ...meta }), body: brief });
 const life = (eventId: number, kind: string, name: string) => event(eventId, kind, name, { ref: `id-${name}` });
 
 const SESSION = "aaaa0001-0000-4000-8000-000000000000";
@@ -84,6 +86,18 @@ describe("buildSnapshot", () => {
 
   it("still owes the asker when the later message went to another peer, even on the same thread", async () => {
     const events = [message(1, "peer", "seat", "Which port?"), message(2, "seat", "other", "Peer asks which port", { ref: "m1" })];
+
+    expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m1"]);
+  });
+
+  it.each([["notice", { kind: "ready-to-merge" }], ["question", { header: "Which one?" }], ["message", {}]])("settles what the owner sent once the seat answers with a %s", async (kind, meta) => {
+    const events = [message(1, "human", "seat", "Status?", { meta: { source: "console" } }), event(2, kind, "seat", { target: "human", body: "Nearly done.", meta }), message(3, "human", "seat", "And now?", { meta: { source: "console" } })];
+
+    expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m3"]);
+  });
+
+  it("still owes the owner when the notice is the broker's", async () => {
+    const events = [message(1, "human", "seat", "Status?", { meta: { source: "console" } }), event(2, "notice", "agent-chat", { target: "human", body: "seat exited", meta: { event: "unreported-exit", agent: "seat" } })];
 
     expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m1"]);
   });
@@ -169,7 +183,7 @@ describe("buildSnapshot", () => {
   });
 
   it("keeps only what the owner typed, not the brief, injected turns or automation", async () => {
-    const events = [spawned(0, "human", "seat", { briefing_chars: "40" }), message(6, "human", "seat", "From the console", { meta: { source: "console" } }), message(7, "human", "seat", "Digest", { meta: { source: "shepherd" } })];
+    const events = [launched(0, "human", "seat", "Implement the thing."), message(6, "human", "seat", "From the console", { meta: { source: "console" } }), message(7, "human", "seat", "Digest", { meta: { source: "shepherd" } })];
     const lines = [
       typed(1, "Implement the thing."), typed(2, "Use the blue one."), "",
       typed(3, '<channel source="agent-chat" from="peer" msg_id="x">hello</channel>'), typed(4, "headless", { promptSource: "sdk" }), typed(5, "side", { isSidechain: true }),
@@ -179,6 +193,32 @@ describe("buildSnapshot", () => {
     const { ownerMessages } = await sectionsAt(20, { events, lines });
 
     expect(ownerMessages.map((m) => [m.text, m.citation])).toEqual([["Use the blue one.", t(2)], ["From the console", e(6)], ["And hurry.", t(7)]]);
+  });
+
+  it.each([
+    ["a teleport's handoff", launched(1, "seat", "seat", "You are seat gen 2.\n\nOpen: merge #7.", { teleport_from: "id-old", generation: "2" }), "You are seat gen 2.\n\nOpen: merge #7."],
+    ["a brief behind an initiative briefing", launched(1, "lead", "seat", "Fix the port.", { briefing: "demo", briefing_chars: "18" }), "# Initiative: demo\n\nFix the port.\n\nYou are on branch x."],
+  ])("does not take %s for the owner's words", async (_what, spawn, prompt) => {
+    const { ownerMessages } = await sectionsAt(20, { events: [spawn], lines: [typed(2, prompt), typed(3, "Use the blue one.")] });
+
+    expect(ownerMessages.map((m) => m.text)).toEqual(["Use the blue one."]);
+  });
+
+  it.each(["unregistered session in /w/demo", null])("keeps the owner's first prompt to a session nobody briefed, whose spawn row says %j", async (body) => {
+    const events = [{ ...spawned(1, "human", "seat", { origin: "adopted", depth: "0" }), body }];
+
+    expect((await sectionsAt(20, { events, lines: [typed(2, "Fix the port.")] })).ownerMessages.map((m) => m.text)).toEqual(["Fix the port."]);
+  });
+
+  it("drops the brief of a resumed session wherever it arrives and keeps the prompts around it", async () => {
+    const events = [
+      { ...spawned(1, "human", "seat", { origin: "adopted" }), msgId: "id-first", body: "unregistered session in /w/demo" },
+      launched(10, "lead", "seat", "Fix round: rename it.", { resumed_session: SESSION }),
+    ];
+    const lineage = [link({ agentId: "id-first", end: at(5) }), link({ start: at(10), began: "resume" })];
+    const lines = [typed(2, "Order one"), typed(11, "Fix round: rename it."), typed(12, "Order two")];
+
+    expect((await sectionsAt(20, { events, lineage, lines })).ownerMessages.map((m) => m.text)).toEqual(["Order one", "Order two"]);
   });
 
   it("lists the claims this launch still holds", async () => {

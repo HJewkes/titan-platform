@@ -18,6 +18,8 @@ interface SnapshotLog {
 
 const INBOX_KINDS = new Set(["message", "broadcast", "answer", "decided"]);
 const ANSWER_KINDS = new Set(["answer", "decided"]);
+/** agent-chat files what a session tells or asks the owner as a notice or a question, even when it was sent as a message. */
+const SENT_KINDS = new Set(["message", "notice", "question"]);
 
 /**
  * What the last link of `lineage` must not lose at `cut`, from event rows and its transcript. Events cover the whole
@@ -31,7 +33,7 @@ export async function buildSnapshot(ports: SnapshotPorts, lineage: readonly Line
   if (!current) throw new RangeError(`no session in the lineage had started by ${cut.at}`);
   const log = await readLog(ports, links, cut);
   const generation = generationOf(links);
-  const session = await readSession(ports, generation, wasBriefed(log, generation), cut);
+  const session = await readSession(ports, generation, briefsOf(log, links), cut);
   const agents = await agentsOf(log);
   const sections: SnapshotSections = {
     agents,
@@ -72,7 +74,7 @@ async function readLog(ports: SnapshotPorts, links: readonly LineageLink[], cut:
   return {
     rows,
     mine,
-    sent: rows.filter((r) => r.kind === "message" && mine(r.actor, r.at)),
+    sent: rows.filter((r) => SENT_KINDS.has(r.kind) && mine(r.actor, r.at)),
     received: rows.filter((r) => INBOX_KINDS.has(r.kind) && mine(r.target, r.at)),
     about: async (refs) => (refs.length ? beforeCut(await ports.eventsAbout(refs)) : []),
   };
@@ -245,7 +247,11 @@ function generationOf(links: readonly LineageLink[]): LineageLink[] {
   return links.slice(first ? links.indexOf(first) : 0);
 }
 
-function wasBriefed(log: SnapshotLog, generation: readonly LineageLink[]): boolean {
-  const agentIds = new Set(generation.map((l) => l.agentId));
-  return log.rows.some((r) => r.kind === "agent_spawned" && agentIds.has(r.msgId) && metaText(r, "briefing_chars") !== null);
+/**
+ * What the lineage's agents were launched with. Every spawn row has a body, but that of a session agent-chat adopted is
+ * the broker's own description, so only finding the body in a prompt shows that the prompt is a brief.
+ */
+function briefsOf(log: SnapshotLog, links: readonly LineageLink[]): string[] {
+  const agentIds = new Set(links.map((l) => l.agentId));
+  return log.rows.filter((r) => r.kind === "agent_spawned" && agentIds.has(r.msgId)).map(bodyOf);
 }
