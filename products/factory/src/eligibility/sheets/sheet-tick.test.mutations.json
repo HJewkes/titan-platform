@@ -7,6 +7,7 @@
       "find": "records.bets.length > 0 ? records.bets : [...(context.betsWhenNoneSelected?.() ?? [])]",
       "replace": "context.betsWhenNoneSelected ? [...context.betsWhenNoneSelected()] : records.bets",
       "kills": [
+        "shadow tick proposed-sheet basis a lane with selected bets has its plan and open tasks read once per tick",
         "shadow tick proposed-sheet basis one selected bet in the store keeps the selected basis and ignores the sheet",
         "shadow tick proposed-sheet basis a broken sheet does not touch a lane the owner has selected bets for"
       ]
