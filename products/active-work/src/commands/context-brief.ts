@@ -79,6 +79,7 @@ function sessionsFor(args: Args, deps: BriefDeps): Promise<BriefSessions> {
     text: args.for,
     activeRoot: deps.activeRoot,
     now: deps.now ?? new Date(),
+    ...(args.initiative !== undefined ? { initiative: args.initiative } : {}),
     ...(deps.dbPath !== undefined ? { dbPath: deps.dbPath } : {}),
   });
 }
