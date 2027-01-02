@@ -22,6 +22,7 @@ import type { FfmpegExec } from "../contact-sheet-render.js";
 import { ffmpegMedia, runSheetsStage, type MediaExec } from "./sheets-stage.js";
 import { chromiumQaEngine, type QaEngine } from "../qa/qa-engine.js";
 import { runQaStage } from "../qa/qa-stage.js";
+import { readPlate } from "../render/plate-artifact.js";
 import { defaultRenderEngine, renderSpillDir, runRenderStage, type RenderEngine } from "../render/render-stage.js";
 import type { TimingProfile } from "../qa/timing-gates.js";
 
@@ -89,6 +90,7 @@ function runRenderBody({ config, steps }: StageSpec, input: ModelStageInput, dep
   const settings = {
     ...config.render, spillDir: renderSpillDir(deps.dataDir), ...(config.profile ? { profile: config.profile.type } : {}),
     ...(deps.qaTiming ? { timing: deps.qaTiming } : {}), ...(steps ? { steps } : {}),
+    ...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, deps.store) } : {}),
   };
   return runRenderStage({ ...input, store: deps.store }, settings, deps.renderEngine ?? defaultRenderEngine(), deps.qaEngine ?? chromiumQaEngine(deps.media), deps.now);
 }
