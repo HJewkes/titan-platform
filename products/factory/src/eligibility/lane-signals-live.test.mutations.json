@@ -8,6 +8,7 @@
       "replace": "[...recent]",
       "kills": [
         "liveLaneSignals Actions queue of mapped repos a tagged repo with no registration is read and does not hold its lane",
+        "liveLaneSignals Actions queue of mapped repos a lane-map initiative with no registration and no entry has its repo read and does not hold",
         "liveLaneSignals Actions queue of mapped repos an old registration's initiative has its checked-in repos read",
         "liveLaneSignals Actions queue of mapped repos a mapped repo whose queue is refused holds its own lane and no unmapped one"
       ]
@@ -22,11 +23,12 @@
       ]
     },
     {
-      "name": "registrations no longer name initiatives",
+      "name": "the lane map no longer names initiatives",
       "file": "products/factory/src/eligibility/lane-signals.ts",
-      "find": "...registrations.map(({ task }) => task.split(\"/\")[0] ?? \"\")",
-      "replace": "",
+      "find": "[...MAPPED_INITIATIVES, ...tagged]",
+      "replace": "tagged",
       "kills": [
+        "liveLaneSignals Actions queue of mapped repos a lane-map initiative with no registration and no entry has its repo read and does not hold",
         "liveLaneSignals Actions queue of mapped repos an old registration's initiative has its checked-in repos read"
       ]
     }

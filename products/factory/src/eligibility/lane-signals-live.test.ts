@@ -190,7 +190,7 @@ describe("liveLaneSignals back-pressure model", () => {
     const signals = await read();
 
     expect(signals.unread).toEqual({});
-    expect(signals.resources).toMatchObject({ repoOpenPrs: { [REPO.toLowerCase()]: 3 }, actionsQueue: [{ repo: REPO.toLowerCase(), queue: { queued: 0, oldestMinutes: 0 } }] });
+    expect(signals.resources).toMatchObject({ repoOpenPrs: { [REPO.toLowerCase()]: 3 }, actionsQueue: expect.arrayContaining([{ repo: REPO.toLowerCase(), queue: { queued: 0, oldestMinutes: 0 } }]) });
     expect(admitLane(signals, DEFAULT_LIMITS)).toMatchObject({ decision: "admit", scoreAdjustment: -1.5 });
   });
 
@@ -213,8 +213,16 @@ describe("liveLaneSignals Actions queue of mapped repos", () => {
 
     const signals = await read();
 
-    expect(reposRead(seen)).toEqual([REPO, "octo/idle"]);
+    expect(reposRead(seen)).toEqual(expect.arrayContaining([REPO, "octo/idle"]));
     expect(admitLane(signals, DEFAULT_LIMITS, gardenLane)).toMatchObject({ decision: "admit", holds: [] });
+  });
+
+  it("a lane-map initiative with no registration and no entry has its repo read and does not hold", async () => {
+    const { read } = await seeded({ model: "resources" });
+
+    const signals = await read();
+
+    expect(admitLane(signals, DEFAULT_LIMITS, laneComponents({ initiative: "titan-design" }))).toMatchObject({ decision: "admit", holds: [] });
   });
 
   it("an old registration's initiative has its checked-in repos read", async () => {
@@ -222,7 +230,7 @@ describe("liveLaneSignals Actions queue of mapped repos", () => {
 
     const signals = await read();
 
-    expect(signals.resources?.actionsQueue?.map(({ repo }) => repo)).toEqual(["hjewkes/titan-design"]);
+    expect(signals.resources?.actionsQueue?.map(({ repo }) => repo)).toContain("hjewkes/titan-design");
     expect(admitLane(signals, DEFAULT_LIMITS, laneComponents({ initiative: "titan-design" })).decision).toBe("admit");
   });
 

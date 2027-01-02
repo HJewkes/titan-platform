@@ -60,6 +60,9 @@ const INITIATIVE_COMPONENTS: ReadonlyMap<string, readonly Component[]> = new Map
   ["voltras-workspace", ["main:hjewkes/voltras-mcp", "main:hjewkes/voltra-node-sdk", "main:hjewkes/workout-analytics", "main:hjewkes/titan-design"]],
 ]);
 
+/** Every initiative the list above names, so its repos can be read before anything registers or tags one. */
+export const MAPPED_INITIATIVES: readonly string[] = [...INITIATIVE_COMPONENTS.keys()];
+
 /**
  * How many repos an initiative's list above leaves unnamed. Until `shepherd.repos` tags that many more, the list is partial
  * and does not count, because it would read a missing repo's red main as healthy.
