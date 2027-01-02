@@ -21,6 +21,23 @@
       "find": "    const model = meta.model ?? null;",
       "replace": "    const model = null;",
       "kills": ["ticket-scorecard run the frozen week file carries the factory health group read from the stores"]
+    },
+    {
+      "name": "the marks pass an unread initiative's changes",
+      "file": "products/session-miner/src/ticket-scorecard/dirty.ts",
+      "find": "  const marks = s.tasks.missing.length > 0 ? before : read;",
+      "replace": "  const marks = read;",
+      "kills": [
+        "ticket-scorecard run a partly missing initiative is named and its spawns are read once it is back",
+        "ticket-scorecard run a run and PR change made while an initiative was missing reaches its row once it is back"
+      ]
+    },
+    {
+      "name": "a rebuild drops an unread initiative's rows",
+      "file": "products/session-miner/src/ticket-scorecard/run.ts",
+      "find": "  upsertTaskRows(store, kept, computedAt);\n",
+      "replace": "",
+      "kills": ["ticket-scorecard run a rebuild while an initiative is missing keeps that initiative's rows"]
     }
   ]
 }

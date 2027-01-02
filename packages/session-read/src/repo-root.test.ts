@@ -18,9 +18,10 @@ afterEach(() => {
   clearRepoCache();
 });
 
-/** A working tree is a `.git` directory; `origin` is what names it. */
+/** A working tree is a `.git` directory with a `HEAD`; `origin` is what names it. */
 function makeRepo(at: string, originUrl?: string): string {
   mkdirSync(path.join(at, '.git'), { recursive: true });
+  writeFileSync(path.join(at, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   if (originUrl) {
     writeFileSync(path.join(at, '.git', 'config'), `[remote "origin"]\n\turl = ${originUrl}\n`);
   }
@@ -68,6 +69,16 @@ describe('resolveRepo', () => {
     mkdirSync(plain, { recursive: true });
 
     expect(resolveRepo(plain)).toBeNull();
+  });
+
+  // A sandbox leaves an empty read-only `.git` on a writable temp root while it runs; git calls that no repo.
+  it('ignores an empty .git directory at a temp root, as git does', () => {
+    mkdirSync(path.join(dir, '.git'));
+    const nested = path.join(dir, 'run', 'notes');
+    mkdirSync(nested, { recursive: true });
+
+    expect(resolveRepo(nested)).toBeNull();
+    expect(toRepoRelative(path.join(nested, 'plan.md')).repo).toBeNull();
   });
 });
 

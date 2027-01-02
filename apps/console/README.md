@@ -107,6 +107,26 @@ printf '[Service]\nEnvironment=CLAUDE_CONFIG_DIR=<agents account config dir>\n' 
 systemctl --user daemon-reload && systemctl --user enable --now titan-console-shipped.timer
 ```
 
+## Decisions and ships log
+
+`log.list {days}` (default 3, at most 30) lists two sources newest first, grouped by coordinator day. It only reads, and
+nothing is answered by recommendation. No page shows it yet.
+
+- **Ships**: the PRs Shepherd merged, one row per PR, from the same finished list and timelines as `coord.shipped`. It
+  makes no GitHub read, and a run's timeline is read once for both its landing time and its approval. `approval` is:
+  - `owner`: an owner resolver answered the approve-merge gate, and no verdict came after it
+  - `reviewer`: Shepherd merged on a reviewer's MERGE verdict
+  - `plan`: a release recorded a plan rule. Shepherd's timeline records none today
+  - `unrecorded`: the timeline does not say, or could not be read. It is never counted as the owner's
+- **Would-resolve rows**: what a by-rec sweep would have done, from `<state dir>/auto-by-rec.jsonl`, one
+  `titan/auto-by-rec@1` JSON line each. `skipped` rows are left out. No sweep writes this file yet, so
+  `header.rowFileExists` is false and the digest says "no by-rec rows yet".
+
+The header carries the mode, wait, exclusions and last write time of `<state dir>/auto-by-rec-policy.json`
+(`titan/auto-by-rec-policy@1`). With no file the schema's defaults show. A file that does not parse, such as one with
+`mode: live`, reads as off. That, a source that cannot be read, and rows that do not parse (counted) are each a line in
+`gaps`, and the rest of the answer still shows.
+
 ## LAN mode
 
 With `TITAN_CONSOLE_HOST` unset the console is exactly the loopback daemon above. With it set,

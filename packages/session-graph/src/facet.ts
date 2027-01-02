@@ -19,6 +19,8 @@ export interface BackfillOptions {
   version?: number;
   /** Rewrite `context_block` rows. Default false, matching `IndexOptions.contextBlocks`. */
   contextBlocks?: boolean;
+  /** Once aborted, the backfill rejects before its next write. */
+  signal?: AbortSignal;
 }
 
 export interface BackfillSummary {
@@ -47,7 +49,7 @@ export async function backfillFacets(graph: SessionGraph, transcripts: readonly 
   let backfilled = 0;
   const contextBlocks = options.contextBlocks ?? false;
   for (const candidate of visit) {
-    const touched = await backfillOne(graph, candidate, version, contextBlocks);
+    const touched = await backfillOne(graph, candidate, version, contextBlocks, options.signal);
     if (!touched) continue;
     backfilled += 1;
     for (const id of touched) sessionIds.add(id);
@@ -74,19 +76,21 @@ function facetVersions(db: Db): Map<number, number> {
 }
 
 /** Returns the sessions touched, or `null` when the file could not be re-read and was marked instead. */
-async function backfillOne(graph: SessionGraph, { row, transcript }: Candidate, version: number, contextBlocks: boolean): Promise<string[] | null> {
+async function backfillOne(graph: SessionGraph, { row, transcript }: Candidate, version: number, contextBlocks: boolean, signal?: AbortSignal): Promise<string[] | null> {
   let delta: TranscriptDelta & { lastByteOffset: number };
   try {
     // Spans are not an audit table, so the backfill never writes one and need not build their text.
     const policy = { toolSpans: false, contextBlocks };
     delta = await extractTranscript(transcript.absolutePath, { untilByteOffset: row.lastOffset, subagentId: transcript.subagentId, ...policy });
   } catch (err) {
+    signal?.throwIfAborted();
     // Mark rather than skip, or a broken file would hold a slot at the head of every pass.
     const status = unreadableStatus(err);
     if (!status) throw err;
     graph.transcripts.markStatus(row.sourceKey, status, err instanceof Error ? err.message : String(err));
     return null;
   }
+  signal?.throwIfAborted();
   graph.db.transaction(() => {
     rewritingSessionCost(graph.db, row.sourceId, () => {
       for (const table of AUDIT_TABLES) graph.db.prepare(`DELETE FROM "${table}" WHERE transcript_id = ?`).run(row.sourceId);

@@ -23,20 +23,21 @@
       "kills": ["the visibility boundary in active-work sets the caller only on the surfaces"]
     },
     {
-      "name": "a reader filters on the caller itself",
-      "file": "products/active-work/src/commands/artifact-list.ts",
-      "find": "  const slugs = await listSlugsForCaller(root, ctx);",
-      "replace": "  const slugs = ctx.caller === 'agent' ? await listSlugsForCaller(root, ctx) : [];",
-      "kills": ["the visibility boundary in active-work reads the caller only for provenance and write gates"]
+      "name": "discovery reads the root in a form the check does not name",
+      "file": "products/active-work/src/discover/index.ts",
+      "find": "const entries = await fs.readdir(activeRoot, { withFileTypes: true });",
+      "replace": "const entries = await fs.readdir(String(activeRoot), { withFileTypes: true });",
+      "kills": ["the visibility boundary in active-work reads the active root directly only in the commands and discovery that say why"]
     },
     {
-      "name": "another command borrows the owner view for a scan and reads the charter",
+      "name": "another command borrows the owner view, reads the charter and the caller",
       "file": "products/active-work/src/commands/artifact-list.ts",
       "find": "import { listSlugsForCaller } from '../sessions/visibility.js';",
-      "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';\nexport { loadHumanOnlyInitiatives } from '../sessions/charter.js';",
+      "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';\nexport { loadHumanOnlyInitiatives } from '../sessions/charter.js';\nexport const callerOf = (ctx: { caller?: string }) => ctx.caller;",
       "kills": [
         "the visibility boundary in active-work borrows the owner view for a scan only where the reason is named",
-        "the visibility boundary in active-work reads the charter human-only list only where the reason is named"
+        "the visibility boundary in active-work reads the charter human-only list only where the reason is named",
+        "the visibility boundary in active-work reads the caller only for provenance and write gates"
       ]
     }
   ]

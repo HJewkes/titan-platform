@@ -65,6 +65,7 @@ export const RPC_BUDGETS: readonly RpcBudget[] = [
   row("inbox.context", { itemId: "chat:chat-0000" }, { maxMs: 5300, maxBytes: 4 * KB, maxUpstreamCalls: 3, maxUpstreamCallsWarm: 3, maxUpstreamBytes: 286 * KB }),
   row("inbox.list", {}, { maxMs: 6450, maxBytes: 150 * KB, maxUpstreamCalls: 5, maxUpstreamCallsWarm: 3, maxUpstreamBytes: 1546 * KB }),
   row("inbox.prepare", { itemId: `round:${ROUND}/q1` }, { maxUpstreamCalls: 0 }, "the fixture leaves inbox actions off"),
+  row("log.list", {}, { maxBytes: 1 * KB, maxUpstreamCalls: 1, maxUpstreamCallsWarm: 0, maxUpstreamBytes: 920 * KB }),
   row("prTaps.prepare", { target: { kind: "close-pr", repo: "perf/repo", pr: 1, headSha: "a".repeat(40) } }, { maxUpstreamCalls: 0 }, "the fixture leaves inbox actions off"),
   row("push.status", {}, { maxBytes: 1 * KB, maxUpstreamCalls: 0 }),
   row("rounds.frame", { id: ROUND, key: "frame-0" }, { maxUpstreamCalls: 0 }, NO_MEDIA),

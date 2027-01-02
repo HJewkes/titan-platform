@@ -14,6 +14,7 @@ export const SESSION = "sess-1";
 export const FIXTURE_CWD = path.join(os.tmpdir(), "titan-session-read-fixture-repo");
 
 mkdirSync(path.join(FIXTURE_CWD, ".git"), { recursive: true });
+writeFileSync(path.join(FIXTURE_CWD, ".git", "HEAD"), "ref: refs/heads/main\n");
 writeFileSync(path.join(FIXTURE_CWD, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme/demo.git\n', "utf8");
 
 const CWD = FIXTURE_CWD;

@@ -95,6 +95,22 @@ describe("claude-print harness", () => {
     expect(args[args.indexOf("--max-turns") + 1]).toBe("2");
   });
 
+  it("passes the requested effort to the CLI as --effort", async () => {
+    const result = await runAgent(printConfig({ effort: "low" }), { env: fakeEnv() });
+
+    expect(result.ok).toBe(true);
+    const args = recorded("args.txt").split("\n");
+    expect(args).toContain("--effort");
+    expect(args[args.indexOf("--effort") + 1]).toBe("low");
+  });
+
+  it("the SDK harness throws before starting when given effort", async () => {
+    const outcome = await runAgent({ ...printConfig({ effort: "low" }), harness: "claude-code" }, { env: fakeEnv() }).catch((error: unknown) => error);
+
+    expect(outcome).toBeInstanceOf(TypeError);
+    expect(String(outcome)).toContain("effort is supported only by the claude-print harness");
+  });
+
   it.each([
     ["one turn for a plain-text call", {}, "1"],
     ["two turns for a schema call configured with one", { outputSchema: okSchema }, "2"],
@@ -234,10 +250,11 @@ describe("buildClaudePrintArgs", () => {
     expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--disable-slash-commands"]));
   });
 
-  it("omits model, system prompt and schema flags when they are not configured", () => {
+  it("omits model, effort, system prompt and schema flags when they are not configured", () => {
     const args = buildClaudePrintArgs(printConfig());
 
     expect(args).not.toContain("--model");
+    expect(args).not.toContain("--effort");
     expect(args).not.toContain("--system-prompt");
     expect(args).not.toContain("--json-schema");
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("0.5");

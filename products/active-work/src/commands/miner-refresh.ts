@@ -9,8 +9,8 @@ import { runRefresh } from '../session-index/refresh.js';
  *
  * Shares one code path with the daemon's watcher and
  * `tools/build-session-index.mjs`. The refresh lock is cross-process and this
- * command *blocks* on it: if the daemon is mid-pass, the user's refresh waits
- * and then runs, rather than failing or silently doing nothing. That is why
+ * command *blocks* on it: if the daemon is mid-pass, the user's refresh waits,
+ * for a bounded time, and then runs, rather than failing or silently doing nothing. That is why
  * there is no HTTP endpoint here — the lock already serializes the two.
  */
 
@@ -69,6 +69,13 @@ const ResultSchema = z.object({
 });
 type Result = z.infer<typeof ResultSchema>;
 
+/**
+ * The daemon holds the lock for a whole pass, and the catch-up pass after a restart can run
+ * past 30 minutes (TP-7326). 1,200 retries at up to 2 s apart is about 40 minutes, which ends
+ * inside the 55-minute timeout of `session-miner-refresh.service`.
+ */
+const CLI_LOCK_RETRIES = 1_200;
+
 /** One stderr line naming who holds the lock, so a long wait is never anonymous (TP-791). */
 export function describeLockWait(
   holder: RefreshLockHolder | null,
@@ -110,10 +117,11 @@ export default defineCommand<Args, Result>({
       },
     },
   },
-  async run(args) {
+  async run(args, ctx) {
     return withRefreshLock(
-      () =>
+      (signal) =>
         runRefresh({
+          signal,
           full: args.full,
           limit: args.limit,
           verifyHashes: args.verify_hashes,
@@ -121,7 +129,11 @@ export default defineCommand<Args, Result>({
           episodeLimit: args.backfill_all ? Infinity : undefined,
           resetWorkspaceSpans: args.reset_workspace_spans,
         }),
-      { onWait: (holder) => process.stderr.write(describeLockWait(holder)) },
+      {
+        onWait: (holder) => process.stderr.write(describeLockWait(holder)),
+        // A request served by the daemon keeps the default: its client will not wait that long.
+        retries: ctx.remote ? undefined : CLI_LOCK_RETRIES,
+      },
     );
   },
 });

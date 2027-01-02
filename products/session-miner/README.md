@@ -531,8 +531,12 @@ own store, `~/.local/share/titan-scorecard/scorecard.sqlite3` (`--store` or
   not answer, means nothing is recomputed. Rows built over a missing store would read its facts
   as zero. In that case the run exits 69 and names the store. A missing labels file only leaves
   the label columns null. Exit 75 means another run holds the lock.
+- **Partly missing tasks.** When only some throughput initiatives have no `tasks/` directory, the
+  run exits 0, computes what it can, and lists each as `tasks:<initiative>`. Every watermark
+  stays where it was, so a later run reads that initiative's changes once the directory is back.
 - `--rebuild` empties the task, week and phase tables and recomputes from the raw stores. The
-  pool snapshots stay. `--dry-run` rebuilds into an in-memory store and prints the counts.
+  pool snapshots stay. The task rows of an initiative with no `tasks/` directory are kept as they
+  were; run `--rebuild` again once it is back to recompute them. `--dry-run` rebuilds into an in-memory store and prints the counts.
 
 `titan-miner ticket-scorecard reproduce [--population coordinator-seats] [--from <t>] [--to <t>]
 [--expected <file>] [--sample <file>]` rebuilds the rows in memory, as `--dry-run` does, and checks

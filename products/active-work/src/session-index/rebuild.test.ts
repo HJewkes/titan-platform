@@ -1,9 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fs,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import lockfile from 'proper-lockfile';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { ConfigError } from '../errors.js';
+import { ConfigError, LockCompromisedError } from '../errors.js';
 import { defaultGraphPath, openGraph } from './graph.js';
 import { rebuildGraph } from './rebuild.js';
 import { runRefresh } from './refresh.js';
@@ -31,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(configDir, { recursive: true, force: true });
 });
@@ -158,5 +171,33 @@ describe('rebuildGraph', () => {
       expect(nextKept).toBe(true);
       expect(forced.swapped).toBe(true);
       expect(statSync(defaultGraphPath()).ino).not.toBe(inodeBefore);
+    }));
+
+  it('leaves the live file and .next in place when the refresh lock is lost mid-swap', () =>
+    withEmptyActiveRoot(async () => {
+      seedLive('SELECT 1');
+      const livePath = defaultGraphPath();
+      const inodeBefore = statSync(livePath).ino;
+      let compromise: ((err: Error) => void) | undefined;
+      vi.spyOn(lockfile, 'lock').mockImplementation(async (_file, options) => {
+        compromise = options?.onCompromised ?? compromise;
+        return async () => {};
+      });
+      // Synchronous stand-ins, so a swap that ignored the signal would be over by the next loop turn.
+      vi.spyOn(fs, 'rm').mockImplementation(async (target, options) => rmSync(target, options));
+      vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => renameSync(from, to));
+      const link = vi.spyOn(fs, 'link').mockImplementation(async (from, to) => {
+        linkSync(from, to);
+        compromise?.(new Error('synthetic compromise'));
+      });
+
+      const outcome = await rebuildGraph().catch((err: unknown) => err);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(link).toHaveBeenCalledTimes(1);
+      expect(outcome).toBeInstanceOf(LockCompromisedError);
+      expect(statSync(livePath).ino).toBe(inodeBefore);
+      expect(existsSync(`${livePath}.next`)).toBe(true);
+      expect(existsSync(`${livePath}.swapped`)).toBe(false);
     }));
 });

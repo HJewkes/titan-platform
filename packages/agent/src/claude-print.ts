@@ -72,6 +72,7 @@ export function buildClaudePrintArgs(config: AgentRunConfig<unknown>): string[] 
     "--setting-sources", "", "--disable-slash-commands", "--max-turns", String(claudePrintMaxTurns(config)), "--max-budget-usd", String(config.maxBudgetUsd),
   ];
   if (config.model) args.push("--model", config.model);
+  if (config.effort) args.push("--effort", config.effort);
   if (config.systemPrompt !== undefined) args.push("--system-prompt", config.systemPrompt);
   if (config.outputSchema) args.push("--json-schema", cliJsonSchema(config.outputSchema));
   return args;

@@ -16,7 +16,7 @@ import { linkEditRun } from "./edit-ledger.js";
 import { editOf, editPins } from "./edit-run.js";
 import { runBridgeFile, type BridgeFile } from "./bridge.js";
 import type { HarnessFor, RunnerFor } from "./model-stages.js";
-import { checkPins, findBase, inputArtifacts, neededInputs, reusedFromBase, startsFresh } from "./host-plan.js";
+import { checkPins, findBase, inputArtifacts, neededInputs, reusedFromBase, startsFresh, withInheritedPlate } from "./host-plan.js";
 import { stageRoute, VIDEO_WORKFLOW, VIDEO_WORKFLOW_VERSION, videoWorkflow, type RunPlan, type StageDeps } from "./pipeline.js";
 import { CACHED_STAGES, type CachedStage, STAGES, StageRecordSchema, StopSchema, type StageName, type StageRecord } from "./records.js";
 import { buildReport, ownUsd, renderReport, stageRecords, type LinkedRun, type RunReport } from "./report.js";
@@ -26,6 +26,7 @@ import type { CheckJudge } from "./stage-checks.js";
 import type { FfmpegExec } from "../contact-sheet-render.js";
 import type { MediaExec } from "./sheets-stage.js";
 import type { QaEngine } from "../qa/qa-engine.js";
+import type { RenderPlate } from "../render/plate-track.js";
 import type { RenderEngine } from "../render/render-stage.js";
 import type { TimingProfile } from "../qa/timing-gates.js";
 import { STAGE_VERSIONS, stageSpec, storeVariants, VariantSchema } from "./stage-spec.js";
@@ -86,6 +87,8 @@ export interface RunRequest {
   /** spine.md and facts.md; required from `script`, and when given later they replace the base run's. */
   spine?: string;
   facts?: string;
+  /** A background plate for the render stage; a run with a base keeps the base run's unless this replaces it. */
+  plate?: RenderPlate;
   from?: StageName;
   /** The last stage to run; `export` (the theater) by default. */
   to?: StageName;
@@ -141,6 +144,12 @@ function allRecords(dataDir: string, run: WorkflowRun): StageRecord[] {
   return [...stageRecords(run), ...failed];
 }
 
+/** What the run starts with: its base's artifacts under its own inputs and pins, a plate it only inherits kept on its script beats. */
+function planArtifacts(request: RunRequest, inherited: Record<string, string>, base: WorkflowRun | undefined, from: StageName, store: ArtifactStore): Record<string, string> {
+  const given = { ...inherited, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
+  return base && !request.plate && !request.pins?.plate ? withInheritedPlate(base, from, given, store) : given;
+}
+
 function buildPlan(request: RunRequest, db: Db, store: ArtifactStore, dataDir: string): RunPlan {
   const from = request.from ?? "script";
   const to = request.to ?? "export";
@@ -165,7 +174,7 @@ function buildPlan(request: RunRequest, db: Db, store: ArtifactStore, dataDir: s
   if (from === "audition" && !profile) throw new Error("a run from audition needs --profile <type>");
   const fromBase = base ? reusedFromBase(base, from) : { reused: [], artifacts: {} };
   const fromEdit = request.edit ? editPins(dataDir, request.edit, base) : {};
-  const artifacts = { ...fromBase.artifacts, ...fromEdit, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
+  const artifacts = planArtifacts(request, { ...fromBase.artifacts, ...fromEdit }, base, from, store);
   const missing = neededInputs(from, to, profile).filter((name) => artifacts[name] === undefined);
   if (missing.length > 0) throw new Error(`this run needs ${missing.map((m) => `--${m}`).join(" and ")}`);
   const videoId = request.video ?? (base ? videoIdOf(runs, base) : undefined);

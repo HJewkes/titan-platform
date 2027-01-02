@@ -13,6 +13,7 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "session-read-refs-"));
   main = path.join(dir, "demo");
   mkdirSync(path.join(main, ".git"), { recursive: true });
+  writeFileSync(path.join(main, ".git", "HEAD"), "ref: refs/heads/main\n");
   writeFileSync(path.join(main, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme/demo.git\n');
   clearRepoCache();
 });
