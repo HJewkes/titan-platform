@@ -471,7 +471,7 @@ interface ContentOriginOptions {
     mountRoutes: (app: Hono) => void;
 }
 
-interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
+interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx>, Pick<McpServerOptions<Ctx>, "toolSchema"> {
     /** Reported by `/health`, `/version`, and the pid metadata. */
     version: string;
     /** Directory for `daemon.pid` and `daemon.meta.json`; created if missing. */
