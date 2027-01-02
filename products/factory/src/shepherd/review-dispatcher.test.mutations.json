@@ -16,7 +16,8 @@
       "find": "    reviewEnded: () => void dispatcher.wake(),",
       "replace": "    reviewEnded: () => undefined,",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front when a review ends and frees the slot"
+        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front when a review ends and frees the slot",
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
       ]
     },
     {
@@ -25,7 +26,12 @@
       "find": "  const book = waiterBook(ports, () => void pump());",
       "replace": "  const book = waiterBook(ports, () => undefined);",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front on the tick once the machine settles, and nothing between ticks"
+        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front on the tick once the machine settles, and nothing between ticks",
+        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
+        "the push dispatcher starts reviews from the one queue on its three triggers gives up on a review still queued after the hold, as a deferral its step reports",
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued",
+        "a long review queue reads GitHub no more than a short one drops a review whose head moved from the middle of the queue within a tick",
+        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving"
       ]
     },
     {
@@ -44,7 +50,8 @@
       "replace": "",
       "kills": [
         "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
-        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving"
+        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving",
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
       ]
     },
     {
