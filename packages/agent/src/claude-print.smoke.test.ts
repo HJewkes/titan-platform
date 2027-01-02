@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { buildClaudePrintArgs } from "./claude-print.js";
 import { prepareEnv } from "./env.js";
 import { runAgent } from "./run.js";
@@ -30,7 +31,7 @@ describe.skipIf(!live)("file mentions against the real claude CLI", () => {
 
   const rawReply = (prompt: string): string => {
     const stdout = execFileSync("claude", buildClaudePrintArgs(config(prompt)), { cwd: dir, env: prepareEnv(), input: prompt, encoding: "utf8" });
-    return (JSON.parse(stdout) as { result: string }).result;
+    return z.object({ result: z.string() }).parse(JSON.parse(stdout)).result;
   };
 
   it.each([

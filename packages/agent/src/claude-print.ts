@@ -174,7 +174,8 @@ function settle<T>(outcome: ChildOutcome, config: AgentRunConfig<T>, durationMs:
   if (!result) return { ok: false, failure: exitFailure(outcome, "printed no JSON result") };
   config.onMessage?.(result);
   const usage = usageFromResult(result, durationMs);
-  const failure = loginFailure(result) ?? maxTurnsFailure(result, config) ?? classifyResult(result) ?? (outcome.code === 0 ? undefined : exitFailure(outcome, "reported success")) ?? inputTokensFailure(usage, config.maxInputTokens);
+  const badExit = outcome.code === 0 ? undefined : exitFailure(outcome, "reported success");
+  const failure = loginFailure(result) ?? maxTurnsFailure(result, config) ?? classifyResult(result) ?? badExit ?? inputTokensFailure(usage, config.maxInputTokens);
   const sessionId = typeof result.session_id === "string" ? result.session_id : undefined;
   if (failure) return { ok: false, failure, ...(sessionId ? { sessionId } : {}), usage };
   if (!sessionId) return { ok: false, failure: { kind: "runtime_error", reason: "the JSON result carried no session_id", raw: result }, usage };

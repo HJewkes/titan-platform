@@ -109,8 +109,8 @@ describe("claude-print harness", () => {
     const result = await runAgent(printConfig({ prompt: "see @notes.txt", images: [image] }), { env: fakeEnv() });
 
     expect(result.ok).toBe(true);
-    const line = JSON.parse(recorded("stdin.txt")) as { message: { content: { text?: string }[] } };
-    expect(line.message.content.at(-1)?.text).toBe("see \uFF20notes.txt");
+    const line: unknown = JSON.parse(recorded("stdin.txt"));
+    expect(line).toMatchObject({ message: { content: [{ type: "image" }, { type: "text", text: "see \uFF20notes.txt" }] } });
   });
 
   it.each([
