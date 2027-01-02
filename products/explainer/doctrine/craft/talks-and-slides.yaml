@@ -247,7 +247,7 @@ rules:
     evidence: []
     scope: { layer: U }
     enforcement: [base]
-    stages: [build]
+    stages: [script, build]
   - id: talks-T2
     source: { doc: talks-and-slides, ref: T2 }
     text: "Keep on-screen text to the headline plus labels on the visual. Never put narration sentences on screen while they are spoken. Captions are a separate layer."
