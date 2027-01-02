@@ -79,9 +79,9 @@ interface FactComparison {
  */
 declare function compareFacts(original: string, rewrite: string, context?: string): FactComparison;
 /**
- * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means the code found no
- * lost or added fact, each number stated as often as before, and the same count of negations. It cannot see two facts
- * that traded places, or anything `extractFacts` does not list.
+ * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means each fact
+ * `extractFacts` lists is there as often as before, in the same form or one `equivalent` names, and the count of
+ * negations is unchanged. It cannot see two facts that traded places, or anything `extractFacts` does not list.
  */
 declare function strictSentence(before: string, after: string): string[];
 
