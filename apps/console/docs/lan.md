@@ -216,7 +216,9 @@ device. A restart of the daemon after minting voids an outstanding link.
    Mint it last, after any `systemctl --user restart titan-console`, because a restart voids a
    link that has not been used yet.
 3. Open the link in the browser you will use the console from, and press **Sign in** within ten
-   minutes. A web app added to the home screen keeps its own cookies, so sign in from inside it.
+   minutes. A web app added to the home screen keeps its own cookies, so sign in from inside it:
+   open the app, and in the box on its **Not signed in** page paste the part of the link after
+   `code=`, then press **Sign in**. The same ten minutes apply.
    A link preview in a chat app only fetches the inert page, so it does not spend the code.
 4. The browser is signed in for 30 days. The session lives in its cookie and is signed with
    `lan.token` in the state directory, so it survives `systemctl --user restart titan-console`
