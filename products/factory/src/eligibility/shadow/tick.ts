@@ -12,7 +12,7 @@ import { adjustRank, type Eligibility } from "../rules.js";
 import { readLaneBasis, SheetUnread, type BasisRead } from "../sheets/basis-read.js";
 import { sheetSource, type SheetSource } from "../sheets/sheet-source.js";
 import { readBacklogEligibility } from "./backlog-read.js";
-import { laneShare, shareSlots, type SharedLane } from "./lane-share.js";
+import { laneShare, repoCap, shareSlots, type SharedLane } from "./lane-share.js";
 import { policyFor, tickPorts, type TickPorts, type WakePorts, type WiredPorts } from "./tick-ports.js";
 import { HOLD_PROVIDERS, type HoldProvider, type TaskHold } from "./providers.js";
 import { laneClaim, rowLane, type LoadedRules, type ShadowLane } from "./rule-file.js";
@@ -43,6 +43,7 @@ interface LaneRead {
   admission: Admission;
   signals: LaneSignals;
   limits: BackPressureLimits;
+  cap: SharedLane["cap"];
   planRead: "rpc" | "file";
   basis: BasisRead["basis"] | "backlog";
 }
@@ -83,8 +84,10 @@ async function readLane(lane: ShadowLane, input: TickInput, ports: WakePorts, sh
   const config = ports.config();
   const limits = limitsOf(config);
   const signals = await ports.laneSignals({ inLane: (key) => laneTasks.keys.has(key) });
-  const admission = admitLane(signals, limits, laneComponents(scope, undefined, config.shepherd?.repos));
-  return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, planRead, basis };
+  const components = laneComponents(scope, undefined, config.shepherd?.repos);
+  const admission = admitLane(signals, limits, components);
+  const cap = repoCap(components, admission, signals);
+  return { result: adjustRank(result, admission.scoreAdjustment), admission, signals, limits, cap, planRead, basis };
 }
 
 /** Slots left under the lane's PR limit, or under the repo cap on the resources model; a held lane has none, and an unread count reads as none. */
@@ -215,7 +218,7 @@ async function laneRows(lane: ShadowLane, input: TickInput, at: string, ports: W
   const rows: ShadowRow[] = [...eligibilityRows(rowBase, read.result), ...candidateRows(rowBase, read, extra)];
   if (read.admission.decision === "hold" && read.result.eligible.length === 0) rows.push(laneHoldRow(rowBase, read.admission));
   const share = laneShare(lane, read.signals, input.loaded.rules.rank);
-  return { rows, unread: false, planRead: read.planRead, ...(share && { share }) };
+  return { rows, unread: false, planRead: read.planRead, ...(share && { share }), ...(read.cap && { cap: read.cap }) };
 }
 
 const wakePlanRead = (reads: readonly LaneJudged["planRead"][]): { plan_read?: "rpc" | "file" } =>

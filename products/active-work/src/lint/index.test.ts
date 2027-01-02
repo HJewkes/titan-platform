@@ -5,6 +5,7 @@ import { lintAll, lintSlug } from './index.js';
 import { loadTaskIndex } from './edges.js';
 import { recordArtifactHash } from '../utils/artifact-hash.js';
 import { withEmptyActiveRoot, withTempActiveRoot } from '../test-support/test-helpers.js';
+import { ownerShown } from '../test-support/visibility.js';
 
 const TIGHT_LIMITS = {
   briefMaxBodyLines: 4,
@@ -58,7 +59,7 @@ describe('lintSlug', () => {
         briefBodyLines: 6,
         notesLines: 4,
       });
-      const findings = await lintSlug('alpha', { activeRoot: root, limits: TIGHT_LIMITS });
+      const findings = await lintSlug('alpha', { activeRoot: root, shown: await ownerShown(root), limits: TIGHT_LIMITS });
       const files = findings.map((f) => f.file).sort();
       expect(files).toEqual(['brief.md', 'tasks/AA-1.yml']);
       for (const f of findings) {
@@ -70,7 +71,7 @@ describe('lintSlug', () => {
 
   it('returns nothing on the clean fixture', async () => {
     await withTempActiveRoot(async (root) => {
-      const findings = await lintSlug('sample-initiative', { activeRoot: root });
+      const findings = await lintSlug('sample-initiative', { activeRoot: root, shown: await ownerShown(root) });
       expect(findings).toEqual([]);
     });
   });
@@ -83,7 +84,7 @@ describe('lintSlug', () => {
       await recordArtifactHash(dir, 'artifacts.yml', original);
       await fs.writeFile(filePath, `${original}\n# hand-edited\n`);
 
-      const findings = await lintSlug('sample-initiative', { activeRoot: root });
+      const findings = await lintSlug('sample-initiative', { activeRoot: root, shown: await ownerShown(root) });
       const files = findings.map((f) => f.file).sort();
       expect(files).toEqual(['artifacts.yml']);
     });
@@ -106,7 +107,7 @@ describe('lintAll', () => {
         notesLines: 1,
       });
 
-      const findings = await lintAll({ activeRoot: root, limits: TIGHT_LIMITS });
+      const findings = await lintAll({ activeRoot: root, shown: await ownerShown(root), limits: TIGHT_LIMITS });
       const bySlug = new Map<string, number>();
       for (const f of findings) bySlug.set(f.slug, (bySlug.get(f.slug) ?? 0) + 1);
       expect(bySlug.get('alpha')).toBeUndefined();
@@ -121,7 +122,7 @@ describe('lintAll', () => {
       await scaffoldInitiative(root, 'beta', { briefBodyLines: 1, notesLines: 1 });
       const countingLoader = vi.fn(loadTaskIndex);
 
-      await lintAll({ activeRoot: root, loadTaskIndex: countingLoader });
+      await lintAll({ activeRoot: root, shown: await ownerShown(root), loadTaskIndex: countingLoader });
 
       expect(countingLoader).toHaveBeenCalledTimes(1);
     });
@@ -129,7 +130,7 @@ describe('lintAll', () => {
 
   it('returns [] when the active root is empty', async () => {
     await withEmptyActiveRoot(async (root) => {
-      const findings = await lintAll({ activeRoot: root });
+      const findings = await lintAll({ activeRoot: root, shown: await ownerShown(root) });
       expect(findings).toEqual([]);
     });
   });
@@ -142,7 +143,7 @@ describe('lintAll', () => {
         briefBodyLines: 1,
         notesLines: 1,
       });
-      const findings = await lintAll({ activeRoot: root, limits: TIGHT_LIMITS });
+      const findings = await lintAll({ activeRoot: root, shown: await ownerShown(root), limits: TIGHT_LIMITS });
       expect(findings.every((f) => f.slug === 'alpha')).toBe(true);
     });
   });
