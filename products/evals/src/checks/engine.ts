@@ -1,6 +1,8 @@
 import type { CheckSpec } from "../spec/index.js";
 import { addCost, emptyCost, type TrialCost } from "../trial/record.js";
-import { evaluateDeterministic, type CheckContext } from "./deterministic.js";
+import type { CommandRuns } from "./command.js";
+import type { CheckContext } from "./context.js";
+import { evaluateDeterministic } from "./deterministic.js";
 import { evaluateMetric, type CheckRecord, type CheckVerdict } from "./metric.js";
 
 export interface CheckResult {
@@ -14,7 +16,8 @@ export interface CheckResult {
 
 /** Evaluates every check against one record; a check that throws is that check's `error`, not the caller's. */
 export function evaluateChecks(checks: readonly CheckSpec[], record: CheckRecord, context: CheckContext = {}): CheckResult[] {
-  return checks.map((check) => ({ id: check.id, role: check.role, critical: check.critical ?? false, ...settle(check, record, context) }));
+  const runs: CommandRuns = new Map();
+  return checks.map((check) => ({ id: check.id, role: check.role, critical: check.critical ?? false, ...settle(check, record, context, runs) }));
 }
 
 /** Only `required` checks gate a trial, and an errored one fails it. */
@@ -22,20 +25,21 @@ export function trialPassed(results: readonly CheckResult[]): boolean {
   return results.every((result) => result.role !== "required" || result.status === "pass");
 }
 
-function settle(check: CheckSpec, record: CheckRecord, context: CheckContext): Pick<CheckResult, "status" | "detail"> {
+function settle(check: CheckSpec, record: CheckRecord, context: CheckContext, runs: CommandRuns): Pick<CheckResult, "status" | "detail"> {
   try {
-    return evaluate(check, record, context);
+    return evaluate(check, record, context, runs);
   } catch (error) {
     return { status: "error", detail: error instanceof Error ? error.message : String(error) };
   }
 }
 
-function evaluate(check: CheckSpec, record: CheckRecord, context: CheckContext): CheckVerdict {
+function evaluate(check: CheckSpec, record: CheckRecord, context: CheckContext, runs: CommandRuns): CheckVerdict {
   switch (check.family) {
     case "metric":
       return evaluateMetric(check, scopedRecord(record, check.scope));
     case "deterministic":
-      return evaluateDeterministic(check, scopedRecord(record, check.scope), context);
+      // A command reads its own output and not the record, so its scope has nothing to narrow.
+      return evaluateDeterministic(check, check.type === "command" ? record : scopedRecord(record, check.scope), context, runs);
     case "judge":
       throw new Error("judge checks are not implemented in E4");
   }

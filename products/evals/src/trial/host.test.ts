@@ -94,7 +94,7 @@ function failing(failure: AgentFailure): TrialLaunch {
 /** Streams a read that succeeds and a grep that errors, then answers as `model`. */
 function toolUsingLaunch(model: string) {
   return vi.fn(async (request: LaunchRequest) => {
-    request.onMessage({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read" }, { type: "tool_use", id: "t2", name: "Grep" }] } });
+    request.onMessage({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/bundle/a.ts", limit: 5 } }, { type: "tool_use", id: "t2", name: "Grep" }] } });
     request.onMessage({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1" }, { type: "tool_result", tool_use_id: "t2", is_error: true }] } });
     return succeeded(model);
   });
@@ -140,7 +140,7 @@ describe("trial host", () => {
     expect(launch).toHaveBeenCalledWith(expect.objectContaining({ stepId: "summarize", harness: "claude-code", model: MODEL, maxTurns: 4, maxBudgetUsd: 0.5, allowedTools: ["Read"], prompt: `Summarize: ${note}` }));
     expect(record.outcome).toBe("passed-run");
     expect(record.calls).toEqual([
-      { stepId: "summarize", tool: "Read", isError: false },
+      { stepId: "summarize", tool: "Read", isError: false, path: "/bundle/a.ts" },
       { stepId: "summarize", tool: "Grep", isError: true },
     ]);
     expect(record.cost).toEqual({ usd: 0.03, tokensIn: 100, tokensOut: 20, tokensCacheRead: 300 });

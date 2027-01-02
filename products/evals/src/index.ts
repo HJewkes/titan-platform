@@ -36,7 +36,7 @@ export { scorecardKeysFor, startTrial } from "./trial.js";
 export type { ChampionOf, TrialStart, UnitRef } from "./trial.js";
 export { evaluateChecks, trialPassed } from "./checks/engine.js";
 export type { CheckResult } from "./checks/engine.js";
-export type { CheckContext } from "./checks/deterministic.js";
+export type { CheckContext, FileSet } from "./checks/context.js";
 export type { CheckRecord } from "./checks/metric.js";
 export { aggregateScorecard, pairedDelta } from "./checks/scorecard.js";
 export type { PairedDelta, ScorecardOptions, ScoredTrial } from "./checks/scorecard.js";

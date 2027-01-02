@@ -14,6 +14,8 @@ export interface CheckRecord {
   turns?: number;
   /** Derived from the attempts' timestamps when absent. */
   wallMs?: number;
+  /** Time the run spent waiting on a person. */
+  humanWaitMs?: number;
 }
 
 type CheckAttempt = Pick<TrialAttempt, "stepId" | "attempt" | "ok" | "usage"> & Partial<Pick<TrialAttempt, "startedAt" | "endedAt">>;
@@ -28,6 +30,7 @@ type Reader = (record: CheckRecord) => number | undefined;
 
 const READERS: Partial<Record<MetricCheck["metric"], Reader>> = {
   wall_ms: (record) => record.wallMs ?? attemptSpanMs(record.attempts ?? []),
+  human_wait_ms: (record) => record.humanWaitMs,
   cost_usd: (record) => record.cost?.usd,
   tokens_in: (record) => record.cost?.tokensIn,
   tokens_out: (record) => record.cost?.tokensOut,

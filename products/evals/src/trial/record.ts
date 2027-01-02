@@ -32,6 +32,8 @@ export interface TrialCall {
   stepId: string;
   tool: string;
   isError: boolean;
+  /** The file a file tool named in `file_path`; no other argument is kept. */
+  path?: string;
 }
 
 /** What one trial did at run time; its identity is the hashed spec, everything else is observation. */
@@ -80,13 +82,18 @@ function blocksOf(message: unknown, type: "assistant" | "user"): Block[] {
   return inner.content.filter((block): block is Block => typeof block === "object" && block !== null);
 }
 
+function filePathOf(input: unknown): Pick<TrialCall, "path"> {
+  if (typeof input !== "object" || input === null || !("file_path" in input) || typeof input.file_path !== "string") return {};
+  return { path: input.file_path };
+}
+
 /** Records a call per `tool_use` block and marks it errored when its `tool_result` comes back with `is_error`. */
 export function callObserver(stepId: string, calls: TrialCall[]): (message: unknown) => void {
   const byUseId = new Map<string, TrialCall>();
   return (message) => {
     for (const block of blocksOf(message, "assistant")) {
       if (block.type !== "tool_use") continue;
-      const call: TrialCall = { stepId, tool: String(block.name), isError: false };
+      const call: TrialCall = { stepId, tool: String(block.name), isError: false, ...filePathOf(block.input) };
       calls.push(call);
       if (typeof block.id === "string") byUseId.set(block.id, call);
     }

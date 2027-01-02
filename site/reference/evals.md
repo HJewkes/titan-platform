@@ -99,17 +99,28 @@ const records = await runTrials({
   implemented or needs a value the record does not hold is an `error`, never a pass. An
   errored `required` check fails the trial.
 - **Implemented.** `metric` checks with `min` and `max`, and `output.regex`, `output.schema`,
-  `label.equals`, `trace.tool_called`, `trace.tool_absent`, `citation.verified` and `command`.
-  Every other type, and every judge check, is an `error` for now.
-- **Time limit for `command`.** Each `command` check has its own limit: 300,000 ms (5 minutes)
-  by default, or the check's `timeoutMs` param, which has no upper bound. At the
-  limit the command gets SIGTERM and the check is an `error`; one that ignores SIGTERM keeps
-  the check waiting, and its own child processes are not killed. No other check type has a
+  `label.equals`, `trace.tool_called`, `trace.tool_absent`, `trace.file_read`,
+  `citation.verified` and `command`. Every other type, every judge check and every `command`
+  with `judge: true` is an `error` for now.
+- **Closing line.** `output.regex` with `{ closingLine: "Head", equals: "input.head" }` compares
+  the last visible `Head:` line with the case's value. Text inside a fence does not count.
+- **`trace.file_read`** counts the distinct files of `context.fileSets[anyOf]` that a `Read` call
+  opened under one of the set's `roots`. The record keeps a call's `file_path` and no other
+  argument, so when too few reads match and the trial also used Bash, the check is an `error`.
+- **`command` verdicts.** By default exit code 0 passes. With `verdict`, the check reads
+  `pass` from the JSON the command prints, at a path such as `checks[name=l0]`, whatever the exit
+  code. Checks that read one command's JSON share one run of it. A `gate` param must match the
+  reported `gate`. `in` passes the case's named artifacts as `--in name=value`, `{runId}` is filled
+  from `context.values`, and `context.bins` maps the program name to an absolute path.
+- **Time limit for `command`.** Each `command` has its own limit: 300,000 ms (5 minutes) by
+  default, or the check's `timeoutMs` param. At the limit the command and its child processes get
+  SIGTERM, then SIGKILL 2 seconds later, and the check is an `error`. No other check type has a
   time limit.
-- **`command` is not a sandbox.** It runs an argv with no shell, in the trial workspace, with
-  only `PATH`, `HOME` and `USER` set. `HOME` is the operator's real home and nothing limits the
-  file system or network, so a command that runs agent-written code can read and change what
-  the operator can.
+- **`command` is not a sandbox: it must not run agent-written code.** It runs an argv with no
+  shell, in the trial workspace, with only `PATH`, `HOME` and `USER` set. `HOME` is the operator's
+  real home, and nothing limits the file system or the network, so the command can read and change
+  what the operator can. Name only trusted programs, and never a script, test or build from the
+  workspace that an agent could have written. Sandboxing `command` is future work.
 
 ## Scorecards
 

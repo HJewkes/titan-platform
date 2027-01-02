@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lineSourceFromTexts } from "@titan-design/evidence";
@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DETERMINISTIC_CHECK_TYPES } from "../spec/check.js";
 import type { CheckSpec } from "../spec/index.js";
 import { readUnit } from "../test-fixtures.js";
-import type { CheckContext } from "./deterministic.js";
+import type { CheckContext } from "./context.js";
 import { evaluateChecks } from "./engine.js";
 import type { CheckRecord } from "./metric.js";
 
@@ -47,6 +47,29 @@ describe("output.regex", () => {
 
   it("errors on a param it does not implement", () => {
     expect(run("output.regex", { pattern: ".", closingLine: "Head" }, { output: "x" })).toMatchObject({ status: "error" });
+  });
+});
+
+describe("output.regex with a closing line", () => {
+  const head = "a".repeat(40);
+  const params = { closingLine: "Head", equals: "input.head" };
+  const context = { input: { head } };
+  const block = (sha: string) => `Verdict: FIX_FIRST\nPR: acme/widget#7\nHead: ${sha}`;
+
+  it("passes output whose closing line names the case's value and fails another value or no line", () => {
+    expect(run("output.regex", params, { output: `Findings.\n\n${block(head)}\nCloser: yes\n` }, context)).toMatchObject({ status: "pass" });
+    expect(run("output.regex", params, { output: block("b".repeat(40)) }, context)).toMatchObject({ status: "fail" });
+    expect(run("output.regex", params, { output: `Reviewed ${head}.` }, context)).toMatchObject({ status: "fail", detail: "the output has no closing Head line" });
+    expect(run("output.regex", params, {}, context)).toMatchObject({ status: "fail" });
+  });
+
+  it("reads the last line of that name, and none inside a fence", () => {
+    expect(run("output.regex", params, { output: `${block(head)}\n\n${block("b".repeat(40))}` }, context)).toMatchObject({ status: "fail" });
+    expect(run("output.regex", params, { output: `\`\`\`\n${block(head)}\n\`\`\`` }, context)).toMatchObject({ status: "fail" });
+  });
+
+  it("errors when the case input has no such value", () => {
+    expect(run("output.regex", params, { output: block(head) }, { input: {} })).toMatchObject({ status: "error" });
   });
 });
 
@@ -118,6 +141,38 @@ describe("trace.tool_absent", () => {
   });
 });
 
+describe("trace.file_read", () => {
+  const params = { anyOf: "diff", min: 1 };
+  const context = { workspace: "/trial", fileSets: { diff: { roots: ["/bundle/head", "/bundle/base"], paths: ["src/a.ts", "src/b.ts"] } } };
+  const read = (path?: string, isError = false) => ({ stepId: "review", tool: "Read", isError, ...(path === undefined ? {} : { path }) });
+  const reading = (...made: NonNullable<CheckRecord["calls"]>) => ({ calls: made });
+
+  it("passes a read of a listed file under either root and fails reads of anything else", () => {
+    expect(run("trace.file_read", params, reading(read("/bundle/head/src/a.ts")), context)).toMatchObject({ status: "pass" });
+    expect(run("trace.file_read", params, reading(read("../bundle/base/src/b.ts")), context)).toMatchObject({ status: "pass" });
+    expect(run("trace.file_read", params, reading(read("/bundle/head/src/c.ts"), read("/elsewhere/src/a.ts")), context)).toMatchObject({ status: "fail" });
+    expect(run("trace.file_read", params, reading(read("/bundle/head/src/a.ts", true)), context)).toMatchObject({ status: "fail" });
+    expect(run("trace.file_read", params, reading({ ...read("/bundle/head/src/a.ts"), tool: "Edit" }), context)).toMatchObject({ status: "fail" });
+  });
+
+  it("counts distinct files toward min", () => {
+    const twice = [read("/bundle/head/src/a.ts"), read("/bundle/base/src/a.ts")];
+    expect(run("trace.file_read", { ...params, min: 2 }, reading(...twice), context)).toMatchObject({ status: "fail" });
+    expect(run("trace.file_read", { ...params, min: 2 }, reading(...twice, read("/bundle/head/src/b.ts")), context)).toMatchObject({ status: "pass" });
+  });
+
+  it("errors when a Bash call or a Read with no path may have opened the file", () => {
+    expect(run("trace.file_read", params, reading({ stepId: "review", tool: "Bash", isError: false }), context)).toMatchObject({ status: "error" });
+    expect(run("trace.file_read", params, reading(read()), context)).toMatchObject({ status: "error" });
+  });
+
+  it("errors on an unknown file set, one too small for min, and a record without calls", () => {
+    expect(run("trace.file_read", { anyOf: "other" }, reading(), context)).toMatchObject({ status: "error" });
+    expect(run("trace.file_read", { ...params, min: 3 }, reading(), context)).toMatchObject({ status: "error" });
+    expect(run("trace.file_read", params, { calls: undefined }, context)).toMatchObject({ status: "error", detail: "tool calls not recorded" });
+  });
+});
+
 describe("citation.verified", () => {
   const params = { findings: "blocking", at: "head" };
   const blocking = (...findings: unknown[]) => json({ blocking: findings });
@@ -159,6 +214,17 @@ describe("command", () => {
     }
   });
 
+  it("sends SIGKILL after the grace period to a command that traps SIGTERM", () => {
+    // Bounded, so the test ends even if nothing kills the command.
+    const script = "trap 'echo trapped > trapped.txt' TERM; i=0; while [ $i -lt 60 ]; do sleep 0.1; i=$((i+1)); done; echo done > survived.txt";
+
+    const result = run("command", { argv: ["/bin/sh", "-c", script], timeoutMs: 500 }, {}, { workspace });
+
+    expect(result).toMatchObject({ status: "error", detail: "/bin/sh timed out after 500ms" });
+    expect(existsSync(join(workspace, "trapped.txt"))).toBe(true);
+    expect(existsSync(join(workspace, "survived.txt"))).toBe(false);
+  }, 15_000);
+
   it("errors when there is no workspace, the program is missing, or a param is not implemented", () => {
     expect(run("command", node(""))).toMatchObject({ status: "error" });
     expect(run("command", { argv: ["no-such-program-here"] }, {}, { workspace })).toMatchObject({ status: "error" });
@@ -167,11 +233,11 @@ describe("command", () => {
 });
 
 it("an unimplemented declared type errors, never passes", () => {
-  const implemented = new Set<CheckType>(["output.regex", "output.schema", "label.equals", "trace.tool_called", "trace.tool_absent", "citation.verified", "command"]);
+  const implemented = new Set<CheckType>(["output.regex", "output.schema", "label.equals", "trace.tool_called", "trace.tool_absent", "trace.file_read", "citation.verified", "command"]);
   const unimplemented = DETERMINISTIC_CHECK_TYPES.filter((type) => !implemented.has(type));
 
   const results = unimplemented.map((type) => run(type, {}, { output: "{}" }, { workspace, sources, expected: {} }));
 
-  expect(unimplemented).toHaveLength(12);
+  expect(unimplemented).toHaveLength(11);
   expect(results.map((result) => [result?.status, result?.detail])).toEqual(unimplemented.map((type) => ["error", `${type} is not implemented in E4`]));
 });
