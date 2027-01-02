@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { promises as fs, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openGraph, type WorkspaceGraph } from '../session-index/graph.js';
 import { refreshWorkspace } from './refresh.js';
@@ -148,4 +148,49 @@ describe('workspace edges by diff', () => {
 
     expect(edgeRows(graph.db).filter((row) => row.relation === 'touched')).toEqual(foreign);
   });
+});
+
+describe('refreshWorkspace with a signal', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes nothing after the signal aborts, whichever file read it aborts at', async () => {
+    const lost = new Error('lock lost');
+    const realReadFile = fs.readFile;
+
+    let aborted = true;
+    let abortAt = 0;
+    while (aborted) {
+      abortAt += 1;
+      const fresh = openGraph(path.join(dir, `abort-${abortAt}.sqlite3`));
+      const changes = () =>
+        z.object({ n: z.number() }).parse(fresh.db.prepare('SELECT total_changes() AS n').get()).n;
+      const controller = new AbortController();
+      let reads = 0;
+      let changesAtAbort = 0;
+      vi.spyOn(fs, 'readFile').mockImplementation((...args) => {
+        reads += 1;
+        if (reads === abortAt) {
+          changesAtAbort = changes();
+          controller.abort(lost);
+        }
+        return realReadFile(...args);
+      });
+
+      const outcome = await refreshWorkspace(fresh, {
+        activeRoot: root,
+        signal: controller.signal,
+      }).catch((err: unknown) => err);
+
+      aborted = controller.signal.aborted;
+      if (aborted) {
+        expect({ abortAt, changes: changes() }).toEqual({ abortAt, changes: changesAtAbort });
+        expect(outcome).toBe(lost);
+      }
+      fresh.db.close();
+    }
+
+    expect(abortAt).toBeGreaterThan(1);
+  }, 30_000);
 });
