@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { assert, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { indexTranscript } from '@titan-design/session-graph';
 import type { WorkspaceGraph } from '../session-index/graph.js';
@@ -75,23 +75,27 @@ describe('search', () => {
     const notes = hits.filter((hit) => hit.class === 'notes');
 
     expect(hits.length).toBeGreaterThan(notes.length);
-    expect(notes.length).toBeLessThanOrEqual(capFor(SEARCH_CLASSES[0], 10));
+    const [notesClass] = SEARCH_CLASSES;
+    assert.isDefined(notesClass);
+    expect(notes.length).toBeLessThanOrEqual(capFor(notesClass, 10));
   });
 
   it('biases towards an initiative without excluding the others', async () => {
     const { hits } = await search('lesson', { initiative: 'beta' });
 
-    expect(hits[0].initiative).toBe('beta');
+    expect(hits[0]?.initiative).toBe('beta');
     // A boost, never a filter: alpha still ranks.
     expect(hits.map((hit) => hit.initiative)).toContain('alpha');
   });
 
   it('scales a class cap with the requested limit', async () => {
-    const notes = SEARCH_CLASSES[0];
+    const [notes, second] = SEARCH_CLASSES;
+    assert.isDefined(notes);
+    assert.isDefined(second);
     expect(capFor(notes, 10)).toBe(5);
     expect(capFor(notes, 50)).toBe(25);
     // Never zero, or a class silently stops participating in a small search.
-    expect(capFor(SEARCH_CLASSES[1], 1)).toBe(1);
+    expect(capFor(second, 1)).toBe(1);
   });
 
   it('tells a session record from a transcript, which their shared prefix cannot', async () => {

@@ -27,6 +27,17 @@
       "kills": [
         "route decision on the spawn row (CC-1666) ignores a malformed route value and keeps the valid ones"
       ]
+    },
+    {
+      "name": "the resolver drops the execution phase",
+      "file": "products/active-work/src/session-index/origin-agent-chat.ts",
+      "find": "executionPhase: phases.get(spawn.sessionId) ?? null,",
+      "replace": "executionPhase: null,",
+      "kills": [
+        "execution phase from the agent_execution ledger (TP-6308) maps a succeeded execution to the session",
+        "execution phase from the agent_execution ledger (TP-6308) maps a cancelled execution to the session",
+        "execution phase from the agent_execution ledger (TP-6308) maps a failed execution to the session"
+      ]
     }
   ]
 }

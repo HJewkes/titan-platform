@@ -9,6 +9,15 @@
       "kills": [
         "search finds a transcript by its prompt or reply but never by a tool span a graph still holds"
       ]
+    },
+    {
+      "name": "a class cap takes one hit more than its share",
+      "file": "products/active-work/src/search/classes.ts",
+      "find": "return Math.max(1, Math.ceil(limit * cls.share));",
+      "replace": "return Math.ceil(limit * cls.share) + 1;",
+      "kills": [
+        "search scales a class cap with the requested limit"
+      ]
     }
   ]
 }

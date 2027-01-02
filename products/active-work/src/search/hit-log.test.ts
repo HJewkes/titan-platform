@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { servedHitEntries } from './hit-log.js';
 
 const context = { ts: '2026-01-01T00:00:00.000Z', slug: 'alpha', trigger: 'spawn' as const };
@@ -27,6 +27,7 @@ describe('servedHitEntries', () => {
 
     const [entry] = servedHitEntries([hit], { ...context, query });
 
+    assert.isDefined(entry);
     expect(entry.query).toHaveLength(500);
     expect(entry.queryHash).toBe(createHash('sha256').update(query).digest('hex').slice(0, 16));
   });
@@ -37,6 +38,8 @@ describe('servedHitEntries', () => {
     const [first] = servedHitEntries([hit], { ...context, query });
     const [second] = servedHitEntries([hit], { ...context, query });
 
+    assert.isDefined(first);
+    assert.isDefined(second);
     expect(first.queryHash).toMatch(/^[0-9a-f]{16}$/);
     expect(second.queryHash).toBe(first.queryHash);
   });
@@ -55,7 +58,8 @@ describe('servedHitEntries', () => {
   it('leaves task and section out when not given', () => {
     const [entry] = servedHitEntries([hit], { ...context, query: 'q' });
 
-    expect(Object.keys(entry as object)).not.toContain('task');
-    expect(Object.keys(entry as object)).not.toContain('section');
+    assert.isDefined(entry);
+    expect(Object.keys(entry)).not.toContain('task');
+    expect(Object.keys(entry)).not.toContain('section');
   });
 });

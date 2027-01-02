@@ -224,7 +224,7 @@ function describe(id: string, error: Finding, shown: Shown, mayName: MayName): s
   if (error.kind === 'unknown-id') {
     return `task ${id} ${error.field} ${error.ref} is not a known task id`;
   }
-  const steps = describePath([...error.ids, error.ids[0]], mayName);
+  const steps = describePath([...error.ids, ...error.ids.slice(0, 1)], mayName);
   return `task ${id} is in a ${error.field} cycle: ${steps}`;
 }
 
