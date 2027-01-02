@@ -29,6 +29,7 @@ import { roundFrameDeltaCommands } from "./round-frame-delta.js";
 import { roundFramesCommands } from "./round-frames.js";
 import { roundsRevealCommands } from "./round-reveal.js";
 import type { RoundListeners } from "./listeners.js";
+import { logCommands, type LogSource } from "./log-view.js";
 import { reviewsCommands, type ReviewsSource } from "./reviews.js";
 import { scorecardCommands, type ScorecardSource } from "./scorecard-view.js";
 import type { SeatNotifier } from "./round-notice-transport.js";
@@ -102,6 +103,8 @@ export interface ConsoleSources {
   coordinator?: CoordinatorSource;
   /** Optional so test sources need not build one; absent, `coord.shipped` is not served. */
   shipped?: ShippedOptions;
+  /** Optional so test sources need not build one; absent, `log.list` is not served. */
+  log?: LogSource;
   /** Optional so test sources need not build one; absent, `config.compareTree` is `not-configured`. */
   configStore?: ConfigStoreSource;
   /** Optional so test sources need not build one; absent, the `scorecard.*` reads are not served. */
@@ -222,12 +225,13 @@ export async function warmCards({ coordinator, shepherd, inboxCache }: CardsWarm
 }
 
 /** The coordinator view's reads, each served only when its source is wired. */
-function coordinatorReads(coordinator: CoordinatorSource | undefined, shipped: ShippedOptions | undefined, shepherd: ShepherdSource, cache: InboxReadCache) {
+function coordinatorReads(coordinator: CoordinatorSource | undefined, shipped: ShippedOptions | undefined, log: LogSource | undefined, shepherd: ShepherdSource, cache: InboxReadCache) {
   const kept = keptFinished(shepherd, cache);
   const cards = coordinator?.cards;
   return {
     ...(coordinator === undefined ? {} : coordinatorCommands(cards === undefined ? coordinator : { ...coordinator, cards: { ...cards, shepherd: kept } })),
     ...(shipped === undefined ? {} : shippedCommands(kept, shipped)),
+    ...(log === undefined ? {} : logCommands(kept, log)),
   };
 }
 
@@ -237,7 +241,7 @@ function selfReads(scorecard: ScorecardSource | undefined, push: PushStatusSourc
 }
 
 /** Every command the console daemon serves, keyed by name so the browser's hooks can be typed from it. */
-export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard, push }: ConsoleSources) {
+export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard, push, log }: ConsoleSources) {
   const configReaders = surfaceReaders(coordinatorRoots, hostSurfaces);
   const cache = inboxCache ?? inboxReadCache({ factory, rounds, inbox, shepherd, agents });
   return {
@@ -263,7 +267,7 @@ export function consoleCommands({ upstreams, agents, sessions, activeWork, evide
     ...videoPropsCommands(videos, explainerBin),
     ...(reviews === undefined ? {} : reviewsCommands(reviews)),
     ...workCommands(activeWork, work),
-    ...coordinatorReads(coordinator, shipped, shepherd, cache),
+    ...coordinatorReads(coordinator, shipped, log, shepherd, cache),
     ...selfReads(scorecard, push),
   };
 }
