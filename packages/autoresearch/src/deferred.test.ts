@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ideaId, type Target } from "./schemas.js";
-import { FIXTURE_POLICY, FIXTURE_TARGET, fakeArPorts, fixtureRepo, proposal, removeFixture, scriptedPlanner, type FixtureRepo, type Policy } from "./test-support/fake-ports.js";
+import { FIXTURE_POLICY, FIXTURE_TARGET, fakeArPorts, fixtureRepo, proposal, removeFixture, scriptedPlanner, type FakeOptions, type FixtureRepo, type Policy } from "./test-support/fake-ports.js";
 import { openTestHost, type TestHost } from "./test-support/host.js";
 import { AUTORESEARCH_WORKFLOW } from "./workflow.js";
 
@@ -17,14 +17,14 @@ afterEach(() => {
 });
 
 /** The first implementer spawn is refused for now; every later one is admitted. */
-async function refusedOnce(stop: Target["phases"][number]["stop"], rounds: number) {
+async function refusedOnce(stop: Target["phases"][number]["stop"], rounds: number, planner: FakeOptions["planner"] = scriptedPlanner(["better"])) {
   const repo = await fixtureRepo(POLICY);
   repos.push(repo);
   const target = { ...FIXTURE_TARGET, phases: FIXTURE_TARGET.phases.map((phase) => ({ ...phase, stop })) };
   const beforeImplement = async (_idea: unknown, call: number) => {
     if (call === 1) throw Object.assign(new Error(REFUSAL), { errorClass: REASON });
   };
-  const ports = fakeArPorts(repo, POLICY, { planner: scriptedPlanner(["better"]), target, beforeImplement });
+  const ports = fakeArPorts(repo, POLICY, { planner, target, beforeImplement });
   const host = openTestHost(ports);
   hosts.push(host);
   const run = await host.runtime.wait(host.runtime.start(AUTORESEARCH_WORKFLOW, { pin: repo.pin, config: JSON.stringify({ lanes: 1, rounds, minPool: 0 }) }));
@@ -41,6 +41,15 @@ describe("an idea whose implementer spawn was refused for now", () => {
     expect(outputOf("ar-queue:2")).toMatchObject({ queue: [{ id: IDEA, source: "requeue", round: 2 }] });
     expect(outputOf(`ar-stop:2/${IDEA}`)).toMatchObject({ verdict: "kept" });
     expect(ports.calls.registry[0]!.row.ideasByRung).toEqual({ L3: 1 });
+  });
+
+  it("is still built when the planner proposes it again unchanged and that copy is refused as a duplicate", async () => {
+    const again = () => ({ add: [proposal("better", { bold: true })], exempt: { bold: "test", followup: "test" } });
+    const { ports, outputOf } = await refusedOnce({ ideasEvaluated: 16, roundsWithoutGain: 3 }, 2, again);
+
+    expect(outputOf("ar-queue:2")).toMatchObject({ queue: [{ id: IDEA, source: "requeue" }], rejected: [{ code: expect.stringContaining("duplicate") }] });
+    expect(ports.calls.implement).toEqual([IDEA, IDEA]);
+    expect(outputOf(`ar-stop:2/${IDEA}`)).toMatchObject({ verdict: "kept" });
   });
 
   it("is no evidence about its cell in the next round's digest", async () => {

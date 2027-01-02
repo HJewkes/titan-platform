@@ -100,7 +100,7 @@ describe("autoresearch routes", () => {
     expect(body).toMatchObject({ result: { failed: "[release] refused" } });
   });
 
-  it.each(["the spawn: Not spawned: machine guard: CPU is predicted to pass its limit", `agent resume: machine guard: ${"busy ".repeat(200)}`])(
+  it.each(["the spawn: Not spawned: machine guard: 40 live headless agents machine-wide (limit 40)", "the spawn: Not spawned: machine guard: CPU is predicted to pass its limit", `agent resume: machine guard: ${"busy ".repeat(200)}`])(
     "classes %.14s refused for now as retry-later with its code, and does not retry it at once",
     async (refusal) => {
       const message = `agent-chat refused ${refusal}\ncode: machine_predicted_cpu retryable: true`;

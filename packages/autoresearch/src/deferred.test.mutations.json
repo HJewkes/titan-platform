@@ -9,7 +9,8 @@
       "kills": [
         "an idea whose implementer spawn was refused for now records the refusal's code and text, goes back in the queue and is built the next round",
         "an idea whose implementer spawn was refused for now does not count toward the ideas-evaluated stop",
-        "an idea whose implementer spawn was refused for now does not count its round toward the rounds-without-gain stop when nothing else was tried"
+        "an idea whose implementer spawn was refused for now does not count its round toward the rounds-without-gain stop when nothing else was tried",
+        "an idea whose implementer spawn was refused for now is still built when the planner proposes it again unchanged and that copy is refused as a duplicate"
       ]
     },
     {
