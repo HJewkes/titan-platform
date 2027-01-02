@@ -160,6 +160,11 @@ interface AgentRunConfig<T = string> {
     signal?: AbortSignal;
     /** Ends the run when no message arrives for this long. Defaults to 600_000. */
     inactivityTimeoutMs?: number;
+    /**
+     * Fails the call when its fresh, cache-read and cache-creation input tokens, over all turns, exceed this or were not
+     * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness reads it.
+     */
+    maxInputTokens?: number;
     /** Keeps `ANTHROPIC_API_KEY` in the child env and bills the API account. */
     allowApiKeyBilling?: boolean;
     /** Defaults to `[]`: nothing is read off the filesystem unless asked for. */
