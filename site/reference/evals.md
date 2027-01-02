@@ -111,6 +111,27 @@ dispatch-to-verdict latency, and five raw labels: `revert`, `main-red`, `later-f
 | `false-block` | FIX_FIRST, and the next head changed no cited path, or the owner merged over it |
 | `unresolved` | old enough, but the evidence cannot decide: the PR never merged, the head is missing from the clone, or there is no next head or cited path |
 
+## Seat continuity cuts
+
+`titan-evals seat-continuity cuts --events <events.db> --factory <factory.sqlite3> --profiles-root <dir> --out <dir>`
+builds the private cases for the compaction against teleport experiment from recorded seats. No model is called. Both
+stores are opened with `mode=ro`, and `--out` must be an empty directory outside every git work tree.
+
+| Set | Where the cut is | Default |
+|---|---|---|
+| `seat` | just before the reply that called teleport, at 200k to 340k tokens | 24 cuts |
+| `large` | just before a recorded compaction at 360k tokens or more; half follow an earlier compaction | 12 cuts |
+
+Each source transcript is copied to `sources/` before a cut is made from it. A cut directory holds `transcript.jsonl`,
+which has no row stamped after the cut, and `questions.json`: up to 12 yes/no questions (an answerer may also say
+"unknown") with the expected answer as of the cut and the transcript line that supports it. A fact with no supporting
+line is dropped and counted in `manifest.json`, which also records each cut's seat, size and hashes, why candidates were
+skipped, and how many teleport successors opened their predecessor's transcript with a tool.
+
+`--model` and `--large-model` keep one model per set, `--per-seat` caps a seat (6), and `--min-questions` (6) skips a
+cut with too little support. Check the yes/no split per question kind before scoring: a kind whose answers are nearly
+all the same says little by itself.
+
 ## Review workflow replay
 
 `replayCase(case, variant, worldFor)` runs one `titan.case/v1` case through

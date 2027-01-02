@@ -1582,6 +1582,9 @@ importers:
       '@titan-design/hitl':
         specifier: workspace:^
         version: link:../../packages/hitl
+      '@titan-design/locator':
+        specifier: workspace:^
+        version: link:../../packages/locator
       '@titan-design/pm':
         specifier: workspace:^
         version: link:../../packages/pm

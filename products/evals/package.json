@@ -42,6 +42,7 @@
     "@titan-design/fix-proof": "workspace:^",
     "@titan-design/health": "workspace:^",
     "@titan-design/hitl": "workspace:^",
+    "@titan-design/locator": "workspace:^",
     "@titan-design/pm": "workspace:^",
     "@titan-design/review-panel": "workspace:^",
     "@titan-design/review-workflow": "workspace:^",

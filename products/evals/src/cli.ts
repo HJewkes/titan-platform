@@ -10,6 +10,7 @@ import { defaultPolicy, selfTest } from "./private/exclusion.js";
 import { buildReviewPrCases } from "./review-pr/build-cases.js";
 import { exportImplementTaskCases, selectExportPool } from "./implement-task/export.js";
 import { localCloneGit } from "./review-pr/bundle.js";
+import { seatContinuityCommand } from "./seat-continuity/cli.js";
 import { validateSpec } from "./validate.js";
 
 /** Prompt paths are relative to the unit directory: the nearest ancestor holding unit.json. */
@@ -260,6 +261,7 @@ function buildProgram(onResult: (code: number) => void = () => undefined): Comma
     .addCommand(reviewPrCommand(onResult))
     .addCommand(implementTaskCommand(onResult))
     .addCommand(benchCommand(onResult))
+    .addCommand(seatContinuityCommand(onResult))
     .exitOverride()
     .showHelpAfterError();
 }
