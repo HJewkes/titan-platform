@@ -15,8 +15,8 @@
     {
       "name": "execGh writes no line",
       "file": "packages/github/src/exec.ts",
-      "find": "  if (command !== \"gh\") return",
-      "replace": "  if (command !== \"never\") return",
+      "find": "  if (command !== \"gh\") return spawnCommand(",
+      "replace": "  if (command !== \"never\") return spawnCommand(",
       "kills": [
         "the gh-calls log of a gh process logs execGh with the status and headers that `-i` prints, under the process's name"
       ]
