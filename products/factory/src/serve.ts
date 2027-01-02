@@ -44,6 +44,7 @@ import { startStandingAnswerSweep } from "./owner-ops/standing-answers.js";
 import { keptNeedsSources } from "./needs/command.js";
 import { createFactoryRegistry, factoryContext } from "./registry.js";
 import { mountServeRoutes, type ConsoleAnswersServeOptions } from "./serve-routes.js";
+import { indexFinishedRuns } from "./serve-finished-index.js";
 import { startSweep, type Sweep } from "./sweep.js";
 import type { ShepherdServices } from "./shepherd/services.js";
 import { openFramedHost, type FramedHostOptions } from "./shepherd/frames.js";
@@ -349,16 +350,6 @@ async function sweepThawed(host: FactoryHost, services: ShepherdServices, log: L
   const reverts = await markRevertedRuns(host, services);
   for (const reverted of reverts.reverted) log.info({ ...reverted }, "marked a merged run reverted");
   for (const failed of reverts.errors) log.warn({ ...failed }, "could not read main for reverts");
-}
-
-/** Runs once the daemon listens: on a large database the build outlasts the deployer's wait for /health. Reads stay right without the index, so a failure is logged and startup goes on. */
-function indexFinishedRuns(host: FactoryHost, log: Logger): void {
-  const startedAt = performance.now();
-  try {
-    if (host.runs.ensureFinishedIndex()) log.info({ ms: Math.round(performance.now() - startedAt) }, "indexed finished runs by completion time");
-  } catch (err) {
-    log.warn({ err }, "could not index finished runs; reads of recent history stay slow until the next start");
-  }
 }
 
 /** Runs before the first adoption, so no run whose PR left Shepherd is driven again; a failure is logged and startup goes on. */
