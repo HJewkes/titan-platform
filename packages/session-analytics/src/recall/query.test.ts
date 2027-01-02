@@ -126,9 +126,8 @@ describe("neighbours", () => {
     world.write(pathOf(1), [says(101, "one"), says(102, "two"), returns(103, "tool output"), says(104, "walnut"), says(105, "four"), says(106, "five")]);
     world.write(pathOf(2), [says(201, "elsewhere")]);
     const index = await indexed(world, [link(1), link(2)]);
-    const [hit] = await recall(index, { query: "walnut" });
 
-    expect((await neighbours(index, hit!, 1)).map((h) => [h.citation, h.quote])).toEqual([[t(1, 2), "two"], [t(1, 4), "walnut"], [t(1, 5), "four"]]);
+    expect((await neighbours(index, { citation: t(1, 4) }, 1)).map((h) => [h.citation, h.quote])).toEqual([[t(1, 2), "two"], [t(1, 4), "walnut"], [t(1, 5), "four"]]);
     expect(await neighbours(index, { citation: { kind: "transcript", session8: "ffffffff", line: 1 } })).toEqual([]);
   });
 

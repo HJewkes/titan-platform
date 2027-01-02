@@ -190,7 +190,7 @@ import { neighbours, openLineageIndex, recall, refreshLineageIndex } from "@tita
 const index = openLineageIndex("/path/to/my-seat.sqlite3"); // one file per lineage
 await refreshLineageIndex(index, links, ports); // links from resolveLineage
 const hits = await recall(index, { query: "why the walnut queue", about: "acme/demo#123", limit: 5 });
-const around = await neighbours(index, hits[0], 3);
+const around = await neighbours(index, hits[0]!, 3);
 ```
 
 The index covers assistant text, what the owner typed, compaction summaries, the inputs of message,

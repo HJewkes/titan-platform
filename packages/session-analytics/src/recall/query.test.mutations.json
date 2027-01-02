@@ -6,28 +6,42 @@
       "file": "packages/session-analytics/src/recall/index-lineage.ts",
       "find": "for (const session of sessions) if (",
       "replace": "for (const session of sessions.slice(-1)) if (",
-      "kills": []
+      "kills": [
+        "recall finds from generation 3 a fact stated only in generation 1",
+        "recall marks a hit pruned, with no quote, when its transcript, its line or its event is gone",
+        "neighbours returns the lines said around a hit, oldest first, and skips what is not indexed"
+      ]
     },
     {
       "name": "bus messages are not indexed",
       "file": "packages/session-analytics/src/recall/index-documents.ts",
       "find": "new Set([\"message\", \"broadcast\",",
       "replace": "new Set([\"broadcast\",",
-      "kills": []
+      "kills": [
+        "recall finds a report on the bus although the transcript holds it only as an injected block",
+        "recall matches an agent or a message id by the fields of a message",
+        "recall marks a hit pruned, with no quote, when its transcript, its line or its event is gone",
+        "recall returns quotes of at most 400 characters that hold the match and pass verifyCitation on the cited line",
+        "neighbours returns the messages around an event"
+      ]
     },
     {
       "name": "about does not narrow the hits",
       "file": "packages/session-analytics/src/recall/query.ts",
       "find": "if (keys.length) only(",
       "replace": "if (keys.length && !terms) only(",
-      "kills": []
+      "kills": [
+        "recall returns #123 for about #123 and not #1234"
+      ]
     },
     {
       "name": "a line that changed since it was indexed is still quoted",
       "file": "packages/session-analytics/src/recall/query.ts",
       "find": " || contentHashOf(raw) !== row.hash) return",
       "replace": ") return",
-      "kills": []
+      "kills": [
+        "recall marks a hit pruned, with no quote, when its transcript, its line or its event is gone"
+      ]
     }
   ]
 }

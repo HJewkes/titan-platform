@@ -6,7 +6,10 @@
       "file": "packages/session-analytics/src/recall/entities.ts",
       "find": "(\\d+)(?!\\w)/g;",
       "replace": "(\\d{1,3})/g;",
-      "kills": []
+      "kills": [
+        "entities \"Merged #1234 and #12\" does not name #123",
+        "entities \"it&#123;s and #123abc\" does not name #123"
+      ]
     }
   ]
 }
