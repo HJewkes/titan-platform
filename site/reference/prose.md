@@ -31,6 +31,21 @@ const over = rate !== undefined && rate > REGISTER_BANDS.semicolons.max; // true
 const where = deviceSpans("semicolons", text.text); // [{ index: 22, text: ";" }]
 ```
 
+## Check a rewrite for lost facts
+
+```ts
+import { compareFacts, strictSentence } from "@titan-design/prose";
+
+const { missing, added } = compareFacts("The pump ran for 14 hours.", "The pump ran for hours.");
+missing.map((fact) => fact.raw); // ["14"]
+
+strictSentence("Orwell wrote the preface.", "He wrote the preface."); // ["name lost: Orwell"]
+```
+
+`compareFacts` lists the numbers, ids, names, paths, code spans, flags and negations it could not find in the rewrite.
+Each is a candidate for a person or a model to rule on, since a fact can be reworded. `strictSentence` needs no second
+look: it refuses any one-sentence edit that loses or adds a fact, and some that do neither.
+
 ## What it deliberately does not do
 
 - It gives no verdict. It reports values and ranges, and the caller decides what to do with them.
@@ -43,6 +58,8 @@ const where = deviceSpans("semicolons", text.text); // [{ index: 22, text: ";" }
 - Under `MIN_REGISTER_WORDS` (150 words) one match moves a rate a long way. Report the value, but do not judge it.
 - A measure returns `undefined` when the text cannot carry it, which is not the same as `0`.
 - `not-x-tails` counts per text. The other device metrics are per 1,000 words.
+- An empty `missing` list does not prove a rewrite is faithful. Code cannot see a swapped actor, a reversed comparison,
+  two numbers that traded places, or a changed unit other than percent.
 - `spokenText` reads `[word](target)` as speech markup, so a Markdown link loses its target.
 
 ## Where it came from

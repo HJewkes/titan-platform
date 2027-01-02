@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import { compareFacts, strictSentence } from "./fact-compare.js";
+import type { FactKind } from "./facts.js";
+
+const missingFrom = (original: string, rewrite: string): string[] => compareFacts(original, rewrite).missing.map((fact) => `${fact.kind}: ${fact.raw}`);
+
+/** Kind, the lost fact, the original, a rewrite that keeps it, and the same rewrite with the loss planted. */
+type Plant = [kind: FactKind, lost: string, original: string, faithful: string, planted: string];
+
+const PLANTS: Plant[] = [
+  ["number", "14", "The oven ran for 14 minutes.", "For 14 minutes the oven ran.", "For 25 minutes the oven ran."],
+  ["number", "3", "The kiln had 3 cracks.", "There were three cracks in the kiln.", "There were 13 cracks in the kiln."],
+  ["number", "two", "We found two leaks in the roof.", "The roof had 2 leaks.", "The roof had some leaks."],
+  ["number", "Seven", "Seven boats left the harbour.", "From the harbour, 7 boats left.", "From the harbour, boats left."],
+  ["number", "1,200", "The barn holds 1,200 bales.", "There is room for 1200 bales in the barn.", "There is room for 120 bales in the barn."],
+  ["number", "12%", "Sales of jam rose 12% in June.", "In June, sales of jam rose 12 percent.", "In June, sales of jam rose by 12 jars."],
+  ["number", "9:30", "The ferry leaves at 9:30 daily.", "Daily, the ferry leaves at 9:30.", "Daily, the ferry leaves at 9:45."],
+  ["number", "2.5", "The rope is 2.5 metres long.", "The length of the rope is 2.5 metres.", "The length of the rope is 2 metres."],
+  ["number", "5", "Drying takes 3-5 days in the loft.", "In the loft, drying takes 3 to 5 days.", "In the loft, drying takes 3 to 9 days."],
+  ["number", "4", "The pump failed 4 times.", "Times the pump failed: 4.", "Times the pump failed: 4.5."],
+  ["number", "12", "The red shed stores 12 drums. The blue barn lost 12 crates.", "The blue barn lost 12 crates. The red shed stores 12 drums.", "The blue barn lost 19 crates. The red shed stores 12 drums."],
+  ["number", "40", "The new valves passed inspection (40 of 40).", "Inspection passed the new valves (40 of 40).", "Inspection passed the new valves (40 of 51)."],
+  ["id", "AB-45", "The ticket AB-45 covers the gate.", "The gate is covered by AB-45.", "The gate is covered by a ticket."],
+  ["id", "AB-46", "Ticket AB-46 covers the fence.", "The fence is covered by ticket 46.", "The fence is covered by QX-46."],
+  ["id", "#45", "Change #45 fixed the hinge.", "The hinge was fixed in change 45.", "The hinge was fixed in change 451."],
+  ["id", "orchard#77", "The pruning notes sit in orchard#77.", "The pruning notes are in #77.", "The pruning notes are in #78."],
+  ["id", "3f9c2ab71d", "Commit 3f9c2ab71d added the lamp.", "The lamp came with commit 3f9c2ab.", "The lamp came with an earlier commit."],
+  ["id", "1b4e28ba-2fa1-41d2-883f-0016d3cca427", "Run 1b4e28ba-2fa1-41d2-883f-0016d3cca427 stalled.", "The run that stalled is 1b4e28ba.", "The run that stalled is unknown."],
+  ["name", "Marlowe", "The letter that Marlowe sent arrived.", "Marlowe's letter arrived.", "Their letter arrived."],
+  ["name", "Orwell", "Orwell wrote the preface.", "The preface was written by Orwell.", "He wrote the preface."],
+  ["name", "Björk", "The song that Björk chose is short.", "Björk chose a short song.", "She chose a short song."],
+  ["name", "RKV", "The RKV test broke.", "The test named RKV broke.", "The test broke after a parkvale decision."],
+  ["name", "gateKeeper", "The gateKeeper module logs each visit.", "Each visit is logged by the gate keeper module.", "Each visit is logged by it."],
+  ["name", "seed_store", "The seed_store table is full.", "The seed store table is full.", "The table is full."],
+  ["name", "barn-owl-2", "Ask barn-owl-2 about the schedule.", "For the schedule, ask barn-owl-2.", "For the schedule, ask it."],
+  ["path", "src/garden/plan.ts", "The bug sits in src/garden/plan.ts today.", "Today the bug sits in `plan.ts`, the plan.ts file.", "Today the bug sits in the file."],
+  ["path", "north/config.yaml", "Edit north/config.yaml first.", "First, edit north/config.yaml.", "First, edit south/config.yaml."],
+  ["path", "tools/mow.ts", "The blade code is in tools/mow.ts now.", "Now tools/mow.ts holds the blade code.", "Now tools/mow.tsx holds the blade code."],
+  ["path", "harvest.csv", "The totals are in harvest.csv already.", "Already harvest.csv has the totals.", "Already the sheet has the totals."],
+  ["path", "https://example.com/soil", "Read https://example.com/soil.", "The page to read is https://example.com/soil today.", "The page to read is online."],
+  ["path", "~/fields/map.json", "The map lives at ~/fields/map.json now.", "Now ~/fields/map.json holds the map.", "Now a file holds the map."],
+  ["code", "water(plants)", "Call `water(plants)` at dawn.", "At dawn, call `water(plants)`.", "At dawn, call it."],
+  ["code", "make compost", "To run `make compost` takes an hour.", "It takes an hour to run `make compost`.", "It takes an hour to run the command."],
+  ["code", "SOIL_PH", "Set `SOIL_PH` before planting.", "Before planting, set `SOIL_PH`.", "Before planting, set the variable."],
+  ["flag", "--dry-run", "Pass --dry-run to preview the digging.", "To preview the digging, pass --dry-run.", "To preview the digging, do a dry run."],
+  ["flag", "--no-water", "Use --no-water in winter.", "In winter, use --no-water.", "In winter, use --no-water-log."],
+  ["negation", "The heater did not start.", "The heater did not start.", "The heater didn't start.", "The heater did start."],
+  ["negation", "The job did not stop and did not log.", "The job did not stop and did not log.", "The job didn't log and didn't stop.", "The job did stop and did not log."],
+  ["negation", "The gate cannot close.", "The gate cannot close.", "Closing the gate: it can't close.", "The gate can close."],
+  ["negation", "The crew left without the ladder.", "The crew left without the ladder.", "Without the ladder, the crew left.", "With the ladder, the crew left."],
+  ["negation", "Nobody checked the boiler.", "Nobody checked the boiler.", "The boiler was checked by nobody.", "The boiler was checked by somebody."],
+  ["negation", "The well is never dry.", "The valve is open. The well is never dry.", "The well is never dry. The valve is open.", "The valve is open."],
+];
+
+describe("compareFacts on planted losses", () => {
+  it.each(PLANTS)("lists the lost %s %s", (kind, lost, original, _faithful, planted) => {
+    expect(missingFrom(original, planted)).toContain(`${kind}: ${lost}`);
+  });
+
+  it.each(PLANTS)("lists nothing when the rewrite keeps the %s %s", (_kind, _lost, original, faithful) => {
+    expect(missingFrom(original, faithful)).toEqual([]);
+  });
+});
+
+describe("compareFacts", () => {
+  it("finds nothing lost or added when a text is only reordered", () => {
+    const original = "Marlowe closed AB-45 in 3 days. The pump did not fail. Logs are in farm/pump.log.";
+    const reordered = "Logs are in farm/pump.log. Marlowe closed AB-45 in 3 days. The pump did not fail.";
+
+    expect(compareFacts(original, reordered)).toEqual({ missing: [], added: [] });
+  });
+
+  it("gives a missing fact the sentence it came from", () => {
+    const { missing } = compareFacts("The roof is new. The pump ran for 14 hours.", "The roof is new. The pump ran for hours.");
+
+    expect(missing).toEqual([{ kind: "number", raw: "14", norm: "14", sentence: "The pump ran for 14 hours." }]);
+  });
+
+  it("says whether an added fact stands in the context", () => {
+    const { added } = compareFacts("The pump failed.", "The pump failed in farm/pump.ts after 9 hours.", "We opened farm/pump.ts today.");
+
+    expect(added.map(({ fact, inContext }) => [fact.raw, inContext])).toEqual([["farm/pump.ts", true], ["9", false]]);
+  });
+
+  it("lists every fact when the rewrite is empty", () => {
+    expect(missingFrom("The pump did not run for 14 hours.", "")).toEqual(["number: 14", "negation: The pump did not run for 14 hours."]);
+  });
+});
+
+describe("strictSentence", () => {
+  it.each([
+    ["a name that opens the sentence becomes a pronoun", "Orwell wrote the preface.", "He wrote the preface.", ["name lost: Orwell"]],
+    ["a number appears", "The pump failed.", "The pump failed 3 times.", ["number added: 3"]],
+    ["a spelled number becomes an ordinal", "We saw two owls.", "We saw the second owl.", ["number lost: two"]],
+    ["one of two negations goes", "The job did not stop and did not log.", "The job did stop and did not log.", ["negation count changed"]],
+    ["a path moves to another folder", "Edit north/config.yaml first.", "First edit south/config.yaml.", ["path lost: north/config.yaml", "path added: south/config.yaml"]],
+  ])("refuses an edit where %s", (_scenario, before, after, reasons) => {
+    expect(strictSentence(before, after)).toEqual(reasons);
+  });
+
+  it("accepts a rewording that keeps every fact", () => {
+    expect(strictSentence("It was Marlowe who did not open the 2 gates.", "Marlowe didn't open the two gates.")).toEqual([]);
+  });
+});

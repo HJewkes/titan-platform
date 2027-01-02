@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "number words no longer meet digits",
+      "file": "packages/prose/src/facts.ts",
+      "find": "found.push(numberNorm(words[key] ?? \"\", unit));",
+      "replace": "found.push(key);",
+      "kills": [
+        "compareFacts on planted losses lists nothing when the rewrite keeps the number 3",
+        "strictSentence accepts a rewording that keeps every fact"
+      ]
+    },
+    {
+      "name": "a number found anywhere in the rewrite stands in for the changed one",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "return fact.kind === \"number\" && kept !== undefined && timesStated",
+      "replace": "return false && kept !== undefined && timesStated",
+      "kills": [
+        "compareFacts on planted losses lists the lost number 12",
+        "compareFacts on planted losses lists the lost number 40"
+      ]
+    },
+    {
+      "name": "one negation stands in for another beside it",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "countNegations(kept) < countNegations(fact.sentence)",
+      "replace": "countNegations(kept) === 0",
+      "kills": [
+        "compareFacts on planted losses lists the lost negation The job did not stop and did not log."
+      ]
+    }
+  ]
+}

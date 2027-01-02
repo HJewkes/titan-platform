@@ -23,5 +23,20 @@ const over = rate !== undefined && rate > REGISTER_BANDS.semicolons.max;
   rates are too coarse to judge; the package leaves that decision to the caller.
 - `numberSpans`, `triadSpans`, `phraseSpans` and `deviceSpans` return each match with its index.
 
+To check a rewrite against its original:
+
+```ts
+import { compareFacts, strictSentence } from "@titan-design/prose";
+
+compareFacts("The pump ran for 14 hours.", "The pump ran for hours.").missing; // one fact: the number 14
+strictSentence("Orwell wrote the preface.", "He wrote the preface."); // ["name lost: Orwell"]
+```
+
+- `extractFacts(text)` lists numbers, ids, names, paths, code spans, flags and negated sentences.
+- `compareFacts(original, rewrite, context)` lists what the code could not find and what the rewrite added. A `missing`
+  fact is a candidate: it may have been reworded, so have a person or a model rule on it. An empty list is not proof that
+  nothing changed, because code cannot see a swapped actor or a reversed comparison.
+- `strictSentence(before, after)` is for an edit to one sentence that nothing else will check. It refuses more than it must.
+
 The stock phrases are data, in `genres/narration/voice-phrases.json`. The bands and phrases were measured on spoken
 explainer scripts; another kind of writing needs its own.
