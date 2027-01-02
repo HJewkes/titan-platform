@@ -140,7 +140,7 @@ async function readTasks(source: TasksSource, reader: EvidenceReader, args: Task
 }
 
 /** `task.list` answers one status, open by default, so each other live status is its own read. For stage evidence only, never a listed row. */
-async function otherLiveTasks(activeWork: ActiveWork): Promise<WireTask[]> {
+export async function otherLiveTasks(activeWork: ActiveWork): Promise<WireTask[]> {
   const statuses = await activeWork.read("category.list", { axis: "status" }).catch((error: unknown) => {
     // A daemon without category.list has no registry, so no status beyond open and done.
     if (error instanceof Error && "code" in error && error.code === EXIT.USAGE) return [];
