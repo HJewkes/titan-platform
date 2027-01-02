@@ -1,0 +1,5 @@
+[
+  { "step": "ci-wait", "closure": "bc92a15cdec91c173df94491a7a3209aebcd5bbe72ba5736d0b437374f1994d8", "branch": "agent-chat/tpo-tp6834" },
+  { "step": "merge", "closure": "64aacd5bed29d48296e8e860e37d584dc966aedeaae3e75f01dfee64c8f3a113", "branch": "agent-chat/tpo-tp6834" },
+  { "step": "sh-await-verdict", "closure": "ac7e48975daa2256b822f746456bf5b665ea5bf2ab27072792d6577a08883cd1", "branch": "agent-chat/tpo-tp6834" }
+]

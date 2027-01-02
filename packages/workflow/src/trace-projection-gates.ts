@@ -1,3 +1,4 @@
+import { canonicalJson } from "@titan-design/agent-protocol";
 import { TRACE_SCHEMA_VERSION, TraceArtifactSchema, TraceGateSchema, type TraceArtifact, type TraceGate, type TraceRecord } from "@titan-design/agent-protocol/trace";
 import type { GateRecord, GateResolver, GateStore } from "@titan-design/hitl";
 import { TRACE_ARTIFACTS_KEY, TRACE_GATES_KEY } from "./authorize.js";
@@ -63,7 +64,7 @@ function humanGateRecord(run: WorkflowRun, slot: GateSlot, gate: GateRecord, sou
     ...(gate.expiresAt ? { expiresAt: gate.expiresAt } : {}),
     ...(gate.reason === undefined ? {} : { reason: gate.reason }),
     promptSha256: sources.digest(gate.prompt),
-    ...(gate.payload === undefined || gate.payload === null ? {} : { payloadSha256: sources.digest(canonicalJson(gate.payload)) }),
+    ...(gate.payload === undefined || gate.payload === null ? {} : { payloadSha256: sources.digest(canonicalJson(jsonForm(gate.payload))) }),
   });
 }
 
@@ -71,13 +72,12 @@ function decidedBy(resolver: GateResolver): string {
   return resolver.class.startsWith("owner-") ? "human:owner" : `agent:${resolver.id}`;
 }
 
-/** Sorted keys at every depth, so a payload read back from SQLite digests the same as the one written. */
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) =>
-    inner !== null && typeof inner === "object" && !Array.isArray(inner)
-      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : inner,
-  );
+/**
+ * The value as SQLite would read it back. A store that does not serialize can hold values `canonicalJson`
+ * refuses, and one gate's payload must not fail the whole projection.
+ */
+function jsonForm(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value));
 }
 
 /** A producer's record that fails its strict schema is a bug to surface, not data to drop. */

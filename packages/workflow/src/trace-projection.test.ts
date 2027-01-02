@@ -145,6 +145,14 @@ describe("projectRunTrace without a ledger", () => {
 });
 
 describe("projectRunTrace records", () => {
+  it("digests params with their keys sorted, whatever order they were given in", () => {
+    const run = storedRun({ params: { zeta: "three", alpha: "one", mid: "two" } });
+
+    const [record] = projectRunTrace(run, { gates: noGates, digest });
+
+    expect(record).toMatchObject({ paramsSha256: "80f6c2cbf4037c28ef424cf924b584773f241701c939283c804e9b8448062dd0" });
+  });
+
   it("each pass the strict trace schema and carry no raw prompt, output or params text", async () => {
     const ledger = new Map<string, ExecutionRecord>();
     const { run, sources } = await runOnce(flakyDurableRunner(ledger), work);

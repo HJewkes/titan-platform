@@ -46,6 +46,8 @@ export type ChainResult = { ok: true; head: ConfigRevision } | { ok: false; erro
 const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
 // Sorted keys make the digest independent of the order a writer emitted them in.
+// Kept apart from agent-protocol's canonicalJson: coordinator does not depend on that package, stored revisions
+// chain on these digests, and that one throws on values this one writes as JSON would.
 function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, node: unknown) =>
     isRecord(node) ? Object.fromEntries(Object.keys(node).sort().map((key) => [key, node[key]])) : node,

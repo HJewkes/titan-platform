@@ -132,6 +132,27 @@ describe("projectRunTrace human gates", () => {
   });
 });
 
+describe("projectRunTrace gate payload digests", () => {
+  function payloadDigest(payload: unknown): string | undefined {
+    const run = storedRun({ "review:0": { stepId: "review", iteration: 0, operation: "assisted", agentId: null, signal: "allow", completedAt: "2026-10-12T00:00:06.000Z" } });
+    const [gate] = gates(projectRunTrace(run, { gates: storeOf({ ...storedGate("run-1/review"), payload }), digest }));
+    return gate?.payloadSha256;
+  }
+
+  it("sorts keys at every depth", () => {
+    const payload = { b: { z: "last", y: true }, a: [{ d: 1, c: 2 }, null] };
+
+    expect(payloadDigest(payload)).toBe("e6114fbb51208719196954eb3962624e3be3efe94ff3a7768b5f65fac16a7720");
+  });
+
+  // A store that does not serialize, such as the memory store, hands these back as they were written.
+  it("digests a payload as its JSON form when it holds values JSON rewrites", () => {
+    const payload = { ratio: Number.NaN, list: [undefined, Number.POSITIVE_INFINITY, null], at: new Date("2026-10-12T00:00:00.000Z"), gone: undefined };
+
+    expect(payloadDigest(payload)).toBe("ba819479d4e9035beb13f14b96ed192a1f35ac963a74d06fc3d9a6de1ae6c621");
+  });
+});
+
 describe("projectRunTrace artifacts", () => {
   it("copies a valid pr artifact from a dispatch's data unchanged", () => {
     const run = storedRun({ "land:0": dispatchWith({ [TRACE_ARTIFACTS_KEY]: [PR_ARTIFACT] }) });
