@@ -115,10 +115,14 @@ export async function prChangedFiles(ref: PrRef, gh: GhRun): Promise<string[]> {
 
 type OpenPr = PrRef & { head: string };
 
-/** Non-draft open PRs with a head, from Shepherd's snapshot alone. */
+/** Non-draft open PRs with a head, from Shepherd's snapshot alone. A list that cannot be read or parsed is empty, so owner-gate starts still run. */
 async function openPrs(readPrs: () => Promise<unknown>): Promise<OpenPr[]> {
-  const rows = PrRowsSchema.parse(await readPrs()).filter((row) => row.state === "open" && !row.draft && row.headSha !== null);
-  return rows.map((row) => ({ repo: row.repo, number: row.number, head: row.headSha! }));
+  try {
+    const rows = PrRowsSchema.parse(await readPrs()).filter((row) => row.state === "open" && !row.draft && row.headSha !== null);
+    return rows.map((row) => ({ repo: row.repo, number: row.number, head: row.headSha! }));
+  } catch {
+    return [];
+  }
 }
 
 /** A PR whose files cannot be read is skipped, so one failing `gh` call does not end the sweep. */
@@ -164,7 +168,7 @@ export interface TriggerOptions {
 export interface TriggerRow {
   pr: string;
   head: string;
-  /** `moved`: the head was no longer the gate's current head when the sweep came to start it. */
+  /** `moved`: the check before the start no longer found this head current, or could not read the PR list to tell. */
   outcome: "would-start" | "started" | "refused" | "already" | "moved";
   dir: string;
 }
