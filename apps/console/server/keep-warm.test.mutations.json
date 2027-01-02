@@ -27,7 +27,11 @@
       "file": "apps/console/server/keep-warm.ts",
       "find": "otherLiveTasks(reader), repos];",
       "replace": "repos];",
-      "kills": []
+      "kills": [
+        "keepWarm a failed read is logged once per pass and never rejects the pass",
+        "keepWarm a reconnected active-work re-primes only the whole-tree reads",
+        "keepWarm serve start reads each whole-tree read once"
+      ]
     },
     {
       "name": "the primer's active-work reads are unbounded",
