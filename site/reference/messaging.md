@@ -23,7 +23,8 @@ interface MessageTransport {
 
 Everything above that seam sees a handle, a string, and a typed failure. The core is
 **fetch-only** — no `node:` imports anywhere — so the same build runs in a Cloudflare
-Worker, in a daemon, and under vitest.
+Worker, in a daemon, and under vitest. The one exception is the separate
+[`./apns` subpath](#apple-push-apns), which needs Node.
 
 ## When to reach for it
 
@@ -294,6 +295,50 @@ Its rejection reasons are `bad-secret`, `malformed`, `not-text`, `sender-not-all
 `probeTelegramLiveness(config, { timeoutMs })` calls `getMe`, the documented way to test a
 token, so one probe answers both "does the API answer" and "does this token still work". It
 returns the same `alive` / `dark` shape as `probeLiveness`, with the bot username on `alive`.
+
+## Apple push (APNs)
+
+`@titan-design/messaging/apns` sends an alert push to an iPhone app. It uses Node's own
+`http2` and `crypto`, so it does not run in a Worker. No push has been sent to Apple with it;
+its tests run against a local fake server.
+
+```ts
+import { ApnsSender } from "@titan-design/messaging/apns";
+
+const sender = new ApnsSender({
+  environment: "sandbox",          // or "production"; required, with no default
+  teamId: config.appleTeamId,
+  keyId: config.pushKeyId,
+  privateKey: config.pushKeyPem,   // the .p8 text; never read from a file or env here
+  topic: "com.example.app",        // the bundle id
+});
+
+const result = await sender.send({
+  deviceToken,
+  payload: { aps: { alert: "Something is waiting" }, item },
+  collapseId: item,                // a later push with this id replaces the notice
+  expiresAtMs: Date.now() + 25 * 60_000,
+});
+
+if (!result.ok && result.error.kind === "gone") forget(deviceToken);
+sender.close();                    // when the process stops
+```
+
+The payload is sent as given. The sender signs one ES256 token and renews it once it is more
+than 50 minutes old. It keeps one connection and retries nothing.
+
+| Kind | Meaning |
+|---|---|
+| `gone` | 410, or 400 `BadDeviceToken`: stop sending to this address |
+| `unreachable` | The connection never opened, so nothing was sent |
+| `indeterminate` | No answer in time (`timeoutMs`, default 5000), or the stream closed unanswered: it may have been delivered |
+| `unauthorized` | 403: the key, team id or token was refused |
+| `rate-limited` | 429 |
+| `rejected` | Any other 4xx; `message` carries Apple's reason |
+| `unknown` | 5xx |
+
+A sandbox address sent to the production host, or the reverse, also answers `BadDeviceToken`.
+Check `environment` before deleting many addresses at once.
 
 ## What it deliberately does not do
 
