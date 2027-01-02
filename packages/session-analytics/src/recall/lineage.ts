@@ -19,11 +19,13 @@ export interface LineageLink {
   compactionCuts: number[];
 }
 
-/** A name means its newest holder, a session the newest agent that ran it. */
+/** A name means its newest holder, never the successor of a teleport that has not landed; a session the newest agent that ran it. */
 export type LineageSubject = { agentId: string } | { agentName: string } | { sessionId: string };
 
 interface LineageLog {
   spawns: readonly SpawnRow[];
+  /** The spawns that took their name: all but those of a teleport that did not land. */
+  holders: readonly SpawnRow[];
   resumes: readonly ResumeRow[];
   handoffs: readonly HandoffRow[];
   exits: readonly ExitRow[];
@@ -52,18 +54,30 @@ interface Run {
 
 /** The subject's links and those of every agent before it, oldest first; empty when the log does not know the subject. */
 export async function resolveLineage(ports: LineagePorts, subject: LineageSubject): Promise<LineageLink[]> {
-  const log: LineageLog = {
-    spawns: byEvent(ports.spawns()),
-    resumes: byEvent(ports.resumes()),
-    handoffs: byEvent(ports.handoffs().filter((h) => h.committed)),
-    exits: byEvent(ports.exits()),
-  };
+  const log = readLog(ports);
   const runs = walkBack(log, subject);
   for (const { link } of runs) {
     if (link.sessionId && link.agentId) link.transcriptPath = await ports.transcriptPath(link.sessionId, link.agentId);
   }
   await placeCuts(ports, runs);
   return runs.map((run) => run.link);
+}
+
+/** A successor's spawn row is written before it registers, so its `teleportFrom` alone does not prove the teleport landed. */
+function readLog(ports: LineagePorts): LineageLog {
+  const all = byEvent(ports.handoffs());
+  const handoffs = landedHandoffs(all);
+  const landed = new Set(handoffs.map((h) => h.successorId));
+  const unlanded = new Set(all.map((h) => h.successorId).filter((id) => !landed.has(id)));
+  const spawns = byEvent(ports.spawns()).map((s) => (unlanded.has(s.agentId) ? { ...s, teleportFrom: null, predecessor: null } : s));
+  const holders = spawns.filter((s) => !unlanded.has(s.agentId));
+  return { spawns, holders, resumes: byEvent(ports.resumes()), handoffs, exits: byEvent(ports.exits()) };
+}
+
+/** One per predecessor, its last: `readHandoffs` also marks a failed attempt committed once a retry lands. */
+function landedHandoffs(oldestFirst: readonly HandoffRow[]): HandoffRow[] {
+  const byPredecessor = new Map(oldestFirst.filter((h) => h.committed).map((h) => [h.predecessorId, h]));
+  return byEvent([...byPredecessor.values()]);
 }
 
 const byEvent = <T extends { eventId: number }>(rows: readonly T[]): T[] => [...rows].sort((a, b) => a.eventId - b.eventId);
@@ -92,7 +106,7 @@ function subjectHop(log: LineageLog, subject: LineageSubject): Hop | null {
 
 function subjectAgent(log: LineageLog, subject: LineageSubject): string | undefined {
   if ("agentId" in subject) return subject.agentId;
-  if ("agentName" in subject) return newest(log.spawns, (s) => s.agentName === subject.agentName)?.agentId;
+  if ("agentName" in subject) return newest(log.holders, (s) => s.agentName === subject.agentName)?.agentId;
   return newest(byEvent([...log.spawns, ...log.resumes]), (row) => row.sessionId === subject.sessionId)?.agentId;
 }
 
@@ -103,12 +117,11 @@ function previousOf(log: LineageLog, { agentId, agentName }: Hop): Previous | nu
   const fromId = spawn?.teleportFrom ?? handoff?.predecessorId;
   if (agentId && fromId) return { began: "teleport", hop: teleportedFrom(log, fromId, { agentId, agentName }, spawn, handoff) };
   if (!spawn) return null;
-  const earlier = log.spawns.filter((s) => s.eventId < spawn.eventId);
   if (spawn.predecessor) {
-    const named = newest(earlier, (s) => s.agentName === spawn.predecessor);
+    const named = newest(log.holders, (s) => s.eventId < spawn.eventId && s.agentName === spawn.predecessor);
     return { began: "successor", hop: { agentId: named?.agentId ?? null, agentName: spawn.predecessor, before: spawn.eventId, handover: null } };
   }
-  const sameSession = newest(earlier, (s) => s.sessionId !== null && s.sessionId === spawn.sessionId);
+  const sameSession = newest(log.spawns, (s) => s.eventId < spawn.eventId && s.sessionId !== null && s.sessionId === spawn.sessionId);
   if (!sameSession) return { began: "spawn", hop: null };
   return { began: "resume", hop: { agentId: sameSession.agentId, agentName: sameSession.agentName, before: spawn.eventId, handover: null } };
 }

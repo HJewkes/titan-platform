@@ -45,6 +45,13 @@ const THREE_GENERATIONS: Rows = {
   exits: [exit(12, "g1"), exit(22, "g2")],
 };
 
+/** As agent-chat writes it: the successor's spawn row names `teleportFrom` before the successor registers. */
+const ABORTED_TELEPORT: Rows = {
+  spawns: [spawn(1, "seat", "g1"), spawn(11, "seat", "dead", { teleportFrom: "g1" })],
+  handoffs: [handoff(10, "seat", "g1", "dead", false)],
+  exits: [exit(12, "dead")],
+};
+
 describe("resolveLineage", () => {
   it("lists a seat's three generations oldest first across two teleports", async () => {
     const links = await resolveLineage(portsOver(THREE_GENERATIONS), { agentId: "g3" });
@@ -63,13 +70,51 @@ describe("resolveLineage", () => {
   });
 
   it("finds a teleport through its committed handoff when the spawn row does not name one", async () => {
-    const spawns = [spawn(1, "seat", "g1"), spawn(11, "seat", "g2")];
+    const ports = portsOver({ spawns: [spawn(1, "seat", "g1"), spawn(11, "seat", "g2")], handoffs: [handoff(10, "seat", "g1", "g2")] });
 
-    const committed = await resolveLineage(portsOver({ spawns, handoffs: [handoff(10, "seat", "g1", "g2")] }), { agentId: "g2" });
-    const aborted = await resolveLineage(portsOver({ spawns, handoffs: [handoff(10, "seat", "g1", "g2", false)] }), { agentId: "g2" });
+    expect(chain(await resolveLineage(ports, { agentId: "g2" }))).toEqual([["g1", "spawn"], ["g2", "teleport"]]);
+  });
 
-    expect(chain(committed)).toEqual([["g1", "spawn"], ["g2", "teleport"]]);
-    expect(chain(aborted)).toEqual([["g2", "spawn"]]);
+  it("resolves a seat to the agent that kept it when its teleport was aborted", async () => {
+    const links = await resolveLineage(portsOver(ABORTED_TELEPORT), { agentName: "seat" });
+
+    expect(chain(links)).toEqual([["g1", "spawn"]]);
+    expect(spans(links)).toEqual([[at(1), null]]);
+  });
+
+  it("puts the agent that kept the seat before a successor that names the seat", async () => {
+    const ports = portsOver({ ...ABORTED_TELEPORT, spawns: [...ABORTED_TELEPORT.spawns, spawn(20, "seat-s1", "b", { predecessor: "seat" })] });
+
+    const links = await resolveLineage(ports, { agentId: "b" });
+
+    expect(chain(links)).toEqual([["g1", "spawn"], ["b", "successor"]]);
+    expect(spans(links)).toEqual([[at(1), null], [at(20), null]]);
+  });
+
+  it("gives an aborted successor looked up by its own id no past", async () => {
+    const links = await resolveLineage(portsOver(ABORTED_TELEPORT), { agentId: "dead" });
+
+    expect(chain(links)).toEqual([["dead", "spawn"]]);
+  });
+
+  it("keeps the seat with the predecessor while its teleport is in progress", async () => {
+    const links = await resolveLineage(portsOver({ ...ABORTED_TELEPORT, exits: [] }), { agentName: "seat" });
+
+    expect(chain(links)).toEqual([["g1", "spawn"]]);
+  });
+
+  it("links only the retry when the first teleport failed, though both handoffs read as committed", async () => {
+    const ports = portsOver({
+      spawns: [...ABORTED_TELEPORT.spawns, spawn(21, "seat", "g2", { teleportFrom: "g1" })],
+      handoffs: [handoff(10, "seat", "g1", "dead"), handoff(20, "seat", "g1", "g2")],
+      exits: [exit(12, "dead"), exit(22, "g1")],
+    });
+
+    const links = await resolveLineage(ports, { agentName: "seat" });
+
+    expect(chain(links)).toEqual([["g1", "spawn"], ["g2", "teleport"]]);
+    expect(spans(links)).toEqual([[at(1), at(20)], [at(21), null]]);
+    expect(chain(await resolveLineage(ports, { agentId: "dead" }))).toEqual([["dead", "spawn"]]);
   });
 
   it("keeps a session compacted twice as one link with both cuts in file order", async () => {

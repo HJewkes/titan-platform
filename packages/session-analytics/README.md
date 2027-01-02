@@ -163,10 +163,13 @@ it `began`, and its `compactionCuts` as byte offsets in that transcript.
 
 | `began` | Evidence |
 |---|---|
-| `teleport` | the spawn row's `teleportFrom`, or a committed handoff that names this agent as successor |
+| `teleport` | a committed handoff that names this agent as successor, or the spawn row's `teleportFrom` when no handoff names it |
 | `successor` | the spawn row's `predecessor`, resolved to the newest holder of that name spawned before it |
 | `resume` | a resume row, or a new agent launched on an earlier agent's session |
 | `spawn` | none of these |
+
+A teleport that was aborted or is still in progress has no committed handoff, so a name still means
+the agent that kept the seat. The successor, looked up by its own id, is a `spawn` with nothing before it.
 
 A shared name alone links nothing, so an unrelated holder of a reused seat name stays out. What a
 predecessor did in a launch after the handover is left out too. A compaction is a cut inside a link,

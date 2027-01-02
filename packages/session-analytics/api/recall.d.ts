@@ -39,7 +39,7 @@ interface HandoffRow {
     seat: string;
     predecessorId: string;
     successorId: string | null;
-    /** False for a teleport that was aborted; those rows are ignored. */
+    /** False for a teleport that was aborted or is still in progress; its successor is not linked and does not hold the seat. */
     committed: boolean;
 }
 interface ExitRow {
