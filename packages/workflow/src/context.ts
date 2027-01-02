@@ -92,11 +92,7 @@ export class RunContext implements WorkflowContext {
 
   private async dispatchStep(stepId: string, template: string, options: DispatchOptions<unknown>): Promise<StepResult> {
     const { index: iteration, key: iterKey, cached } = this.recall("dispatch", stepId);
-    if (cached) {
-      this.bump(stepId, cached);
-      throwIfRecordedFailure(cached);
-      return this.replayed(cached, iteration, options.schema);
-    }
+    if (cached) return this.replayed(cached, iteration, options.schema);
     if (this.replay.unread()) await this.replay.beforeLive("dispatch", stepId);
     const recovered = this.deps.recovered.get(iterKey);
     if (recovered) this.claimed.add(iterKey);
@@ -143,8 +139,10 @@ export class RunContext implements WorkflowContext {
     this.bump(stepId, result);
   }
 
-  /** Re-derives `data` from the recorded output under the current schema, leaving the stored result as it was. */
+  /** Throws a recorded failure again; else re-derives `data` from the output under the current schema, leaving the stored result as it was. */
   private replayed(cached: StepResult, callIndex: number, schema: ZodType | undefined): StepResult {
+    this.bump(cached.stepId, cached);
+    throwIfRecordedFailure(cached);
     if (!schema) return cached;
     const parsed = parseStepOutput(schema, cached.output ?? "", Number.POSITIVE_INFINITY);
     if (!parsed.ok) throw new WorkflowSchemaDriftError(this.runId, cached.stepId, callIndex, parsed.issues);

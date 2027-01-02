@@ -149,9 +149,10 @@ async function climb(rc: RoundContext, idea: Idea, at: Lane): Promise<Outcome> {
   return caseRungs(rc, at.scope, ready);
 }
 
-const failedStop = (idea: Idea, { stepId, reason, errorClass }: StepFailedError): Outcome => ({
-  ideaId: idea.id, lineage: idea.lineage, cell: idea.cell, verdict: "stopped", reason: errorClass?.startsWith(RETRY_LATER) ? errorClass : `error:${stepId}`, error: reason, rungReached: "none", runs: [],
-});
+function failedStop({ id, lineage, cell }: Idea, { stepId, reason: error, errorClass }: StepFailedError): Outcome {
+  const reason = errorClass?.startsWith(RETRY_LATER) ? errorClass : `error:${stepId}`;
+  return { ideaId: id, lineage, cell, verdict: "stopped", reason, error, rungReached: "none", runs: [] };
+}
 
 async function allocated(rc: RoundContext, idea: Idea, scope: string, lane: number): Promise<Outcome> {
   const tree = await step(rc.ctx, `${arStepId("alloc")}:${scope}`, { runId: rc.ctx.runId, ideaId: idea.id, base: rc.best.head, lane }, TreeSchema);

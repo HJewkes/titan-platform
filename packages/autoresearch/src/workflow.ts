@@ -301,11 +301,10 @@ async function runRound(run: Run, state: LoopState, round: number): Promise<Loop
   const { picks, draws } = await pick(run, queue, state, round);
   const ideas = new Map([...state.ideas, ...queue.map((idea) => [idea.id, idea] as const)]);
   const rc = roundContext(run, state, round, picks);
-  const sigma = rc.band.sigma;
   const stops = await fanOut(run, rc, picks, round);
   const moved = await settleWinners(rc, ideas, stops);
   await summarize(run, round, rc, planned, moved);
-  const outcomes = finalOutcomes(stops, { sigma, superseded: moved.superseded, reevals: moved.reevals });
+  const outcomes = finalOutcomes(stops, { sigma: rc.band.sigma, superseded: moved.superseded, reevals: moved.reevals });
   const registries = outcomes.reduce((acc, outcome) => recordOutcome(acc, ideas.get(outcome.ideaId)!, outcome, round), recordAnalysis(state.registries, ops.analysis, round));
   const tried = outcomes.filter((outcome) => !isDeferred(outcome));
   const evidence = tried.map((outcome) => evidenceRow(round, outcome, run.pinned.target.digestMicro));
