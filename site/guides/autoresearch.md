@@ -98,8 +98,9 @@ MCP tools on serve; `start` is not, because it spends a run budget.
 - **An idea tree that was not released.** A failed release is recorded on its `ar-release` step as
   `failed` and logged by the process driving the run. The idea keeps its verdict. Files the
   implementer left uncommitted are discarded with the checkout, with a warning that counts them;
-  the idea's branch is kept. A tree whose agent is not confirmed exited is never removed. It is
-  held with a git worktree lock that names the agent, and it can sit at a resumed winner's old
+  the idea's branch is kept. A tree whose agent is not confirmed exited is never removed. That
+  includes one whose spawn or resume failed after it was sent, since the agent may still be
+  starting. It is held with a git worktree lock that names the agent, and it can sit at a resumed winner's old
   path. `git worktree list --verbose` in the clone shows it. Once the agent has exited and its
   files are saved or unwanted, run `git worktree unlock` and `git worktree remove` on it, because
   a held tree keeps its slot in the tree budget.

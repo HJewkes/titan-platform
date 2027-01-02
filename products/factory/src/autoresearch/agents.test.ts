@@ -35,7 +35,7 @@ function assistantLine(requestId: string, text: string, cache: { read: number; w
 
 const final = (requestId: string, body: string, cache = { read: 0, w5m: 0, w1h: 0 }) => assistantLine(requestId, "Done.\n```json\n" + body + "\n```", cache);
 const implemented = (requestId = "r-final") => final(requestId, '{"head": "{HEAD}", "lesson": "smaller is better"}');
-const behave = (name: string, script: { commit?: boolean; pending?: boolean; hang?: boolean; turns?: string[] }) => writeFileSync(join(dir, "behave", `${name}.json`), JSON.stringify(script));
+const behave = (name: string, script: { commit?: boolean; pending?: boolean; hang?: boolean; unregistered?: boolean; turns?: string[] }) => writeFileSync(join(dir, "behave", `${name}.json`), JSON.stringify(script));
 
 const calls = (): { args: string[]; head?: string; brief?: string }[] =>
   existsSync(join(dir, "calls.jsonl")) ? readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
@@ -389,8 +389,63 @@ describe("a tree whose agent is not confirmed exited", () => {
     expect(existsSync(tree)).toBe(true);
   });
 
-  it("goes back to the idea's path and is released when the resume was refused outright", async () => {
-    const p = ports({ limits: { pool: "agents", read: () => parseLimits({ version: 1, pools: {} }) } });
+  const CLOSED = { pool: "agents", read: () => parseLimits({ version: 1, pools: {} }) };
+
+  it("is not released after a spawn that launched but never registered, though its row reads exited", async () => {
+    const p = ports({ warn: () => {} });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[0]!, lane: 1 }, signal);
+    const name = nameFor(tree, 1, "i-aaa");
+    behave(name, { unregistered: true });
+    await expect(p.implement(request(tree, "i-aaa"), signal)).rejects.toThrow("never registered");
+    writeFileSync(join(tree, "scratch.txt"), "unsaved");
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(roster()).toMatchObject([{ name, presence: "exited" }]);
+    expect(readFileSync(join(tree, "scratch.txt"), "utf8")).toBe("unsaved");
+  });
+
+  it("stays held when a restarted host's second resume is refused by the limits, after the first went unanswered", async () => {
+    const { tree, at, turn } = await resumedWinner(() => join(dir, "winner-tree"), { hang: true });
+    await expect(turn).rejects.toThrow();
+    writeFileSync(join(at, "scratch.txt"), "unsaved");
+    const restarted = ports({ warn: () => {}, limits: CLOSED });
+
+    await expect(restarted.implement(request(tree, "i-bbb", { fork: "exploit", resumeFrom: "ar-winner", round: 2 }), signal)).rejects.toThrow("[limits]");
+    await expect(restarted.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(git(clone, "worktree", "list", "--porcelain")).toMatch(/^locked .*autoresearch-hold/m);
+    expect(readFileSync(join(at, "scratch.txt"), "utf8")).toBe("unsaved");
+  });
+
+  it("stays held when a restarted host's second spawn is refused by the limits and no row names the agent", async () => {
+    const first = ports({ warn: () => {}, agentChat: { bin: join(dir, "agent-chat"), timeoutMs: 1_500, pollMs: 5 } });
+    const { tree } = await first.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[0]!, lane: 1 }, signal);
+    behave(nameFor(tree, 1, "i-aaa"), { hang: true });
+    await expect(first.implement(request(tree, "i-aaa"), signal)).rejects.toThrow();
+    const restarted = ports({ warn: () => {}, limits: CLOSED });
+
+    await expect(restarted.implement(request(tree, "i-aaa"), signal)).rejects.toThrow("[limits]");
+    await expect(restarted.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(existsSync(tree)).toBe(true);
+  });
+
+  it("is not released on the transcript of an ended turn when the next resume never registered", async () => {
+    const { tree, at, turn } = await resumedWinner(() => join(dir, "winner-tree"), { hang: true });
+    await expect(turn).rejects.toThrow();
+    appendFileSync(join(dir, "t-ar-winner.jsonl"), implemented().replace("{HEAD}", bases[1]!) + "\n");
+    behave("ar-winner", { unregistered: true });
+    const restarted = ports({ warn: () => {} });
+
+    await expect(restarted.implement(request(tree, "i-bbb", { fork: "exploit", resumeFrom: "ar-winner", round: 2 }), signal)).rejects.toThrow("never registered");
+    await expect(restarted.releaseTree({ tree }, signal)).rejects.toThrow("[tree-held]");
+
+    expect(existsSync(at)).toBe(true);
+  });
+
+  it("goes back to the idea's path and is released when the limits refused the resume before it was sent", async () => {
+    const p = ports({ limits: CLOSED });
     const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-bbb", base: bases[1]!, lane: 1 }, signal);
     setRoster([row("ar-winner", join(dir, "winner-tree"))]);
     await expect(p.implement(request(tree, "i-bbb", { fork: "exploit", resumeFrom: "ar-winner", round: 2 }), signal)).rejects.toThrow("[limits]");

@@ -5,7 +5,7 @@ import { basename, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { ArPorts, ImplementRequest } from "@titan-design/autoresearch";
-import { dispatchToAgentChat, listAgents, resumeAgent } from "@titan-design/agent-dispatch";
+import { dispatchToAgentChat, listAgents, resumeAgent, type AgentRow } from "@titan-design/agent-dispatch";
 import { resolveLimits, type ParsedLimits } from "@titan-design/agent-dispatch/limits";
 import { createWorktreeAllocator, type WorktreeAllocator } from "@titan-design/worktree";
 import { z } from "zod";
@@ -14,7 +14,7 @@ import { ANSWER_FENCE, awaitAgent, awaitTurn, finalOf, hasResponded, rosterRow, 
 import { loadWaitPort, staggerLatch, type LoadWaitOptions } from "./load-wait.js";
 import { plannerResumeBrief, plannerSpawnBrief } from "./planner-brief.js";
 import { execGit } from "./ratchet.js";
-import { heldTree, moveHeld, sendTurn, turnEnded, whileHeld, type HeldTree, type Hold } from "./tree-hold.js";
+import { beforeSend, heldTree, moveHeld, turnEnded, whileHeld, type HeldTree, type Hold } from "./tree-hold.js";
 
 export interface ArAgentsOptions {
   /** The target repo checkout idea trees are cut from. */
@@ -91,20 +91,20 @@ function admit(host: Host, profile: string): void {
 /** A name already on the roster is a spawn a restarted host already sent, so it is joined, not sent twice. */
 async function spawnOrJoin(host: Host, name: string, profile: string, cwd: string, brief: string, worktree?: string): Promise<void> {
   if ((await rosterRow(host.chat, name)) !== undefined) return;
-  admit(host, profile);
+  await beforeSend(() => admit(host, profile));
   const { options, chat } = host;
   const request = { agentChatBinPath: chat.bin, peerName: name, profile, brief, cwd, configDir: options.configDir, ...(await adoptable(host, name, worktree)) };
-  await sendTurn(() => dispatchToAgentChat(request, chat.timeoutMs, [options.profiles.implementer, options.profiles.planner]));
+  await dispatchToAgentChat(request, chat.timeoutMs, [options.profiles.implementer, options.profiles.planner]);
 }
 
-/** A live row is a resume a restarted host already sent, so it is joined rather than resumed twice. */
-async function resumeOrJoin(host: Host, name: string, profile: string, message: string): Promise<From> {
-  const row = await rosterRow(host.chat, name);
+/** A live row is a resume a restarted host already sent, so it is joined rather than resumed twice. A caller's own `live` row is joined even if the agent has exited since. */
+async function resumeOrJoin(host: Host, name: string, profile: string, message: string, live?: AgentRow): Promise<From> {
+  const row = live ?? (await rosterRow(host.chat, name));
   if (row === undefined) throw new Error(`[resume] ${name} is not on the roster`);
   const from = transcriptEnd(row);
   if (row.presence !== "exited") return from;
-  admit(host, profile);
-  await sendTurn(() => resumeAgent(host.chat.bin, name, message, host.chat.timeoutMs));
+  await beforeSend(() => admit(host, profile));
+  await resumeAgent(host.chat.bin, name, message, host.chat.timeoutMs);
   return from;
 }
 
@@ -117,8 +117,8 @@ function implementBrief(input: ImplementRequest): string {
   return `${input.brief}\n\nWork in ${input.tree}, on top of ${input.base}. Commit there, then end with ${ANSWER_FENCE}: {"head": "<commit sha>", "lesson": "<one line>"}.`;
 }
 
-const holding = <T>(host: Host, hold: Hold, at: string, work: () => Promise<T>): Promise<T> =>
-  whileHeld({ clone: host.options.clone, chat: host.chat, warn: (message) => warn(host, message) }, hold, at, work);
+const holding = <T>(host: Host, hold: Hold, at: string, work: () => Promise<T>, row?: AgentRow): Promise<T> =>
+  whileHeld({ clone: host.options.clone, chat: host.chat, warn: (message) => warn(host, message) }, hold, at, work, row);
 
 async function explore(host: Host, input: ImplementRequest, signal: AbortSignal): Promise<Done> {
   const tag = runTag(input.runId);
@@ -138,15 +138,15 @@ async function exploit(host: Host, input: ImplementRequest & { resumeFrom: strin
   const row = await rosterRow(host.chat, name);
   if (row === undefined) throw new Error(`[resume] ${name} is not on the roster`);
   const at = existsSync(input.tree) ? input.tree : row.cwd;
-  return holding(host, { agent: name, tree: input.tree, from: transcriptEnd(row) }, at, async () => {
-    if (at !== row.cwd) await moveHome(host, name, at, row.cwd);
-    const from = await host.stagger(runTag(input.runId))(input.round, async (responded) => {
-      const end = await resumeOrJoin(host, name, host.options.profiles.implementer, implementBrief(input));
+  const from = transcriptEnd(row);
+  return holding(host, { agent: name, tree: input.tree, from }, at, async () => {
+    if (at !== row.cwd) await beforeSend(() => moveHome(host, name, at, row.cwd));
+    await host.stagger(runTag(input.runId))(input.round, async (responded) => {
+      await resumeOrJoin(host, name, host.options.profiles.implementer, implementBrief(input), row.presence === "exited" ? undefined : row);
       await untilResponded(host, name, responded, signal);
-      return end;
     });
     return { name, ...(await awaitAgent(host.chat, name, signal, from)) };
-  });
+  }, row);
 }
 
 async function moveHome(host: Host, name: string, tree: string, home: string): Promise<void> {
