@@ -534,7 +534,7 @@ type TranscriptOutcome = {
 };
 /**
  * Bring one transcript up to date: read from its watermark (or byte 0 after a
- * rewrite), apply the delta, advance the watermark. A malformed line
+ * rewrite), then apply the delta and advance the watermark in one transaction. A malformed line
  * quarantines the transcript instead of poisoning the pass.
  */
 declare function indexTranscript(graph: SessionGraph, transcript: DiscoveredTranscript, options?: IndexOptions): Promise<TranscriptOutcome>;

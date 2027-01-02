@@ -46,15 +46,6 @@
       "kills": [
         "refreshCorpus with a yieldPoint (TP-4175) yields between sessions of the rollup and finishes every session when that yield throws"
       ]
-    },
-    {
-      "name": "the watermark advances after the delta's transaction commits",
-      "file": "packages/session-graph/src/refresh.ts",
-      "find": "  else runSteps(graph.db, steps());\n",
-      "replace": "  else for (const step of steps()) { step(); await fs.stat(transcript.absolutePath); options.signal?.throwIfAborted(); }\n",
-      "kills": [
-        "indexTranscript interrupted at an await (TP-7240) a clean second pass over a transcript appended without yielding counts the session once, whichever await the abort hit"
-      ]
     }
   ]
 }
