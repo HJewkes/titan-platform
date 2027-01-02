@@ -26,6 +26,7 @@ import type { CheckJudge } from "./stage-checks.js";
 import type { FfmpegExec } from "../contact-sheet-render.js";
 import type { MediaExec } from "./sheets-stage.js";
 import type { QaEngine } from "../qa/qa-engine.js";
+import type { RenderPlate } from "../render/plate-track.js";
 import type { RenderEngine } from "../render/render-stage.js";
 import type { TimingProfile } from "../qa/timing-gates.js";
 import { STAGE_VERSIONS, stageSpec, storeVariants, VariantSchema } from "./stage-spec.js";
@@ -86,6 +87,8 @@ export interface RunRequest {
   /** spine.md and facts.md; required from `script`, and when given later they replace the base run's. */
   spine?: string;
   facts?: string;
+  /** A background plate for the render stage; a run with a base keeps the base run's unless this replaces it. */
+  plate?: RenderPlate;
   from?: StageName;
   /** The last stage to run; `export` (the theater) by default. */
   to?: StageName;
