@@ -1,11 +1,22 @@
+import { execFile } from "node:child_process";
+import type * as childProcess from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { rateBudget } from "./budget.js";
-import { GhError, type GhExec, type GhResult } from "./exec.js";
+import { GhError, execGh, type GhExec, type GhResult } from "./exec.js";
 import { fakeFetch, rejectionOf, type FakeAnswer } from "./fetch-fake.test-helpers.js";
 import { redactedError } from "./gh-cli.js";
 import { octokitClient } from "./octokit-client.js";
 import { octokitRest } from "./octokit-rest.js";
-import { CORE_TIMEOUT_MS, restCaller } from "./rest.js";
+import { CORE_TIMEOUT_MS, isRetryableWrite, restCaller } from "./rest.js";
+
+// A `gh` that never answers: `execFile` kills it when its deadline passes, here on the faked clock.
+vi.mock("node:child_process", async (importActual) => ({
+  ...(await importActual<typeof childProcess>()),
+  execFile: vi.fn((_command: string, _args: string[], options: { timeout: number }, done: (error: Error, stdout: string, stderr: string) => void) => {
+    setTimeout(() => done(Object.assign(new Error("killed"), { killed: true }), "", ""), options.timeout);
+    return {};
+  }),
+}));
 
 const TOKEN = "ghp_synthetic_transport_token_00000000";
 let clients = 0;
@@ -63,6 +74,58 @@ describe("GhError.transport over gh api", () => {
 
     expect(rebuilt).toBeInstanceOf(GhError);
     expect(rebuilt).toMatchObject({ transport: "no-connection" });
+  });
+});
+
+describe("a gh call that hits its exec deadline", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** What the call rejected with, once its deadline has passed on the faked clock. */
+  async function rejectedAtDeadline(start: () => Promise<unknown>): Promise<unknown> {
+    vi.useFakeTimers();
+    const pending = start().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(CORE_TIMEOUT_MS + 1_000);
+    return pending;
+  }
+
+  const timedOut = (args: string[]) => rejectedAtDeadline(() => execGh(args, undefined, { timeoutMs: CORE_TIMEOUT_MS }));
+
+  it.each([
+    ["a GET", ["api", "-i", "repos/octo/demo"]],
+    ["a HEAD", ["api", "-X", "HEAD", "repos/octo/demo"]],
+  ])("is a read-timeout GhError for %s", async (_name, args) => {
+    const error = await timedOut(args);
+
+    expect(error).toBeInstanceOf(GhError);
+    expect(error).toMatchObject({ transport: "read-timeout", message: expect.stringContaining(`timed out after ${CORE_TIMEOUT_MS} ms`) });
+  });
+
+  it.each([
+    ["a named write method", ["api", "-i", "-X", "PUT", "repos/octo/demo/pulls/1/merge"]],
+    ["fields, which gh posts", ["api", "repos/octo/demo/issues/1/comments", "-f", "body=synthetic"]],
+    ["a command that is not gh api", ["pr", "list"]],
+  ])("is a GhError with no transport kind for %s", async (_name, args) => {
+    const error = await timedOut(args);
+
+    expect(error).toBeInstanceOf(GhError);
+    expect(error).toMatchObject({ transport: "none" });
+  });
+
+  it("does not send a timed-out read again", async () => {
+    vi.mocked(execFile).mockClear();
+    const rest = restCaller(execGh, rateBudget(), 0, async () => undefined);
+
+    await rejectedAtDeadline(() => rest.get("repos/octo/demo"));
+
+    expect(execFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not make a timed-out write retryable, since it may have landed", async () => {
+    const rest = restCaller(execGh, rateBudget(), 0, async () => undefined);
+
+    const error = await rejectedAtDeadline(() => rest.send("PUT", "repos/octo/demo/pulls/1/merge"));
+
+    expect(isRetryableWrite(error)).toBe(false);
   });
 });
 
