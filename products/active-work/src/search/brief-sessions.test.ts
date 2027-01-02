@@ -131,6 +131,62 @@ describe('briefSessions', () => {
   });
 });
 
+function writeTask(slug: string, id: string): void {
+  writeFile(
+    root,
+    `${slug}/tasks/${id}.yml`,
+    `id: ${id}\ntitle: A task\npriority: 1\nstatus: open\ncreated: 2026-10-01\nupdated: 2026-10-01\ndone_at: null\ndone_when: ${FILE} renders\n`,
+  );
+}
+
+const SHOWN_REFS = ['alpha-cwd-session', 'alpha-task-session'];
+
+describe('briefSessions for a named task', () => {
+  it('lists the sessions on a file only the task done_when names', async () => {
+    writeTask('alpha', 'AL-9');
+
+    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath });
+
+    expect(result.refs).toEqual(SHOWN_REFS);
+  });
+
+  it('resolves no files from a task in an owner-only initiative', async () => {
+    writeTask(HIDDEN, 'HW-3');
+
+    const result = await briefSessions({ text: 'Work HW-3.', activeRoot: root, now: NOW, dbPath });
+
+    expect(result).toEqual({ lines: [], refs: [], degraded: [] });
+  });
+
+  it('a task-file lookup that fails is a degraded source, not a rejection', async () => {
+    const resolveFiles = async (): Promise<string[]> => {
+      throw new Error('unreadable tasks');
+    };
+
+    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath, resolveFiles }).catch(
+      (err: unknown) => err,
+    );
+
+    expect(result).toEqual({
+      lines: [],
+      refs: [],
+      degraded: [{ source: 'sessions', reason: 'error', message: 'unreadable tasks' }],
+    });
+  });
+
+  it("context.brief resolves a shared task key in the caller's initiative first", async () => {
+    writeFile(root, 'alpha/tasks/ZZ-1.yml', 'id: ZZ-1\ntitle: A task\npriority: 1\nstatus: open\ncreated: 2026-10-01\nupdated: 2026-10-01\ndone_at: null\n');
+    writeTask('beta', 'ZZ-1');
+
+    const result = await runBrief(
+      { for: 'Work ZZ-1.', initiative: 'beta' },
+      { activeRoot: root, dbPath, now: NOW, hitLog: async () => null, ensureFresh: async () => 'fresh' },
+    );
+
+    expect(result.refs.filter((ref) => ref.source === 'sessions').map((ref) => ref.ref)).toEqual(SHOWN_REFS);
+  });
+});
+
 describe('withSessions', () => {
   const empty = { text: '', refs: [], bytes: 0 };
 
