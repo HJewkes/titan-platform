@@ -40,7 +40,7 @@ export function aggregateScorecard(
   return ScorecardSchema.parse({
     schema: "titan.scorecard/v1",
     keys,
-    n: { cases: perCase.length, trials: trials.length, errored: scored.filter(hasError).length, infraErrored: trials.length - scored.length },
+    n: { cases: perCase.length, trials: trials.length, errored: scored.filter(isErrored).length, infraErrored: trials.length - scored.length },
     success: rateOf(passed, scored.length, confidence),
     passAllK: rateOf(complete.filter((row) => row.passed === row.trials).length, complete.length, confidence),
     checks: { metric: checkRows("metric", checks, scored), deterministic: checkRows("deterministic", checks, scored) },
@@ -88,7 +88,10 @@ export function pairedDelta(
 }
 
 const isInfra = (trial: ScoredTrial): boolean => trial.record.outcome === "infra";
-const hasError = (trial: ScoredTrial): boolean => trial.results.some((result) => result.status === "error");
+const ranToEnd = (trial: ScoredTrial): boolean => trial.record.outcome === "passed-run";
+/** A run that stopped early can still satisfy its checks (a cost cap, an absent tool), so the checks alone do not decide. */
+const isPassed = (trial: ScoredTrial): boolean => ranToEnd(trial) && trialPassed(trial.results);
+const isErrored = (trial: ScoredTrial): boolean => !ranToEnd(trial) || trial.results.some((result) => result.status === "error");
 const isScored = (row: CaseRow): boolean => row.trials > row.infraErrored;
 const total = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0);
 
@@ -118,8 +121,8 @@ function caseRows(trials: readonly ScoredTrial[]): CaseRow[] {
     return {
       case: caseHash,
       trials: ofCase.length,
-      passed: scored.filter((trial) => trialPassed(trial.results)).length,
-      errored: scored.filter(hasError).length,
+      passed: scored.filter(isPassed).length,
+      errored: scored.filter(isErrored).length,
       infraErrored: ofCase.length - scored.length,
       costUsd: costOfTrials(scored),
     };

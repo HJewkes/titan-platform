@@ -55,6 +55,39 @@ describe("aggregateScorecard", () => {
     ]);
   });
 
+  it.each([
+    { outcome: "passed-run", success: { successes: 2, n: 2 }, passAllK: { successes: 1, n: 1 }, errored: 0, infraErrored: 0, costPerSuccess: 0.1 },
+    { outcome: "failed", success: { successes: 1, n: 2 }, passAllK: { successes: 0, n: 1 }, errored: 1, infraErrored: 0, costPerSuccess: 0.2 },
+    { outcome: "infra", success: { successes: 1, n: 1 }, passAllK: { successes: 0, n: 0 }, errored: 0, infraErrored: 1, costPerSuccess: 0.1 },
+  ] as const)("scores a $outcome trial by its outcome when all its checks pass", ({ outcome, errored, infraErrored, ...expected }) => {
+    const card = aggregate([trial(A), trial(A, { outcome })]);
+
+    expect(card.success).toMatchObject(expected.success);
+    expect(card.passAllK).toMatchObject(expected.passAllK);
+    expect(card.n).toMatchObject({ trials: 2, errored, infraErrored });
+    expect(card.perCase).toMatchObject([{ passed: expected.success.successes, errored, infraErrored }]);
+    expect(card.costPerSuccess).toBeCloseTo(expected.costPerSuccess);
+  });
+
+  it("passes no failed run under a suite with no required check", () => {
+    const reportedOnly = [costCap];
+    const failed = trial(A, { outcome: "failed" }, reportedOnly);
+
+    const card = aggregate([failed, failed], undefined, reportedOnly);
+
+    expect(card.success).toMatchObject({ successes: 0, n: 2 });
+    expect(card.passAllK).toMatchObject({ successes: 0, n: 1 });
+    expect(card.costPerSuccess).toBeNull();
+    expect(card.n.errored).toBe(2);
+    expect(card.perCase).toMatchObject([{ passed: 0, errored: 2 }]);
+  });
+
+  it("counts a failed run with an errored check once", () => {
+    const card = aggregate([trial(A, { outcome: "failed", cost: undefined })]);
+
+    expect(card.n.errored).toBe(1);
+  });
+
   it("leaves a case with an infra trial out of passAllK, whichever way its other trials went", () => {
     const card = aggregate([trial(A), infra(A), bad(B), infra(B), trial(C), trial(C)]);
 
@@ -153,6 +186,13 @@ describe("pairedDelta", () => {
 
   it("compares cost per trial, so a cheaper challenger reads below 0", () => {
     expect(pairedDelta(challenger, champion, "cost_usd", { confidence: 0.8 })).toMatchObject({ delta: expect.closeTo(-0.05), confidence: 0.8, n: 3 });
+  });
+
+  it("reads below 0 for a challenger whose runs fail with passing checks", () => {
+    const working = aggregate([trial(A), trial(B)]);
+    const crashing = aggregate([trial(A, { outcome: "failed" }), trial(B, { outcome: "failed" })]);
+
+    expect(pairedDelta(crashing, working, "success")).toMatchObject({ delta: -1, n: 2 });
   });
 
   it("does not score infra trials as failures, and leaves out a case with nothing scored", () => {

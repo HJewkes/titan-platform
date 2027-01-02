@@ -118,8 +118,8 @@ trials into a `titan.scorecard/v1`. Each trial is its case hash, its record and 
 
 | Field | What it holds |
 |---|---|
-| `n` | cases and trials run; `errored` trials had a check that errored, `infraErrored` trials never tested the variant |
-| `success` | share of scored trials that passed, with a Wilson interval |
+| `n` | cases and trials run; `errored` trials had a run that failed (turn limit, budget, wrong model) or a check that errored, `infraErrored` trials never tested the variant |
+| `success` | share of scored trials whose run finished and whose `required` checks all passed, with a Wilson interval |
 | `passAllK` | share of cases where every trial passed, with a Wilson interval; a case with an infra trial is left out |
 | `checks.metric`, `checks.deterministic` | passed, failed and errored trials per check |
 | `criteria` | judge criteria; empty until the judge runner lands |
