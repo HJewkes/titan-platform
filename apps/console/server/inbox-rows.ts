@@ -23,11 +23,11 @@ const LINEAGE_MAX_KEYS = 256;
 
 type Recommendation = NonNullable<OwnerItem["recommended"]>;
 type ShownRecommendation = Omit<Recommendation, "rationale" | "cite">;
-type InboxRow = Omit<InboxItem, "context" | "anchors" | "pins" | "recommended"> & { recommended?: ShownRecommendation };
+type InboxRow = Omit<InboxItem, "context" | "anchors" | "pins" | "covers" | "recommended"> & { recommended?: ShownRecommendation };
 
 const shownRecommendation = ({ rationale: _rationale, cite: _cite, ...shown }: Recommendation): ShownRecommendation => shown;
 
-export function inboxRow({ context: _context, anchors: _anchors, pins: _pins, recommended, ...row }: InboxItem): InboxRow {
+export function inboxRow({ context: _context, anchors: _anchors, pins: _pins, covers: _covers, recommended, ...row }: InboxItem): InboxRow {
   return recommended === undefined ? row : { ...row, recommended: shownRecommendation(recommended) };
 }
 

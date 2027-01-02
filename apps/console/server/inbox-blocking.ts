@@ -8,7 +8,7 @@
  * item past four days is marked aged so the page lists it apart, never hidden.
  */
 import { LIVE_HISTORY_STATES, type AgentRosterSnapshot } from "@titan-design/chat-protocol/agents";
-import type { OwnerItem, OwnerOp } from "@titan-design/owner-queue";
+import type { OwnerItem, OwnerOp, SourceRef } from "@titan-design/owner-queue";
 import { tapOp } from "./inbox-sitting.js";
 import { pinKey, roundAnswers } from "./round-gate-cover.js";
 import type { ShepherdSource } from "./shepherd.js";
@@ -99,6 +99,11 @@ export function sectionOf(item: OwnerItem, facts: BlockingFacts): InboxSection {
   return openRound || (askedAsBlocking(item) && blocks(item, facts)) ? "blocking" : "planning";
 }
 
+/** The sources of the asks a fold drops, kept so the row can still say what it stands for. */
+interface Covering {
+  covers?: SourceRef[];
+}
+
 const roundOf = (item: OwnerItem): string | undefined => {
   const source = item.sources[0]!;
   if (source.system !== "round") return undefined;
@@ -106,18 +111,19 @@ const roundOf = (item: OwnerItem): string | undefined => {
 };
 
 /** A round's questions as one row: the first question stands for it, and its per-question options stay on the round page. */
-function roundRow<T extends OwnerItem>(roundId: string, questions: readonly T[]): T & { questionCount: number } {
+function roundRow<T extends OwnerItem & Covering>(roundId: string, questions: readonly T[]): T & { questionCount: number } {
   const first = questions[0]!;
   const row: T = { ...first };
   delete row.options;
   delete row.recommended;
   const lens = questions.some((each) => each.lens === "blocking-merge") ? "blocking-merge" : first.lens;
   const keys = [...new Set(questions.flatMap((each) => each.keys))];
-  return { ...row, id: `round:${roundId}`, lens, keys, questionCount: questions.length };
+  const covers = [...(first.covers ?? []), ...questions.slice(1).flatMap((each) => each.sources)];
+  return { ...row, id: `round:${roundId}`, lens, keys, covers, questionCount: questions.length };
 }
 
 /** One inbox row per round, in the place of its first question; an item from any other source passes through. */
-export function oneRowPerRound<T extends OwnerItem>(items: readonly T[]): (T | (T & { questionCount: number }))[] {
+export function oneRowPerRound<T extends OwnerItem & Covering>(items: readonly T[]): (T | (T & { questionCount: number }))[] {
   const byRound = new Map<string, T[]>();
   for (const item of items) {
     const roundId = roundOf(item);
@@ -182,17 +188,17 @@ function coveringRounds(placed: readonly Placed<Sectioned>[]): Map<string, strin
  * gate, so the gate folds into the round's row and the row lists it in `foldedGates`. A gate at any other head is not
  * what the round reviewed, and any other step is not the round's to settle: each keeps its own row.
  */
-export function foldCoveredGates<T extends Sectioned>(placed: readonly Placed<T>[]): Placed<T & { foldedGates?: string[] }>[] {
+export function foldCoveredGates<T extends Sectioned>(placed: readonly Placed<T>[]): Placed<T & Covering & { foldedGates?: string[] }>[] {
   const covering = coveringRounds(placed);
-  const folded = new Map<string, string[]>();
+  const folded = new Map<string, OwnerItem[]>();
   const kept = placed.filter(({ item, head }) => {
     const roundId = head === undefined ? undefined : covering.get(head);
-    if (roundId !== undefined) folded.set(roundId, [...(folded.get(roundId) ?? []), item.id]);
+    if (roundId !== undefined) folded.set(roundId, [...(folded.get(roundId) ?? []), item]);
     return roundId === undefined;
   });
   return kept.map((each) => {
     const gates = folded.get(roundOf(each.item) ?? "");
-    return gates === undefined ? each : { ...each, item: { ...each.item, foldedGates: gates } };
+    return gates === undefined ? each : { ...each, item: { ...each.item, foldedGates: gates.map((gate) => gate.id), covers: gates.flatMap((gate) => gate.sources) } };
   });
 }
 
