@@ -42,6 +42,7 @@ const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes)
 export async function refreshLineageIndex(index: LineageIndex, lineage: readonly LineageLink[], ports: RecallPorts): Promise<void> {
   if (!lineage.length) throw new RangeError("the lineage has no links");
   index.ports = ports;
+  index.lineage = lineage;
   const sessions = sessionsOf(lineage);
   index.write(() => adoptLineage(index, lineage, sessions));
   await refreshEvents(index, lineage, ports);

@@ -3,14 +3,19 @@ import { meaningfulTerms, orExpression } from "@titan-design/retrieval";
 import { contentHashOf } from "@titan-design/store-sqlite";
 import type { RecallCitation } from "./citation.js";
 import { aboutKeys } from "./entities.js";
-import { transcriptDocument } from "./index-documents.js";
+import { transcriptDocument, type RecallDocument } from "./index-documents.js";
 import { EVENTS_KEY, type LineageIndex, type RecallPorts } from "./index-store.js";
+import { addsTask, asksIn, messagesOfKind, type KindDocument, type KindLog, type KindMatch, type LoggedMessage, type RecallBasis, type RecallKind } from "./kinds.js";
+import { nameHolder } from "./snapshot.js";
+import type { EventRow } from "./snapshot-types.js";
 
 export interface RecallRequest {
   /** Free text; the lines that hold most of its rarer words come first. */
   query?: string;
   /** One pull request, task id, agent name, message id, commit sha or file path, matched whole. Alone, newest first. */
   about?: string;
+  /** What the agent decided on, owes, promised, was asked or was told. Alone, newest first. */
+  kind?: RecallKind;
   /** 1 for the oldest. A resume does not start a new one. */
   generation?: number;
   /** 8 when left out, and never more than 20. */
@@ -26,10 +31,16 @@ export interface RecallHit {
   quote: string | null;
   /** The source no longer holds the line that was indexed. */
   pruned: boolean;
+  /** Set when a `kind` was asked for: whether the log's fields or its wording make this line one. */
+  basis?: RecallBasis;
+  /** Set for `asked`: whether a message to the owner or a task add followed in the same generation. */
+  filed?: boolean;
 }
 
 interface DocumentRow {
   doc_id: number;
+  at_ms: number | null;
+  generation: number;
   byte_offset: number;
   byte_length: number;
   line: number | null;
@@ -46,18 +57,21 @@ const DEFAULT_NEIGHBOURS = 3;
 const QUOTE_CHARS = 400;
 /** How much of a quote may come before the word it was found by. */
 const LEAD_CHARS = 80;
+/** Event ids asked for at once, well under SQLite's limit on bound values. */
+const EVENT_BATCH = 500;
 
-const COLUMNS = "d.doc_id, s.byte_offset, s.byte_length, d.line, d.at, d.speaker, d.hash, src.session_id, src.path";
 const JOINS = "JOIN recall_span s ON s.span_id = d.doc_id LEFT JOIN recall_source src ON src.source_id = s.source_id";
 const GENERATION = "coalesce(src.generation, (SELECT max(g.generation) FROM recall_generation g WHERE g.start_ms <= d.at_ms), 1)";
+const COLUMNS = `d.doc_id, s.byte_offset, s.byte_length, d.line, d.at, d.at_ms, d.speaker, d.hash, src.session_id, src.path, ${GENERATION} AS generation`;
 
 /** The lines of the lineage that best match, each with a citation and a checked quote. Refresh the index first. */
-export async function recall(index: LineageIndex, { query, about, generation, limit = DEFAULT_LIMIT }: RecallRequest): Promise<RecallHit[]> {
+export async function recall(index: LineageIndex, { query, about, kind, generation, limit = DEFAULT_LIMIT }: RecallRequest): Promise<RecallHit[]> {
   const ports = portsOf(index);
   const entity = about?.trim() ? about.trim() : null;
-  if (!query?.trim() && entity === null) throw new RangeError("recall needs a query or an about");
+  if (!query?.trim() && entity === null && kind === undefined) throw new RangeError("recall needs a query, an about or a kind");
   const terms = query?.trim() ? termsOf(query) : null;
   if (terms?.length === 0) return [];
+  const matches: ReadonlyMap<number, KindMatch> = kind === undefined ? new Map() : await matchesOf(index, ports, kind);
   const keys = entity === null ? [] : aboutKeys(entity);
   const where: string[] = [];
   const values: (string | number)[] = [];
@@ -67,12 +81,49 @@ export async function recall(index: LineageIndex, { query, about, generation, li
   };
   if (terms) only("recall_fts MATCH ?", orExpression(terms));
   if (keys.length) only(`d.doc_id IN (SELECT doc_id FROM recall_entity WHERE value IN (${keys.map(() => "?").join(", ")}))`, ...keys);
+  if (kind !== undefined) only("d.doc_id IN (SELECT value FROM json_each(?))", JSON.stringify([...matches.keys()]));
   if (generation !== undefined) only(`${GENERATION} = ?`, generation);
   const from = terms ? "recall_fts JOIN recall_doc d ON d.doc_id = recall_fts.rowid" : "recall_doc d";
   const order = `${terms ? "recall_fts.rank, " : ""}d.at_ms DESC, d.doc_id DESC`;
   const sql = `SELECT ${COLUMNS} FROM ${from} ${JOINS} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`;
   const rows = index.db.prepare<(string | number)[], DocumentRow>(sql).all(...values, countOf(limit));
-  return readHits(ports, rows, [...(entity === null ? [] : marksOf(entity)), ...(terms ?? [])]);
+  return readHits(ports, rows, [...(entity === null ? [] : marksOf(entity)), ...(terms ?? [])], matches);
+}
+
+/** Every line of the lineage that is of this kind. A message whose event is gone is of none. */
+async function matchesOf(index: LineageIndex, ports: RecallPorts, kind: RecallKind): Promise<ReadonlyMap<number, KindMatch>> {
+  const log = await readLog(index, ports);
+  if (kind !== "asked") return messagesOfKind(kind, log);
+  const prompts = documentsIn(index, "prompt").map(toKindDocument);
+  return asksIn(log, prompts, await lastTaskAdds(index, ports));
+}
+
+const documentsIn = (index: LineageIndex, field: RecallDocument["field"]): DocumentRow[] =>
+  index.db.prepare<[string], DocumentRow>(`SELECT ${COLUMNS} FROM recall_doc d ${JOINS} WHERE s.field = ? ORDER BY d.at_ms DESC, d.doc_id DESC`).all(field);
+
+const toKindDocument = (row: DocumentRow): KindDocument => ({ docId: row.doc_id, generation: row.generation, atMs: row.at_ms });
+
+async function readLog(index: LineageIndex, ports: RecallPorts): Promise<KindLog> {
+  const mine = nameHolder(index.lineage);
+  const documents = new Map(documentsIn(index, "message").map((row) => [row.byte_offset, toKindDocument(row)]));
+  const rows = (await eventsOf(ports, [...documents.keys()])).sort((a, b) => a.eventId - b.eventId);
+  const messages = rows.map((row): LoggedMessage => ({ ...documents.get(row.eventId)!, row }));
+  return { sent: messages.filter(({ row }) => mine(row.actor, row.at)), received: messages.filter(({ row }) => mine(row.target, row.at)) };
+}
+
+async function eventsOf(ports: RecallPorts, ids: readonly number[]): Promise<EventRow[]> {
+  const rows: EventRow[] = [];
+  for (let i = 0; i < ids.length; i += EVENT_BATCH) rows.push(...(await ports.eventsById(ids.slice(i, i + EVENT_BATCH))));
+  return rows;
+}
+
+/** The newest task add of each generation, which is the only one that decides what was filed. Reads back to it and no further. */
+async function lastTaskAdds(index: LineageIndex, ports: RecallPorts): Promise<KindDocument[]> {
+  const found = new Map<number, KindDocument>();
+  for (const row of documentsIn(index, "assistant")) {
+    if (!found.has(row.generation) && addsTask((await readLine(ports, row)) ?? "")) found.set(row.generation, toKindDocument(row));
+  }
+  return [...found.values()];
 }
 
 /** The hit's own line with up to `k` indexed lines on each side of it in the same source, oldest first. */
@@ -108,11 +159,17 @@ function termsOf(query: string): string[] {
 /** How an entity may be written where it was found: a pull request shows as its bare number in a URL or a command. */
 const marksOf = (entity: string): string[] => [entity, ...(/(?:^|[#/\s])(\d+)$/.exec(entity)?.slice(1) ?? [])];
 
-async function readHits(ports: RecallPorts, rows: readonly DocumentRow[], marks: readonly string[]): Promise<RecallHit[]> {
+async function readHits(ports: RecallPorts, rows: readonly DocumentRow[], marks: readonly string[], matches: ReadonlyMap<number, KindMatch> = new Map()): Promise<RecallHit[]> {
   const eventIds = rows.filter((row) => row.line === null).map((row) => row.byte_offset);
   const events = eventIds.length ? await ports.eventsById(eventIds) : [];
   const bodies = new Map(events.map((event) => [event.eventId, event.body]));
-  return Promise.all(rows.map(async (row) => toHit(row, row.line === null ? (bodies.get(row.byte_offset) ?? null) : await readLine(ports, row), marks)));
+  return Promise.all(
+    rows.map(async (row) => {
+      const raw = row.line === null ? (bodies.get(row.byte_offset) ?? null) : await readLine(ports, row);
+      const { phrase, ...typed } = matches.get(row.doc_id) ?? {};
+      return { ...toHit(row, raw, phrase === undefined ? marks : [...marks, phrase]), ...typed };
+    }),
+  );
 }
 
 async function readLine(ports: RecallPorts, { path, byte_offset: start, byte_length: length }: DocumentRow): Promise<string | null> {

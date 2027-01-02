@@ -9,5 +9,6 @@ export { renderSnapshot } from "./recall/snapshot-render.js";
 export { refreshLineageIndex } from "./recall/index-lineage.js";
 export type { LineageIndex, RecallPorts, TranscriptStat } from "./recall/index-store.js";
 export { openLineageIndex } from "./recall/index-store.js";
+export type { RecallBasis, RecallKind } from "./recall/kinds.js";
 export type { RecallHit, RecallRequest } from "./recall/query.js";
 export { neighbours, recall } from "./recall/query.js";

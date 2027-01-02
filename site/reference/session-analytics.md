@@ -162,6 +162,11 @@ task id, agent name, message id, commit sha or path whole. A hit whose source li
 `pruned: true` and no quote. The host supplies file sizes, byte ranges and event rows through
 `RecallPorts`.
 
+`recall(index, { kind })` returns one kind of line: `decided`, `owed`, `promised`, `asked` or `reported`. It
+combines with `query`, `about` and `generation`. Each of these hits has a `basis`, `structural` for a fact of
+the log and `phrase` for a match on wording, which only `promised` uses. An `asked` hit also has `filed`: whether
+a message to the owner or a task add followed in the same generation. A reply in any thread clears an `owed` hit.
+
 ## Operations reports
 
 Three reports read agent-chat's own records rather than the cost data. Each takes what the

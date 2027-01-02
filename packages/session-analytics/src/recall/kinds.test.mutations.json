@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a later message to the asker does not clear a reply owed",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "(lastSentTo.get(row.actor) ?? 0) < row.eventId",
+      "replace": "lastSentTo.size >= 0",
+      "kills": [
+        "recall by kind owed: clears on any later message to the asker, in any thread, and not on one to someone else"
+      ]
+    },
+    {
+      "name": "an ask its asker took back is still owed",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": " || withdrawn.has(docId)) return false;",
+      "replace": " || withdrawn.has(-1)) return false;",
+      "kills": [
+        "recall by kind owed: clears when the asker takes the ask back, and keeps the ask that replaces it"
+      ]
+    },
+    {
+      "name": "an overruled decision is still a decision",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "(m.row.kind === \"decided\" && !overruled(m))",
+      "replace": "(m.row.kind === \"decided\" && (true || !overruled(m)))",
+      "kills": [
+        "recall by kind decided: leaves out a decider's answer that the owner overruled"
+      ]
+    },
+    {
+      "name": "a promise followed up on stays open",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "if (phrase !== null && !followedUp())",
+      "replace": "if (phrase !== null && (true || !followedUp()))",
+      "kills": [
+        "recall by kind promised: keeps a promise until a later message to the same agent names the same pull request, task or message"
+      ]
+    },
+    {
+      "name": "the sentences that only sound like a promise are not left out",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "if (found !== null && firstMatch(NOT_PROMISES, sentence) === null) return found;",
+      "replace": "if (found !== null && NOT_PROMISES.length > 0) return found;",
+      "kills": [
+        "the phrase lists find a promise with a precision of at least 0.8 on the labelled messages"
+      ]
+    },
+    {
+      "name": "a filing in another generation counts",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "later.generation === ask.generation && ",
+      "replace": "",
+      "kills": [
+        "recall by kind asked: marks an ask filed when a task add or a message to the owner followed in the same generation"
+      ]
+    },
+    {
+      "name": "any message is a report",
+      "file": "packages/session-analytics/src/recall/kinds.ts",
+      "find": "row.kind === \"message\" && parseReport(textOf(row)).status !== \"unknown\"",
+      "replace": "row.kind === \"message\" && parseReport(textOf(row)).firstLine !== \"\"",
+      "kills": [
+        "recall by kind reported: finds the Status reports the agent received, and not its own or a message about one",
+        "recall by kind types the messages of a past generation under another name whose transcript was gone before the first refresh"
+      ]
+    },
+    {
+      "name": "the index knows only the links whose transcript it has",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "index.lineage = lineage;",
+      "replace": "index.lineage = lineage.filter((l) => l.transcriptPath !== null);",
+      "kills": [
+        "recall by kind types the messages of a past generation under another name whose transcript was gone before the first refresh"
+      ]
+    }
+  ]
+}
