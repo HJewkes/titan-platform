@@ -105,7 +105,7 @@ const notFound = (message: string) => Object.assign(new Error(message), { code: 
 
 function showTask(args: Record<string, unknown>): unknown {
   if (!taskShowServed) throw new Error("Unknown command: task.show");
-  const found = TASKS.find((entry) => entry.slug === args.slug && entry.id === args.id);
+  const found = [...TASKS, ...extraTasks].find((entry) => entry.slug === args.slug && entry.id === args.id);
   if (!found) throw notFound(`task ${String(args.id)} not found in ${String(args.slug)}`);
   return Object.fromEntries(Object.entries(found).filter(([key]) => key !== "slug"));
 }
@@ -116,7 +116,7 @@ function answer(command: string, args: Record<string, unknown>): unknown {
   switch (command) {
     case "task.list":
       taskLists.push(args);
-      return { tasks: [...TASKS, ...extraTasks].filter((entry) => (args.slug === undefined || entry.slug === args.slug) && (args.status === "all" || entry.status !== "done")) };
+      return { tasks: [...TASKS, ...extraTasks].filter((entry) => (args.slug === undefined || entry.slug === args.slug) && (args.status === "all" || entry.status === (args.status ?? "open"))) };
     case "category.list":
       if (!registryServed) throw Object.assign(new Error("Unknown command category.list"), { code: EXIT.USAGE });
       return statuses;
@@ -260,8 +260,9 @@ describe("task statuses from the category registry", () => {
     extraTasks = [task("orbit-relay", "OR-10", { status: "shelved" }), dependent];
 
     const { data } = await invoke<TasksResult>("work.tasks", {});
+    const page = await invoke<TaskDetail>("work.task", { id: "OR-10" });
 
-    expect(stagesOf(data)["OR-10"]).toEqual(["done", "The task status is shelved"]);
+    expect(page.data.task).toMatchObject({ stage: "done", stageReason: "The task status is shelved" });
     expect(stagesOf(data)["OR-11"]?.[0]).toBe("ready");
   });
 
@@ -270,8 +271,9 @@ describe("task statuses from the category registry", () => {
     extraTasks = [task("orbit-relay", "OR-10", { status: "parked" }), dependent];
 
     const { data } = await invoke<TasksResult>("work.tasks", {});
+    const page = await invoke<TaskDetail>("work.task", { id: "OR-10" });
 
-    expect(stagesOf(data)["OR-10"]?.[0]).toBe("ready");
+    expect(page.data.task.stage).toBe("ready");
     expect(stagesOf(data)["OR-11"]).toEqual(["blocked", "Depends on OR-10 (open)"]);
   });
 
@@ -291,9 +293,9 @@ describe("task statuses from the category registry", () => {
     arrange();
     extraTasks = [task("orbit-relay", "OR-10", { status: "wont-do" })];
 
-    const { data } = await invoke<TasksResult>("work.tasks", {});
+    const { data } = await invoke<TaskDetail>("work.task", { id: "OR-10" });
 
-    expect(stagesOf(data)["OR-10"]?.[0]).toBe("ready");
+    expect(data.task.stage).toBe("ready");
   });
 
   it("fails the read when the registry cannot be read, so no closed task shows as live", async () => {
@@ -373,7 +375,7 @@ describe("work.task", () => {
 
   it("never asks for every initiative's done tasks to find one id", async () => {
     await invoke<TaskDetail>("work.task", { id: "OR-9" });
-    expect(taskLists).toEqual([{ all_initiatives: true }]);
+    expect(taskLists).toEqual([{ all_initiatives: true }, { all_initiatives: true, status: "icebox" }]);
   });
 
   it("finds a done task through one initiative's list on a daemon without task.show", async () => {
