@@ -1,10 +1,9 @@
+import { DEFAULT_HALF_LIFE_DAYS, DEFAULT_MIN_N, doneAtMs, fitSettings, recencyWeight } from "./fit.js";
 import { modelHash, PACKAGE_VERSION } from "./model-hash.js";
 import { classKey, isEligible, normalizeKind, sizeBand, type SizeBand, type TaskClassFacts, type ThroughputRow } from "./rows.js";
 import { weightedQuantiles, type Quantiles } from "./weighted-quantiles.js";
 
-export const DEFAULT_HALF_LIFE_DAYS = 21;
-export const DEFAULT_MIN_N = 20;
-const MS_PER_DAY = 86_400_000;
+export { DEFAULT_HALF_LIFE_DAYS, DEFAULT_MIN_N };
 const GLOBAL_KEY = "*";
 
 export type BackoffLevel = "class" | "kind" | "band" | "initiative" | "global";
@@ -71,12 +70,6 @@ interface WeightedRow {
   usd: number;
 }
 
-function doneAtMs(row: ThroughputRow): number {
-  const ms = Date.parse(row.doneAt);
-  if (Number.isNaN(ms)) throw new RangeError(`task ${row.taskId}: doneAt ${JSON.stringify(row.doneAt)} is not a date`);
-  return ms;
-}
-
 // Float sums depend on order, so rows are put in one canonical order before any summing.
 function compareRows(a: ThroughputRow, b: ThroughputRow): number {
   const left = [a.taskId, a.initiative, a.doneAt, a.implAgentHours.capped, a.reviewAgentHours.capped, a.usd, a.kind ?? "", a.estimate ?? -1];
@@ -93,7 +86,7 @@ function weighRows(rows: readonly ThroughputRow[], asOfMs: number, halfLifeDays:
     kind: normalizeKind(row.kind),
     band: sizeBand(row.estimate),
     initiative: row.initiative,
-    weight: 0.5 ** (Math.max(0, asOfMs - doneAtMs(row)) / MS_PER_DAY / halfLifeDays),
+    weight: recencyWeight(asOfMs, doneAtMs(row), halfLifeDays),
     impl: row.implAgentHours.capped,
     review: row.reviewAgentHours.capped,
     usd: row.usd,
@@ -164,24 +157,6 @@ function buildClasses(weighted: readonly WeightedRow[], levels: ClassTable["leve
   const places = new Map(weighted.map((row) => [classKey(row.kind, row.band), { kind: row.kind, band: row.band }]));
   const keys = [...places.keys()].sort();
   return Object.fromEntries(keys.map((key) => [key, resolveClass(levels, minN, places.get(key)!)]));
-}
-
-interface FitSettings {
-  asOf: string;
-  asOfMs: number;
-  halfLifeDays: number;
-  minN: number;
-}
-
-// asOf is normalised to ISO so one instant always yields one hash, whatever its spelling.
-function fitSettings(config: ThroughputConfig, newestDoneAt: string): FitSettings {
-  const asOfMs = Date.parse(config.asOf ?? newestDoneAt);
-  if (Number.isNaN(asOfMs)) throw new RangeError(`asOf ${JSON.stringify(config.asOf)} is not a date`);
-  const halfLifeDays = config.halfLifeDays ?? DEFAULT_HALF_LIFE_DAYS;
-  if (!(halfLifeDays > 0) || !Number.isFinite(halfLifeDays)) throw new RangeError(`halfLifeDays must be a positive number, got ${halfLifeDays}`);
-  const minN = config.minN ?? DEFAULT_MIN_N;
-  if (!(minN >= 0) || !Number.isFinite(minN)) throw new RangeError(`minN must be a non-negative number, got ${minN}`);
-  return { asOf: new Date(asOfMs).toISOString(), asOfMs, halfLifeDays, minN };
 }
 
 /**
