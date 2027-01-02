@@ -81,6 +81,10 @@ async function expectKilled(pidFile: string): Promise<void> {
   await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 2_000, interval: 20 });
 }
 
+const MEASURED = { inputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4 };
+const UNREADABLE_COUNTS = Object.keys(MEASURED).flatMap(field =>
+  [undefined, null, -1, "5"].map((count): [string, unknown] => [`${String(count)} in ${field}`, { "claude-sonnet-5": { ...MEASURED, [field]: count } }]));
+
 describe("claude-print harness", () => {
   it("returns structured output, usage and the model from the JSON result", async () => {
     const result = await runAgent(printConfig({ outputSchema: okSchema, model: "sonnet", systemPrompt: "Answer in JSON." }), { env: fakeEnv() });
@@ -143,8 +147,11 @@ describe("claude-print harness", () => {
     ["null", null],
     ["empty", {}],
     ["all zeros", { "claude-sonnet-5": { inputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }],
-    ["missing a cache count", { "claude-sonnet-5": { inputTokens: 2, cacheReadInputTokens: 0 } }],
-  ])("refuses a call under maxInputTokens when its modelUsage is %s", async (_state, modelUsage) => {
+    ["holding a null model entry", { "claude-sonnet-5": null }],
+    ["measured for only one of two models", { "claude-sonnet-5": MEASURED, "claude-haiku-4-5": {} }],
+    ["all zeros for one of two models", { "claude-sonnet-5": MEASURED, "claude-haiku-4-5": { inputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }],
+    ...UNREADABLE_COUNTS,
+  ] as [string, unknown][])("refuses a call under maxInputTokens when its modelUsage is %s", async (_state, modelUsage) => {
     writeFileSync(join(dir, "result.json"), JSON.stringify(cannedResult({ modelUsage })));
 
     const limited = await runAgent(printConfig({ maxInputTokens: 100 }), { env: fakeEnv() });

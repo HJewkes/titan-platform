@@ -182,10 +182,10 @@ before the schema parse, unless the prompt already held one. `onMessage` and a f
 text in the prompt when the model should read it.
 
 `maxInputTokens` fails a call whose fresh, cache-read and cache-creation input tokens add up
-to more than the limit, or whose counts the CLI did not report, as a `runtime_error` with its
-`usage`. It is checked after the call,
-so it detects unexpected input and does not prevent the spend. Leave room for the second
-turn a schema call can take. The SDK harness ignores it.
+to more than the limit, as a `runtime_error` with its `usage`. It fails the same way when the
+CLI did not report all three counts for every model. It is checked after the call, so it
+detects unexpected input and does not prevent the spend. Leave room for the second turn a
+schema call can take. The SDK harness ignores it.
 
 Neither covers the Agent SDK path (`harness: "claude-code"`) or code that starts its own
 `claude -p`, as the evals bench does for its agent arms.

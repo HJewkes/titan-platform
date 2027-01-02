@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ModelUsage, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { toJSONSchema, type ZodType } from "zod";
 import { terminateProcessGroup } from "./codex-process.js";
 import { classifyResult, usageFromResult } from "./failures.js";
@@ -216,14 +216,32 @@ function maxTurnsFailure(result: LooseResult, config: AgentRunConfig<unknown>): 
   return { kind: "runtime_error", reason: `claude -p reached --max-turns ${claudePrintMaxTurns(config)}: ${text}`, raw: result };
 }
 
-/** Cached tokens count: text the CLI pulled into the prompt by itself is mostly reported as cache reads and writes. */
 function inputTokensFailure(usage: AgentUsage, limit: number | undefined): AgentFailure | undefined {
   if (limit === undefined) return undefined;
-  const used = Object.values(usage.modelUsage).reduce((sum, m) => sum + m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens, 0);
-  // No call reads zero tokens, so a zero or NaN sum means the CLI left the counts out.
-  if (!(used > 0)) return { kind: "runtime_error", reason: `claude -p input tokens could not be measured against maxInputTokens ${limit}` };
+  const perModel = Object.values(usage.modelUsage).map(measuredInputTokens);
+  const measured = perModel.filter(tokens => tokens !== undefined);
+  if (measured.length === 0 || measured.length < perModel.length) {
+    return { kind: "runtime_error", reason: `claude -p input tokens could not be measured against maxInputTokens ${limit}` };
+  }
+  const used = measured.reduce((sum, tokens) => sum + tokens, 0);
   if (used <= limit) return undefined;
   return { kind: "runtime_error", reason: `claude -p read ${used} input tokens, over maxInputTokens ${limit}` };
+}
+
+/**
+ * One model's input tokens, or undefined unless the CLI reported every count: its JSON is not schema-checked.
+ * Cached tokens count, because text the CLI pulled into the prompt by itself is mostly reported as cache reads and writes.
+ */
+function measuredInputTokens(entry: Partial<Record<keyof ModelUsage, unknown>> | null): number | undefined {
+  const counts = [entry?.inputTokens, entry?.cacheReadInputTokens, entry?.cacheCreationInputTokens];
+  if (!counts.every(isTokenCount)) return undefined;
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  // No model call reads zero tokens, so all zeros means the counts were left out.
+  return total > 0 ? total : undefined;
+}
+
+function isTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /** The CLI validated against the JSON Schema already; the zod parse makes the value the one TypeScript promises. */
