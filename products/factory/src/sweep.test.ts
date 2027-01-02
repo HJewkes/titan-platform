@@ -52,8 +52,8 @@ describe("startSweep", () => {
     sweep.halt();
 
     const dir = join(state, "gh-calls");
-    const logged = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as { caller: string });
+    const logged = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as unknown);
     rmSync(state, { recursive: true });
-    expect(logged.map(({ caller }) => caller)).toEqual(["titan-factory test sweep"]);
+    expect(logged).toMatchObject([{ caller: "titan-factory test sweep" }]);
   });
 });

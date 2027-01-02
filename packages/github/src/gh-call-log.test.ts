@@ -29,7 +29,8 @@ afterEach(() => {
 function lines(): GhCallLine[] {
   const dir = join(root, "state", "gh-calls");
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((name) => readFileSync(join(dir, name), "utf8").trim().split("\n").map((line) => JSON.parse(line) as GhCallLine));
+  const parse = (line: string): GhCallLine => JSON.parse(line);
+  return readdirSync(dir).flatMap((name) => readFileSync(join(dir, name), "utf8").trim().split("\n").map(parse));
 }
 
 function restWith(answer: (index: number) => FakeAnswer) {

@@ -122,7 +122,7 @@ export function octokitClient(options: OctokitClientOptions = {}): GitHubClient 
 function guard(octokit: InstanceType<typeof ThrottledOctokit>, budget: RateBudget, identity: string | undefined): void {
   octokit.hook.wrap("request", async (request, options) => {
     // Bound here because the throttle may send the request from another call's async context.
-    const fetch = loggedFetch(options.request?.fetch ?? globalThis.fetch, identity);
+    const fetch = loggedFetch(options.request.fetch ?? globalThis.fetch, identity);
     const graphql = laneOf(options.url) === "graphql";
     await budget.acquire(graphql ? "graphql" : "core");
     const what = `${options.method} ${graphql ? "graphql" : options.url}`;

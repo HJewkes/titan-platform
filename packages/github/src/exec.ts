@@ -170,7 +170,8 @@ function startCall({ api, method, route }: CallShape, identity: string | undefin
   return ({ status, remaining = null, resource = null, ...rest }) => {
     const free = status === 304 || route === "rate_limit";
     const now = Date.now();
-    appendGhCall({ v: 1, at: new Date(now).toISOString(), caller, api, method, route, status, ms: now - started, remaining, resource, ...rest, ...(free && { requests: 0 }), ...(identity !== undefined && { identity }) });
+    const extras = { ...rest, ...(free && { requests: 0 }), ...(identity !== undefined && { identity }) };
+    appendGhCall({ v: 1, at: new Date(now).toISOString(), caller, api, method, route, status, ms: now - started, remaining, resource, ...extras });
   };
 }
 
