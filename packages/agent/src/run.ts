@@ -28,6 +28,7 @@ export async function runAgent<T = string>(
   assertBudgets(config);
   if (config.harness === "claude-print") assertClaudePrintConfig(config);
   else if (config.images?.length) throw new TypeError("images is supported only by the claude-print harness");
+  else if (config.effort) throw new TypeError("effort is supported only by the claude-print harness");
   const now = deps.now ?? Date.now;
   const startedAt = now();
 

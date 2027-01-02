@@ -59,6 +59,8 @@ export interface AgentRunConfig<T = string> {
   /** Required: the SDK's own default is unlimited. Must be positive. */
   maxBudgetUsd: number;
   model?: string;
+  /** Passed as `claude --effort`; omitted keeps the CLI default. Only the `claude-print` harness accepts it. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** Turns on the SDK's `json_schema` output format, which retries on its own until the answer validates. */
   outputSchema?: ZodType<T>;
   /** The built-in tool set; `[]` runs with no tools at all. Omitted keeps the SDK default. */
