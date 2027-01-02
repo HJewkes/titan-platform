@@ -2,6 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Logger } from "@titan-design/daemon";
 import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
+import type { FactoryHost } from "./host.js";
 
 /** Kept beside the daemon pid file, so each state directory, and so each serve, counts its own starts. */
 const SERVE_STARTS_FILE = "serve-starts.json";
@@ -74,5 +75,15 @@ export function recordStartOrWarn(stateDir: string, start: { unclean: boolean; n
   } catch (err) {
     log.warn({ err }, "could not record the serve start");
     return undefined;
+  }
+}
+
+/** Runs once the daemon listens: on a large database the build outlasts the deployer's wait for /health. Reads stay right without the index, so a failure is logged and startup goes on. */
+export function indexFinishedRuns(host: FactoryHost, log: Logger): void {
+  const startedAt = performance.now();
+  try {
+    if (host.runs.ensureFinishedIndex()) log.info({ ms: Math.round(performance.now() - startedAt) }, "indexed finished runs by completion time");
+  } catch (err) {
+    log.warn({ err }, "could not index finished runs; reads of recent history stay slow until the next start");
   }
 }
