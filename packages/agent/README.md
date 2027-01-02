@@ -185,7 +185,7 @@ text in the prompt when the model should read it.
 to more than the limit, as a `runtime_error` with its `usage`. It fails the same way when the
 CLI did not report all three counts for every model. It is checked after the call, so it
 detects unexpected input and does not prevent the spend. Leave room for the second turn a
-schema call can take. The SDK harness ignores it.
+schema call can take. The SDK harness throws a `TypeError` when given it.
 
 Neither covers the Agent SDK path (`harness: "claude-code"`) or code that starts its own
 `claude -p`, as the evals bench does for its agent arms.
@@ -198,7 +198,7 @@ Read the cache fields, or use `totalCostUsd`, when judging what a call cost.
 ## Judge harness
 
 `createJudgeHarness(config, deps?)` returns one function that asks a model for a single
-schema-bound answer, on either runtime. `JudgeConfigSchema` parses the config: `provider`
+answer, schema-bound or plain text, on either runtime. `JudgeConfigSchema` parses the config: `provider`
 (`claude-print` or `codex`), `model`, and optional `reasoning_effort`, `max_budget_usd`,
 `wall_time_s` and `executable_path`. Keep it in a file, so that swapping the judge is a
 config change.
@@ -208,6 +208,17 @@ const judge = createJudgeHarness(JudgeConfigSchema.parse({ provider: "claude-pri
 const reply = await judge({ prompt, schema: z.object({ pass: z.boolean() }) });
 if (reply.ok) console.log(reply.output.pass, reply.usd);
 ```
+
+| Call field | claude-print | codex |
+|---|---|---|
+| `system` | replaces the CLI's default prompt | sent as `developer_instructions`, on top of Codex's own; not yet proven against a live Codex |
+| no `schema` | the reply is the model's text | refused as `{ ok: false }` before anything runs |
+| `maxInputTokens` | checked after the call, as above | checked after the call against the reported input, cached tokens included |
+
+Put your instructions in `system` and the text being judged in `prompt`. `system` is trusted
+text and is sent as written. It skips the file-mention escape, because the `claude` CLI expands
+mentions only in the prompt, so an `@` in your instructions reaches the model unchanged. Never
+build `system` from untrusted text.
 
 A failed run or an answer that misses the schema is `{ ok: false, reason }` with its spend.
 A Codex judge is read-only, not tool-less, so run it from an empty `deps.cwd`. Its

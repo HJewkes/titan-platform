@@ -56,7 +56,7 @@ function invalidIdentity(request: BoundedRunBase & { harness: Harness }): Harnes
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const CLAUDE_ONLY =["allowedTools", "disallowedTools", "permissionMode", "agents", "mcpServers", "hooks", "settingSources", "allowApiKeyBilling"];
-const CODEX_ONLY = ["reasoningEffort", "sandbox", "approvalPolicy"];
+const CODEX_ONLY = ["reasoningEffort", "developerInstructions", "sandbox", "approvalPolicy"];
 const CLAUDE_PERMISSION_MODES = ["default", "acceptEdits", "bypassPermissions", "plan", "dontAsk", "auto"];
 const CLAUDE_SETTING_SOURCES = ["user", "project", "local"];
 
@@ -75,6 +75,8 @@ function invalidCodexOptions(options: Record<string, unknown>): HarnessRunFailur
   if (invalidModel) return invalidModel;
   const invalidEffort = optionalNonempty("reasoningEffort", options.reasoningEffort);
   if (invalidEffort) return invalidEffort;
+  const invalidInstructions = optionalNonempty("developerInstructions", options.developerInstructions);
+  if (invalidInstructions) return invalidInstructions;
   const enums = [
     ["sandbox", options.sandbox, CODEX_SANDBOXES],
     ["approvalPolicy", options.approvalPolicy, CODEX_APPROVAL_POLICIES],

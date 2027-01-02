@@ -65,6 +65,8 @@ export interface CodexNativeOptions<T> {
   model?: string;
   /** Adapter validates model/version-specific values; core only requires a nonempty string. */
   reasoningEffort?: string;
+  /** Sent as Codex's `developer_instructions`, which add to its own instructions. Not yet proven against a live Codex. */
+  developerInstructions?: string;
   sandbox?: CodexSandbox;
   approvalPolicy?: CodexApprovalPolicy;
   outputSchema?: CodexOutputSchema<T>;

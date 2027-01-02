@@ -44,6 +44,8 @@ interface CodexNativeOptions<T> {
     model?: string;
     /** Adapter validates model/version-specific values; core only requires a nonempty string. */
     reasoningEffort?: string;
+    /** Sent as Codex's `developer_instructions`, which add to its own instructions. Not yet proven against a live Codex. */
+    developerInstructions?: string;
     sandbox?: CodexSandbox;
     approvalPolicy?: CodexApprovalPolicy;
     outputSchema?: CodexOutputSchema<T>;
@@ -162,7 +164,7 @@ interface AgentRunConfig<T = string> {
     inactivityTimeoutMs?: number;
     /**
      * Fails the call when its fresh, cache-read and cache-creation input tokens, over all turns, exceed this or were not
-     * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness reads it.
+     * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness accepts it.
      */
     maxInputTokens?: number;
     /** Keeps `ANTHROPIC_API_KEY` in the child env and bills the API account. */
@@ -591,11 +593,19 @@ declare const judgeIdentity: ({ provider, model, reasoning_effort }: JudgeConfig
     model: string;
 };
 declare const judgeLabel: (config: JudgeConfig) => string;
-interface JudgeCall<T> {
+interface JudgeCall<T = string> {
     prompt: string;
-    schema: ZodType<T>;
+    /**
+     * The caller's own instructions, kept apart from the text being judged. Trusted: it is sent as written, so untrusted
+     * text belongs in `prompt`. Claude gets it in place of the CLI's default prompt, Codex as developer instructions on top of its own.
+     */
+    system?: string;
+    /** Without one the reply is the model's plain text. A codex judge refuses a call that has none. */
+    schema?: ZodType<T>;
     /** Absolute paths to PNG or JPEG files the judge looks at; omitted for a text-only call. */
     images?: readonly string[];
+    /** Fails a call that read more input tokens, cached ones included, or did not report them. Checked after the spend. */
+    maxInputTokens?: number;
 }
 type JudgeReply<T> = {
     ok: true;
@@ -610,8 +620,8 @@ type JudgeReply<T> = {
     tokensIn: number;
     tokensOut: number;
 };
-/** One fresh, tool-less model call that returns schema-valid JSON. Tests pass a fake. */
-type JudgeHarness = <T>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
+/** One fresh, tool-less model call that returns schema-valid JSON, or text when the call has no schema. Tests pass a fake. */
+type JudgeHarness = <T = string>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
 interface JudgeHarnessDeps {
     runAgent?: typeof runAgent;
     codexAdapter?: () => HarnessAdapter<"codex">;

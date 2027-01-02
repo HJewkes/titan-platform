@@ -209,6 +209,7 @@ describe("dispatchHarnessRun preflight", () => {
 
   it.each([
     ["reasoningEffort", ""],
+    ["developerInstructions", 3],
     ["sandbox", "host-root"],
     ["approvalPolicy", "always"],
     ["model", " "],

@@ -170,11 +170,14 @@ describe("claude-print harness", () => {
     expect(args[args.indexOf("--effort") + 1]).toBe("low");
   });
 
-  it("the SDK harness throws before starting when given effort", async () => {
-    const outcome = await runAgent({ ...printConfig({ effort: "low" }), harness: "claude-code" }, { env: fakeEnv() }).catch((error: unknown) => error);
+  it.each([
+    ["effort", { effort: "low" }],
+    ["maxInputTokens", { maxInputTokens: 0 }],
+  ] as [string, Partial<AgentRunConfig>][])("the SDK harness throws before starting when given %s", async (field, option) => {
+    const outcome = await runAgent({ ...printConfig(option), harness: "claude-code" }, { env: fakeEnv() }).catch((error: unknown) => error);
 
     expect(outcome).toBeInstanceOf(TypeError);
-    expect(String(outcome)).toContain("effort is supported only by the claude-print harness");
+    expect(String(outcome)).toContain(`${field} is supported only by the claude-print harness`);
   });
 
   it.each([

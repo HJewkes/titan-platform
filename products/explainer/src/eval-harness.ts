@@ -1,6 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { checkCodexAvailable, createJudgeHarness as createAgentJudgeHarness, type JudgeConfig, type JudgeHarness, type JudgeHarnessDeps } from "@titan-design/agent";
+import {
+  checkCodexAvailable,
+  createJudgeHarness as createAgentJudgeHarness,
+  type JudgeCall as AgentJudgeCall,
+  type JudgeConfig,
+  type JudgeHarnessDeps,
+  type JudgeReply,
+} from "@titan-design/agent";
 import { codexHome } from "@titan-design/session-read";
 
 export {
@@ -8,12 +15,15 @@ export {
   JudgeConfigSchema,
   judgeIdentity,
   judgeLabel,
-  type JudgeCall,
   type JudgeConfig,
-  type JudgeHarness,
   type JudgeHarnessDeps,
   type JudgeReply,
 } from "@titan-design/agent";
+
+/** Every explainer judge binds its answer to a schema, so its calls never ask for plain text. */
+export type JudgeCall<T> = AgentJudgeCall<T> & Required<Pick<AgentJudgeCall<T>, "schema">>;
+
+export type JudgeHarness = <T>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
 
 /** The shared judge harness, with codex conversations kept under the explainer's own namespace. */
 export const createJudgeHarness = (config: JudgeConfig, deps: JudgeHarnessDeps = {}): JudgeHarness =>

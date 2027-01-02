@@ -12,7 +12,7 @@ const conversation = { harness: "codex", namespace: "judge", nativeId: "t-1" };
 const execution = { executionId: "e-1", conversation };
 
 type CodexAnswer =
-  | { output: { kind: "structured"; value: unknown } | { kind: "text"; text: string }; usage: ReturnType<typeof usage>[] }
+  | { output: { kind: "structured"; value: unknown } | { kind: "text"; text: string }; usage: HarnessRunResult["usage"] }
   | { failure: HarnessRunFailure };
 
 /** A codex adapter that records its request; a structured answer goes through the request's own schema, as the real one does. */
@@ -107,6 +107,62 @@ describe("createJudgeHarness", () => {
 
     expect(seen[0]).not.toHaveProperty("images");
     expect(requests[0]!.native).not.toHaveProperty("images");
+  });
+
+  it("claude-print judge sends the system prompt and input limit apart from the prompt", async () => {
+    const seen: AgentRunConfig<unknown>[] = [];
+    const config = JudgeConfigSchema.parse({ provider: "claude-print", model: "haiku" });
+
+    await createJudgeHarness(config, { runAgent: recordingRun(seen) })({ prompt: "p", system: "Judge the text.", schema, maxInputTokens: 900 });
+
+    expect(seen[0]).toMatchObject({ prompt: "p", systemPrompt: "Judge the text.", maxInputTokens: 900 });
+  });
+
+  it("codex judge sends the system prompt as developer instructions, apart from the prompt", async () => {
+    const { adapter, requests } = fakeCodex({ output: { kind: "structured", value: { ok: true } }, usage: [] });
+    const config = JudgeConfigSchema.parse({ provider: "codex", model: "gpt-x" });
+
+    await createJudgeHarness(config, { codexAdapter: () => adapter })({ prompt: "p", system: "Judge the text.", schema });
+
+    expect(requests[0]).toMatchObject({ prompt: "p", native: { developerInstructions: "Judge the text." } });
+  });
+
+  it("claude-print judge returns the plain text reply of a call with no schema", async () => {
+    const seen: AgentRunConfig<unknown>[] = [];
+    const textRun: typeof runAgent = async <T,>(config: AgentRunConfig<T>): Promise<AgentRunResult<T>> => {
+      seen.push(config);
+      return { ok: true, output: z.custom<T>().parse("A shorter report."), sessionId: "s", usage: partialFake<AgentUsage>(), init: partialFake<AgentInit>() };
+    };
+    const config = JudgeConfigSchema.parse({ provider: "claude-print", model: "haiku" });
+
+    const reply = await createJudgeHarness(config, { runAgent: textRun })({ prompt: "p" });
+
+    expect(reply).toMatchObject({ ok: true, output: "A shorter report." });
+    expect(seen[0]).not.toHaveProperty("outputSchema");
+  });
+
+  it("codex judge refuses a call with no schema before it runs anything", async () => {
+    const { adapter, requests } = fakeCodex({ output: { kind: "text", text: "plain" }, usage: [] });
+    const config = JudgeConfigSchema.parse({ provider: "codex", model: "gpt-x" });
+
+    const reply = await createJudgeHarness(config, { codexAdapter: () => adapter })({ prompt: "p" });
+
+    expect(reply).toEqual({ ok: false, reason: "invalid_request: a codex judge needs a schema", usd: 0, tokensIn: 0, tokensOut: 0 });
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    ["read more than the limit", [usage(31, 4, 1)], { ok: false, reason: "runtime_error: codex read 31 input tokens, over maxInputTokens 30", tokensIn: 31 }],
+    ["reported no usage", [], { ok: false, reason: expect.stringContaining("could not be measured") }],
+    ["left its input uncounted", [{ ...usage(1, 4, 1), tokens: { ...usage(1, 4, 1).tokens, input: null } }], { ok: false, reason: expect.stringContaining("could not be measured") }],
+    ["stayed at the limit", [usage(30, 4, 1)], { ok: true, output: { ok: true } }],
+  ])("codex judge holds maxInputTokens against a call that %s", async (_state, measurements, expected) => {
+    const { adapter } = fakeCodex({ output: { kind: "structured", value: { ok: true } }, usage: measurements });
+    const config = JudgeConfigSchema.parse({ provider: "codex", model: "gpt-x" });
+
+    const reply = await createJudgeHarness(config, { codexAdapter: () => adapter })({ prompt: "p", schema, maxInputTokens: 30 });
+
+    expect(reply).toMatchObject(expected);
   });
 
   it("parses a codex text answer through the schema and reports a failed run with its kind", async () => {
