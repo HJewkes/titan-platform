@@ -19,7 +19,8 @@ import { discoverClaudeSessions } from './claude.js';
  * cross-reference against the set of known initiative slugs sitting in
  * `<activeRoot>/*` and suppress anything already triaged via
  * `<activeRoot>/.triaged.log`. A caller is served only the hits `visibilityFor`
- * shows it, so a non-owner gets no hit that matches no initiative.
+ * shows it, so a non-owner gets no hit that matches no initiative, and a warning
+ * counts what was withheld.
  */
 
 export async function runDiscovery(
@@ -58,7 +59,9 @@ export async function runDiscovery(
   const suppressed = await loadTriagedRefs(activeRoot);
 
   const shown = await visibilityFor({ ...ctx, activeRoot });
-  const hits = crossReference(allHits, slugs, suppressed, shown);
+  const candidates = allHits.filter((hit) => !suppressed.has(hit.ref));
+  const hits = crossReference(candidates, slugs, shown);
+  noteWithheld(ctx.warnings, candidates.length - hits.length);
 
   return { hits, errors: allErrors };
 }
@@ -66,12 +69,10 @@ export async function runDiscovery(
 function crossReference(
   hits: DiscoveryHit[],
   slugs: string[],
-  suppressed: Set<string>,
   shown: Shown
 ): DiscoveryHit[] {
   const served: DiscoveryHit[] = [];
   for (const hit of hits) {
-    if (suppressed.has(hit.ref)) continue;
     const matches = matchSlugs(hit, slugs);
     // Every match, not just the stamped one: a shown slug can sit inside a hidden slug's path.
     if (!(matches.length > 0 ? matches : [null]).every((slug) => shown(slug))) continue;
@@ -85,6 +86,15 @@ function crossReference(
     served.push(hit);
   }
   return served;
+}
+
+/** A count only: naming a withheld hit would serve it. */
+function noteWithheld(warnings: string[], withheld: number): void {
+  if (withheld === 0) return;
+  const noun = withheld === 1 ? 'hit' : 'hits';
+  warnings.push(
+    `${withheld} discovery ${noun} withheld from a non-owner caller; run \`active-work discover\` from the owner's own terminal to see them`
+  );
 }
 
 async function loadSlugs(activeRoot: string): Promise<string[]> {

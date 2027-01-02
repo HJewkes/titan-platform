@@ -9,7 +9,9 @@
       "kills": [
         "runDiscovery visibility returns no hit for an owner-only initiative session to an agent",
         "runDiscovery visibility returns a shown initiative session to an agent and withholds an unmatched one",
-        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
+        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative",
+        "runDiscovery withheld warning counts the hits withheld from an agent without naming them",
+        "runDiscovery withheld warning prints the count to stderr when an agent reads human output"
       ]
     },
     {
@@ -20,6 +22,15 @@
       "kills": [
         "runDiscovery visibility returns no hit for an owner-only initiative session to an agent",
         "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
+      ]
+    },
+    {
+      "name": "discovery leaves the withheld count off human output",
+      "file": "products/active-work/src/commands/discover.ts",
+      "find": "if (ctx.format !== 'json') {",
+      "replace": "if (ctx.format === 'json') {",
+      "kills": [
+        "runDiscovery withheld warning prints the count to stderr when an agent reads human output"
       ]
     }
   ]

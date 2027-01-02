@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDiscovery } from './index.js';
+import discoverCommand from '../commands/discover.js';
 import {
   withEmptyActiveRoot,
   withTempActiveRoot,
@@ -156,6 +157,55 @@ describe('runDiscovery visibility', () => {
 
   it('withholds from an agent a hit that names both a shown and an owner-only initiative', async () => {
     expect(await claudeRefs('agent', ['/work/orchard/orchard-ledger'])).toEqual([]);
+  });
+});
+
+const WITHHELD =
+  "2 discovery hits withheld from a non-owner caller; run `active-work discover` from the owner's own terminal to see them";
+
+async function discoveryWarnings(
+  caller: CommandContext['caller'],
+  cwds: string[]
+): Promise<string[]> {
+  cwds.forEach(writeSession);
+  const warnings: string[] = [];
+  await withEmptyActiveRoot(async (activeRoot) => {
+    seedInitiatives(activeRoot);
+    await runDiscovery({}, { caller, warnings });
+  });
+  return warnings;
+}
+
+describe('runDiscovery withheld warning', () => {
+  const cwds = ['/work/orchard', '/work/orchard-ledger', '/work/scratch'];
+
+  it('counts the hits withheld from an agent without naming them', async () => {
+    const warnings = await discoveryWarnings('agent', cwds);
+
+    expect(warnings).toContain(WITHHELD);
+    expect(warnings.join('\n')).not.toMatch(/orchard|scratch/);
+  });
+
+  it('says nothing when an agent is served every hit', async () => {
+    const warnings = await discoveryWarnings('agent', ['/work/orchard']);
+
+    expect(warnings.filter((w) => w.includes('discovery'))).toEqual([]);
+  });
+
+  it('prints the count to stderr when an agent reads human output', async () => {
+    cwds.forEach(writeSession);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await withEmptyActiveRoot(async (activeRoot) => {
+        seedInitiatives(activeRoot);
+        const ctx: CommandContext = { activeRoot, warnings: [], format: 'human', caller: 'agent' };
+        await discoverCommand.run({}, ctx);
+      });
+
+      expect(stderr.mock.calls.map(([chunk]) => chunk)).toContain(`${WITHHELD}\n`);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });
 
