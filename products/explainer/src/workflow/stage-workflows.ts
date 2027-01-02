@@ -90,7 +90,7 @@ function runRenderBody({ config, steps }: StageSpec, input: ModelStageInput, dep
   const settings = {
     ...config.render, spillDir: renderSpillDir(deps.dataDir), ...(config.profile ? { profile: config.profile.type } : {}),
     ...(deps.qaTiming ? { timing: deps.qaTiming } : {}), ...(steps ? { steps } : {}),
-    ...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, deps.store) } : {}),
+    ...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, input.artifacts, deps.store) } : {}),
   };
   return runRenderStage({ ...input, store: deps.store }, settings, deps.renderEngine ?? defaultRenderEngine(), deps.qaEngine ?? chromiumQaEngine(deps.media), deps.now);
 }
