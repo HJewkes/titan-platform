@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import type { PageMark } from "@titan-design/frame-capture";
 import type { OverflowRow } from "../composition/beats/stage/overflow-row.js";
 import { fakeQa, type FakeQaOptions } from "../qa/qa-fakes.test-helpers.js";
 import { qaGateWith } from "./qa-gate.js";
@@ -16,6 +17,8 @@ export interface FakeRenderOptions {
   qa?: FakeQaOptions;
   /** What the pre-capture stage-fit scan finds; every beat fits by default. */
   overflows?: readonly OverflowRow[];
+  /** What the page's `marks()` publishes; none by default. */
+  marks?: readonly PageMark[];
 }
 
 /**
@@ -31,7 +34,7 @@ export function fakeRenderDeps(options: FakeRenderOptions = {}): RenderDeps {
       if (options.fails) throw new Error("capture failed at beat-01");
       frames = capture.frames ?? 0;
       workers = capture.workers ?? 1;
-      return { frames, pageDurationS: frames / capture.fps + (options.pageLongerS ?? 0), fonts: [], marks: [] };
+      return { frames, pageDurationS: frames / capture.fps + (options.pageLongerS ?? 0), fonts: [], marks: [...(options.marks ?? [])] };
     },
     startEncoder: (out) => ({
       write: async () => undefined,

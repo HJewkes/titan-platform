@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { captureFrames, mixAudio, startEncoder, type Encoder, type FramesOptions, type FramesResult } from "@titan-design/frame-capture";
+import { captureFrames, mixAudio, startEncoder, type Encoder, type FramesOptions, type FramesResult, type PageMark } from "@titan-design/frame-capture";
 import type { Browser } from "playwright-core";
 import { z } from "zod";
 import { canonicalJson } from "../eval-store.js";
@@ -88,6 +88,8 @@ export interface RenderResult {
   data: RenderManifest;
   /** qa's gate rows over the encoded MP4; empty when no `encoded` check ran. */
   qaChecks?: Check[];
+  /** The page's `marks()` as captured: `beat` indexes the timeline's beats, `t` is video seconds. */
+  marks?: readonly PageMark[];
 }
 
 interface OutPaths {
@@ -225,5 +227,5 @@ export async function renderVideo(input: RenderInput, deps: RenderDeps = default
   const qaChecks = await gateEncoded(input, paths);
   const data = await manifestFor(input, paths, { frames, wallS, qa }, await deps.host());
   await writeFile(paths.manifest, renderManifestJson(data));
-  return { mp4: paths.mp4, vtt: paths.vtt, manifest: paths.manifest, data, qaChecks };
+  return { mp4: paths.mp4, vtt: paths.vtt, manifest: paths.manifest, data, qaChecks, marks: frames.marks };
 }
