@@ -119,8 +119,9 @@ export default defineCommand<Args, Result>({
   },
   async run(args, ctx) {
     return withRefreshLock(
-      () =>
+      (signal) =>
         runRefresh({
+          signal,
           full: args.full,
           limit: args.limit,
           verifyHashes: args.verify_hashes,

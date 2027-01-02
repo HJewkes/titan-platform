@@ -67,6 +67,8 @@ interface WorkspaceRefreshOptions {
   readNote?: (absolutePath: string) => Promise<string>;
   /** Reads one source or task file for the mention pass; injected for the same reason. */
   readText?: TextReader;
+  /** `withRefreshLock`'s signal: once it aborts the lock is lost, and the pass rejects before its next write. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -297,9 +299,11 @@ export async function refreshWorkspace(
   graph: WorkspaceGraph,
   options: WorkspaceRefreshOptions = {},
 ): Promise<WorkspaceRefreshSummary> {
+  const { signal } = options;
   const activeRoot = options.activeRoot ?? getActiveRoot();
   const writer = new WorkspaceWriter(graph);
   const files = await scanWorkspace(activeRoot);
+  signal?.throwIfAborted();
   const malformed: { path: string; reason: string }[] = [];
   let indexed = 0;
   const { changed, unchanged } = classifyFiles(graph, files, options.full ?? false);
@@ -308,6 +312,7 @@ export async function refreshWorkspace(
     const batch = await Promise.all(
       changed.slice(start, start + BATCH).map((e) => readAttempt(e.file, e.watermarkId)),
     );
+    signal?.throwIfAborted();
     applyBatch(graph, writer, batch);
     indexed += batch.filter((a) => a.record !== null).length;
     for (const failed of batch.filter((a) => a.record === null)) {
@@ -332,7 +337,9 @@ export async function refreshWorkspace(
     options.readText ?? readFile,
   );
   const source = { ...scan, readNote: options.readNote ?? readFile };
-  const edges = rebuildEdges(graph, await collectNoteFacts(activeRoot, graph, source), texts);
+  const notes = await collectNoteFacts(activeRoot, graph, source);
+  signal?.throwIfAborted();
+  const edges = rebuildEdges(graph, notes, texts);
   return {
     files: files.length,
     indexed,
