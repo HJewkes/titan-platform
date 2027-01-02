@@ -19,6 +19,7 @@ import { startMiner } from "./serve.js";
 
 const REPO = path.join(os.tmpdir(), "titan-miner-fixture-repo");
 mkdirSync(path.join(REPO, ".git"), { recursive: true });
+writeFileSync(path.join(REPO, ".git", "HEAD"), "ref: refs/heads/main\n");
 writeFileSync(path.join(REPO, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme/demo.git\n');
 
 const base = (f: Record<string, unknown>) => ({ sessionId: "s1", cwd: REPO, gitBranch: "main", ...f });
