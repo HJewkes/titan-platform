@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "qa never gets the render's plated beats",
+      "file": "products/explainer/src/qa/qa-stage.ts",
+      "find": "plated: platedByRender(input, timeline), ",
+      "replace": "",
+      "kills": [
+        "qa stage on a plated render skips late-fill, content-fill and stage-empty on a beat marked plate when the render used a plate"
+      ]
+    },
+    {
+      "name": "qa trusts the plate mark of a render that used no plate",
+      "file": "products/explainer/src/qa/qa-stage.ts",
+      "find": " || RenderManifestSchema.parse(json(input, sha)).shas.plate === undefined",
+      "replace": "",
+      "kills": [
+        "qa stage on a plated render judges a beat marked plate when the render used no plate"
+      ]
+    },
+    {
+      "name": "qa skips unmarked beats of a plated render",
+      "file": "products/explainer/src/qa/qa-stage.ts",
+      "find": ".filter((beat) => beat.plate === true)",
+      "replace": "",
+      "kills": [
+        "qa stage on a plated render judges an unmarked beat of a render that used a plate"
+      ]
+    },
+    {
+      "name": "qa leaves the render manifest out of its inputs",
+      "file": "products/explainer/src/workflow/stage-spec.ts",
+      "find": "\"vtt\", \"render-manifest\"]",
+      "replace": "\"vtt\"]",
+      "kills": [
+        "qa stage spec with a render manifest hands the manifest to the stage and keys on it"
+      ]
+    }
+  ]
+}
