@@ -98,6 +98,18 @@ describe("the push policy", () => {
     expect(planAt(items, at(1, "10:05")).map((entry) => messageOf(entry).expiresAt)).toEqual([null]);
   });
 
+  it("a prompt that joins a notified row gets its own notice, expiring by its own open time", () => {
+    const row = (...prompts: [id: string, openedAt: number][]): PushItem => {
+      const asks = prompts.map(([id, openedAt]): PushItem => ({ keys: [id], kind: "prompt", openedAt }));
+      return { keys: asks.flatMap((each) => each.keys), kind: "prompt", openedAt: asks[0]!.openedAt, asks };
+    };
+    const [first] = planAt([row(["prompt-a", at(1, "10:00")])], at(1, "10:05"));
+
+    const next = planAt([row(["prompt-a", at(1, "10:00")], ["prompt-b", at(1, "10:30")])], at(1, "10:32"), [first!]);
+
+    expect(next.map((entry) => entry.type === "notice" && [entry.items, entry.expiresAt, entry.waiting])).toEqual([[[["prompt-b"]], at(1, "10:55"), 1]]);
+  });
+
   it("an answered notice is replaced under its own number, without sound", () => {
     const now = at(1, "10:05");
     const [notice] = planAt([{ keys: ["question-a"], kind: "question", openedAt: at(1, "10:00") }], now);

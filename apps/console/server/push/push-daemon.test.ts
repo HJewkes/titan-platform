@@ -58,7 +58,9 @@ describe("push in the console daemon", () => {
   it("reads a background prompt from the live inbox and the broker's row", async () => {
     const read = await readPushItems(createSources(await config(), silentLogger));
 
-    expect(read).toEqual({ items: [{ keys: [`agent-chat:${QUEUE_ROW.msgId}`], kind: "prompt", openedAt: Date.parse(PROMPT.openedAt) }], open: new Set([`agent-chat:${QUEUE_ROW.msgId}`]), gaps: 0 });
+    const keys = [`agent-chat:${QUEUE_ROW.msgId}`];
+    const asks = [{ keys, kind: "prompt", openedAt: QUEUE_ROW.at }];
+    expect(read).toEqual({ items: [{ keys, kind: "prompt", openedAt: Date.parse(PROMPT.openedAt), asks }], open: new Set(keys), gaps: 0 });
   });
 
   it("counts a factory that does not answer as a gap", async () => {

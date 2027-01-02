@@ -68,10 +68,12 @@ export interface PushMessage {
 }
 
 export interface PushItem {
-  /** Every ask the item stands for; a notice that held any of them already covers it. */
+  /** Every ask the item stands for; a notice that held any of them already covers it, apart from its `asks`. */
   keys: readonly string[];
   kind: PushKind;
   openedAt: number;
+  /** The asks that still need their own notice when they join an item already notified, each with its own kind and time. */
+  asks?: readonly PushItem[];
 }
 
 interface SweepInput {
@@ -87,6 +89,14 @@ const expiryOf = ({ kind, openedAt }: PushItem): number | null => {
   const rule: KindRule = KINDS[kind];
   return rule.expiresAfterMs === undefined ? null : openedAt + rule.expiresAfterMs;
 };
+
+const isLive = (item: PushItem, now: number): boolean => (expiryOf(item) ?? Infinity) > now;
+
+/** An item the log has not heard of goes as one; a notified one yields only the asks that joined it since. */
+function unsent(item: PushItem, notified: ReadonlySet<string>): readonly PushItem[] {
+  const heard = ({ keys }: PushItem): boolean => keys.some((key) => notified.has(key));
+  return heard(item) ? (item.asks ?? []).filter((ask) => !heard(ask)) : [item];
+}
 
 function isQuiet(now: number): boolean {
   const hour = new Date(now).getHours();
@@ -129,7 +139,7 @@ function nextNotice({ items, history, now }: SweepInput, waiting: number): PushN
   const last = notices.at(-1);
   if (last !== undefined && now - last.at < PUSH_POLICY.bundleMs) return [];
   const notified = new Set(notices.flatMap((notice) => notice.items.flat()));
-  const fresh = items.filter((item) => !item.keys.some((key) => notified.has(key)) && now - item.openedAt >= PUSH_POLICY.graceMs);
+  const fresh = items.flatMap((item) => unsent(item, notified)).filter((item) => isLive(item, now) && now - item.openedAt >= PUSH_POLICY.graceMs);
   const due = gathered(fresh, notices, now);
   const lane: PushLane = due.length > 0 ? "gathered" : "now";
   const atOnce = sentToday(history, now) < PUSH_POLICY.dailyLimit ? fresh.filter((item) => KINDS[item.kind].lane === "now") : [];
@@ -149,8 +159,9 @@ function replacements({ open, history, now }: SweepInput, waiting: number): Push
 /** At most one new notice, plus a replacement for each answered one; nothing at all in the quiet hours. */
 export function planSweep(input: SweepInput): PushEntry[] {
   if (isQuiet(input.now)) return [];
-  const live = input.items.filter((item) => (expiryOf(item) ?? Infinity) > input.now);
-  return [...replacements(input, live.length), ...nextNotice({ ...input, items: live }, live.length)];
+  /** A row past its expiry still waits while an ask that joined it has not expired. */
+  const waiting = input.items.filter((item) => [item, ...(item.asks ?? [])].some((each) => isLive(each, input.now))).length;
+  return [...replacements(input, waiting), ...nextNotice(input, waiting)];
 }
 
 export function messageOf(entry: PushEntry): PushMessage {

@@ -37,6 +37,15 @@
         "the push policy a prompt's push expires 25 minutes after it opened, and an older prompt is not pushed",
         "the push policy a synthetic week gives the expected send list"
       ]
+    },
+    {
+      "name": "a notified row takes no new ask",
+      "file": "apps/console/server/push/policy.ts",
+      "find": "return heard(item) ? (item.asks ?? []).filter((ask) => !heard(ask)) : [item];",
+      "replace": "return heard(item) ? [] : [item];",
+      "kills": [
+        "the push policy a prompt that joins a notified row gets its own notice, expiring by its own open time"
+      ]
     }
   ]
 }
