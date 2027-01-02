@@ -68,7 +68,8 @@ export interface PushMessage {
 }
 
 export interface PushItem {
-  id: string;
+  /** Every ask the item stands for; a notice that held any of them already covers it. */
+  keys: readonly string[];
   kind: PushKind;
   openedAt: number;
 }
@@ -76,7 +77,7 @@ export interface PushItem {
 interface SweepInput {
   /** Every open item that may push. */
   items: readonly PushItem[];
-  /** Every open item's id, whether or not it may push. */
+  /** Every open item's keys, whether or not it may push. */
   open: ReadonlySet<string>;
   history: readonly PushEntry[];
   now: number;
@@ -127,21 +128,21 @@ function nextNotice({ items, history, now }: SweepInput, waiting: number): PushN
   const notices = noticesIn(history);
   const last = notices.at(-1);
   if (last !== undefined && now - last.at < PUSH_POLICY.bundleMs) return [];
-  const notified = new Set(notices.flatMap((notice) => notice.items));
-  const fresh = items.filter((item) => !notified.has(item.id) && now - item.openedAt >= PUSH_POLICY.graceMs);
+  const notified = new Set(notices.flatMap((notice) => notice.items.flat()));
+  const fresh = items.filter((item) => !item.keys.some((key) => notified.has(key)) && now - item.openedAt >= PUSH_POLICY.graceMs);
   const due = gathered(fresh, notices, now);
   const lane: PushLane = due.length > 0 ? "gathered" : "now";
   const atOnce = sentToday(history, now) < PUSH_POLICY.dailyLimit ? fresh.filter((item) => KINDS[item.kind].lane === "now") : [];
   const chosen = due.length > 0 ? due : atOnce;
   if (chosen.length === 0) return [];
   const sentence = sentenceOf(chosen, lane);
-  return [{ type: "notice", number: randomInt(1, 2 ** 47), at: now, lane, sentence, waiting, items: chosen.map((item) => item.id), expiresAt: sharedExpiry(chosen) }];
+  return [{ type: "notice", number: randomInt(1, 2 ** 47), at: now, lane, sentence, waiting, items: chosen.map((item) => [...item.keys]), expiresAt: sharedExpiry(chosen) }];
 }
 
 /** A notice whose items have all closed is replaced once, without sound, and does not count toward any limit. */
 function replacements({ open, history, now }: SweepInput, waiting: number): PushEntry[] {
   const replaced = new Set(history.filter((entry) => entry.type === "answered").map((entry) => entry.number));
-  const closed = noticesIn(history).filter((notice) => !replaced.has(notice.number) && !notice.items.some((id) => open.has(id)));
+  const closed = noticesIn(history).filter((notice) => !replaced.has(notice.number) && !notice.items.flat().some((key) => open.has(key)));
   return closed.map(({ number }) => ({ type: "answered", number, at: now, waiting }));
 }
 

@@ -12,7 +12,7 @@
 the machine's local time.
 
 - **A message carries no item text.** A sender gets a fixed sentence, a random number, a count and an expiry. The log maps
-  the number to inbox ids and stays on the machine.
+  the number to the keys of its asks and stays on the machine.
 - **The log line comes first.** It is synced to disk before the send, so a restart or a failed send never repeats a notice.
 - **Gaps stop everything.** While the inbox cannot read one of its sources, no notice is sent and none is replaced. One
   malformed deposit file is enough, and the Config page then says notices are held back.

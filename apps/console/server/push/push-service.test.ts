@@ -4,11 +4,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { silentLogger } from "@titan-design/daemon";
 import type { BrokerEvent } from "@titan-design/chat-protocol/agents";
-import type { InboxItem } from "../inbox-view.js";
+import { consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { inboxItems, type InboxItem, type WatchRow } from "../inbox-view.js";
 import { addressStore } from "./addresses.js";
 import { pushItems, type PushRead } from "./items.js";
 import { pushLog } from "./log.js";
-import type { PushMessage, PushMode } from "./policy.js";
+import { planSweep, type PushMessage, type PushMode } from "./policy.js";
 import type { PushSender } from "./sender.js";
 import { createPushService, type PushService } from "./service.js";
 import { pushCommands } from "./status.js";
@@ -174,6 +175,18 @@ describe("the push service", () => {
     expect(await addresses.list()).toEqual([live]);
   });
 
+  it("close ends a send that starts after it, even when the sender never settles", async () => {
+    const log = pushLog(logFile());
+    const service: PushService = createPushService({
+      mode: "shadow", read: async () => question("q1"), addresses: store(), logger: silentLogger, now: () => NOW,
+      log: { entries: log.entries, append: async (entry) => { await log.append(entry); void service.close(); } },
+      sender: { send: () => new Promise(() => undefined) },
+    });
+    const swept = service.sweep().then(() => "ended");
+
+    expect(await Promise.race([swept, new Promise((resolve) => setTimeout(resolve, 1000, "stuck"))])).toBe("ended");
+  });
+
   it("sweeps once a minute, and once shortly after a burst of frames", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const read = vi.fn(async () => ({ ...nothing, gaps: 1 }));
@@ -218,20 +231,20 @@ describe("the push log", () => {
 });
 
 describe("which inbox items may push", () => {
-  const kinds = (inbox: InboxItem[], queue: BrokerEvent[] = []) => pushItems(inbox, queue).items.map(({ id, kind }) => `${id}: ${kind}`);
+  const kinds = (inbox: InboxItem[], queue: BrokerEvent[] = []) => pushItems(inbox, queue).items.map(({ keys, kind }) => `${keys.join("+")}: ${kind}`);
   const head = { repo: "example/repo", pr: 1, headSha: "a".repeat(40) };
 
   it("reads a prompt's source from the broker row, so an interactive session's prompt never pushes", () => {
     const prompt = (id: string) => item(id, { kind: "approve", action: { kind: "approve-chat", msgId: id } });
 
-    expect(kinds([prompt("background"), prompt("interactive")], [row("background", "approval_request", { source: "hook" }), row("interactive", "approval_request")])).toEqual(["background: prompt"]);
+    expect(kinds([prompt("background"), prompt("interactive")], [row("background", "approval_request", { source: "hook" }), row("interactive", "approval_request")])).toEqual(["agent-chat:background: prompt"]);
   });
 
   it("gathers merge approvals, even from a deposit that says what it unblocks", () => {
     const gate = item("gate", { sources: [{ system: "hitl", ref: "gate" }], action: { kind: "owner-release", ...head } });
     const deposit = item("merge-deposit", { sources: [{ system: "deposit", ref: "merge-deposit" }], unblocksNow: "the next step", action: { kind: "owner-op", op: { kind: "merge-at-head", ...head } } });
 
-    expect(kinds([gate, deposit])).toEqual(["gate: merge", "merge-deposit: merge"]);
+    expect(kinds([gate, deposit])).toEqual(["hitl:gate: merge", "deposit:merge-deposit: merge"]);
   });
 
   it("never pushes a personal item or one the console cannot answer", () => {
@@ -242,7 +255,71 @@ describe("which inbox items may push", () => {
   });
 
   it("a chat item the broker no longer lists counts as closed", () => {
-    expect(pushItems([item("q1"), item("q2")], [row("q2", "question")]).open).toEqual(new Set(["q2"]));
+    expect(pushItems([item("q1"), item("q2")], [row("q2", "question")]).open).toEqual(new Set(["agent-chat:q2"]));
+  });
+});
+
+describe("an ask whose inbox row changes while it stays open", () => {
+  const HEAD = "a".repeat(40);
+  const MOVED = "b".repeat(40);
+  const RUN = "11111111-0000-4000-8000-000000000001";
+  const GATE = `${RUN}/approve-merge`;
+  const PR = "example/repo#7";
+
+  const ask = (id: string, system: "agent-chat" | "hitl" | "round" | "deposit", ref: string, keys: string[], overrides: Partial<OwnerItem> = {}): OwnerItem => ({
+    id, sources: [{ system, ref }], kind: "approve", door: "two-way", summary: id, context: "", keys, personal: false, lens: "blocking-merge", unblocks: [],
+    openedAt: new Date(OPENED).toISOString(), status: "open", ...overrides,
+  });
+  const roundAsk = (round: string, id: string, keys: string[] = []): OwnerItem => ask(`round:${round}/${id}`, "round", `${round}#${id}`, [`ask:${round}/${id}`, ...keys]);
+  const gate = ask(`gate:${GATE}`, "hitl", GATE, [`gate:${GATE}`, `run:${RUN}`]);
+  const gateAsk = ask("chat:m1", "agent-chat", "m1", [`gate:${GATE}`], { kind: "decide", lens: "blocking-agent" });
+  const queue = [row("m1", "question")];
+  const shepherd: WatchRow = {
+    repo: "example/repo", pr: 7, branch: "feat/7", runId: RUN, task: "EX-1", phase: "awaiting-approval", headSha: HEAD, phaseSince: "", nextAction: "", held: null, stalled: null,
+    pendingGate: { gateId: GATE, stepId: "approve-merge", since: "" },
+  };
+
+  /** The console's own path: the factory merges its sources in `ownerQueueSources` order, then the flow consolidates. */
+  const read = (factory: OwnerItem[], rounds: OwnerItem[] = [], head = HEAD) =>
+    pushItems(inboxItems(consolidate([...mergeByKeys(factory), ...rounds], { heads: { [PR]: head } }).order, [shepherd]), queue);
+  const planned = (reads: ReturnType<typeof read>[]) => {
+    const history: ReturnType<typeof planSweep> = [];
+    reads.forEach((each, index) => history.push(...planSweep({ ...each, history, now: NOW + index * 10 * MINUTE })));
+    return history.map((entry) => (entry.type === "notice" ? entry.sentence : "Already answered"));
+  };
+
+  it("a round left with one open question is neither notified again nor called answered", () => {
+    const rounds = [roundAsk("r1", "q1", [`pr:${PR}@${HEAD}`]), roundAsk("r1", "q2", [`pr:example/repo#8@${HEAD}`])];
+
+    expect(planned([read([], rounds), read([], rounds, MOVED)])).toEqual(["A review round is ready"]);
+  });
+
+  it("a round whose question merges into another round's row stays open, and keeps its own notice", () => {
+    const newer = [roundAsk("r2", "q1", [`pr:${PR}@${HEAD}`])];
+    const both = [roundAsk("r1", "q1"), roundAsk("r1", "q2", [`pr:${PR}@${HEAD}`]), ...newer];
+
+    expect(read([], both).open).toEqual(new Set(["round:r1", "round:r2"]));
+    expect(planned([read([], newer), read([], both)])).toEqual(["A review round is ready", "A review round is ready"]);
+  });
+
+  it("gathers a merge approval whose gate also has a chat ask", () => {
+    const { items } = read([gateAsk, gate]);
+
+    expect(items.map(({ kind, keys }) => ({ kind, keys: [...keys].sort() }))).toEqual([{ kind: "merge", keys: ["agent-chat:m1", `hitl:${GATE}`] }]);
+    expect(planned([read([gateAsk, gate])])).toEqual([]);
+  });
+
+  it("does not notify again when a notified chat ask merges with its gate, nor when they part", () => {
+    const merged = read([gateAsk, gate]);
+
+    expect(planned([read([gateAsk]), merged, read([gateAsk])])).toEqual(["An agent has a question"]);
+  });
+
+  it("a gate folded into a round's row stays open, with every ask merged into it", () => {
+    const deposit = ask("z-deposit", "deposit", "seat/d-1", [`pr:${PR}@${HEAD}`]);
+    const pinned = { ...gate, keys: [...gate.keys, `pr:${PR}@${HEAD}`] };
+
+    expect(read([pinned], [deposit, roundAsk("r1", "q1", [`pr:${PR}@${HEAD}`]), roundAsk("r1", "q2")]).open).toEqual(new Set(["round:r1", `hitl:${GATE}`, "deposit:seat/d-1"]));
   });
 });
 

@@ -15,7 +15,7 @@ interface Scripted extends PushItem {
 }
 
 const NEVER_CLOSED = at(30, "00:00");
-const scripted = (id: string, kind: PushKind, openedAt: number, closedAt = NEVER_CLOSED): Scripted => ({ id, kind, openedAt, closedAt });
+const scripted = (id: string, kind: PushKind, openedAt: number, closedAt = NEVER_CLOSED): Scripted => ({ keys: [id], kind, openedAt, closedAt });
 
 const stamp = (time: number): string => {
   const date = new Date(time);
@@ -28,13 +28,13 @@ function replay(script: readonly Scripted[], from: number, to: number): string[]
   const history: PushEntry[] = [];
   for (let now = from; now <= to; now += MINUTE) {
     const items = script.filter((item) => item.openedAt <= now && now < item.closedAt);
-    history.push(...planSweep({ items, open: new Set(items.map((item) => item.id)), history, now }));
+    history.push(...planSweep({ items, open: new Set(items.flatMap((item) => item.keys)), history, now }));
   }
   const itemsOf = (number: number): string => history.flatMap((entry) => (entry.type === "notice" && entry.number === number ? entry.items : [])).join("+");
   return history.map((entry) => `${stamp(entry.at)} ${entry.type === "notice" ? entry.lane : "answered"} ${itemsOf(entry.number)}`);
 }
 
-const planAt = (items: readonly PushItem[], now: number, history: readonly PushEntry[] = []): PushEntry[] => planSweep({ items, open: new Set(items.map((item) => item.id)), history, now });
+const planAt = (items: readonly PushItem[], now: number, history: readonly PushEntry[] = []): PushEntry[] => planSweep({ items, open: new Set(items.flatMap((item) => item.keys)), history, now });
 
 describe("the push policy", () => {
   it("a synthetic week gives the expected send list", () => {
@@ -86,21 +86,21 @@ describe("the push policy", () => {
   });
 
   it("a prompt's push expires 25 minutes after it opened, and an older prompt is not pushed", () => {
-    const prompt: PushItem = { id: "prompt-a", kind: "prompt", openedAt: at(1, "10:00") };
+    const prompt: PushItem = { keys: ["prompt-a"], kind: "prompt", openedAt: at(1, "10:00") };
 
     expect(planAt([prompt], at(1, "10:24")).map((entry) => messageOf(entry).expiresAt)).toEqual([at(1, "10:25")]);
     expect(planAt([prompt], at(1, "10:25"))).toEqual([]);
   });
 
   it("a notice that holds more than prompts does not expire with them", () => {
-    const items: PushItem[] = [{ id: "prompt-a", kind: "prompt", openedAt: at(1, "10:00") }, { id: "question-a", kind: "question", openedAt: at(1, "10:00") }];
+    const items: PushItem[] = [{ keys: ["prompt-a"], kind: "prompt", openedAt: at(1, "10:00") }, { keys: ["question-a"], kind: "question", openedAt: at(1, "10:00") }];
 
     expect(planAt(items, at(1, "10:05")).map((entry) => messageOf(entry).expiresAt)).toEqual([null]);
   });
 
   it("an answered notice is replaced under its own number, without sound", () => {
     const now = at(1, "10:05");
-    const [notice] = planAt([{ id: "question-a", kind: "question", openedAt: at(1, "10:00") }], now);
+    const [notice] = planAt([{ keys: ["question-a"], kind: "question", openedAt: at(1, "10:00") }], now);
 
     const replaced = planAt([], now + MINUTE, [notice!]);
 

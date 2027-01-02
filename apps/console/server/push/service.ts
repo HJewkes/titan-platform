@@ -42,7 +42,9 @@ export interface PushService {
 /** Rejects when `signal` aborts, whether or not the sender watches it. */
 function aborted(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => {
-    signal.addEventListener("abort", () => reject(new Error("the send was stopped")), { once: true });
+    const stop = (): void => reject(new Error("the send was stopped"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
   });
 }
 

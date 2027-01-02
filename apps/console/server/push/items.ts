@@ -1,11 +1,16 @@
-/** Turns the inbox into what the policy table reads: an id, a kind and a time. No text an item carries goes further than here. */
+/**
+ * Turns the inbox into what the policy table reads: keys, a kind and a time. No text an item carries goes further than here.
+ * Keys and kind come from all of a row's sources: its id and first source change as rows merge, split and fold while the ask
+ * stays open.
+ */
 import type { BrokerEvent } from "@titan-design/chat-protocol/agents";
 import type { ConsoleSources } from "../commands.js";
-import { readInbox, type InboxItem } from "../inbox-view.js";
+import { readInbox, roundIdOf, type InboxItem } from "../inbox-view.js";
 import type { PushItem, PushKind } from "./policy.js";
 
 export interface PushRead {
   items: PushItem[];
+  /** The key of every open ask, the folded ones included. */
   open: Set<string>;
   /** Sources that could not be read, so an item missing here may still be open. */
   gaps: number;
@@ -26,10 +31,16 @@ function depositKind({ action, unblocksNow }: InboxItem): PushKind {
   return unblocksNow === undefined ? "deposit" : "blocking";
 }
 
-/** Undefined never pushes: a personal item, or one the console cannot answer. */
-function kindOf(item: InboxItem, row: BrokerEvent | undefined): PushKind | undefined {
-  if (item.personal || item.action.kind === "terminal" || item.action.kind === "open") return undefined;
-  switch (item.sources[0]!.system) {
+type Source = InboxItem["sources"][number];
+type QueueRows = ReadonlyMap<string, BrokerEvent>;
+
+/** A round is one ask however many of its questions are still open. */
+const keyOf = ({ system, ref }: Source): string => `${system}:${system === "round" ? roundIdOf(ref) : ref}`;
+const keysOf = (sources: readonly Source[]): string[] => [...new Set(sources.map(keyOf))];
+
+function sourceKind(item: InboxItem, { system, ref }: Source, rows: QueueRows): PushKind | undefined {
+  const row = rows.get(ref);
+  switch (system) {
     case "agent-chat":
       return row && chatKind(row);
     case "deposit":
@@ -43,16 +54,29 @@ function kindOf(item: InboxItem, row: BrokerEvent | undefined): PushKind | undef
   }
 }
 
+/** The first of these any source gives is the row's kind: a gate asked about in chat is still a merge, and a question outlasts a prompt. */
+const KIND_ORDER: readonly PushKind[] = ["merge", "question", "prompt", "round", "blocking", "deposit", "notice"];
+
+/** Undefined never pushes: a personal item, or one the console cannot answer. */
+function kindOf(item: InboxItem, sources: readonly Source[], rows: QueueRows): PushKind | undefined {
+  if (item.personal || item.action.kind === "terminal" || item.action.kind === "open") return undefined;
+  const kinds = new Set(sources.map((source) => sourceKind(item, source, rows)));
+  return KIND_ORDER.find((kind) => kinds.has(kind));
+}
+
 export function pushItems(inbox: readonly InboxItem[], queue: readonly BrokerEvent[]): Omit<PushRead, "gaps"> {
   const rows = new Map(queue.map((row) => [row.msgId, row]));
-  const rowOf = ({ sources: [source] }: InboxItem) => (source!.system === "agent-chat" ? rows.get(source!.ref) : undefined);
-  /** The inbox may serve a kept read, so a chat item the broker no longer lists is already closed. */
-  const listed = inbox.filter((item) => item.sources[0]!.system !== "agent-chat" || rowOf(item) !== undefined);
-  const items = listed.flatMap((item) => {
-    const kind = kindOf(item, rowOf(item));
-    return kind === undefined ? [] : [{ id: item.id, kind, openedAt: Date.parse(item.openedAt) }];
+  /** The inbox may serve a kept read, so a chat ask the broker no longer lists is already closed. */
+  const stillOpen = (sources: readonly Source[]) => sources.filter(({ system, ref }) => system !== "agent-chat" || rows.has(ref));
+  const items = inbox.flatMap((item) => {
+    const sources = stillOpen(item.sources);
+    const kind = kindOf(item, sources, rows);
+    if (kind === undefined) return [];
+    /** A round's row names its own round only, so another round sharing a question with it still gets its notice. */
+    const keys = keysOf(kind === "round" ? sources.slice(0, 1) : sources);
+    return [{ keys, kind, openedAt: Date.parse(item.openedAt) }];
   });
-  return { items, open: new Set(listed.flatMap((item) => [item.id, ...(item.foldedGates ?? [])])) };
+  return { items, open: new Set(inbox.flatMap((item) => keysOf(stillOpen([...item.sources, ...(item.covers ?? [])])))) };
 }
 
 type PushSources = Pick<ConsoleSources, "agents" | "factory" | "inbox" | "inboxCache" | "rounds" | "shepherd">;

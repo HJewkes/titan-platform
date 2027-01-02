@@ -15,8 +15,8 @@ const noticeEntry = z.object({
   sentence: z.string(),
   /** How many items waited when it was written. */
   waiting: z.number().int(),
-  /** The inbox ids the number stands for; they stay on this machine. */
-  items: z.array(z.string()).min(1),
+  /** The items the number stands for, each as its asks' keys; they stay on this machine. */
+  items: z.array(z.array(z.string()).min(1)).min(1),
   expiresAt: z.number().nullable(),
 });
 const answeredEntry = z.object({ type: z.literal("answered"), number: z.number().int(), at: z.number(), waiting: z.number().int() });
