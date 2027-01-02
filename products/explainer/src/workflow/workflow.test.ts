@@ -465,6 +465,19 @@ describe("the render stage", () => {
     expect(row(result, "render")).toMatchObject({ checks: "28 pass, 0 gate fail, 2 reported fail" });
     expect(existsSync(path.join(seed.theater, "demo.mp4"))).toBe(true);
   });
+
+  it("cuts the contact sheets by the page's marks, with no pin", async () => {
+    fx = fixture();
+    const render = fakeRender({ marks: [{ t: 0.5, beat: 0, kind: "settled" }] });
+
+    const result = await runVideo({ spine: fx.spine, facts: fx.facts }, fakeHost(fx, fakeScriptModel(), render));
+
+    expect(result.status, result.error).toBe("completed");
+    const stored = (sha: string) => JSON.parse(readFileSync(path.join(fx!.dataDir, "artifacts", sha), "utf8"));
+    const tree: { entries: { path: string; sha: string }[] } = stored(row(result, "sheets").outputs["contact-sheets"]!);
+    const { cells }: { cells: { key: string; rule: string; t: number }[] } = stored(tree.entries.find((entry) => entry.path === "cells.json")!.sha);
+    expect(cells.filter((cell) => cell.rule === "marks")).toMatchObject([{ key: "beat-01/settled1", t: 0.5 }]);
+  });
 });
 
 describe("checks as stage steps", () => {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { ScriptSchema } from "../script-schema.js";
 import type { Timeline } from "../composition/timeline.js";
+import type { PageMark } from "../contact-sheet.js";
 import type { QaGate } from "../qa/gate-profile.js";
 import { qaCoreReport, type QaConfig } from "../qa/qa-core.js";
 import type { QaEngine } from "../qa/qa-engine.js";
@@ -183,9 +184,20 @@ function twoRunCheck(first: RenderResult, second: RenderResult, workers: number)
   return { name: "two-run", gate: false, pass: a === b, detail };
 }
 
+/** A page numbers its beats; the sheets stage matches marks to timeline beats by id. */
+function beatIdMarks(timeline: Timeline, marks: NonNullable<RenderResult["marks"]>): PageMark[] {
+  return marks.map(({ t, beat, kind }) => {
+    const id = timeline.beats[beat]?.id;
+    if (id === undefined) throw new Error(`page mark at t ${t} names beat ${beat}; the timeline has beats 0 to ${timeline.beats.length - 1}`);
+    return { t, beat: id, kind };
+  });
+}
+
 function stored(input: RenderStageInput, run: Prepared, result: RenderResult, outDir: string): Record<string, string> {
   const put = (file: string, name: string) => input.store.putFile(file, name, input.from);
+  const marks = beatIdMarks(run.timeline, result.marks ?? []);
   return {
+    ...(marks.length > 0 ? { marks: input.store.putText(JSON.stringify(marks), "marks", input.from) } : {}),
     mp4: put(result.mp4, "mp4"), vtt: put(result.vtt, "vtt"), "render-manifest": put(result.manifest, "render-manifest"),
     timeline: put(path.join(outDir, "timeline.json"), "timeline"), page: input.store.putTree(run.pageDir, "page", input.from),
   };
@@ -212,7 +224,7 @@ function keptRefusal(input: RenderStageInput, refusal: QaRefused): StageFailure 
 /**
  * The `explainer.render` body (workflow plan §2.3 stage 8): script and resolved through the template fill to a
  * storyboard, compiled with the voiced words to `timeline.json`, rendered on the composition page behind the QA gate,
- * and refused after encode when any of the qa stage's gate rows fails on qa's own report of the MP4. Outputs keep the names export and sheets read (`mp4`, `vtt`) beside `render-manifest`, `timeline` and the `page` tree.
+ * and refused after encode when any of the qa stage's gate rows fails on qa's own report of the MP4. Outputs keep the names export and sheets read (`mp4`, `vtt`) beside `render-manifest`, `timeline`, the `page` tree, and `marks` when the page publishes any.
  */
 export async function runRenderStage(input: RenderStageInput, config: RenderConfig, engine: RenderEngine, qa: QaEngine, now: () => Date = () => new Date()): Promise<StageOutcome> {
   const startedAt = now().getTime();

@@ -72,6 +72,10 @@ describe("testScope", () => {
     expect(testScope(["scripts/graph-gate.mjs"], workspace)).toEqual({ mode: "scoped", dirs: ["scripts/"] });
   });
 
+  it("runs only the root script tests for the Swift app, which is no workspace member", () => {
+    expect(testScope(["apps/phone/App/ConsoleAddress.swift"], workspace)).toEqual({ mode: "scoped", dirs: ["scripts/"] });
+  });
+
   it("runs everything for an empty diff", () => {
     expect(testScope([], workspace).mode).toBe("full");
   });
