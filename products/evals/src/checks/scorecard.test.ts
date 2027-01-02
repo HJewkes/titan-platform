@@ -6,7 +6,9 @@ import { evaluateChecks } from "./engine.js";
 import type { CheckRecord } from "./metric.js";
 import { aggregateScorecard, pairedDelta, type ScoredTrial } from "./scorecard.js";
 
-const [A, B, C] = ["a", "b", "c"].map((letter) => letter.repeat(64)) as [string, string, string];
+const A = "a".repeat(64);
+const B = "b".repeat(64);
+const C = "c".repeat(64);
 const { keys, snapshot } = readScorecard();
 
 const costCap: CheckSpec = { id: "cost-cap", family: "metric", role: "reported", scope: "trial", metric: "cost_usd", max: 0.25 };
@@ -76,7 +78,7 @@ describe("aggregateScorecard", () => {
   });
 
   it.each(["confidence", "n"])("has no valid interval without %s", (field) => {
-    const { [field]: _dropped, ...rate } = asRecord(readScorecard().success);
+    const rate = Object.fromEntries(Object.entries(readScorecard().success).filter(([key]) => key !== field));
 
     expect(ScorecardSchema.safeParse(readScorecard()).success).toBe(true);
     expect(ScorecardSchema.safeParse({ ...readScorecard(), success: rate }).success).toBe(false);
@@ -129,15 +131,24 @@ describe("rows of different kinds", () => {
 
 describe("pairedDelta", () => {
   const champion = aggregate([trial(A), bad(A), bad(B), bad(B), trial(C), trial(C)]);
-  const challenger = aggregate([trial(C), trial(C), trial(B), bad(B), trial(A), trial(A)].map((scored) => ({ ...scored, record: { ...scored.record, cost: cost(0.05) } })));
+  const challenger = aggregate([trial(B), bad(B), trial(A), trial(A), trial(C), trial(C)].map((scored) => ({ ...scored, record: { ...scored.record, cost: cost(0.05) } })));
 
   it("reads above 0 when the challenger wins, pairing rows by case and not by position", () => {
     const delta = pairedDelta(challenger, champion, "success", { seed: 7 });
 
-    const expected = pairedBootstrap([1, 0.5, 1], [1, 0, 0.5], { seed: 7 });
+    const expected = pairedBootstrap([0.5, 1, 1], [0, 0.5, 1], { seed: 7 });
     expect(delta).toEqual({ metric: "success", delta: expected.estimate, lower: expected.lower, upper: expected.upper, confidence: 0.95, n: 3 });
     expect(delta.delta).toBeGreaterThan(0);
     expect(pairedDelta(champion, challenger, "success").delta).toBeLessThan(0);
+  });
+
+  it("resamples with the given seed", () => {
+    const costs = [0.01, 0.07, 0.02, 0.11, 0.05, 0.19, 0.03, 0.13];
+    const cardOf = (scale: number) => aggregate(costs.map((usd, index) => trial(String(index).repeat(64), { cost: cost(usd * scale) })));
+    const lowerWith = (seed: number) => pairedDelta(cardOf(3), cardOf(1), "cost_usd", { seed }).lower;
+
+    expect(lowerWith(7)).toBe(pairedBootstrap(costs.map((usd) => usd * 3), costs, { seed: 7 }).lower);
+    expect(lowerWith(7)).not.toBe(lowerWith(8));
   });
 
   it("compares cost per trial, so a cheaper challenger reads below 0", () => {
