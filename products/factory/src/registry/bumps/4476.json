@@ -1,0 +1,4 @@
+[
+  { "step": "ci-wait", "pr": 4476 },
+  { "step": "sh-await-verdict", "pr": 4476 }
+]

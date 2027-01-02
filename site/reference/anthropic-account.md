@@ -266,6 +266,7 @@ request, and resolves to `{ ok: true, reading }` or `{ ok: false, failure }`:
 | failure | when | request sent |
 |---|---|---|
 | `missing` | no credentials file, or no `claudeAiOauth` block | no |
+| `logged-out` | the sign-in ended without a token (empty `accessToken`, zero `expiresAt`, a `loginEnded` reason) | no |
 | `refused` | the gate refused the file, or the block or its token is malformed; `reason` says which | no |
 | `expired` | the token expires within 60 s of `now` (`EXPIRY_MARGIN_MS`), or already has | no |
 | `io` | an unexpected filesystem error | no |
@@ -394,7 +395,7 @@ reached, such as `write-failed`, stands.
 | `refreshed`, with `expiresAt` | the new credentials were written | no |
 | `refreshed-elsewhere` | the file changed before the request, or another login or a logout replaced it after | no |
 | `locked` | a refresh lock is held | no |
-| `skipped`, with `reason` | the file is missing or refused by the gate, or the login is one Claude Code would not refresh: neither the `user:inference` scope nor a `subscriptionType` | no |
+| `skipped`, with `reason` | the file is missing or refused by the gate, the profile is signed out (`logged-out`), or the login is one Claude Code would not refresh: neither the `user:inference` scope nor a `subscriptionType` | no |
 | `failed`, with `failure` and `deposited` | `login-required` (no usable refresh token), `unrecognized-format`, `write-conflict`, `write-failed`, `http-<status>`, `network`, `malformed` or `io` | yes |
 
 Each failure calls `onFailure` once with a `RefreshFailureDeposit`. That is an owner-queue
@@ -439,8 +440,9 @@ Both commands work on `discoverProfiles()`: `~/.claude`, each dir under
 - `poll` runs `pollUsage` for every profile and prints one line each, such as
   `agents: five_hour 23%, seven_day 41.5%`. With `--write` it runs `pollAll`, which stores
   each reading as `usage-poll.json`. A profile with no login (`missing`), such as a dir
-  made before its first login, prints `<label>: no login, skipped` and counts as success;
-  `status` still reports it. With `--write`, a profile backing off after a 429 prints
+  made before its first login, prints `<label>: no login, skipped` and counts as success.
+  A signed-out profile prints `<label>: logged out, skipped` and counts as success too,
+  even when `ANTHROPIC_ACCOUNT_LABELS` lists it. `status` still reports both. With `--write`, a profile backing off after a 429 prints
   `<label>: rate limited, skipped until <ISO time>` and counts as success. The 429 itself
   is a failure.
 - `--refresh`, which needs `--write`, first runs `refreshIfNeeded` for every profile with a

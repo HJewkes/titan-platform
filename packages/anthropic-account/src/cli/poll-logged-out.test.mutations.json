@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "pollUsage reports a signed-out login as expired",
+      "file": "packages/anthropic-account/src/node/poll.ts",
+      "find": "if (state.status === \"logged-out\") return fail(\"logged-out\");",
+      "replace": "if (state.status === \"logged-out\") return fail(\"expired\");",
+      "kills": [
+        "a signed-out profile is skipped by poll while the others are written, with no account labels",
+        "a signed-out profile is skipped by poll while the others are written, with the signed-out profile listed as an account",
+        "a signed-out profile is reported by pollUsage as logged out, without a request"
+      ]
+    },
+    {
+      "name": "refresh asks a signed-out profile for a new login",
+      "file": "packages/anthropic-account/src/node/refresh.ts",
+      "find": "if (state.status === \"logged-out\") return skipped(\"logged-out\");",
+      "replace": "if (state.status === \"logged-out\") return failed(\"login-required\");",
+      "kills": [
+        "a signed-out profile is skipped by poll while the others are written, with no account labels",
+        "a signed-out profile is skipped by poll while the others are written, with the signed-out profile listed as an account",
+        "a signed-out profile is skipped by refreshIfNeeded, which files no deposit"
+      ]
+    },
+    {
+      "name": "poll fails the run over a signed-out profile",
+      "file": "packages/anthropic-account/src/cli/poll-command.ts",
+      "find": "if (entry.result.failure === \"logged-out\") return \"logged out, skipped\";",
+      "replace": "",
+      "kills": [
+        "a signed-out profile is skipped by poll while the others are written, with no account labels",
+        "a signed-out profile is skipped by poll while the others are written, with the signed-out profile listed as an account"
+      ]
+    }
+  ]
+}
