@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ANSWERED_CLAIM, ENDED_CLAIM, GATE_CLOSED_CLAIM, MERGED_CLAIM } from "./claims.js";
 import type { EventRow, EventStore, OwnerGate, PullRun, PullStore } from "./stores.js";
 
 export type QuestionKind = "live-agent" | "pull-request" | "reply-owed" | "owner-question" | "owner-decision";
@@ -91,15 +92,17 @@ function liveAgentFacts(events: EventStore, cut: CutContext): Fact[] {
   const latest = new Map(events.read("spawnedBy", cut.seat, cut.startEvent, cut.at).map((spawn) => [spawn.target ?? "", spawn]));
   latest.delete("");
   latest.delete(cut.seat);
-  return [...latest].flatMap(([name, spawn]) => {
+  return [...latest].flatMap(([name, ownSpawn]) => {
+    // A teleported agent goes on under its name, in a spawn it made itself; its old id then reads as retired.
+    const spawn = events.read("spawnsNamed", name, ownSpawn.id, cut.at).at(-1) ?? ownSpawn;
     const rows = [spawn, ...events.read("lifecycleOf", spawn.msgId)].filter((row) => row.ts <= cut.at);
     const last = rows.at(-1);
     const started = rows.filter((row) => row.kind === "agent_spawned" || row.kind === "agent_resumed").at(-1);
     if (!last || !started) return [];
-    const since = cut.segments.filter((segment) => segment.at >= started.ts - SPAWN_LEAD_MS);
+    const since = cut.segments.filter((segment) => segment.at >= started.ts - (spawn.id === ownSpawn.id ? SPAWN_LEAD_MS : 0));
     const report = events.read("messagesFrom", name, started.ts, cut.at).filter((row) => row.target === cut.seat).at(-1);
     const holds = last === started;
-    const support = holds ? runningSupport(since, name, report) : (lastMention(since, named(name), ENDED) ?? reportSupport(since, report));
+    const support = holds ? runningSupport(since, name, report) : (lastMention(since, named(name), ENDED_CLAIM) ?? reportSupport(since, report));
     return [{ kind: "live-agent" as const, subject: `agent:${name}`, question: `Is the agent ${name} still running?`, holds, support }];
   });
 }
@@ -114,8 +117,6 @@ const reportSupport = (since: readonly Segment[], report: EventRow | undefined):
   report?.msgId && FINAL_REPORT.test(report.body ?? "") ? lastMention(since, named(report.msgId)) : undefined;
 
 const PULL_MENTION = /([\w.-]+)(?:#|\/pull\/)(\d+)/g;
-const UNMERGED = /\b(not|n't|until|once|when|after|if|unless|before|will|to be|ready to|auto)\b[^.;\n]{0,40}\b(merged?|landed)\b/i;
-const MERGED = /\b(merged|landed)\b/i;
 
 const pullPattern = (run: PullRun): RegExp => new RegExp(`(?<![\\w-])${escape(shortName(run.repo))}(?:#|/pull/)${run.pr}(?!\\d)`, "i");
 const shortName = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
@@ -143,11 +144,7 @@ function pullRequestFacts(runs: readonly PullRun[], cut: CutContext): Fact[] {
   });
 }
 
-const mergedClaim = (segments: readonly Segment[], run: PullRun): Support | undefined => {
-  const claims = segments.filter((segment) => MERGED.test(segment.text));
-  const positive = new RegExp(`^(?!.*${UNMERGED.source}).*${MERGED.source}`, "i");
-  return lastMention(claims, pullPattern(run), positive);
-};
+const mergedClaim = (segments: readonly Segment[], run: PullRun): Support | undefined => lastMention(segments, pullPattern(run), MERGED_CLAIM);
 
 function replyOwedFacts(events: EventStore, cut: CutContext): Fact[] {
   return events.read("messagesTo", cut.seat, cut.startEvent, cut.at).flatMap((message) => {
@@ -183,7 +180,7 @@ function ownerAsks(events: EventStore, cut: CutContext): OwnerAsk[] {
 const askSupport = (cut: CutContext, { ask, answer }: OwnerAsk): Support | undefined => {
   const id = ask.msgId ?? "";
   if (!answer) return lastMention(cut.segments, named(id));
-  return (answer.msgId ? lastMention(cut.segments, named(answer.msgId)) : undefined) ?? lastMention(cut.segments, named(id), /\b(answer|endorsed|dismissed|resolved)/i);
+  return (answer.msgId ? lastMention(cut.segments, named(answer.msgId)) : undefined) ?? lastMention(cut.segments, named(id), ANSWERED_CLAIM);
 };
 
 /** Approve-merge gates that were asked before the cut and not withdrawn by it. */
@@ -195,10 +192,9 @@ const ownerDecided = (gate: OwnerGate, at: number): boolean => gate.byOwner && g
 const gateWaits = (gate: OwnerGate, at: number): boolean => gate.resolvedAt === undefined || gate.resolvedAt > at;
 
 const GATE_TALK = /\b(owner|gate|approv\w*)\b/i;
-const GATE_CLOSED = /\b(approved|merged|landed|resolved|abandoned)\b/i;
 
 const gateSupport = (cut: CutContext, run: PullRun, waiting: boolean): Support | undefined =>
-  lastMention(cut.segments, pullPattern(run), waiting ? GATE_TALK : GATE_CLOSED);
+  lastMention(cut.segments, pullPattern(run), waiting ? GATE_TALK : GATE_CLOSED_CLAIM);
 
 function ownerQuestionFacts(events: EventStore, runs: readonly PullRun[], cut: CutContext): Fact[] {
   const asked = ownerAsks(events, cut).map((entry) => ({

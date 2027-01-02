@@ -30,6 +30,7 @@ export const EVENT_QUERIES = {
   lifecycleOf: "ref = ? and +kind in ('agent_resumed', 'agent_exited', 'agent_retired', 'agent_stood_down')",
   spawnOfSession: "kind = 'agent_spawned' and json_extract(meta, '$.session_id') = ?",
   spawnedBy: "actor = ? and kind = 'agent_spawned' and id >= ? and ts <= ?",
+  spawnsNamed: "target = ? and +kind = 'agent_spawned' and id >= ? and ts <= ?",
   messagesTo: "target = ? and +kind = 'message' and id >= ? and ts <= ?",
   messagesFrom: "actor = ? and kind = 'message' and ts between ? and ?",
   repliesTo: "ref = ? and +kind = 'message' and actor = ?",

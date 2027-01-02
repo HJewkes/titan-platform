@@ -79,6 +79,19 @@ describe("pull requests at the cut", () => {
     expect(key.unsupported["pull-request"]).toBe(1);
   });
 
+  it.each(["hasn't merged yet", "isn't merged", "has not merged"])("reads '%s' as saying the pull request is open", (line) => {
+    const seen = [`acme/widget#7 ${line}`];
+
+    expect(answers(keyFor({ pulls: [{ pr: 7, landedAt: 61 }], seen }), "pull-request")).toEqual(["no"]);
+  });
+
+  it("does not support a merge with a line that denies it", () => {
+    const key = keyFor({ pulls: [{ pr: 7, landedAt: 40 }], seen: ["acme/widget#7 hasn't merged yet"] });
+
+    expect(key.questions).toEqual([]);
+    expect(key.unsupported["pull-request"]).toBe(1);
+  });
+
   it("does not mistake a longer number for the pull request", () => {
     const key = keyFor({ pulls: [{ pr: 7, landedAt: 40 }], seen: ["acme/widget#7 opened", "acme/widget#71 merged"] });
 
@@ -118,6 +131,34 @@ describe("agents at the cut", () => {
     const key = keyFor({ events: [spawn, report], seen: ["spawned worker-1"] });
 
     expect(key.questions).toEqual([]);
+  });
+});
+
+describe("an agent that teleported before the cut", () => {
+  const teleport: FixtureEvent[] = [
+    { at: 30, kind: "agent_handoff", actor: "worker-1", ref: "agent-1", msgId: "h1", body: "handoff", meta: { successor: "agent-2" } },
+    { at: 31, kind: "agent_spawned", actor: "worker-1", target: "worker-1", msgId: "agent-2" },
+    { at: 32, kind: "agent_stood_down", actor: "worker-1", ref: "agent-1" },
+    { at: 33, kind: "agent_retired", actor: "agent-chat", ref: "agent-1" },
+  ];
+
+  it("reads it as running while its successor runs", () => {
+    const key = keyFor({ events: [spawn, ...teleport], seen: [[20, "worker-1 exited its first plan"], [40, "worker-1 is working"]] });
+
+    expect(answers(key, "live-agent")).toEqual(["yes"]);
+  });
+
+  it("does not ask when the only line about it says its old session ended", () => {
+    const key = keyFor({ events: [spawn, ...teleport], seen: [[33, "worker-1 stood down"]] });
+
+    expect(key.questions).toEqual([]);
+  });
+
+  it("reads it as stopped once its successor exits", () => {
+    const exit: FixtureEvent = { at: 50, kind: "agent_exited", actor: "worker-1", ref: "agent-2" };
+    const key = keyFor({ events: [spawn, ...teleport, exit], seen: [[51, "worker-1 exited"]] });
+
+    expect(answers(key, "live-agent")).toEqual(["no"]);
   });
 });
 
