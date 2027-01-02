@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type WorkflowRunStore, type WorkflowRun } from "@titan-design/workflow";
 import { loadProfiles, profileFor } from "../profile-load.js";
+import { storePlate } from "../render/plate-artifact.js";
 import type { ArtifactStore } from "./artifacts.js";
 import type { RunRequest } from "./host.js";
 import { VIDEO_WORKFLOW } from "./pipeline.js";
@@ -23,10 +24,11 @@ function newestUsableRun(store: WorkflowRunStore, from: StageName, video: string
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
 }
 
-export function inputArtifacts(request: Pick<RunRequest, "spine" | "facts">, store: ArtifactStore): Record<string, string> {
+export function inputArtifacts(request: Pick<RunRequest, "spine" | "facts" | "plate">, store: ArtifactStore): Record<string, string> {
   const files: Record<(typeof RUN_INPUTS)[number], string | undefined> = { spine: request.spine, facts: request.facts };
   const given = Object.entries(files).filter((entry): entry is [string, string] => entry[1] !== undefined);
-  return Object.fromEntries(given.map(([name, file]) => [name, store.putText(readFileSync(file, "utf8"), name, { runId: "input", stage: "input" })]));
+  const texts = Object.fromEntries(given.map(([name, file]) => [name, store.putText(readFileSync(file, "utf8"), name, { runId: "input", stage: "input" })]));
+  return { ...texts, ...(request.plate ? { plate: storePlate(request.plate, store) } : {}) };
 }
 
 export function reusedFromBase(base: WorkflowRun, from: StageName): { reused: StageRecord[]; artifacts: Record<string, string> } {
