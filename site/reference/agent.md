@@ -75,6 +75,7 @@ is set.
 | `prompt` | stdin |
 | `images` | `--input-format stream-json --output-format stream-json --verbose`, with the prompt sent as one stream-json user message (see below) |
 | `model` | `--model` |
+| `effort` | `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); omitted keeps the CLI default, and the SDK harness throws a `TypeError` when given it |
 | `systemPrompt` | `--system-prompt` |
 | `outputSchema` | `--json-schema`, then a local zod parse; a mismatch is `schema_invalid` |
 | `inactivityTimeoutMs` | a wall deadline that kills the child process group |
