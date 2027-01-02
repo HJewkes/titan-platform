@@ -10,7 +10,7 @@ function sourceOf(item: OwnerItem): string | undefined {
 
 interface Repeat {
   newest: OwnerItem;
-  count: number;
+  all: OwnerItem[];
 }
 
 /** A tie goes to the later item, as the spool lists a later file name after an earlier one. */
@@ -22,14 +22,23 @@ function repeatsBySource(items: readonly OwnerItem[]): Map<string, Repeat> {
     const source = sourceOf(item);
     if (source === undefined) continue;
     const held = repeats.get(source);
-    repeats.set(source, { newest: held === undefined || isNewer(item, held.newest) ? item : held.newest, count: (held?.count ?? 0) + 1 });
+    repeats.set(source, { newest: held === undefined || isNewer(item, held.newest) ? item : held.newest, all: [...(held?.all ?? []), item] });
   }
   return repeats;
 }
 
 /**
+ * The newest item's sources lead, as an answer goes to the first. The older repeats' follow, so a
+ * reader that knows an alarm by an earlier deposit still finds it after a new one arrives.
+ */
+function standingFor({ newest, all }: Repeat): OwnerItem {
+  const sources = [newest, ...all.filter((each) => each !== newest)].flatMap((each) => each.sources);
+  return { ...newest, sources, repeats: all.length };
+}
+
+/**
  * Collapses open items one asker filed with the same `alarm:` key into the newest of them, which
- * carries `repeats` when it stands for more than itself. Items with no alarm key pass through;
+ * carries `repeats` and every repeat's sources when it stands for more than itself. Items with no alarm key pass through;
  * the kept item holds its own place in the order.
  */
 export function collapseRepeats(items: readonly OwnerItem[]): OwnerItem[] {
@@ -37,8 +46,8 @@ export function collapseRepeats(items: readonly OwnerItem[]): OwnerItem[] {
   return items.flatMap((item) => {
     const source = sourceOf(item);
     if (source === undefined) return [item];
-    const { newest, count } = repeats.get(source)!;
-    if (newest !== item) return [];
-    return [count > 1 ? { ...item, repeats: count } : item];
+    const repeat = repeats.get(source)!;
+    if (repeat.newest !== item) return [];
+    return [repeat.all.length > 1 ? standingFor(repeat) : item];
   });
 }

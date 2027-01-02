@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { silentLogger } from "@titan-design/daemon";
-import { consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { alarmKey, consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { writeDeposit } from "@titan-design/owner-queue/spool";
 import { partialFake } from "@titan-design/test-kit";
 import type { AgentsSource } from "../agents.js";
 import { inboxItems, type WatchRow } from "../inbox-view.js";
@@ -140,5 +141,54 @@ describe("a rounds dir holding more closed rounds than are read", () => {
     await writeFile(rounds, "synthetic");
 
     expect((await readPush()).gaps).toBe(1);
+  });
+});
+
+describe("a repeating alarm", () => {
+  let root: string;
+  let clock: number;
+
+  const raise = (depositId: string) =>
+    writeDeposit(path.join(root, "inbox"), {
+      depositId, asker: "example-watch", kind: "do", door: "two-way", summary: "synthetic deploys stalled", context: "synthetic",
+      command: "true", keys: [alarmKey("deploy-alarm:example")],
+    });
+  const readPush = () =>
+    readPushItems({
+      agents: partialFake<AgentsSource>({ broker: partialFake<AgentsSource["broker"]>({ queue: async () => [] }) }),
+      factory: { list: async () => ({ items: [], gaps: [], fyiCount: 0 }) },
+      inbox: { dir: path.join(root, "inbox") },
+      rounds: { dir: path.join(root, "rounds") },
+      shepherd: partialFake<ShepherdSource>({ list: async () => [] }),
+    });
+  /** The first 12:30 or 18:30 after the deposit, which is stamped with the real clock; both are past a gather hour. */
+  const after = (time: number, hour: number) => {
+    const at = new Date(time).setHours(hour, 30, 0, 0);
+    return at > time + MINUTE ? at : at + 24 * 60 * MINUTE;
+  };
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "console-push-alarm-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("sends one notice across two sweeps and does not call it answered", async () => {
+    const sent: string[] = [];
+    const service = createPushService({
+      mode: "shadow", read: readPush, log: pushLog(path.join(root, "push.jsonl")), addresses: addressStore(path.join(root, "addresses.json")),
+      sender: { send: async ({ sentence }) => (sent.push(sentence), { gone: [] }) }, logger: silentLogger, now: () => clock,
+    });
+
+    await raise("stall-1");
+    clock = after(Date.now(), 12);
+    await service.sweep();
+    await raise("stall-2");
+    clock = after(clock, 18);
+    await service.sweep();
+
+    expect(sent).toEqual(["Items are waiting in the inbox"]);
   });
 });
