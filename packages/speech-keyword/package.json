@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/speech-keyword",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Keyword spotting and speaker embeddings over the optional sherpa-onnx-node addon, with cosine scoring and enrolment",
   "type": "module",

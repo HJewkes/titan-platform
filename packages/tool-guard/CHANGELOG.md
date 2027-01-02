@@ -1,5 +1,14 @@
 # @titan-design/tool-guard
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [1e9e786]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+  - @titan-design/fix-proof@0.10.0
+
 ## 0.6.1
 
 ### Patch Changes

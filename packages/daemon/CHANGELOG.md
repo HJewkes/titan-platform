@@ -1,5 +1,25 @@
 # @titan-design/daemon
 
+## 0.10.0
+
+### Minor Changes
+
+- e114f17: `closeOnSignal(handle, onClose?)` closes a started daemon on SIGINT or SIGTERM after running a caller's `onClose`, and closes the handle even when `onClose` rejects. The console and codewatch apps drop their identical local copies.
+- c759bad: Export `touchedPaths`, the build-closure path rule (TP-5798), so the console self-updater and the factory deployer share one copy.
+- d1aa2f5: The signed-out page has a box to type or paste a sign-in code, for a web view or home-screen app that keeps its own cookies. It spends the same one-time code through the same same-origin `POST /auth/login`.
+
+### Patch Changes
+
+- eb89eaf: `/rpc` and `/mcp` now read request bodies with one parser. A whitespace-only `/mcp` body is treated like an empty one: the MCP transport answers 400 with JSON-RPC error `-32700`, where it used to get the `Invalid JSON body` envelope (code 64). `/rpc` behaves as before.
+- 7890835: `McpServerOptions` takes an optional `toolSchema` (`ToolSchemaOptions`), which `listTools` passes to the registry's `commandToTool`.
+- 240a2fd: A command can declare `mcp: false` to stay off the MCP surface: the daemon neither lists it nor runs it over MCP, while the CLI and `/rpc` still serve it. `factory.land` and `autoresearch.start` now declare it, so agents are no longer offered them as tools.
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- 15f0901: `StartDaemonOptions` takes an optional `toolSchema`, which `startDaemon` passes to its `/mcp` route.
+- dcee235: `watchTree` runs one rescan walk at a time on Linux. A walk slower than the debounce window used to overlap with the next, so a busy large tree piled up walks until the process ran out of heap and aborted (TP-7329).
+- Updated dependencies [240a2fd]
+- Updated dependencies [89cbb67]
+  - @titan-design/registry@0.7.0
+
 ## 0.9.0
 
 ### Minor Changes

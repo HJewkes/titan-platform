@@ -1,5 +1,17 @@
 # @titan-design/style-profile
 
+## 0.5.0
+
+### Minor Changes
+
+- f437869: Add `buildRuffRuleSet`, the one profile-to-ruff mapping behind `generateRuffExport` and style-checker's `generateRuffConfig`. The ruff export no longer writes `jsdoc-selective` or `jsdoc-all` as a pydocstyle convention, and selects `C90` only when `functionMaxLines` is numeric. `generateRuffConfig` now also selects the prefix of each `extensions.ruff.codes` entry, and returns `select` sorted.
+- f1d065e: The exported `eslint.config.js` now loads under ESLint 9 on TypeScript and JavaScript files: it registers its parser and plugins and sets `files`. The export and style-checker's `generateEslintConfig` share one rule mapping, the new `buildEslintRuleSet`, so the export gains the naming, function-length, file-name and JSDoc rules, and the checker gains rules named in `extensions.eslint`. `buildFileNamingRule` and `buildImportOrderRule` no longer emit options that `unicorn/filename-case` and `perfectionist/sort-imports` reject.
+- 1acd5f5: Tighten style types. `AggregatedFeature.convention` no longer claims `string[]` (arrays are JSON-stringified), `Stability` comes from style-profile, and `RuleEntry` derives from `StyleRule`. Breaking for style-profile: the `ExtractedRule` alias is removed (use `RuleEntry`), and `RuleEntry.convention` and `RuleEntry.stability` are narrower than `unknown` and `string`.
+
+### Patch Changes
+
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+
 ## 0.4.2
 
 ### Patch Changes

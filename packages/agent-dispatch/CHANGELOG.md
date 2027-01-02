@@ -1,5 +1,47 @@
 # @titan-design/agent-dispatch
 
+## 0.11.0
+
+### Minor Changes
+
+- d8294fb: `listAgents`, `listAgentLineage`, `retire`, `messageAgent` and `parkAgent` take an optional trailing `AbortSignal`. Aborting it kills the `agent-chat` child and rejects with `DispatchError`, as `askHuman` already does.
+- 7b87daf: Release and sweep hand dispatch's ignored-file policy to `@titan-design/worktree` instead of re-reading each tree.
+
+  Breaking: the `unsavedWork` function and `UnsavedWork` type are no longer exported; call `inspectForRelease`. A release refusal for uncommitted work now reads `uncommitted or untracked changes in <tree>`. An ignored `.api-extractor-temp/` that git cannot list now blocks release, as it already blocked park.
+
+- 9486204: TP-6009: `retireAtReport` keeps a tree that a held burndown claim still reads, and keeps an agent that is being parked or whose process is still connected. Breaking: `ReportRetirePort` now requires `treeHold`, `presence` and `parking`, the same members `MergedRetirePort` has, so a host that implements the port must add them.
+
+### Patch Changes
+
+- 45c8371: A worktree whose only leftover is a code-graph index can still be released when that index holds rows in code-graph's new `co_change_window` and `co_change_pair` tables, which re-indexing rebuilds.
+- 2a962cf: Restate source comments in package terms; no behaviour change.
+- c99e96c: `WorktreeAllocation.ref` is now a typed `WorktreeRef`, and its `assigned` and `reused` flags are booleans, not the string `'true'`. Code that compared them to `'true'` must test them as booleans.
+
+  `release` leaves an assigned tree for a boolean `true` as well as for the stored string `'true'`. Before, a ref with a boolean `true` was treated as unassigned, so a release could remove the shared tree.
+
+  `agent-dispatch` keeps writing set flags as `'true'` in its allocation ref, so journals are unchanged.
+
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- d6e2083: agent-dispatch's profile value lists now come from `@titan-design/agent-protocol/wire`, a new dependency, instead of being copied, so the profile parser accepts exactly the values the wire does. agent-protocol only gains the comments that describe those lists.
+- 9710845: Test only: pin that `dispatchToAgentChat` refuses a profile outside the caller's allowlist even when that profile is installed as headless.
+- 845a401: Map agent-chat's advised broker timeout (`broker did not answer <frame>_result: <advice>`) and its "Delivery is unknown" line on stderr to `DispatchTimeoutError`, so a spawn or resume that may have landed no longer reads as a refusal.
+- Updated dependencies [81668be]
+- Updated dependencies [beff4cb]
+- Updated dependencies [bd68bea]
+- Updated dependencies [5d0fbc4]
+- Updated dependencies [7b87daf]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [c99e96c]
+- Updated dependencies [b937077]
+- Updated dependencies [d6e2083]
+- Updated dependencies [7bc824e]
+  - @titan-design/agent-protocol@0.11.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/worktree@0.5.0
+
 ## 0.10.0
 
 ### Minor Changes

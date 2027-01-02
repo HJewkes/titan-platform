@@ -1,5 +1,28 @@
 # @titan-design/agent
 
+## 0.8.0
+
+### Minor Changes
+
+- 5698b3f: The `claude-print` harness no longer lets `claude -p` expand a file mention such as `@/abs/path` or `@notes.txt` in the prompt into that file's contents. Each `@` that could start a mention is sent as U+FF20, the full-width at sign, and turned back into `@` in the reply. This changes the bytes sent for every prompt that holds such an `@`, and it cannot be turned off. The new optional `maxInputTokens` fails a call whose fresh and cached input tokens exceed it or were not reported (TP-7289).
+- 3fe2120: Add image attachments to a run. `AgentRunConfig.images` takes absolute PNG or JPEG paths for the claude-print harness. Each one is sent as a base64 content block before the prompt, over stream-json input. `CodexNativeOptions.images` passes one `-i` per image to `codex exec`, which is not yet verified against a live Codex. A missing or non-PNG/JPEG file fails before anything spawns. A run without images keeps its old args and stdin.
+- 3d4a32b: Add `createJudgeHarness` to `@titan-design/agent`: one fresh, schema-bound model call on Claude (`claude-print`) or Codex, chosen by a `JudgeConfig`. It moves from the explainer unchanged, except that the Codex conversation namespace is now an option. `JudgeConfigSchema`, `JUDGE_PROVIDERS`, `judgeIdentity` and `judgeLabel` move with it. The explainer now imports them and keeps its own namespace (TP-7288).
+- cd0690f: `runAgent` takes an optional `effort` on the `claude-print` harness and passes it as `claude --effort`; the SDK harness throws a `TypeError` when given it. The bench judge now requests its table effort this way, because `CLAUDE_CODE_EFFORT_LEVEL` was dropped from the child environment and every judge ran at the CLI default (TP-5778).
+
+### Patch Changes
+
+- a829037: Share the error-message, record and Codex timeout and abort helpers in one internal module, and correct the `env.ts` header about which module reads `process.env`. No behaviour change.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- f2f05b4: Share one caller-ancestry helper between the orphan reaper and the agent temp-dir removal. No behavior change.
+- Updated dependencies [81668be]
+- Updated dependencies [bd68bea]
+- Updated dependencies [5d0fbc4]
+- Updated dependencies [b937077]
+- Updated dependencies [d6e2083]
+  - @titan-design/agent-protocol@0.11.0
+  - @titan-design/agent-lifecycle@0.1.11
+
 ## 0.7.0
 
 ### Minor Changes

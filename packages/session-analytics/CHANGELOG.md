@@ -1,5 +1,84 @@
 # @titan-design/session-analytics
 
+## 0.20.0
+
+### Minor Changes
+
+- 791557d: Wake-episode exports now carry a `Wake` prefix: `wakeNames`, `WakeNames`, `WakeRequestRow` and `DEFAULT_WAKE_ROLES`. `episodeNames`, `EpisodeNames`, `EpisodeRequestRow` and `DEFAULT_EPISODE_ROLES` remain as deprecated aliases.
+
+  `MergeOutcome` is now a discriminated union on `status`: a `merged` or `open` outcome always has a `verdict` and `minutes`. Code that builds a `MergeOutcome` by hand must satisfy those pairings.
+
+- 13c9b1c: Add `linkCoverage(db, window)`: the share of implementer sessions with task ids, a linked PR and a known PR state, and of reviewer sessions with a resolved review.
+- ff39530: `taskLedger(db, taskId)` lists every session linked to a task, newest first, with agent, profile, span, priced cost with an unpriced flag, linked PRs and their review verdicts; `readTaskInitiative` names the task's initiative. `active-work miner ledger <task>` renders them, and refuses an agent caller for a task in an initiative that is not agent-visible.
+- d3d1d5b: Add `denialOf`, the one classifier for Claude Code permission, auto-mode-classifier and permission-hook-deadline text (TP-5807). The friction gate, blocked-flow denials, the tool-errors insight and the reviewer smoke check now use it, so a non-error result worded "was denied" is counted as a denial.
+- a5f10b5: Export `journalInstant`, the parser for seat journal timestamps (no offset reads as UTC). `miner outcomes` now reads a zoneless `ts` in `dispatch.jsonl` as UTC instead of host local time.
+- 118a7ea: `normalizeTimeBound` turns a `--since`/`--until` value into UTC ISO text, reads a zoneless timestamp as UTC and throws naming the flag on a bad value. `miner cost`, `miner outcomes` and the insight questions use it, so `miner cost` no longer compares an offset bound as text or accepts a bad one, and `miner outcomes` no longer reads a zoneless timestamp as local time. A value that does not start with `YYYY-MM-DD` is now rejected.
+- 07330ed: Add `predecessorChain(db, sessionId, input)`: a session's agent chain oldest first, across the seat's earlier generations and the differently named agent each session's origin says it succeeds.
+
+### Patch Changes
+
+- 7fca9fc: `routeOutcomes` now counts a PR-linked `fable-reviewer` session in `allInUsdPerMergedPr`, using the same spawn-role rule as `taskActuals`.
+- f3f3a7a: Share one report-window predicate across the report queries. No behaviour change.
+- 8fb75e2: The liveness and blocked-flow reports no longer print the list-price caveat, since neither shows a dollar figure. Their `--json` data from `titan-miner insights` now omits `caveat`; every other question keeps it.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 1029d2e: The scorecard first-pass row now counts only verdict blocks parseVerdictBlock accepts, so fenced, duplicated, malformed and short-head verdicts no longer count.
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- 62d9877: The mechanical first-blocker row counts only FIX_FIRST messages the verdict parser accepts (TP-5847).
+- f94738b: The turn-action rules and the coordinator duty meter now read one merge-command list. The default rules classify `seat-merge` and `bin/merge` heads as `merge`, so the cost report counts them in `mechanicalShare`, and the meter's merge outcome now includes a `gh api` PUT on a pull's merge endpoint.
+- 75ffce7: `predecessorChain` no longer counts a later agent that reused a predecessor's seat name: a predecessor known only by name is limited to generations that did not start after its successor.
+- Updated dependencies [61a7e30]
+- Updated dependencies [e11e750]
+- Updated dependencies [81668be]
+- Updated dependencies [0de5073]
+- Updated dependencies [4d349a1]
+- Updated dependencies [beff4cb]
+- Updated dependencies [bd68bea]
+- Updated dependencies [f012a1b]
+- Updated dependencies [eabd299]
+- Updated dependencies [bbe129b]
+- Updated dependencies [5d0fbc4]
+- Updated dependencies [62066a3]
+- Updated dependencies [07e7f6d]
+- Updated dependencies [9665eca]
+- Updated dependencies [5e3af03]
+- Updated dependencies [4eb5c07]
+- Updated dependencies [56f2438]
+- Updated dependencies [f5c87b7]
+- Updated dependencies [0ca161b]
+- Updated dependencies [20266a3]
+- Updated dependencies [a56d49d]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [664b7b0]
+- Updated dependencies [3f7a333]
+- Updated dependencies [209305e]
+- Updated dependencies [b937077]
+- Updated dependencies [83ed2aa]
+- Updated dependencies [37bd17f]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [d6e2083]
+- Updated dependencies [ffa2e4e]
+- Updated dependencies [ae5eb48]
+- Updated dependencies [88a2e58]
+- Updated dependencies [2b28874]
+- Updated dependencies [3c56719]
+- Updated dependencies [b6ede10]
+- Updated dependencies [7165390]
+- Updated dependencies [4ab63eb]
+- Updated dependencies [d458ecb]
+- Updated dependencies [97c8e19]
+- Updated dependencies [4d9dae4]
+- Updated dependencies [cfa99c8]
+- Updated dependencies [edd49e2]
+- Updated dependencies [7acf411]
+  - @titan-design/review-panel@0.10.0
+  - @titan-design/agent-protocol@0.11.0
+  - @titan-design/session-read@0.18.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/session-graph@0.20.0
+
 ## 0.19.0
 
 ### Minor Changes

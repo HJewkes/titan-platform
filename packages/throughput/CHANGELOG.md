@@ -1,5 +1,14 @@
 # @titan-design/throughput
 
+## 0.3.3
+
+### Patch Changes
+
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- bfffa01: Share the fit settings, date parsing, recency weight and horizon check in one internal module. No behaviour, error text or model hash changes.
+- Updated dependencies [37bd17f]
+  - @titan-design/evidence@0.6.0
+
 ## 0.3.2
 
 ### Patch Changes

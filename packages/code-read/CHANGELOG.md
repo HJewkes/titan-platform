@@ -1,5 +1,39 @@
 # @titan-design/code-read
 
+## 0.4.0
+
+### Minor Changes
+
+- 17f0773: Add `deps.matrix` (contract 0.1.9): the direct children of a directory, package, or the repo and the import edges between them, weighted by file-level edge count, with a delta per pair against an optional baseline. `node.neighbors` still refuses a directory, and its error now names `deps.matrix`.
+
+### Patch Changes
+
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- Updated dependencies [beff4cb]
+- Updated dependencies [336296b]
+- Updated dependencies [45c8371]
+- Updated dependencies [66eef82]
+- Updated dependencies [838103e]
+- Updated dependencies [29b3b5f]
+- Updated dependencies [d37aad7]
+- Updated dependencies [9814bf3]
+- Updated dependencies [904fabb]
+- Updated dependencies [a4bba3a]
+- Updated dependencies [9564175]
+- Updated dependencies [240a2fd]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [aa619b4]
+- Updated dependencies [39c5bfb]
+- Updated dependencies [01794e9]
+- Updated dependencies [4b9ee2e]
+- Updated dependencies [e8085a5]
+- Updated dependencies [3d63aad]
+- Updated dependencies [89cbb67]
+  - @titan-design/code-graph@0.20.0
+  - @titan-design/registry@0.7.0
+
 ## 0.3.5
 
 ### Patch Changes

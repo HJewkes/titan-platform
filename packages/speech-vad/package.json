@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/speech-vad",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Silero v4 and v6.3 voice activity sessions and a hysteresis speech segmenter over its per-frame probabilities",
   "type": "module",

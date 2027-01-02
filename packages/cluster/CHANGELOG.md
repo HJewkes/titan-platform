@@ -1,5 +1,11 @@
 # @titan-design/cluster
 
+## 0.3.1
+
+### Patch Changes
+
+- d22146a: Test-runner anchor rules ignore summaries that report zero failures, so `5 passed; 0 failed` no longer counts as an error signal.
+
 ## 0.3.0
 
 ### Minor Changes

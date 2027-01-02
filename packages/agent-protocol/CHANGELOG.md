@@ -1,5 +1,18 @@
 # @titan-design/agent-protocol
 
+## 0.11.0
+
+### Minor Changes
+
+- bd68bea: Export `canonicalJson` from agent-protocol as the one copy; agent-lifecycle now imports it. Output is byte-identical to the former copies.
+
+### Patch Changes
+
+- 81668be: Price `claude-fable-5-2` at its published rates: $8 input, $10 five-minute cache write, $16 one-hour cache write, $0.20 cache read and $40 output per million tokens.
+- 5d0fbc4: Name `assistedGateId` from `@titan-design/workflow` in the trace `gate` id docs. The previous name, `assistedKey`, does not exist.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- d6e2083: agent-dispatch's profile value lists now come from `@titan-design/agent-protocol/wire`, a new dependency, instead of being copied, so the profile parser accepts exactly the values the wire does. agent-protocol only gains the comments that describe those lists.
+
 ## 0.10.0
 
 ### Minor Changes

@@ -1,5 +1,16 @@
 # @titan-design/messaging
 
+## 0.6.0
+
+### Minor Changes
+
+- 73208a6: Add `@titan-design/messaging/apns`, a Node-only Apple push sender (`ApnsSender`) with token (ES256) sign-in, a merge id and an expiry. The environment (`sandbox` or `production`) is required. A dead device address comes back as `gone`, and a timeout as `indeterminate`. No push has been sent to Apple with it yet.
+
+### Patch Changes
+
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+
 ## 0.5.0
 
 ### Minor Changes

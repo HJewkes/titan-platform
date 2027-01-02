@@ -1,5 +1,25 @@
 # @titan-design/egress-scan
 
+## 0.8.0
+
+### Minor Changes
+
+- 1e9e786: Derive the allowable rules once from `RULE_IDS`, so the allow file and the report read the same list. Behaviour is unchanged.
+
+### Patch Changes
+
+- c2b5a31: Clear the typed-lint baseline by replacing type assertions with narrowing. Detection is unchanged (TP-2220).
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- Updated dependencies [7b87daf]
+- Updated dependencies [1e9e786]
+- Updated dependencies [c99e96c]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [7bc824e]
+  - @titan-design/worktree@0.5.0
+  - @titan-design/fix-proof@0.10.0
+
 ## 0.7.0
 
 ### Minor Changes

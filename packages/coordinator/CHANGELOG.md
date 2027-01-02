@@ -1,5 +1,22 @@
 # @titan-design/coordinator
 
+## 0.7.4
+
+### Patch Changes
+
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- Updated dependencies [d8294fb]
+- Updated dependencies [45c8371]
+- Updated dependencies [2a962cf]
+- Updated dependencies [7b87daf]
+- Updated dependencies [c99e96c]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [d6e2083]
+- Updated dependencies [9710845]
+- Updated dependencies [9486204]
+- Updated dependencies [845a401]
+  - @titan-design/agent-dispatch@0.11.0
+
 ## 0.7.3
 
 ### Patch Changes
