@@ -58,6 +58,8 @@ const RUNTIME_COUPLINGS = [
   { prefix: "scripts/new-package.mjs", dirs: ["products/factory/"] },
   { prefix: "packages/pm/", dirs: ["products/factory/"] },
   { prefix: "products/explainer/fixtures/video-sidecar.golden.json", dirs: ["apps/console/"] },
+  // The Swift app has no package.json, so it is no member; only the structure tests walk its files.
+  { prefix: "apps/phone/", dirs: [ROOT_TESTS] },
 ];
 
 const startsWithAny = (path, prefixes) => prefixes.some((prefix) => path.startsWith(prefix));

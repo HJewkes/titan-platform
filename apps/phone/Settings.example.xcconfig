@@ -1,0 +1,5 @@
+// Copy to Settings.xcconfig, which git ignores, and fill in the real values there. Never commit them.
+// Host only, without https:// (an xcconfig file reads two slashes as the start of a comment).
+CONSOLE_HOST = <host>.<tailnet>.ts.net
+CONSOLE_PORT = 7500
+DEVELOPMENT_TEAM = <TEAM_ID>

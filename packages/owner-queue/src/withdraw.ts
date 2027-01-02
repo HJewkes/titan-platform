@@ -2,8 +2,9 @@
  * Withdrawal: a seat takes back its own deposit without anyone answering it. A withdrawn deposit
  * has `<id>.withdrawn` beside it. Nothing here writes an answer file, and an answered deposit is
  * never withdrawn, so withdrawn stays its own status, apart from answered. Every withdraw and
- * restore appends one line to `withdrawals.jsonl` in the spool: who, when, why. Restore deletes
- * the marker; the log keeps both lines.
+ * restore appends one line to `withdrawals.jsonl` in the spool: who, when, why. Restore writes
+ * its line first and only then deletes the marker, so a failed append leaves the deposit
+ * withdrawn; the log keeps both lines.
  *
  * `as` is self-declared, as a deposit's asker is: the check stops a seat closing another seat's
  * item by mistake, not a caller who can already write the spool. `actor` names who ran the verb,
@@ -158,16 +159,25 @@ export async function withdrawDeposit(dir: string, ref: string, { reason, as, ac
   return { id, outcome: "withdrawn" };
 }
 
+/** False when no file is there; any other failure throws. */
+async function wasPresent(run: Promise<unknown>): Promise<boolean> {
+  try {
+    await run;
+    return true;
+  } catch (error) {
+    if (errno(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /** Undoes a withdrawal of the deposit `ref` names, which `as` filed, so it is open again. */
 export async function restoreDeposit(dir: string, ref: string, { as, actor, now = new Date() }: RestoreRequest): Promise<RestoreResult> {
   const { id } = await ownDeposit(dir, ref, as, actor);
-  try {
-    await unlink(join(dir, withdrawnFileName(id)));
-  } catch (error) {
-    if (errno(error) === "ENOENT") return { id, outcome: "not-withdrawn" };
-    throw error;
-  }
+  const marker = join(dir, withdrawnFileName(id));
+  if (!(await wasPresent(lstat(marker)))) return { id, outcome: "not-withdrawn" };
+  // Logged before the unlink: a sweep that sees the deposit open must be able to read its restore.
   await appendLog(dir, { op: "restore", id, by: as, actor, at: now.toISOString() });
+  if (!(await wasPresent(unlink(marker)))) return { id, outcome: "not-withdrawn" };
   return { id, outcome: "restored" };
 }
 
