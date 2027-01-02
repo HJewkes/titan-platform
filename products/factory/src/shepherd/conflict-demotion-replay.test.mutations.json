@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a recorded untaken-wake stop is not recognized on replay",
+      "file": "products/factory/src/shepherd/conflict-demotion.ts",
+      "find": "  return next !== undefined && !stepIdMatches(\"sh-seat-notice\", next) && !stepIdMatches(\"await-new-head\", next);",
+      "replace": "  return false;",
+      "kills": [
+        "TP-3724: a record made before the seat was told replays an untaken conflict wake to the same stop, with no seat notice"
+      ]
+    }
+  ]
+}
