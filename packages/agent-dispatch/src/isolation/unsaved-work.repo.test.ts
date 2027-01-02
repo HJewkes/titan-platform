@@ -3,7 +3,7 @@ import path from "node:path";
 import { inspectForRelease as packageInspect, parkWorktree } from "@titan-design/worktree";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { git, makeRepo, removeTempDirs, tempDir, withRemote } from "./fixtures/git-repo.js";
-import { dispatchIgnoredFiles, unsavedWork } from "./index.js";
+import { dispatchIgnoredFiles, inspectForRelease, sweepWorktrees, type Allocation } from "./index.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(removeTempDirs);
@@ -25,6 +25,17 @@ function put(tree: string, file: string, text = "x\n"): void {
   const at = path.join(tree, file);
   fs.mkdirSync(path.dirname(at), { recursive: true });
   fs.writeFileSync(at, text);
+}
+
+/** Why release holds the tree's files, after checking the sweep reaches the same verdict on them. */
+async function unsavedIn(repo: string, tree: string): Promise<string | undefined> {
+  // The branch as its own base, so a test's commits never count as unmerged work.
+  const safety = await inspectForRelease(repo, tree, branch, branch);
+  const allocation: Allocation = { cwd: tree, ref: { gitRoot: repo, worktree: tree, branch, base: branch } };
+  const store = { held: () => new Map([[branch, { agentId: "a1", allocation }]]), forget: () => undefined };
+  const [swept] = await sweepWorktrees([], { store });
+  expect(swept?.status).toBe(safety.dirty ? "holds-work" : "reclaimable");
+  return safety.checked.find((check) => check.name === "dirty" && !check.ok)?.detail;
 }
 
 const commitAll = (tree: string): void => {
@@ -57,7 +68,7 @@ describe("the dispatch policy against the package default", () => {
 
     expect(dirs).toEqual(expect.arrayContaining(["node_modules", "dist", "coverage", ".turbo"]));
     expect(packageSafety.dirty).toBe(false);
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
+    expect(await unsavedIn(repo, tree)).toBeUndefined();
   });
 
   it.each([
@@ -69,19 +80,16 @@ describe("the dispatch policy against the package default", () => {
     put(tree, file);
 
     expect((await packageInspect(repo, tree, branch, "HEAD")).dirty).toBe(true);
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
+    expect(await unsavedIn(repo, tree)).toBeUndefined();
   });
 });
 
 describe("files the policy keeps", () => {
   it("reports tracked or untracked work as changes, past any ignored-file reasoning", async () => {
-    const { tree } = treeIgnoring();
+    const { repo, tree } = treeIgnoring();
     put(tree, "scratch.ts");
 
-    expect(await unsavedWork(tree, "release")).toEqual({
-      kind: "changes",
-      detail: `uncommitted or untracked changes in ${tree}`,
-    });
+    expect(await unsavedIn(repo, tree)).toBe(`uncommitted or untracked changes in ${tree}`);
   });
 
   it("sees an untracked file that status.showUntrackedFiles=no hides", async () => {
@@ -89,50 +97,48 @@ describe("files the policy keeps", () => {
     git(["config", "status.showUntrackedFiles", "no"], repo);
     put(tree, "scratch.ts");
 
-    expect((await unsavedWork(tree, "release"))?.kind).toBe("changes");
+    expect(await unsavedIn(repo, tree)).toBe(`uncommitted or untracked changes in ${tree}`);
   });
 
   it("counts a tree git cannot read as unsaved", async () => {
     const dir = tempDir("iso-not-git-");
 
-    expect(await unsavedWork(dir, "release")).toEqual({
-      kind: "other",
-      detail: `could not read git status in ${dir}`,
-    });
+    const safety = await inspectForRelease(dir, dir, branch, "HEAD");
+
+    expect(safety.checked[0]).toEqual({ name: "dirty", ok: false, detail: `could not read git status in ${dir}` });
   });
 
   it("names the action and the kept file in its refusal", async () => {
-    const { tree } = treeIgnoring("kept.txt");
+    const { repo, tree } = treeIgnoring("kept.txt");
     put(tree, "kept.txt");
 
-    const unsaved = await unsavedWork(tree, "release");
+    const unsaved = await unsavedIn(repo, tree);
 
-    expect(unsaved?.kind).toBe("other");
-    expect(unsaved?.detail).toContain("(kept.txt)");
-    expect(unsaved?.detail).toContain("release removes only ignored node_modules");
+    expect(unsaved).toContain("(kept.txt)");
+    expect(unsaved).toContain("release removes only ignored node_modules");
   });
 
   it("does not take a directory named like a build output for one", async () => {
-    const { tree } = treeIgnoring("notes.tsbuildinfo/");
+    const { repo, tree } = treeIgnoring("notes.tsbuildinfo/");
     put(tree, "notes.tsbuildinfo/kept.md");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("notes.tsbuildinfo/kept.md");
+    expect(await unsavedIn(repo, tree)).toContain("notes.tsbuildinfo/kept.md");
   });
 
   it("keeps a nested .claude, since re-attach restores only the top-level one", async () => {
-    const { tree } = treeIgnoring(".claude/");
+    const { repo, tree } = treeIgnoring(".claude/");
     put(tree, "packages/a/.claude/kept.json");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("packages/a/.claude/kept.json");
+    expect(await unsavedIn(repo, tree)).toContain("packages/a/.claude/kept.json");
   });
 
   it("judges each file of a wholly ignored directory alone", async () => {
-    const { tree } = treeIgnoring("scratch/");
+    const { repo, tree } = treeIgnoring("scratch/");
     put(tree, "scratch/dist/out.js");
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
+    expect(await unsavedIn(repo, tree)).toBeUndefined();
 
     put(tree, "scratch/kept.md");
-    const detail = (await unsavedWork(tree, "release"))?.detail;
+    const detail = await unsavedIn(repo, tree);
 
     expect(detail).toContain("(scratch/kept.md)");
   });
@@ -142,32 +148,32 @@ describe("a declared generated file (CC-1582)", () => {
   const declare = (tree: string, text: string): void => put(tree, ".agent-chat/generated", text);
 
   it("waives an exact path a committed declaration lists", async () => {
-    const { tree } = treeIgnoring("site/guide.md", "site/kept.md");
+    const { repo, tree } = treeIgnoring("site/guide.md", "site/kept.md");
     declare(tree, "# built by docs\nsite/guide.md\n");
     commitAll(tree);
     put(tree, "site/guide.md");
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
+    expect(await unsavedIn(repo, tree)).toBeUndefined();
 
     put(tree, "site/kept.md");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("(site/kept.md)");
+    expect(await unsavedIn(repo, tree)).toContain("(site/kept.md)");
   });
 
   it("waives nothing from an uncommitted declaration", async () => {
-    const { tree } = treeIgnoring("guide.md", ".agent-chat/");
+    const { repo, tree } = treeIgnoring("guide.md", ".agent-chat/");
     declare(tree, "guide.md\n");
     put(tree, "guide.md");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("guide.md");
+    expect(await unsavedIn(repo, tree)).toContain("guide.md");
   });
 
   it("does not take a directory line as a waiver", async () => {
-    const { tree } = treeIgnoring("site/");
+    const { repo, tree } = treeIgnoring("site/");
     declare(tree, "site/\n");
     commitAll(tree);
     put(tree, "site/guide.md");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("site/guide.md");
+    expect(await unsavedIn(repo, tree)).toContain("site/guide.md");
   });
 });
 
@@ -184,38 +190,38 @@ describe("a codewatch index (CC-1163)", () => {
   const INDEX = "CREATE TABLE snapshot(id INTEGER PRIMARY KEY); INSERT INTO snapshot VALUES(1);";
 
   it("lets go of an index-only top-level graph db", async () => {
-    const { tree } = treeIgnoring(".codewatch/");
+    const { repo, tree } = treeIgnoring(".codewatch/");
     graphDb(tree, `${INDEX} CREATE TABLE verdict(value TEXT); CREATE TABLE node(id TEXT); INSERT INTO node VALUES('n');`);
 
-    expect(await unsavedWork(tree, "release")).toBeUndefined();
+    expect(await unsavedIn(repo, tree)).toBeUndefined();
   });
 
   it.each(["verdict", "blob_cache", "unfamiliar"])("keeps a graph db with rows in %s", async (table) => {
-    const { tree } = treeIgnoring(".codewatch/");
+    const { repo, tree } = treeIgnoring(".codewatch/");
     graphDb(tree, `${INDEX} CREATE TABLE ${table}(value TEXT); INSERT INTO ${table} VALUES('paid');`);
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain(".codewatch/graph.db");
+    expect(await unsavedIn(repo, tree)).toContain(".codewatch/graph.db");
   });
 
   it("keeps a sqlite file that is no code-graph db", async () => {
-    const { tree } = treeIgnoring(".codewatch/");
+    const { repo, tree } = treeIgnoring(".codewatch/");
     graphDb(tree, "CREATE TABLE other(value TEXT);");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain(".codewatch/graph.db");
+    expect(await unsavedIn(repo, tree)).toContain(".codewatch/graph.db");
   });
 
   it("keeps a file it cannot read as sqlite", async () => {
-    const { tree } = treeIgnoring(".codewatch/");
+    const { repo, tree } = treeIgnoring(".codewatch/");
     put(tree, ".codewatch/graph.db", "not a database");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain(".codewatch/graph.db");
+    expect(await unsavedIn(repo, tree)).toContain(".codewatch/graph.db");
   });
 
   it("keeps a nested copy, since codewatch writes its index only at the toplevel", async () => {
-    const { tree } = treeIgnoring(".codewatch/");
+    const { repo, tree } = treeIgnoring(".codewatch/");
     graphDb(tree, INDEX, "packages/a/.codewatch/graph.db");
 
-    expect((await unsavedWork(tree, "release"))?.detail).toContain("packages/a/.codewatch/graph.db");
+    expect(await unsavedIn(repo, tree)).toContain("packages/a/.codewatch/graph.db");
   });
 
   describe.each(["proof", "caller"] as const)("through park, paid rows at the %s boundary", (phase) => {

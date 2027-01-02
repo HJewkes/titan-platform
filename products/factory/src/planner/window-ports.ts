@@ -1,9 +1,11 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { openDatabase } from "@titan-design/store-sqlite";
 import { z } from "zod";
 import type { Verbs } from "../cli-types.js";
 import { configPath, loadConfig } from "../config.js";
 import { RoundFeedbackSchema } from "../shepherd/round-merge.js";
-import { readRounds } from "../shepherd/round-ship-sweep.js";
+import { readRoundsWithSkipped } from "../shepherd/round-ship-sweep.js";
 import { readAllGates } from "../shepherd/owner-friction-read.js";
 import { loadSeatBook } from "../shepherd/seats.js";
 import type { PlannerRun } from "./inputs.js";
@@ -51,8 +53,9 @@ export function ghWindow(run: PlannerRun): WindowGitHub {
 /** A round that cannot be dated is kept with the reason, so the probe reports it rather than losing the owner's answer. */
 export async function roundAnswers(roundsDir: string | undefined): Promise<RoundAnswer[]> {
   if (roundsDir === undefined) return [];
-  const rounds = await readRounds(roundsDir);
-  return rounds.flatMap((round) => (round.feedback === undefined ? [] : [answerOf(round.id, round.feedback)]));
+  const { rounds, skipped } = await readRoundsWithSkipped(roundsDir);
+  const answered = rounds.flatMap((round) => (round.feedback === undefined ? [] : [answerOf(round.id, round.feedback)]));
+  return [...answered, ...skipped.map(({ id, why }) => ({ id, submittedAt: undefined, why }))];
 }
 
 function failingFields(error: z.ZodError): string {
@@ -74,6 +77,17 @@ function answerOf(id: string, feedback: Uint8Array): RoundAnswer {
   return { id, submittedAt };
 }
 
+/** `roundAnswers`, with each undatable round's feedback.json mtime; lstat, so a symlink is timed as itself. */
+async function datedRounds(roundsDir: string | undefined): Promise<RoundAnswer[]> {
+  if (roundsDir === undefined) return [];
+  const timed = async (answer: RoundAnswer): Promise<RoundAnswer> => {
+    if (answer.submittedAt !== undefined) return answer;
+    const stats = await lstat(join(roundsDir, answer.id, "feedback.json")).catch(() => undefined);
+    return { ...answer, feedbackMtimeMs: stats?.mtimeMs };
+  };
+  return Promise.all((await roundAnswers(roundsDir)).map(timed));
+}
+
 /** Read-only, so a running serve is never disturbed; a missing store throws, which the wake reads as "run the review". */
 function factoryGates(dbPath: string) {
   const db = openDatabase(dbPath, { readonly: true });
@@ -92,6 +106,6 @@ export function machineWindowSources(verbs: Verbs, run: PlannerRun, repos: reado
     github: ghWindow(run),
     repos: repos.length > 0 ? repos : seatRepos(),
     gates: () => factoryGates(verbs.dbPath()),
-    rounds: () => roundAnswers(shepherd.consoleAnswers?.roundsDir),
+    rounds: () => datedRounds(shepherd.consoleAnswers?.roundsDir),
   };
 }

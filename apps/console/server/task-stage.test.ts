@@ -1,22 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { TASK_STAGES, deriveStage, taskIdsIn, type StageEvidence, type StagedTask } from "./task-stage.js";
-
-// A local titan-design checkout; CI has none, so the parity check runs where one exists and is skipped elsewhere.
-const TITAN_DESIGN = process.env.TITAN_DESIGN_DIR ?? path.join(os.homedir(), "projects", "titan-design");
-const STAGE_SOURCE = path.join(TITAN_DESIGN, "packages/ui/src/components/custom/ActiveWork/task-stage.ts");
+import type { TaskStage } from "@titan-design/react-ui";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { deriveStage, taskIdsIn, type TASK_STAGES, type StageEvidence, type StagedTask } from "./task-stage.js";
 
 describe("the stage vocabulary", () => {
-  it.skipIf(!existsSync(STAGE_SOURCE))("matches titan-design's TaskStage union, value for value", () => {
-    const union = /export type TaskStage\s*=([^\n]+)/.exec(readFileSync(STAGE_SOURCE, "utf8"))?.[1] ?? "";
-    const upstream = [...union.matchAll(/'([^']+)'|"([^"]+)"/g)].map((match) => match[1] ?? match[2]);
-    expect([...TASK_STAGES].sort()).toEqual(upstream.sort());
+  // Checked by tsc, not at run time: a stage react-ui adds or drops fails `pnpm typecheck` here.
+  it("lists exactly react-ui's TaskStage union", () => {
+    expectTypeOf<(typeof TASK_STAGES)[number]>().toEqualTypeOf<TaskStage>();
   });
 });
 
-const NONE: StageEvidence = { openIds: new Set(), openChildren: new Map(), openPrs: new Map(), refs: new Map(), mergedAt: new Map() };
+const NONE: StageEvidence = { closedStatuses: new Set(["done", "wont-do"]), openIds: new Set(), openChildren: new Map(), openPrs: new Map(), refs: new Map(), mergedAt: new Map() };
 const open = (fields: Partial<StagedTask> = {}): StagedTask => ({ id: "XY-10", status: "open", dep: [], ...fields });
 const withEvidence = (fields: Partial<StageEvidence>): StageEvidence => ({ ...NONE, ...fields });
 
@@ -29,6 +22,13 @@ describe("task ids in a name", () => {
 });
 
 describe("a derived stage", () => {
+  it("takes closedness from the evidence's registry statuses, not from the status name", () => {
+    const registry = withEvidence({ closedStatuses: new Set(["shelved"]) });
+
+    expect(deriveStage(open({ status: "shelved" }), registry)).toMatchObject({ stage: "done", rule: "status-done" });
+    expect(deriveStage(open({ status: "wont-do" }), registry).stage).not.toBe("done");
+  });
+
   it("is done for a wont-do task and still live for an icebox task", () => {
     expect(deriveStage({ ...open(), status: "wont-do" }, NONE)).toMatchObject({ stage: "done", rule: "status-done" });
     expect(deriveStage({ ...open(), status: "icebox" }, NONE).stage).not.toBe("done");

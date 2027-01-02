@@ -22,12 +22,12 @@
       ]
     },
     {
-      "name": "a Shepherd per-PR notice counts as a digest",
-      "file": "products/factory/src/context-audit/wakes.ts",
-      "find": "return body.startsWith(\"Shepherd:\") ? \"pr-notice\" : \"host\";",
-      "replace": "return \"digest\";",
+      "name": "a redirect head keys the Bash row",
+      "file": "products/factory/src/context-audit/scan.ts",
+      "find": "commandHeads(command).find((head) => !head.startsWith(\">\"))",
+      "replace": "commandHeads(command)[0]",
       "kills": [
-        "context-audit wakes by trigger counts each coordinator's pushed messages by trigger across its sessions, inside the window only"
+        "context-audit report keys a Bash call by the first command it runs, past cd and a bare redirect"
       ]
     },
     {

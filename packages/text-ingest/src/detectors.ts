@@ -3,7 +3,13 @@ export interface CharSpan {
   end: number;
 }
 
-const FILLER = /\b(?:um+|uh+|you know)\b,?[ \t]*/gi;
+const HESITATION = String.raw`\b(?:um+|uh+)\b`;
+// "you know" is also the verb of real sentences, so it is filler only when punctuation sets it off.
+const SET_OFF_YOU_KNOW = String.raw`(?<=(?:^|[,.;:!?…—–])\s*)you know(?=[ \t]*(?:[,.!…]|$))`;
+const FILLER = new RegExp(String.raw`(?:${HESITATION}|${SET_OFF_YOU_KNOW}),?[ \t]*`, "gi");
+// "had had" and "that that" are grammatical English, not stutters.
+const CORRECT_DOUBLES: ReadonlySet<string> = new Set(["had", "that"]);
+const BLANK_LINE = /\n[ \t\r]*\n/;
 const WORD = /[\p{L}\p{N}']+/gu;
 const MAX_PHRASE_WORDS = 4;
 const SHINGLE_SIZE = 3;
@@ -32,13 +38,19 @@ function repeatsAt(list: readonly Word[], i: number, n: number): boolean {
   return true;
 }
 
+function isStutter(text: string, list: readonly Word[], i: number, n: number): boolean {
+  if (!repeatsAt(list, i, n)) return false;
+  if (n === 1 && CORRECT_DOUBLES.has(list[i]!.key)) return false;
+  return !BLANK_LINE.test(text.slice(list[i]!.start, list[i + 2 * n - 1]!.end));
+}
+
 /** Each span is the second copy of an immediately repeated word or phrase, with its leading gap. */
 export function findRepeats(text: string): CharSpan[] {
   const list = words(text);
   const spans: CharSpan[] = [];
   for (let i = 0; i < list.length; i++) {
     for (let n = MAX_PHRASE_WORDS; n >= 1; n--) {
-      if (!repeatsAt(list, i, n)) continue;
+      if (!isStutter(text, list, i, n)) continue;
       spans.push({ start: list[i + n - 1]!.end, end: list[i + 2 * n - 1]!.end });
       i += n - 1;
       break;

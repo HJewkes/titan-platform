@@ -103,7 +103,8 @@ describe("shepherd surfaces on titan-factory serve", () => {
     const { tools } = jsonRpcResult(await post(server.port, "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }));
     const names = tools.map((tool) => tool.name);
 
-    expect(names).toEqual(expect.arrayContaining([...SHEPHERD_TOOLS, "factory__land"]));
+    expect(names).toEqual(expect.arrayContaining([...SHEPHERD_TOOLS, "factory__status"]));
+    expect(names).not.toContain("factory__land");
     expect(names.filter((name) => /resolve/i.test(name))).toEqual([]);
   });
 

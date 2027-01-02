@@ -32,7 +32,7 @@ rules and docs for other tools lives in `style-profile`.
 
 | Export | What it does |
 |---|---|
-| `generateRuffConfig(profile)`, `RuffConfig` | ruff `select` codes (`N`, `I`, `D`, `C90`), isort section order, pydocstyle convention, mccabe max complexity, `line-length` |
+| `generateRuffConfig(profile)`, `RuffConfig` | ruff `select` codes (`N`, `I`, `D`, `C90`, extension code prefixes), isort section order, pydocstyle convention, mccabe max complexity, `line-length` |
 | `AUDIT_RUFF_RULES`, `generateRuffAuditConfig()` | the audit's pinned ruff selection (`C901`, `PLR09xx`, `PLR1702`, `ARG`, `FBT`, `ERA001`, `BLE001`, `S110`, `TRY203`, `SIM105`, `F401`, `F841`, `PIE790`, `RUF100`) with `preview = true`, which ruff 0.16.8 needs for `PLR0904`, `PLR0914`, `PLR0916` and `PLR1702` |
 | `runRuffAudit(files, { cwd, timeout })`, `RunnerOptions`, `RunnerResult` | run the audit selection; diagnostics carry the ruff code as `rule`, a path relative to `cwd`, and `endLine` |
 | `runVultureAudit(files, { minConfidence })`, `VultureOptions` | vulture at `--min-confidence 60` by default; rule `vulture/<kind>` (`unused-function`, `unused-variable`, `unused-import`, `unused-class`, `unused-attribute`, `unused-method`, `unused-property`, `unreachable`) |
@@ -73,13 +73,13 @@ const profile = {
 ```
 
 A ruff config out. `generateRuffConfig(profile)` returns
-`{ lint: { select: ["N", "D", "C90"], pydocstyle: { convention: "google" }, mccabe:
+`{ lint: { select: ["C90", "D", "N"], pydocstyle: { convention: "google" }, mccabe:
 { "max-complexity": 30 } }, "line-length": 100 }`, and the ruff runner writes it as:
 
 ```toml
 line-length = 100
 [lint]
-select = ["N", "D", "C90"]
+select = ["C90", "D", "N"]
 [lint.mccabe]
 max-complexity = 30
 [lint.pydocstyle]

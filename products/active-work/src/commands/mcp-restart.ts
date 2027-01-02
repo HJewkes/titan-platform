@@ -3,12 +3,18 @@ import { z } from 'zod';
 import { DaemonError } from '../errors.js';
 import { defineCommand } from '../registry/index.js';
 import {
-  DEFAULT_DAEMON_PORT,
   isProcessAlive,
   probeHealth,
   readPidFile,
-  removePidFile,
+  resolveDaemonPort,
 } from '../server/lifecycle.js';
+import {
+  KILL_TIMEOUT_MS,
+  POLL_INTERVAL_MS,
+  SHUTDOWN_TIMEOUT_MS,
+  stopExisting,
+  waitFor,
+} from '../server/stop-daemon.js';
 
 /**
  * `active-work mcp restart` — stop the running daemon (if any) then spawn a new
@@ -31,51 +37,10 @@ const ResultSchema = z.object({
 });
 type Result = z.infer<typeof ResultSchema>;
 
-/** Shutdown awaits an in-flight index refresh, which runs for seconds on a large corpus. */
-const SHUTDOWN_TIMEOUT_MS = 15_000;
-/** SIGKILL is immediate; this covers scheduler lag only. */
-const KILL_TIMEOUT_MS = 3_000;
 /** Cold start rebuilds the registry and binds the socket before `/health` answers. */
 const STARTUP_TIMEOUT_MS = 15_000;
-const POLL_INTERVAL_MS = 100;
 
 type DaemonHealth = NonNullable<Awaited<ReturnType<typeof probeHealth>>>;
-
-async function waitFor(
-  ready: () => boolean | Promise<boolean>,
-  timeoutMs: number,
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await ready()) return true;
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
-  return ready();
-}
-
-function signal(pid: number, sig: NodeJS.Signals): void {
-  try {
-    process.kill(pid, sig);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-  }
-}
-
-async function stopExisting(pid: number): Promise<void> {
-  if (isProcessAlive(pid)) await terminate(pid);
-  // Scoped to the pid we killed: a supervisor may have already replaced it.
-  await removePidFile(pid);
-}
-
-async function terminate(pid: number): Promise<void> {
-  signal(pid, 'SIGTERM');
-  if (await waitFor(() => !isProcessAlive(pid), SHUTDOWN_TIMEOUT_MS)) return;
-  signal(pid, 'SIGKILL');
-  if (await waitFor(() => !isProcessAlive(pid), KILL_TIMEOUT_MS)) return;
-  throw new DaemonError(
-    `Daemon pid ${pid} survived SIGTERM and SIGKILL; not starting a second one`,
-  );
-}
 
 /**
  * Run through MCP, this command lives inside the daemon it stops, so the
@@ -141,13 +106,13 @@ export default defineCommand<Args, Result>({
     options: {
       port: {
         long: '--port',
-        description: 'Port for the restarted daemon (default: previous port or 7400).',
+        description: 'Port for the restarted daemon (default: previous port, else AW_PORT or 7400).',
       },
     },
   },
   async run(args) {
     const previous = await readPidFile();
-    const port = args.port ?? previous?.meta.port ?? DEFAULT_DAEMON_PORT;
+    const port = args.port ?? (previous?.meta.port || resolveDaemonPort());
     const spawned = spawnSuccessor(previous?.pid, port);
     if (previous) await stopExisting(previous.pid);
     // The spawned pid is the wrapper; `/health` names the daemon that status and the pid file show.

@@ -1,8 +1,10 @@
 import { INTENT_DIGEST_SCHEMA, INTENT_SECTIONS, IntentLineSchema, parseIntentDigest, type IntentLine } from '@titan-design/pm';
+import path from 'node:path';
 import { z } from 'zod';
 import { defineCommand, type CommandContext } from '../registry/index.js';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import { atomicWrite } from '../utils/fs-atomic.js';
+import { canonicalize, isInitiativeSlug, isInside } from '../sessions/initiatives.js';
 import {
   appendOwnerMessages,
   legacyOwnerMessagesPath,
@@ -34,17 +36,35 @@ type AddArgs = z.infer<typeof AddArgsSchema>;
 
 type Quoted = Pick<Partial<IntentLine>, 'date' | 'quote' | 'ref'>;
 
+const MESSAGE_REF = 'msg:';
+
+async function requireOwnerMessage(activeRoot: string, messageId: string) {
+  const message = (await readOwnerMessages(activeRoot)).find((row) => row.id === messageId);
+  if (message !== undefined) return message;
+  throw new NotFoundError(`Owner message not found: ${messageId} (add it to the extract with \`plan intent import-messages\`)`);
+}
+
+/** A hand-written `msg:` ref cites the extract as much as --message does; other ref forms point elsewhere. */
+async function assertMessageRefExists(activeRoot: string, ref: string | undefined): Promise<void> {
+  if (ref?.startsWith(MESSAGE_REF)) await requireOwnerMessage(activeRoot, ref.slice(MESSAGE_REF.length));
+}
+
 async function quotedFromMessage(ctx: CommandContext, args: AddArgs, messageId: string): Promise<Quoted> {
   if (args.date !== undefined || args.ref !== undefined) throw new UsageError('--message sets the date and ref; drop --date and --ref');
-  const message = (await readOwnerMessages(ctx.activeRoot)).find((row) => row.id === messageId);
-  if (message === undefined) throw new NotFoundError(`Owner message not found: ${messageId}`);
+  const message = await requireOwnerMessage(ctx.activeRoot, messageId);
   const quote = args.quote ?? message.text;
   if (!message.text.includes(quote)) throw new ValidationError(`The quote is not in owner message ${messageId}`);
-  return { date: message.ts.slice(0, 10), quote, ref: `msg:${messageId}` };
+  return { date: message.ts.slice(0, 10), quote, ref: `${MESSAGE_REF}${messageId}` };
 }
 
 const laneOf = (args: { initiative: string; lane?: string | undefined }): string => args.lane ?? args.initiative;
 const isOwnLane = (args: { initiative: string; lane?: string | undefined }): boolean => laneOf(args) === args.initiative;
+
+/** A lane numbers its lines `<lane>/I<n>`, so another initiative's name would make its ids ambiguous. */
+async function assertLaneIsFree(activeRoot: string, args: AddArgs): Promise<void> {
+  if (isOwnLane(args) || !(await isInitiativeSlug(activeRoot, laneOf(args)))) return;
+  throw new ValidationError(`Lane '${laneOf(args)}' is the slug of another initiative; pick another lane name`);
+}
 
 function validLine(candidate: object): IntentLine {
   const parsed = IntentLineSchema.safeParse(candidate);
@@ -70,6 +90,8 @@ export const planIntentAdd = defineCommand({
     },
   },
   run: async (args, ctx) => {
+    await assertLaneIsFree(ctx.activeRoot, args);
+    if (args.message === undefined) await assertMessageRefExists(ctx.activeRoot, args.ref);
     const quoted = args.message === undefined ? args : await quotedFromMessage(ctx, args, args.message);
     const lane = laneOf(args);
     return withPlanLock(ctx.activeRoot, args.initiative, async () => {
@@ -101,6 +123,18 @@ function renderDigest(lane: string, initiative: string, lines: readonly IntentLi
   return [...head, ...body, ''].join('\n');
 }
 
+/**
+ * Where `--out` may write: anywhere for the owner's plain terminal, else only under the active root.
+ * Returns the resolved path, because the kernel reads `link/..` differently from the path that was checked.
+ */
+async function digestTarget(ctx: CommandContext, out: string): Promise<string> {
+  if (ctx.caller === 'owner' && !ctx.remote) return out;
+  const resolved = path.resolve(out);
+  const parent = await canonicalize(path.dirname(resolved));
+  if (isInside(parent, await canonicalize(ctx.activeRoot))) return path.join(parent, path.basename(resolved));
+  throw new ValidationError(`--out must be inside the active root ${ctx.activeRoot}; only the owner's terminal may write outside it`);
+}
+
 const DigestArgsSchema = z.object({ initiative: text, out: text.optional(), lane: text.optional() });
 
 export const planIntentDigest = defineCommand({
@@ -123,7 +157,7 @@ export const planIntentDigest = defineCommand({
     const markdown = renderDigest(laneOf(args), args.initiative, lines);
     const parsed = parseIntentDigest(markdown);
     if (!parsed.ok) throw new ValidationError(parsed.errors.map((error) => `line ${error.line}: ${error.message}`).join('\n'));
-    if (args.out !== undefined) await atomicWrite(args.out, markdown);
+    if (args.out !== undefined) await atomicWrite(await digestTarget(ctx, args.out), markdown);
     return { initiative: args.initiative, lines: parsed.lines, markdown };
   },
 });

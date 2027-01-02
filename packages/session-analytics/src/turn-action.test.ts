@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { outcomeOf } from "./coord-duty/turn-signals.js";
 import { DEFAULT_ACTION_RULES, classifyRequest, type ActionCall, type ActionClass } from "./turn-action.js";
 
 const bash = (...heads: string[]): ActionCall => ({ tool: "Bash", heads });
@@ -14,6 +15,8 @@ const RULE_SAMPLES: ActionCall[] = [
   bash("gh api GET commits/status"),
   bash("gh pr merge"),
   bash("gh api PUT pulls/merge"),
+  bash("seat-merge alpha"),
+  bash("merge"),
   { tool: "mcp__srv__agent_spawn" },
   bash("agent-chat agent retire"),
   bash("active-work task edit"),
@@ -97,6 +100,37 @@ describe("agent-chat and git vocabulary", () => {
 
   it.each(["echo agent budget", "echo git worktree list", "echo git merge-tree", "cat agent-worktrees.md"])("%s does not match by position", (head) => {
     expect(classifyRequest([bash(head)])).not.toMatch(/budget-status|pr-ci-check/);
+  });
+});
+
+describe("merge commands shared with coord-duty", () => {
+  const merged = (command: string) => outcomeOf([{ name: "Bash", input: { command } }]);
+
+  it.each(["seat-merge", "seat-merge alpha", "bash seat-merge", "merge", "bash merge"])("classifies the head %s as merge", (head) => {
+    expect(classifyRequest([bash(head)])).toBe("merge");
+  });
+
+  it.each(["seat-merge-lint", "merge-lint", "git merge", "echo seat-merge"])("does not classify the head %s as merge", (head) => {
+    expect(classifyRequest([bash(head)])).not.toBe("merge");
+  });
+
+  it.each([
+    "gh pr merge 5 --squash",
+    "seat-merge alpha acme/widgets 12 abc",
+    "./bin/merge 12",
+    "gh api -X PUT repos/acme/widgets/pulls/5/merge",
+    "gh api repos/acme/widgets/pulls/$PR/merge --method=PUT -f merge_method=squash",
+    "gh api -XPUT repos/acme/widgets/pulls/5/merge",
+  ])("reads %s as a merge outcome", (command) => {
+    expect(merged(command)).toBe("merge");
+  });
+
+  it.each([
+    "gh api repos/acme/widgets/pulls/5/merge",
+    "gh api -X PUT repos/acme/widgets/pulls/5/update-branch",
+    "gh api -X PUT repos/acme/widgets/issues/5/labels; gh api repos/acme/widgets/pulls/5/merge",
+  ])("reads %s as no merge", (command) => {
+    expect(merged(command)).toBe("NO-OP");
   });
 });
 

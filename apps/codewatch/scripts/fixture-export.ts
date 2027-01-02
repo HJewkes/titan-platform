@@ -6,11 +6,11 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadCheckRules, openCodeGraph } from "@titan-design/code-graph";
 import { createLiveSource, createQueryResolver, type QueryResolver, type SnapshotInfo } from "@titan-design/code-read";
-import { buildSnapshot, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
+import { buildSnapshot, parseSnapshot, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
 import { encodeDataset } from "../server/dataset-export.js";
 import { firstPaintCalls, type PlannedCall } from "../server/plan.js";
 import { CALLS, NO_FILTERS } from "../src/data/calls.js";
-import { drillCalls, read, tableCalls, timelineCalls, type FindingsPage } from "./fixture-plan.js";
+import { drillCalls, readFindings, tableCalls, timelineCalls } from "./fixture-plan.js";
 import { commitDate, type SourceState } from "./history.js";
 
 export interface FixtureOptions {
@@ -44,8 +44,8 @@ export interface FixtureReport {
 /** Every call the fixture records, first paint first, with the repeats between plans dropped. */
 function planCalls(resolve: QueryResolver, snapshots: readonly SnapshotInfo[], nodes: readonly string[]): PlannedCall[] {
   const newest = snapshots[0]!.id;
-  const counts = read<FindingsPage>(resolve("findings.list", CALLS.findingCounts(newest)));
-  const page = read<FindingsPage>(resolve("findings.list", CALLS.findingsPage(newest, NO_FILTERS, "severity", 0)));
+  const counts = readFindings(resolve("findings.list", CALLS.findingCounts(newest)));
+  const page = readFindings(resolve("findings.list", CALLS.findingsPage(newest, NO_FILTERS, "severity", 0)));
   const all = [
     ...firstPaintCalls(newest, resolve),
     ...tableCalls(newest, counts),
@@ -91,10 +91,10 @@ export async function buildFixture(options: FixtureOptions): Promise<FixtureRepo
   const dates = new Map(snapshots.flatMap((s) => (s.commit ? [[s.commit, commitDate(options.repoRoot, s.commit)] as const] : [])));
   const createdAt = new Date(dates.get(snapshots[0]!.commit ?? "") ?? 0);
   const recorded = await buildSnapshot({ call: (name, args) => Promise.resolve(resolve(name, args)) }, { calls, dataset, createdAt });
-  const written = { ...(pinTakenAt(recorded, dates) as Snapshot), provenance: options.provenance };
+  const written = { ...parseSnapshot(pinTakenAt(recorded, dates)), provenance: options.provenance };
   await writeFixture(options.outFile, written);
-  const counts = read<FindingsPage>(resolve("findings.list", CALLS.findingCounts(snapshots[0]!.id)));
-  const page = read<FindingsPage>(resolve("findings.list", CALLS.findingsPage(snapshots[0]!.id, NO_FILTERS, "severity", 0)));
+  const counts = readFindings(resolve("findings.list", CALLS.findingCounts(snapshots[0]!.id)));
+  const page = readFindings(resolve("findings.list", CALLS.findingsPage(snapshots[0]!.id, NO_FILTERS, "severity", 0)));
   return {
     snapshots: snapshots.length,
     findings: counts?.total ?? 0,

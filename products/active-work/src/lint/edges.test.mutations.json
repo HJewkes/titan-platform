@@ -4,16 +4,24 @@
     {
       "name": "archived ids are reported as unknown",
       "file": "products/active-work/src/lint/edges.ts",
-      "find": "if (error.kind === 'unknown-id' && index.archivedIds.has(error.ref)) continue;",
-      "replace": "if (error.kind === 'unknown-id' && index.archivedIds.has('')) continue;",
-      "kills": ["lintEdges does not report a dep on an archived task in another initiative"]
+      "find": "if (error.kind === 'unknown-id' && index.archived.has(error.ref)) continue;",
+      "replace": "if (error.kind === 'unknown-id' && index.archived.has('')) continue;",
+      "kills": [
+        "lintEdges does not report a dep on an archived task in another initiative",
+        "lintEdges resolves a dep on a malformed archived file by its file name",
+        "lintEdges reads tasks and archived names under the root it is given"
+      ]
     },
     {
-      "name": "every slug reports the cycle",
+      "name": "a cycle is owned by its largest id",
       "file": "products/active-work/src/lint/edges.ts",
-      "find": "if (ids[0] !== id) return null;",
-      "replace": "if (ids[0] === '') return null;",
-      "kills": ["lintEdges reports a two-initiative dep cycle once, naming its ids in order"]
+      "find": "const owner = component.reduce((a, b) => (b < a ? b : a));",
+      "replace": "const owner = component.reduce((a, b) => (b > a ? b : a));",
+      "kills": [
+        "lintEdges reports a two-initiative dep cycle once, naming its ids in order",
+        "lintEdges reports overlapping dep cycles once, through their smallest id",
+        "lintEdges reports a parent cycle before a dep cycle on the same task"
+      ]
     },
     {
       "name": "unknown parent is not reported",
@@ -21,6 +29,20 @@
       "find": "return `task ${id} ${error.field} ${error.ref} is not a known task id`;",
       "replace": "return error.field === 'parent' ? null : `task ${id} ${error.field} ${error.ref} is not a known task id`;",
       "kills": ["lintEdges reports an unknown parent id"]
+    },
+    {
+      "name": "the graph is rebuilt for every slug",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "graphs.set(index, graph);",
+      "replace": "graphs.delete(index);",
+      "kills": ["lintEdges reads the edges of 5000 tasks once across 500 initiatives"]
+    },
+    {
+      "name": "each copy of a duplicate id is checked against the last copy",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "const { parent, dep } = own.get(entry)!;",
+      "replace": "const { parent, dep } = edges.get(id)!;",
+      "kills": ["lintEdges checks each copy of a duplicate id against its own edges"]
     }
   ]
 }

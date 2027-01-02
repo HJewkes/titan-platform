@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AGENT_ID_ENV, AGENT_NAME_PATTERN, LAUNCHER_PID_ENV } from "./launch-identity.js";
-import { errnoCode, procTable, type ProcessTable } from "./orphan-reap.js";
+import { callerChain, errnoCode, procTable, type ProcessTable } from "./orphan-reap.js";
 
 /**
  * CC-901: each agent on Linux gets its own TMPDIR, `/tmp/ac-<name>-<launcher pid>`, removed once
@@ -204,20 +204,12 @@ export interface RemovalDeps {
   self: number;
 }
 
-function ancestry(table: TmpProcessTable, self: number): Set<number> {
-  const chain = new Set<number>([self]);
-  for (let pid = table.parentOf(self); pid !== undefined && pid > 1 && !chain.has(pid); pid = table.parentOf(pid)) {
-    chain.add(pid);
-  }
-  return chain;
-}
-
 const isInside = (path: string | undefined, dir: string): boolean =>
   path !== undefined && (path === dir || path.startsWith(`${dir}/`));
 
 /** Why the dir must stay, or undefined when no live process is tied to it. */
 function holder(target: RemovalTarget, dir: string, deps: RemovalDeps): string | undefined {
-  const skip = ancestry(deps.table, deps.self);
+  const skip = callerChain(deps.table, deps.self);
   for (const pid of deps.table.pids()) {
     if (skip.has(pid) || !deps.table.isAlive(pid)) continue;
     const env = deps.table.environ(pid);

@@ -20,6 +20,7 @@ const CHARTER_READ = /\bloadHumanOnlyInitiatives\b/;
 const WIRE_FIELD = /\b(withheld_from_agents)\b/;
 const CALLER_READ = /\.caller\b/;
 const CALLER_WRITE = /\bcaller:\s*(?!CommandContext\b)\S/;
+const UNRESTRICTED_SCAN = /\bunrestrictedScan\b/;
 const ROOT_READDIR = /readdir\((root|activeRoot|getActiveRoot\(\)|ctx\.activeRoot)[,)]/;
 
 const RAW_ENUMERATORS: Record<string, string> = {
@@ -45,6 +46,7 @@ const CHARTER_READERS: Record<string, string> = {
   'sessions/charter.ts': 'defines the charter read',
   'commands/_list-scope.ts': 'sets the human_only export flag on rows already filtered through Shown',
   'decider/extract.ts': 'excludes human-only answers from the precedent ledger it writes',
+  'doctor/checks-data.ts': 'reports only whether the list can be read; names no initiative on it',
 };
 
 const WIRE_EMITTERS: Record<string, string> = {
@@ -57,13 +59,18 @@ const CALLER_READERS: Record<string, string> = {
   'commands/_task-provenance.ts': "records who filed a task: provenance",
   'commands/_task-related.ts': 'attaches related refs to tasks an agent files: provenance',
   'commands/_task-apply-run.ts': 'applies the draft-promotion write gate to a batch',
-  'commands/precedent-search.ts': 'only the owner may widen to precedents no initiative claims; rows go through Shown',
+  'commands/plan-intent.ts': "only the owner's plain terminal may write a digest outside the active root: a write gate",
+  'commands/precedent-search.ts':'only the owner may widen to precedents no initiative claims; rows go through Shown',
   'commands/precedent-show.ts': 'only the owner may open a precedent no initiative claims; rows go through Shown',
   'commands/search.ts': 'records who searched in the query log: provenance',
   'commands/set.ts': 'owner-only fields refuse agent writes: a write gate',
   'commands/task-add.ts': 'agent-filed tasks must be drafts: a write gate',
   'commands/task-apply.ts': 'passes the caller to the draft-promotion write gate',
   'commands/task-list.ts': 'only the owner prunes missing initiatives from the listing cache: a write gate',
+};
+
+const UNRESTRICTED_SCANNERS: Record<string, string> = {
+  'commands/task-done.ts': 'finds what a close unblocks across initiatives; splitByShown filters what it names',
 };
 
 const SURFACES: Record<string, string> = {
@@ -128,6 +135,10 @@ describe('the visibility boundary in active-work', () => {
 
   it('reads the caller only for provenance and write gates', () => {
     expect(filesMatching(CALLER_READ)).toEqual(Object.keys(CALLER_READERS).sort());
+  });
+
+  it('borrows the owner view for a scan only where the reason is named', () => {
+    expect(filesMatching(UNRESTRICTED_SCAN)).toEqual(Object.keys(UNRESTRICTED_SCANNERS).sort());
   });
 
   it('sets the caller only on the surfaces', () => {

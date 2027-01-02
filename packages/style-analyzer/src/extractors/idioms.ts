@@ -45,9 +45,6 @@ export class IdiomsExtractor implements StyleExtractor {
     const groups = this.groupClones(clones);
 
     for (const group of groups.values()) {
-      const frequency = group.instances.length;
-      if (frequency < 2) continue;
-
       observations.push(this.cloneObservation(group));
     }
 
@@ -104,11 +101,10 @@ export class IdiomsExtractor implements StyleExtractor {
 
     for (const source of sources) {
       sourceMap.set(source.path, source.content);
-      const format = this.languageToFormat(source.language);
       const detected = await detector.detect(
         source.path,
         source.content,
-        format,
+        source.language,
       );
       allClones.push(...detected);
     }
@@ -154,17 +150,6 @@ export class IdiomsExtractor implements StyleExtractor {
   ): string {
     const lines = content.split("\n");
     return lines.slice(startLine - 1, endLine).join("\n");
-  }
-
-  private languageToFormat(language: string): string {
-    const mapping: Record<string, string> = {
-      typescript: "typescript",
-      javascript: "javascript",
-      python: "python",
-      tsx: "tsx",
-      jsx: "jsx",
-    };
-    return mapping[language] ?? language;
   }
 
   private groupClones(

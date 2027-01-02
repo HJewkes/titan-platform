@@ -1,3 +1,4 @@
+import { EXECUTION_PHASES, TERMINAL_EXECUTION_PHASES } from "@titan-design/agent-protocol";
 import { RELATIONS, sessionRef, taskRef } from "@titan-design/session-read";
 import { callResolver } from "./enrich-result.js";
 import type { SessionGraph } from "./graph.js";
@@ -106,7 +107,7 @@ export interface OriginEnrichment {
 export const NO_ORIGINS: OriginEnrichment = Object.freeze({ requested: 0, applied: 0, events: 0, failed: false });
 
 /** Execution phases a launcher's ledger moves out of; a stored one means the session's outcome is not yet known. */
-const IN_FLIGHT_PHASES = ["prepared", "dispatching", "running", "cancel_requested", "recovery_required"] as const;
+const IN_FLIGHT_PHASES = EXECUTION_PHASES.filter((phase) => !(TERMINAL_EXECUTION_PHASES as readonly string[]).includes(phase));
 
 /**
  * Days past a session's last activity that an in-flight phase is still worth asking about. An idle session can be

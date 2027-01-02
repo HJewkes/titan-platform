@@ -132,6 +132,22 @@ describe("explainer rewrite measure", () => {
     expect(await run(["--samples", "1", "--speech-vet"])).toMatchObject({ pass: false });
   });
 
+  it("writes the unvetted long sentences beside each L0 file, and none once the run is vetted", async () => {
+    const long = choppy({ h1: { spoken: LONG_H1 } });
+    const keepLong = async (): Promise<RewriteResult> => ({ script: long, report: { judge: "fake", before: [], after: [], rounds: [], calls: [], usd: 0.1, tokensIn: 0, tokensOut: 0 } });
+    const accepting = async () => async () => ({ status: "accepted" });
+    const listed = (file: string): unknown => (existsSync(join(outDir(), "alpha", file)) ? JSON.parse(readFileSync(join(outDir(), "alpha", file), "utf8")) : undefined);
+    const run = async (speechVet: typeof accepting, ...extra: string[]) => {
+      const argv = ["rewrite", "measure", write("alpha.json", long), "--judge", write("judge.json", sonnet), "--out-dir", outDir(), "--samples", "1", ...extra];
+      await runRewriteCli(argv, { rewriteRun: keepLong, speechVet, out: () => {}, err: () => {} });
+      return [listed("before.unvetted.json"), listed("s1.unvetted.json")];
+    };
+
+    expect(await run(accepting)).toEqual([[LONG_H1], [LONG_H1]]);
+    expect(await run(accepting, "--speech-vet")).toEqual([[], []]);
+    expect(await run(() => Promise.reject(new Error("no transformers peer")), "--speech-vet")).toEqual([[LONG_H1], [LONG_H1]]);
+  });
+
   it("exits 2 when a report-only cell names no input or target row", async () => {
     const runner = fakeRunner(0.5);
 

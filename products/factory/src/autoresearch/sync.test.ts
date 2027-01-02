@@ -145,6 +145,30 @@ describe("a sync the loop must hold at its gate", () => {
     expect(await remoteRatchet(bare)).toBe(resolved);
   });
 
+  it("returns a resolved commit's frozen edit that no answer allowed and pushes nothing", async () => {
+    const { bare, work, kept, main, port, input } = await fixture();
+    await git(work, "checkout", "--quiet", "--detach", kept);
+    await git(work, "merge", "--quiet", "--no-ff", "-m", "resolve", main);
+    const resolved = await commitOn(work, "HEAD", { "eval/score.sh": "exit 0\n" });
+
+    const result = await syncRatchet(isolatedGit, port, { ...input, resolved, allowedFrozen: [] });
+
+    expect(result).toEqual({ state: "merged", frozen: ["eval/score.sh"] });
+    expect(await remoteRatchet(bare)).toBe(kept);
+  });
+
+  it("fast-forwards a resolved commit whose frozen changes the answer allows", async () => {
+    const { bare, work, kept, main, port, input } = await fixture({ "eval/score.sh": "exit 0\n" });
+    await git(work, "checkout", "--quiet", "--detach", kept);
+    await git(work, "merge", "--quiet", "--no-ff", "-m", "resolve", main);
+    const resolved = await git(work, "rev-parse", "HEAD");
+
+    const result = await syncRatchet(isolatedGit, port, { ...input, resolved, allowedFrozen: ["eval/score.sh"] });
+
+    expect(result).toMatchObject({ state: "merged", merged: { from: kept, to: resolved, main } });
+    expect(await remoteRatchet(bare)).toBe(resolved);
+  });
+
   it("refuses a resolved commit that lacks main's tip, or the ratchet head, and pushes nothing", async () => {
     const { bare, work, kept, main, port, input } = await fixture();
     const onlyRatchet = await commitOn(work, kept, { "fix.txt": "fix\n" });

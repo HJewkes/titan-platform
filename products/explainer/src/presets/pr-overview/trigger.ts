@@ -115,10 +115,20 @@ export async function prChangedFiles(ref: PrRef, gh: GhRun): Promise<string[]> {
 
 type OpenPr = PrRef & { head: string };
 
-/** Non-draft open PRs with a head, from Shepherd's snapshot alone. */
-async function openPrs(readPrs: () => Promise<unknown>): Promise<OpenPr[]> {
-  const rows = PrRowsSchema.parse(await readPrs()).filter((row) => row.state === "open" && !row.draft && row.headSha !== null);
-  return rows.map((row) => ({ repo: row.repo, number: row.number, head: row.headSha! }));
+type Warn = (message: string) => void;
+
+/** A zod or `JSON.parse` message can span lines; a warning is one. */
+const causeLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, " ");
+
+/** Non-draft open PRs with a head, from Shepherd's snapshot alone. A list that cannot be read or parsed warns and is empty, so owner-gate starts still run. */
+async function openPrs(readPrs: () => Promise<unknown>, warn?: Warn): Promise<OpenPr[]> {
+  try {
+    const rows = PrRowsSchema.parse(await readPrs()).filter((row) => row.state === "open" && !row.draft && row.headSha !== null);
+    return rows.map((row) => ({ repo: row.repo, number: row.number, head: row.headSha! }));
+  } catch (error) {
+    warn?.(`cannot read the Shepherd PR list, so no --visual-path PR is found: ${causeLine(error)}`);
+    return [];
+  }
 }
 
 /** A PR whose files cannot be read is skipped, so one failing `gh` call does not end the sweep. */
@@ -136,7 +146,7 @@ async function visualPathTargets(options: TriggerOptions): Promise<BriefTarget[]
   if (!visualPaths?.length || !readPrs || !readFiles) return [];
   const patterns = visualPaths.map(globToRegExp);
   const targets: BriefTarget[] = [];
-  for (const pr of await openPrs(readPrs)) {
+  for (const pr of await openPrs(readPrs, options.warn)) {
     if (await touchesVisualPath(readFiles, patterns, pr)) targets.push({ repo: pr.repo, number: pr.number, head: pr.head, gateId: VISUAL_PATH_TRIGGER });
   }
   return targets;
@@ -157,6 +167,8 @@ export interface TriggerOptions {
   readPrs?: () => Promise<unknown>;
   readFiles?: (ref: PrRef) => Promise<string[]>;
   visualPaths?: string[];
+  /** One line for a problem the sweep continues past. */
+  warn?: Warn;
   start: StartBrief;
   dryRun?: boolean;
 }
@@ -164,7 +176,7 @@ export interface TriggerOptions {
 export interface TriggerRow {
   pr: string;
   head: string;
-  /** `moved`: the head was no longer the gate's current head when the sweep came to start it. */
+  /** `moved`: the check before the start no longer found this head current, or could not read the PR list to tell. */
   outcome: "would-start" | "started" | "refused" | "already" | "moved";
   dir: string;
 }
@@ -177,7 +189,7 @@ const sameHead = (a: BriefTarget) => (b: BriefTarget): boolean => a.repo === b.r
  */
 async function stillCurrent(options: TriggerOptions, target: BriefTarget): Promise<boolean> {
   if (target.gateId !== VISUAL_PATH_TRIGGER) return autoBriefTargets(WaitingSchema.parse(await options.readWaiting())).some(sameHead(target));
-  const open = options.readPrs ? await openPrs(options.readPrs) : [];
+  const open = options.readPrs ? await openPrs(options.readPrs, options.warn) : [];
   return open.some((pr) => sameHead(target)({ ...pr, gateId: target.gateId }));
 }
 

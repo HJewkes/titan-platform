@@ -1,12 +1,15 @@
-import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { syntheticMp4 } from "./test-support.js";
 import { MAX_FINGERPRINT_BYTES, MAX_META_BYTES, VIDEO_FOLDER_SCHEMA, VIDEO_META_SCHEMA } from "./video-meta.js";
 import { scanVideos } from "./videos.js";
 
 const SYNTHETIC_MP4 = syntheticMp4();
+/** What the explainer's writer produces, pinned by its own test; read by path because no app imports a product. */
+const EXPLAINER_SIDECAR = path.join(import.meta.dirname, "../../../products/explainer/fixtures/video-sidecar.golden.json");
 
 let root: string;
 
@@ -84,6 +87,18 @@ describe("video sidecars", () => {
     expect(gaps).toEqual(["1 video sidecar could not be read"]);
     expect(video.title).toBe("cut");
     expect(video).not.toHaveProperty("purpose");
+  });
+
+  it("reads the sidecar the explainer writes, with no gap", async () => {
+    const { schema, ...meta } = z.record(z.string(), z.unknown()).parse(JSON.parse(await readFile(EXPLAINER_SIDECAR, "utf8")));
+    await put("orbit/cut.mp4");
+    await copyFile(EXPLAINER_SIDECAR, path.join(root, "orbit/cut.video.json"));
+
+    const { video, gaps } = await onlyVideo();
+
+    expect(schema).toBe(VIDEO_META_SCHEMA);
+    expect(gaps).toEqual([]);
+    expect(video).toMatchObject(meta);
   });
 
   describe("explainer block", () => {

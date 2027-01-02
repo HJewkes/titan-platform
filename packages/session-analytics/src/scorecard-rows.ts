@@ -46,7 +46,7 @@ export const NOT_MEASURED = "not measured";
 export const MIN_COST_COVERAGE = 0.8;
 
 /** Parses an ISO time that may carry a `-0600` offset or none; no offset reads as UTC, as the journals write it. */
-function parseTs(text: string): number {
+export function journalInstant(text: string): number {
   const iso = text.replace(/Z$/, "+00:00").replace(/([+-]\d\d)(\d\d)$/, "$1:$2");
   return Date.parse(/[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
 }
@@ -73,7 +73,7 @@ function parseJournalLine(line: string, seat: string): DispatchRecord | null {
   }
   const record = journalLineSchema.safeParse(value);
   if (!record.success) return null;
-  const at = parseTs(record.data.ts);
+  const at = journalInstant(record.data.ts);
   return Number.isNaN(at) ? null : { ...record.data, seat, at };
 }
 

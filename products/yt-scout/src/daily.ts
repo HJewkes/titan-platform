@@ -1,12 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { appendRow, writeCase, type StepRow } from "./step-rows.js";
+import { addGold } from "./eval-cases.js";
+import { appendRow, VERDICTS, type EvalCase, type Gold, type StepRow, type Verdict } from "./step-rows.js";
 
 const ASKER = "yt-scout";
 const DAILY_KEY = "yt-scout-daily";
-const VERDICTS = ["over", "under", "miss", "bad-why"] as const;
-type Verdict = (typeof VERDICTS)[number];
 const isVerdict = (s: string): s is Verdict => VERDICTS.some((v) => v === s);
 const Marker = z.object({ itemId: z.string() });
 
@@ -126,16 +125,25 @@ async function filesCasesFromAnswer(deps: DailyDeps, yesterday: string): Promise
   for (const { verdict, id } of parseAnswer(answer)) {
     const card = await deps.findCard(id);
     if (!card) continue;
-    writeCase(deps.casesDir, {
-      step: "score",
-      video_id: id,
-      label: verdict,
-      inputs: { transcript_path: card.transcriptPath, transcript_sha256: card.inputSha, title: card.title, partial: card.partial },
-      prompt_sha: card.prompt_sha,
-      model: card.model,
-      output: { actionable: card.actionable, novelty: card.novelty, evidence: card.evidence, total: card.total, summary: card.summary },
-    });
+    addGold(deps.casesDir, id, (prior) => replyGold(verdict, prior), () => caseFromReply(card, verdict));
   }
+}
+
+/** A reply carries no total, so a total the case already holds stays the reference. */
+function replyGold(verdict: Verdict, prior: Gold | undefined): Gold {
+  return { verdict, ...(prior?.total !== undefined && { total: prior.total }) };
+}
+
+function caseFromReply(card: DailyCard, verdict: Verdict): EvalCase {
+  return {
+    step: "score",
+    video_id: card.id,
+    label: verdict,
+    inputs: { transcript_path: card.transcriptPath, transcript_sha256: card.inputSha, title: card.title, partial: card.partial },
+    prompt_sha: card.prompt_sha,
+    model: card.model,
+    output: { actionable: card.actionable, novelty: card.novelty, evidence: card.evidence, total: card.total, summary: card.summary },
+  };
 }
 
 function dailyRow(deps: DailyDeps, startedAt: Date, outcome: "ok" | "skip"): StepRow {

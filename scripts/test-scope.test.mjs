@@ -72,6 +72,10 @@ describe("testScope", () => {
     expect(testScope(["scripts/graph-gate.mjs"], workspace)).toEqual({ mode: "scoped", dirs: ["scripts/"] });
   });
 
+  it("runs only the root script tests for the Swift app, which is no workspace member", () => {
+    expect(testScope(["apps/phone/App/ConsoleAddress.swift"], workspace)).toEqual({ mode: "scoped", dirs: ["scripts/"] });
+  });
+
   it("runs everything for an empty diff", () => {
     expect(testScope([], workspace).mode).toBe("full");
   });
@@ -201,6 +205,14 @@ describe("the root scripts factory's audit test runs", () => {
     for (const dir of loaded) {
       expect(testScope([`${dir}src/index.ts`], members).dirs, dir).toEqual(expect.arrayContaining([dir, "products/factory/"]));
     }
+  });
+});
+
+describe("readWorkspace on this repo, for a fixture only a test reads", () => {
+  it("reaches console from the explainer's golden video sidecar, which console's video-meta test reads", () => {
+    const scope = testScope(["products/explainer/fixtures/video-sidecar.golden.json"], readWorkspace());
+
+    expect(scope.dirs).toEqual(expect.arrayContaining(["products/explainer/", "apps/console/"]));
   });
 });
 

@@ -40,7 +40,7 @@ Reusable machinery over the primitives.
 | Package | What it does | Titan dependencies |
 | --- | --- | --- |
 | [`agent`](/reference/agent) | Headless agent triggering over the Claude Agent SDK with env-scrub, failure taxonomy, and hard budgets | `agent-lifecycle`, `agent-protocol`, `rpc-protocol` |
-| [`agent-dispatch`](/reference/agent-dispatch) | Start and resume agent-chat agents through the agent-chat CLI, with the brief kept out of argv | `rpc-protocol`, `store-sqlite`, `worktree` |
+| [`agent-dispatch`](/reference/agent-dispatch) | Start and resume agent-chat agents through the agent-chat CLI, with the brief kept out of argv | `agent-protocol`, `rpc-protocol`, `store-sqlite`, `worktree` |
 | [`agent-lifecycle`](/reference/agent-lifecycle) | Durable agent execution state and fenced ownership | `agent-protocol`, `store-sqlite` |
 | [`agent-surface`](/reference/agent-surface) | Where a spawned agent is presented (headless or an iTerm2 pane, tab or window), and the launcher that execs its plan | `rpc-protocol` |
 | [`daemon`](/reference/daemon) | hono host: /rpc + /mcp + SSE events, file watch, and process lifecycle | `registry`, `rpc-protocol` |
@@ -50,7 +50,7 @@ Reusable machinery over the primitives.
 | [`health`](/reference/health) | health/v1 contract, probes, append-only sample store and uptime | `rpc-protocol`, `store-sqlite` |
 | [`hitl`](/reference/hitl) | Human-in-the-loop gate()/resolve() primitive | `authority`, `evidence`, `store-sqlite` |
 | [`matrix-bus`](/reference/matrix-bus) | Matrix client-server API over fetch: appservice client, io.titan.item codec, owner resolution fold, #queue bootstrap | `rpc-protocol` |
-| `media-replay` | Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches | `speech-stt` |
+| `media-replay` | Corpus manifest schemas, a sha256 blob store, SNR and gap DSP, real-time replay pacing and run scoring for media benches | `evidence`, `speech-stt` |
 | [`messaging`](/reference/messaging) | Runtime-neutral messaging transport: contract, BlueBubbles iMessage and Telegram Bot API adapters, mock, inbound validators, liveness | `rpc-protocol` |
 | [`registry`](/reference/registry) | zod command registry projected to CLI, MCP, and HTTP surfaces | `rpc-protocol` |
 | [`retrieval`](/reference/retrieval) | FTS + vector + graph retrieval with RRF fusion, rerank cascade, and fail-open | `embed`, `store-sqlite` |
@@ -124,5 +124,5 @@ Thin compositions of the tiers. A linked product is published; the rest are priv
 | `titan` | The titan host CLI: health sampling of the factory and the host | `agent-dispatch`, `agent-surface`, `anthropic-account`, `app-paths`, `daemon`, `health`, `rpc-protocol`, `service-supervisor`, `session-layout`, `session-read` |
 | `yt-scout` | Scheduled AI-video scout: watch list, seen-set and video state for poll, transcribe, score and digest | `agent`, `app-paths`, `owner-queue`, `store-sqlite` |
 | `codewatch` | codewatch's layered code report: the first consumer of @titan-design/react-app and @titan-design/code-read | `code-read`, `react-app`, `react-ui`, `rpc-client`, `rpc-protocol` |
-| `titan-console` | The titan console: one read-only loopback daemon and react-ui shell over active-work, the agent-chat broker and the session graph | `agent`, `agent-dispatch`, `app-paths`, `chat-protocol`, `coordinator`, `daemon`, `decider`, `fix-proof`, `github`, `owner-queue`, `pm`, `png-delta`, `react-app`, `react-ui`, `registry`, `review-schema`, `rpc-client`, `session-analytics`, `session-graph`, `session-read`, `store-sqlite`, `worktree` |
+| `titan-console` | The titan console: one read-only loopback daemon and react-ui shell over active-work, the agent-chat broker and the session graph | `agent`, `agent-dispatch`, `app-paths`, `autoresearch`, `chat-protocol`, `coordinator`, `daemon`, `decider`, `fix-proof`, `github`, `owner-queue`, `pm`, `png-delta`, `react-app`, `react-ui`, `registry`, `review-schema`, `rpc-client`, `session-analytics`, `session-graph`, `session-read`, `store-sqlite`, `worktree` |
 | `titan-docs` | The titan-platform docs site on react-ui, prerendered to static HTML and hydrated in the browser | `react-ui` |

@@ -16,25 +16,25 @@
       "kills": ["task.done reports what it unblocks counts a dependent in an owner-only initiative for an agent caller"]
     },
     {
-      "name": "the warning is never pushed",
+      "name": "a closed dependent is listed",
       "file": "products/active-work/src/commands/task-done.ts",
-      "find": "ctx.warnings.push(`completing ${done.id} unblocks ${names}`);",
-      "replace": "",
-      "kills": ["task.done reports what it unblocks names a dependent whose only open dep was the completed task"]
+      "find": "if (task.id === done.id || lookup.closed.has(task.status)) continue;",
+      "replace": "if (task.id === done.id) continue;",
+      "kills": ["task.done reports what it unblocks names a dependent in a non-closed registry status and leaves out a closed one"]
     },
     {
       "name": "a failed scan fails the close",
       "file": "products/active-work/src/commands/task-done.ts",
       "find": "  } catch {\n    ctx.warnings.push(`could not list what ${done.id} unblocks: a task file in the root could not be read`);\n    return '';\n  }",
       "replace": "  } catch (err) {\n    throw err;\n  }",
-      "kills": ["task.done reports what it unblocks still returns the closed task, with a warning, when another initiative holds a malformed task file"]
+      "kills": ["task.done reports what it unblocks still returns the closed task, with a warning, when a malformed task file names it"]
     },
     {
-      "name": "the quiet line drops the suffix",
-      "file": "products/active-work/src/commands/task-done.ts",
-      "find": "${updated.updated}${suffix}`",
-      "replace": "${updated.updated}`",
-      "kills": ["task.done reports what it unblocks appends the dependents to the quiet human line and keeps the task result shape"]
+      "name": "every task file is parsed",
+      "file": "products/active-work/src/commands/_task-dependents.ts",
+      "find": "if (!text.includes(id)) return undefined;",
+      "replace": "",
+      "kills": ["task.done reports what it unblocks parses no task file that does not name the completed task"]
     }
   ]
 }

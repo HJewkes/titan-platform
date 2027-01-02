@@ -1,4 +1,5 @@
 import { Clusterer } from '@titan-design/cluster';
+import { ANCHOR_CONFIGS } from './partition.js';
 import { appendOccurrence, appendOccurrences, loadTemplates, saveTemplates } from './store.js';
 import { loadTreeSnapshots, saveTreeSnapshots } from './tree-store.js';
 import { getMinerRoot } from '../utils/paths.js';
@@ -71,7 +72,7 @@ export class MinerIngestor {
     options: MinerIngestorOptions = {},
   ): Promise<MinerIngestor> {
     const [templates, snapshot] = await Promise.all([loadTemplates(root), loadTreeSnapshots(root)]);
-    return new MinerIngestor(Clusterer.fromSnapshot(snapshot), templates, root, options);
+    return new MinerIngestor(Clusterer.fromSnapshot(snapshot, { anchors: ANCHOR_CONFIGS }), templates, root, options);
   }
 
   private async persistTemplates(): Promise<void> {

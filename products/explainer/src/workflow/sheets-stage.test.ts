@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ConsoleSidecarSchema } from "../video-meta-mirror.test-helpers.js";
 import { ArtifactStore } from "./artifacts.js";
 import { BridgeFileSchema } from "./bridge.js";
 import { openState, runOneStage, runVideo } from "./host.js";
@@ -18,7 +17,8 @@ afterAll(dropSeeds);
 
 const row = (outcome: Awaited<ReturnType<typeof runVideo>>, stage: string) => outcome.report.rows.find((r) => r.stage === stage)!;
 const artifact = (sha: string): string => readFileSync(path.join(fx!.dataDir, "artifacts", sha), "utf8");
-const sidecarOf = (sha: string) => ConsoleSidecarSchema.parse(JSON.parse(artifact(sha)));
+const SidecarShape = z.object({ posterAtS: z.number(), poster: z.string(), take: z.string(), explainer: z.object({ videoId: z.string(), runIds: z.array(z.string()), scriptSha: z.string() }) });
+const sidecarOf = (sha: string) => SidecarShape.parse(JSON.parse(artifact(sha)));
 const FingerprintShape = z.object({ schema: z.string(), beats: z.array(z.object({ id: z.string(), layoutKey: z.string(), pixel: z.null() })) });
 
 /** The fixture's bridge with the theater also taking the sidecar and the poster, as a host bridge does. */
@@ -92,10 +92,10 @@ describe("explainer stage sheets", () => {
     const repair = await runVideo({ from: "sheets", base: first.runId }, host);
     const after = await runOneStage({ stage: "sheets", inputs, video: first.runId }, host);
 
-    expect(sidecarOf(once.outputs.sidecar!).explainer?.runIds).toEqual([first.runId]);
+    expect(sidecarOf(once.outputs.sidecar!).explainer.runIds).toEqual([first.runId]);
     expect(again.cached).toBe(true);
     expect(after.cached).toBeFalsy();
-    expect(sidecarOf(after.outputs.sidecar!).explainer?.runIds).toEqual([first.runId, repair.runId]);
+    expect(sidecarOf(after.outputs.sidecar!).explainer.runIds).toEqual([first.runId, repair.runId]);
   });
 
   it("makes the child run the video's only run when no video is named", async () => {

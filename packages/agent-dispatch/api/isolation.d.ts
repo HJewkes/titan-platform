@@ -1,6 +1,6 @@
 import { WorktreeRecord, GitRunner, ParkIgnoredFilesPolicy, WorktreeAddRunner, SetupRunner, ReleaseProof, WorktreeReleaseSafety, GitLister, SweptWorktree } from '@titan-design/worktree';
 export { GitLister, SweepStatus, SweptWorktree } from '@titan-design/worktree';
-import { h as IsolationName } from '../schema.js';
+import { IsolationName } from '@titan-design/agent-protocol/wire';
 import { A as AgentIdentity } from '../types.js';
 import { J as JournalRow, N as NamePresence } from '../ports.js';
 
@@ -354,17 +354,103 @@ declare function inScope(agent: AgentIdentity, scope: RetireScope): boolean;
 declare function connectedBlocker(port: Pick<FinishedRetirePort, "presence">, agent: AgentIdentity): string | undefined;
 
 /**
+ * CC-1678: one PR's state for the broker's merged-PR retire. The read is async, since a blocking
+ * runner would stall every session, and the host decides which budget it spends: `refusal` lets a
+ * cooling lane turn the read away before it reaches GitHub, and `after` is where each call is logged
+ * and a rate limit starts a cooldown.
+ */
+/** A PR's head at the time it was read; what a park backs an agent's branch with. */
+interface PrHead {
+    number: number;
+    headSha: string;
+}
+interface PrState {
+    state: "OPEN" | "MERGED" | "CLOSED";
+    head: PrHead;
+}
+/** Rejects when the state cannot be told, which the sweep treats as a kept agent. */
+type PrStateReader = (pr: string) => Promise<PrState>;
+interface GhOutcome {
+    exitCode: number;
+    stdout: string;
+}
+interface PrStateDeps {
+    /** Why a `gh` read must not start now, or undefined. */
+    refusal(args: readonly string[]): Promise<string | undefined>;
+    gh(args: readonly string[]): Promise<GhOutcome>;
+    /** Runs after every call that started, whatever its exit code. */
+    after(args: readonly string[], outcome: GhOutcome): Promise<void>;
+}
+interface PrTarget {
+    repo: string;
+    pr: number;
+}
+/** `https://github.com/<owner>/<repo>/pull/<n>` or `<owner>/<repo>#<n>`; anything else is not a PR reference. */
+declare function prTarget(pr: string | undefined): PrTarget | undefined;
+/** `PR:` as `owner/repo#n`; a GitHub pull URL is rewritten to that form, and anything else is not a PR. */
+declare function reportPr(report: string): string | null;
+declare function parsePrState(stdout: string, number: number): PrState;
+declare const prStateReader: (deps: PrStateDeps) => PrStateReader;
+
+/**
+ * CC-1678: coordinators retired each exited worker by hand once its PR landed, so the broker does it.
+ * The PR is the one the worker's last report names. Every check errs towards keeping, as CC-921's
+ * do: a kept agent costs a later pass, a wrong retire costs work. Park keeps the branch and refuses
+ * unpushed work, with the PR's head as backing because a merge may have deleted its branch on origin.
+ */
+type Outcome$1 = {
+    ok: boolean;
+    reason?: string;
+};
+declare const MERGED_RETIRE_EVERY_MS: number;
+/** A backlog drains over passes, since an answer already held costs nothing. */
+declare const PR_READS_PER_PASS = 20;
+/** An open PR, or a failed read, is asked about again after this; a terminal state never is. */
+declare const PR_REREAD_MS: number;
+type PrRead = (pr: string) => Promise<PrState | undefined>;
+interface MergedRetirePort extends Pick<FinishedRetirePort, "roster" | "events" | "current" | "tracked" | "parking" | "presence"> {
+    /** The text of the agent's last report to its spawner in this run, if any. */
+    lastReport(agent: AgentIdentity): string | undefined;
+    /** Why a held burndown claim still reads `tree`, or undefined. */
+    treeHold(tree: string): string | undefined;
+    holds: FinishedHolds;
+    readPr: PrRead;
+    /** `agent park` by id, with the process check on and `head` as backing. */
+    park(agentId: string, head: PrHead): Promise<Outcome$1>;
+    /** Retire by id with a branch-keeping release. */
+    retire(agentId: string): Promise<Outcome$1>;
+}
+type MergedRetireResult = {
+    action: "kept";
+    name: string;
+    pr: string;
+    reason: string;
+} | {
+    action: "retired";
+    name: string;
+    pr: string;
+    parked: boolean;
+};
+declare const isWorkerProfile: (profile: string) => boolean;
+/** A pass's reader over answers that outlive it, so one PR costs one read however many agents name it. */
+declare function passPrReads(read: PrStateReader, clock?: () => number): () => PrRead;
+/** One sweep; retires one at a time, and one failure never stops the rest. An open PR reports nothing. */
+declare function retireMerged(port: MergedRetirePort): Promise<MergedRetireResult[]>;
+/** Runs `pass` on an unref'd interval, never two at once. Returns its cancel. */
+declare function startMergedRetireSweep(pass: () => Promise<void>, everyMs?: number): () => void;
+
+/**
  * CC-921: when an opted-in spawner's agent exits after a final `Status:` or `Verdict:`
  * report, the broker parks its clean, pushed tree and retires it, so seats stop spending
  * calls on closeout. The park keeps the branch and the retire keeps it too: nothing on this
  * path deletes a branch. Every check errs towards keeping: a kept tree costs a manual
  * retire, a wrong retire costs work or a Shepherd fix round.
  */
-type Outcome$1 = {
+type Outcome = {
     ok: boolean;
     reason?: string;
 };
-interface ReportRetirePort {
+interface ReportRetirePort extends Pick<MergedRetirePort, "treeHold" | "presence" | "parking"> {
     current(agentId: string): AgentIdentity | undefined;
     roster(): AgentIdentity[];
     events(): readonly JournalRow[];
@@ -376,9 +462,9 @@ interface ReportRetirePort {
     tracked(agentId: string): boolean;
     holds: Pick<FinishedHolds, "shepherd">;
     /** `agent park` by id: refuses a live-cwd, dirty, off-branch or unpushed tree, and keeps the branch. */
-    park(agentId: string): Promise<Outcome$1>;
+    park(agentId: string): Promise<Outcome>;
     /** Retire by id with a branch-keeping release. */
-    retire(agentId: string): Promise<Outcome$1>;
+    retire(agentId: string): Promise<Outcome>;
 }
 type ReportRetireResult = {
     action: "off";
@@ -448,92 +534,6 @@ declare function parkImplementerAtExit(port: ImplementerParkPort, agentId: strin
 declare function parkReviewerAtReport(port: ReviewerParkPort, agentId: string): Promise<ParkAtExitResult>;
 
 /**
- * CC-1678: one PR's state for the broker's merged-PR retire. The read is async, since a blocking
- * runner would stall every session, and the host decides which budget it spends: `refusal` lets a
- * cooling lane turn the read away before it reaches GitHub, and `after` is where each call is logged
- * and a rate limit starts a cooldown.
- */
-/** A PR's head at the time it was read; what a park backs an agent's branch with. */
-interface PrHead {
-    number: number;
-    headSha: string;
-}
-interface PrState {
-    state: "OPEN" | "MERGED" | "CLOSED";
-    head: PrHead;
-}
-/** Rejects when the state cannot be told, which the sweep treats as a kept agent. */
-type PrStateReader = (pr: string) => Promise<PrState>;
-interface GhOutcome {
-    exitCode: number;
-    stdout: string;
-}
-interface PrStateDeps {
-    /** Why a `gh` read must not start now, or undefined. */
-    refusal(args: readonly string[]): Promise<string | undefined>;
-    gh(args: readonly string[]): Promise<GhOutcome>;
-    /** Runs after every call that started, whatever its exit code. */
-    after(args: readonly string[], outcome: GhOutcome): Promise<void>;
-}
-interface PrTarget {
-    repo: string;
-    pr: number;
-}
-/** `https://github.com/<owner>/<repo>/pull/<n>` or `<owner>/<repo>#<n>`; anything else is not a PR reference. */
-declare function prTarget(pr: string | undefined): PrTarget | undefined;
-/** `PR:` as `owner/repo#n`; a GitHub pull URL is rewritten to that form, and anything else is not a PR. */
-declare function reportPr(report: string): string | null;
-declare function parsePrState(stdout: string, number: number): PrState;
-declare const prStateReader: (deps: PrStateDeps) => PrStateReader;
-
-/**
- * CC-1678: coordinators retired each exited worker by hand once its PR landed, so the broker does it.
- * The PR is the one the worker's last report names. Every check errs towards keeping, as CC-921's
- * do: a kept agent costs a later pass, a wrong retire costs work. Park keeps the branch and refuses
- * unpushed work, with the PR's head as backing because a merge may have deleted its branch on origin.
- */
-type Outcome = {
-    ok: boolean;
-    reason?: string;
-};
-declare const MERGED_RETIRE_EVERY_MS: number;
-/** A backlog drains over passes, since an answer already held costs nothing. */
-declare const PR_READS_PER_PASS = 20;
-/** An open PR, or a failed read, is asked about again after this; a terminal state never is. */
-declare const PR_REREAD_MS: number;
-type PrRead = (pr: string) => Promise<PrState | undefined>;
-interface MergedRetirePort extends Pick<FinishedRetirePort, "roster" | "events" | "current" | "tracked" | "parking" | "presence"> {
-    /** The text of the agent's last report to its spawner in this run, if any. */
-    lastReport(agent: AgentIdentity): string | undefined;
-    /** Why a held burndown claim still reads `tree`, or undefined. */
-    treeHold(tree: string): string | undefined;
-    holds: FinishedHolds;
-    readPr: PrRead;
-    /** `agent park` by id, with the process check on and `head` as backing. */
-    park(agentId: string, head: PrHead): Promise<Outcome>;
-    /** Retire by id with a branch-keeping release. */
-    retire(agentId: string): Promise<Outcome>;
-}
-type MergedRetireResult = {
-    action: "kept";
-    name: string;
-    pr: string;
-    reason: string;
-} | {
-    action: "retired";
-    name: string;
-    pr: string;
-    parked: boolean;
-};
-declare const isWorkerProfile: (profile: string) => boolean;
-/** A pass's reader over answers that outlive it, so one PR costs one read however many agents name it. */
-declare function passPrReads(read: PrStateReader, clock?: () => number): () => PrRead;
-/** One sweep; retires one at a time, and one failure never stops the rest. An open PR reports nothing. */
-declare function retireMerged(port: MergedRetirePort): Promise<MergedRetireResult[]>;
-/** Runs `pass` on an unref'd interval, never two at once. Returns its cancel. */
-declare function startMergedRetireSweep(pass: () => Promise<void>, everyMs?: number): () => void;
-
-/**
  * CC-233: a reviewer profile denies Write and Edit but allows Bash, and shell syntax has too many
  * write forms (`sed -i`, redirects, `git apply`) for a deny pattern to close. So the supervisor
  * detects instead: it fingerprints the reviewed tree before launch and again at exit, and tells
@@ -554,14 +554,6 @@ declare function treeFingerprint(cwd: string, git?: RawGitRunner): Promise<TreeF
 declare function treeChange(before: TreeFingerprint, after: TreeFingerprint): string[];
 declare function reviewerDirtyText(name: string, cwd: string, paths: readonly string[]): string;
 
-/** `changes` is plain uncommitted or untracked work; `other` is a failed read or an ignored file kept. */
-interface UnsavedWork {
-    kind: "changes" | "other";
-    detail: string;
-}
-/** `-uall` so `status.showUntrackedFiles=no` cannot hide an untracked file the removal would take. */
-declare function unsavedWork(worktree: string, action: string): Promise<UnsavedWork | undefined>;
-/** The same policy for the package's park, which observes status and ignored files itself and asks only what to keep. */
 declare const dispatchIgnoredFiles: ParkIgnoredFilesPolicy;
 
 /** CC-1040: Shepherd's reviewer cap, so a full reviewer round never waits on implementer slots. */
@@ -617,9 +609,9 @@ interface WorktreeStrategyOptions extends PoolBudgets {
 declare function reattachWorktree(record: WorktreeRecord, opts?: WorktreeStrategyOptions, requireBranch?: boolean): Promise<Allocation>;
 declare function recreateWorktree(record: WorktreeRecord, opts?: WorktreeStrategyOptions): Promise<Allocation>;
 /**
- * Is it safe to destroy this worktree and its branch? Commits are judged by the package; the
- * tree's files by dispatch's own ignored-file policy, the one park uses, since the package's
- * list misses build outputs such as `*.tsbuildinfo` and would hold every built tree.
+ * Is it safe to destroy this worktree and its branch? The tree's files are judged by dispatch's
+ * ignored-file policy, the one park uses, since the package's own list misses build outputs such as
+ * `*.tsbuildinfo` and would hold every built tree.
  */
 declare function inspectForRelease(gitRoot: string, worktreePath: string, branch: string, baseRef: string, releaseProof?: ReleaseProof, ghTimeoutMs?: number): Promise<WorktreeReleaseSafety>;
 declare function createWorktreeStrategy(opts?: WorktreeStrategyOptions): IsolationStrategy;
@@ -780,7 +772,7 @@ declare function volumeFreeBytes(dir: string): number | null;
 declare function lowDiskWarning(gitRoot: string, freeDiskBytes: number | null): string | undefined;
 declare function formatRows(rows: StateRow[]): string[];
 
-export { type Allocation, type CwdLister, type CwdProcess, DEFAULT_REVIEWER_WORKTREE_BUDGET, type FileOwnershipManifest, type FileOwnershipSummary, type FinishedHolds, type FinishedRetireOutcome, type FinishedRetirePort, type GhOutcome, type HeldAllocation, type HeldAllocationStore, type HeldBranch, type HeldTree, type ImplementerParkPort, type IsolationContext, type IsolationRegistry, type IsolationRegistryOptions, type IsolationStrategy, LOW_DISK_BYTES, type LivePeer, type LsofRunner, MERGED_RETIRE_EVERY_MS, type MergedPr, type MergedPrGh, type MergedPrGhOutcome, type MergedPrReader, type MergedRetirePort, type MergedRetireResult, NOT_FINISHED, NO_VERDICT, type OwnershipConflict, type OwnershipRule, PR_READS_PER_PASS, PR_REREAD_MS, type ParkAtExitResult, type ParkTarget, type ParkTreeResult, type PoolBudgets, type PoolUse, type PrHead, type PrRead, type PrState, type PrStateDeps, type PrStateReader, type PrTarget, REVIEWER_TREE_CHANGED, type RawGitRunner, type ReclaimOptions, type ReleaseOptions, type RepoHeadroom, type ReportRetirePort, type ReportRetireResult, type RetirePlanEntry, type RetireResult, type RetireScope, type ReviewerParkPort, SCOPE_REQUIRED, STALE_AFTER_MS, STALE_RETIRE_CAP, type StateRow, type SweepOptions, type TenancyVerdict, type TreeFingerprint, type TreeHolder, type TreeHolders, type UnsavedWork, WARNING_PREFIX, WorktreeBudgetExhaustedError, type WorktreePool, type WorktreeState, type WorktreeStrategyOptions, adopterBlocker, agentWorktreesIn, allocatedWorktree, buildOwnershipManifest, canonicalPath, checkConflicts, clearRefusal, composite, connectedBlocker, createIsolationRegistry, createWorktreeStrategy, dispatchIgnoredFiles, fileOwnershipStrategy, formatOwnershipBrief, formatRows, getAgentOwnershipSummary, getOwner, getOwners, heldBranches, heldBy, inScope, inspectForRelease, isAtOrUnder, isFinishedReport, isReviewerSpawn, isReviewerTreeName, isVerdictText, isWarning, isWorkerProfile, liveBlocker, lowDiskWarning, lsofCwds, lsofCwdsWith, matchPattern, mergeAllocations, mergedPrReader, nonSeatRow, noneStrategy, occupantOf, parkBlocker, parkImplementerAtExit, parkReviewerAtReport, parkTenancyBlocker, parkWorktree, parkable, parseMergedPrs, parsePrState, passPrReads, porcelain, prStateReader, prTarget, readMergedPrs, reattachWorktree, reclaim, recordRefusal, recreateWorktree, refusalOf, refusalsIn, repoHeadroom, repoSummary, reportPr, retireAtReport, retireFinished, retireMerged, reviewedAgentName, reviewerDirtyText, rowState, runRawGit, startMergedRetireSweep, stateRow, sweepWorktrees, tenantsOf, toolsetStrategy, treeChange, treeFingerprint, treeHoldersOf, unsavedWork, volumeFreeBytes, warn, workBlocker, worktreeTenancy };
+export { type Allocation, type CwdLister, type CwdProcess, DEFAULT_REVIEWER_WORKTREE_BUDGET, type FileOwnershipManifest, type FileOwnershipSummary, type FinishedHolds, type FinishedRetireOutcome, type FinishedRetirePort, type GhOutcome, type HeldAllocation, type HeldAllocationStore, type HeldBranch, type HeldTree, type ImplementerParkPort, type IsolationContext, type IsolationRegistry, type IsolationRegistryOptions, type IsolationStrategy, LOW_DISK_BYTES, type LivePeer, type LsofRunner, MERGED_RETIRE_EVERY_MS, type MergedPr, type MergedPrGh, type MergedPrGhOutcome, type MergedPrReader, type MergedRetirePort, type MergedRetireResult, NOT_FINISHED, NO_VERDICT, type OwnershipConflict, type OwnershipRule, PR_READS_PER_PASS, PR_REREAD_MS, type ParkAtExitResult, type ParkTarget, type ParkTreeResult, type PoolBudgets, type PoolUse, type PrHead, type PrRead, type PrState, type PrStateDeps, type PrStateReader, type PrTarget, REVIEWER_TREE_CHANGED, type RawGitRunner, type ReclaimOptions, type ReleaseOptions, type RepoHeadroom, type ReportRetirePort, type ReportRetireResult, type RetirePlanEntry, type RetireResult, type RetireScope, type ReviewerParkPort, SCOPE_REQUIRED, STALE_AFTER_MS, STALE_RETIRE_CAP, type StateRow, type SweepOptions, type TenancyVerdict, type TreeFingerprint, type TreeHolder, type TreeHolders, WARNING_PREFIX, WorktreeBudgetExhaustedError, type WorktreePool, type WorktreeState, type WorktreeStrategyOptions, adopterBlocker, agentWorktreesIn, allocatedWorktree, buildOwnershipManifest, canonicalPath, checkConflicts, clearRefusal, composite, connectedBlocker, createIsolationRegistry, createWorktreeStrategy, dispatchIgnoredFiles, fileOwnershipStrategy, formatOwnershipBrief, formatRows, getAgentOwnershipSummary, getOwner, getOwners, heldBranches, heldBy, inScope, inspectForRelease, isAtOrUnder, isFinishedReport, isReviewerSpawn, isReviewerTreeName, isVerdictText, isWarning, isWorkerProfile, liveBlocker, lowDiskWarning, lsofCwds, lsofCwdsWith, matchPattern, mergeAllocations, mergedPrReader, nonSeatRow, noneStrategy, occupantOf, parkBlocker, parkImplementerAtExit, parkReviewerAtReport, parkTenancyBlocker, parkWorktree, parkable, parseMergedPrs, parsePrState, passPrReads, porcelain, prStateReader, prTarget, readMergedPrs, reattachWorktree, reclaim, recordRefusal, recreateWorktree, refusalOf, refusalsIn, repoHeadroom, repoSummary, reportPr, retireAtReport, retireFinished, retireMerged, reviewedAgentName, reviewerDirtyText, rowState, runRawGit, startMergedRetireSweep, stateRow, sweepWorktrees, tenantsOf, toolsetStrategy, treeChange, treeFingerprint, treeHoldersOf, volumeFreeBytes, warn, workBlocker, worktreeTenancy };
 
 // ./dist/ports.d.ts
 /**
@@ -847,118 +839,6 @@ interface DispatchHost {
 }
 
 export type { AdmissionRequest as A, DispatchHost as D, JournalRow as J, NamePresence as N, PresencePort as P, ReadmitOutcome as R, AdmissionLedger as a, AdmissionVerdict as b, AgentJournal as c, RetireHoldPort as d };
-
-// ./dist/schema.d.ts
-/**
- * The agent profile shape and its closed value lists, ported from agent-chat's `agents/types.ts`.
- *
- * Runtime arrays rather than bare type unions: profile files are user-authored JSON, so every
- * value has to be checkable at the point a string arrives from disk, not only at compile time.
- * agent-protocol's `/wire` holds the same lists, but this package does not depend on it, so these
- * are copies of agent-chat's values.
- */
-declare const ISOLATION_NAMES: readonly ["none", "worktree", "file-ownership", "toolset-limited"];
-type IsolationName = (typeof ISOLATION_NAMES)[number];
-declare const SURFACE_NAMES: readonly ["headless", "iterm-pane", "iterm-tab", "iterm-window", "tmux-window"];
-type SurfaceName = (typeof SURFACE_NAMES)[number];
-/**
- * What happens to an agent's pane when the agent itself ends (CC-95). A profile decision: the
- * lifetime of the surface follows what kind of thing was launched. `keep` still closes on retire.
- */
-declare const SURFACE_LIFETIMES: readonly ["close-on-exit", "keep"];
-type SurfaceLifetime = (typeof SURFACE_LIFETIMES)[number];
-/** `keep` for a profile that does not say: the behaviour files written before the field were authored against. */
-declare const DEFAULT_SURFACE_LIFETIME: SurfaceLifetime;
-declare const EFFORT_LEVELS: readonly ["low", "medium", "high", "xhigh", "max"];
-type EffortLevel = (typeof EFFORT_LEVELS)[number];
-/** CC-1553: the values Claude Code's `CLAUDE_CODE_PROMPT_CACHE_TTL` accepts. */
-declare const CACHE_TTLS: readonly ["5m", "1h"];
-type CacheTtl = (typeof CACHE_TTLS)[number];
-/**
- * CC-1633: what the pre-push hook refuses; `no-rewrite` denies deletes, non-fast-forwards, mirrors and main or master.
- * CC-1650: `scan-only` is the explicit opt-out to the leak scan alone; an absent field means `no-rewrite`.
- */
-declare const PUSH_POLICIES: readonly ["no-rewrite", "scan-only"];
-type PushPolicy = (typeof PUSH_POLICIES)[number];
-/**
- * CC-163: what an agent may do with the bus beyond its own work. A coordinator may spawn agents
- * and run with Remote Control; a worker may do neither and reports needs to its spawner instead.
- */
-declare const AGENT_ROLES: readonly ["coordinator", "worker"];
-type AgentRole = (typeof AGENT_ROLES)[number];
-/** CC-1516: the CLI a profile launches. Absent means `claude-code`, the only one with a launch plan today. */
-declare const HARNESSES: readonly ["claude-code", "codex"];
-type Harness = (typeof HARNESSES)[number];
-/** The settings files `--setting-sources` can name; `user` is the one holding the account's own allow rules. */
-declare const SETTING_SOURCES: readonly ["user", "project", "local"];
-type SettingSource = (typeof SETTING_SOURCES)[number];
-/** CC-286: the report rules a dispatcher appends to a spawned agent's brief. */
-declare const RETURN_CONTRACTS: readonly ["implementer", "reviewer"];
-type ReturnContract = (typeof RETURN_CONTRACTS)[number];
-declare const CONTRACT_CHOICES: readonly ["implementer", "reviewer", "none"];
-type ContractChoice = (typeof CONTRACT_CHOICES)[number];
-declare const isIsolationName: (value: unknown) => value is "none" | "worktree" | "file-ownership" | "toolset-limited";
-declare const isSurfaceName: (value: unknown) => value is "headless" | "iterm-pane" | "iterm-tab" | "iterm-window" | "tmux-window";
-declare const isSurfaceLifetime: (value: unknown) => value is "close-on-exit" | "keep";
-declare const isEffortLevel: (value: unknown) => value is "low" | "medium" | "high" | "xhigh" | "max";
-declare const isCacheTtl: (value: unknown) => value is "5m" | "1h";
-declare const isPushPolicy: (value: unknown) => value is "no-rewrite" | "scan-only";
-declare const isRole: (value: unknown) => value is "coordinator" | "worker";
-declare const isHarness: (value: unknown) => value is "claude-code" | "codex";
-declare const isContractChoice: (value: unknown) => value is "none" | "implementer" | "reviewer";
-/**
- * A profile bundles the things that always travel together, so a spawn is one noun rather than
- * six flags.
- *
- * There is deliberately no `permissionMode` field. A profile widens a posture by naming tools,
- * which is reviewable in a diff; a mode flag widens it by category, which is not.
- */
-interface AgentProfile {
-    name: string;
-    description: string;
-    /** Absent means `claude-code`. A `codex` profile loads but refuses every launch until its launch plan exists (CC-1517). */
-    harness?: Harness;
-    model: string;
-    /**
-     * Passed to --allowed-tools, and THE permission lever. Too wide leaks authority; too narrow
-     * yields an agent that silently produces degraded output.
-     */
-    allowedTools: string[];
-    /** The only list that takes a tool away: `allowedTools` grants, it never removes. */
-    disallowedTools?: string[];
-    isolation: IsolationName;
-    surface: SurfaceName;
-    /** Whether this kind of agent's pane goes with it when it ends. Inert for a headless profile. */
-    surfaceLifetime?: SurfaceLifetime;
-    /** Absent means `worker`: spawning and Remote Control are opted into, never granted by omission. */
-    role?: AgentRole;
-    /** CC-924: spawn and teleport with Remote Control unless the request says otherwise. Coordinator profiles only. */
-    remoteControl?: boolean;
-    /** Absent means the contract is inferred from the name and grants; `none` opts out. */
-    returnContract?: ContractChoice;
-    /** Passed as --effort when set; unset leaves the harness default. */
-    effort?: EffortLevel;
-    /** Sets `CLAUDE_CODE_PROMPT_CACHE_TTL`, over any value in `env`; unset leaves the harness default. */
-    cacheTtl?: CacheTtl;
-    /** Absent or `no-rewrite` selects the no-rewrite pre-push hook; only `scan-only` leaves pushes to the leak scan alone (CC-1650). */
-    pushPolicy?: PushPolicy;
-    /** Appended via --append-system-prompt, after the standard peer preamble. */
-    promptPrelude: string;
-    /** Extra MCP servers merged into the generated --mcp-config. */
-    mcpServers?: Record<string, unknown>;
-    /** Load only the generated --mcp-config. Absent means on for a headless worker. */
-    strictMcpConfig?: boolean;
-    /** Passed to --setting-sources. Absent means project and local for a worker, and no flag for a coordinator. */
-    settingSources?: SettingSource[];
-    /** Drop every skill and slash command, which otherwise load into each turn. */
-    disableSlashCommands?: boolean;
-    /** Extra environment for the launched process. Never overrides AGENT_CHAT_* or CLAUDE_CONFIG_DIR. */
-    env?: Record<string, string>;
-    /** Set by the parser, never read from a file: unknown keys and the denies it derived. */
-    warnings?: string[];
-}
-
-export { type AgentProfile as A, CACHE_TTLS as C, DEFAULT_SURFACE_LIFETIME as D, EFFORT_LEVELS as E, HARNESSES as H, ISOLATION_NAMES as I, PUSH_POLICIES as P, RETURN_CONTRACTS as R, SETTING_SOURCES as S, AGENT_ROLES as a, type AgentRole as b, CONTRACT_CHOICES as c, type CacheTtl as d, type ContractChoice as e, type EffortLevel as f, type Harness as g, type IsolationName as h, type PushPolicy as i, type ReturnContract as j, SURFACE_LIFETIMES as k, SURFACE_NAMES as l, type SettingSource as m, type SurfaceLifetime as n, type SurfaceName as o, isCacheTtl as p, isContractChoice as q, isEffortLevel as r, isHarness as s, isIsolationName as t, isPushPolicy as u, isRole as v, isSurfaceLifetime as w, isSurfaceName as x };
 
 // ./dist/types.d.ts
 /** The identity shapes the roster folds into. Mirrors agent-chat's protocol so a product adapter needs no translation. */

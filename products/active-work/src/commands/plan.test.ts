@@ -13,7 +13,7 @@ import { withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test
 import { readPlanRecord, writePlanRecord } from '@titan-design/pm/node';
 import { planFreezeAdd, planOutcomeAdd, planOutOfScopeAdd } from './plan-add.js';
 import { planBetAdd, planBetList } from './plan-bet.js';
-import { planBetShow, planFreezeShow, planOutcomeList, planOutcomeShow, planOutOfScopeShow } from './plan-read.js';
+import { planBetShow, planFreezeList, planFreezeShow, planOutcomeList, planOutcomeShow, planOutOfScopeShow } from './plan-read.js';
 
 const ctx = (activeRoot: string): CommandContext => ({ activeRoot, warnings: [], format: 'json' });
 
@@ -163,6 +163,30 @@ describe('plan bet list', () => {
 
       expect(across.map((bet) => bet.id)).toEqual(['alpha/B1']);
       expect(named.map((bet) => bet.id)).toEqual(['private-notes/B1']);
+    });
+  });
+});
+
+describe('an initiative that is not a slug', () => {
+  it('plan freeze list refuses `..` and a non-slug directory as not found', async () => {
+    await withTempActiveRoot(async (temp) => {
+      const root = path.join(temp, 'active');
+      await fs.mkdir(path.join(root, 'Not_A_Slug'), { recursive: true });
+
+      await expect(planFreezeList.run({ initiative: '..' }, ctx(root))).rejects.toBeInstanceOf(NotFoundError);
+      await expect(planFreezeList.run({ initiative: 'Not_A_Slug' }, ctx(root))).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
+  it('a listing across initiatives skips a non-slug directory rather than failing', async () => {
+    await withTempActiveRoot(async (root) => {
+      await writeBetFile(root, 1, '2026-W47', 'selected');
+      writeAgentVisibleBrief(root, 'alpha');
+      writeAgentVisibleBrief(root, 'Not_A_Slug');
+
+      const across = await planBetList.run({ state: 'selected' }, ctx(root));
+
+      expect(across.map((bet) => bet.id)).toEqual(['alpha/B1']);
     });
   });
 });

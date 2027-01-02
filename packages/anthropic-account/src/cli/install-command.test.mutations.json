@@ -7,7 +7,7 @@
       "find": "    \"    <string>--write</string>\",",
       "replace": "    \"    <string>--write</string>\",\n    \"    <string>--refresh</string>\",",
       "kills": [
-        "renders the launchd plist golden on darwin and bootstraps it without --refresh"
+        "install renders the launchd plist golden on darwin and bootstraps it without --refresh"
       ]
     },
     {
@@ -16,8 +16,8 @@
       "find": "  if (options.dryRun) {\n    printDryRun(plan, plan.enable, \"write\", context);\n    return EXIT_OK;\n  }",
       "replace": "  if (options.dryRun) {\n    for (const file of plan.files) {\n      fs.mkdirSync(path.dirname(file.path), { recursive: true });\n      fs.writeFileSync(file.path, file.text);\n    }\n    printDryRun(plan, plan.enable, \"write\", context);\n    return EXIT_OK;\n  }",
       "kills": [
-        "writes no file and runs no command with --dry-run on linux",
-        "writes no file and runs no command with --dry-run on darwin"
+        "install writes no file and runs no command with --dry-run on linux",
+        "install writes no file and runs no command with --dry-run on darwin"
       ]
     },
     {
@@ -26,8 +26,8 @@
       "find": "  const disabled = await runSteps(plan.disable.slice(0, 1), context);",
       "replace": "  const disabled = true;",
       "kills": [
-        "removes exactly the installed files and disables the timer on linux",
-        "removes the plist and boots out the agent on darwin"
+        "uninstall removes exactly the installed files and disables the timer on linux",
+        "uninstall removes the plist and boots out the agent on darwin"
       ]
     }
   ]

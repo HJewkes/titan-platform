@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openDatabase } from "@titan-design/store-sqlite";
 import type { AgentRow } from "@titan-design/agent-dispatch";
 import { fakeGitHub, fakeSha, githubPort, successRun, type FakeGitHub } from "@titan-design/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import type { ShepherdPhases } from "./phases.js";
 import { OWNER_GATE_POLICY } from "./policy.js";
 import type { EffectivePolicy } from "./policy-schema.js";
 import { shepherdPrWorkflow } from "./pr.js";
+import { REREVIEW } from "./stale-gates.js";
 import { shepherdStoreRef, type ShepherdStoreRef } from "./store.js";
 import { isVisualGate, packetDirFor, visualPacket, type PacketInput } from "./visual-packet-trigger.js";
 import { defaultTitanReviewBin, makePacketDir } from "./visual-packet-trigger-adapter.js";
@@ -201,6 +203,77 @@ describe("shepherd.visualPacket short of on spawns nothing", () => {
 
     expect(spawns).toEqual([]);
     expect(packetSteps(host, runId)).toEqual([]);
+  });
+});
+
+/** Rewinds a closed run to the instant after its packet step was recorded and before its gate opened. */
+function rewindToBeforeGate(dbPath: string, runId: string): void {
+  const db = openDatabase(dbPath);
+  db.prepare("DELETE FROM hitl_gate WHERE id = ?").run(gateId(runId, "approve-merge"));
+  db.prepare("UPDATE workflow_run SET status = 'running' WHERE id = ?").run(runId);
+  db.close();
+}
+
+/** Rewrites the stored record as a build from before the packet step wrote it. */
+function stripPacketSteps(dbPath: string, runId: string): void {
+  const db = openDatabase(dbPath);
+  const row = z.object({ step_results: z.string() }).parse(db.prepare("SELECT step_results FROM workflow_run WHERE id = ?").get(runId));
+  const all = z.record(z.string(), z.unknown()).parse(JSON.parse(row.step_results));
+  const kept = Object.fromEntries(Object.entries(all).filter(([key]) => !key.startsWith("sh-visual-packet:")));
+  db.prepare("UPDATE workflow_run SET step_results = ? WHERE id = ?").run(JSON.stringify(kept), runId);
+  db.close();
+}
+
+describe("the replay guard around the packet step", () => {
+  async function gatedThenClosed() {
+    const dbPath = join(scratch(), "factory.db");
+    const { spawns, agents } = packagerAgents();
+    const visual = ports("on", agents);
+    const first = await gatedAtH1(visual, VISUAL, dbPath);
+    first.host.close();
+    const reopen = async () => {
+      const host = shepherdHost(first.fake, first.store, visual, dbPath);
+      await host.adopt();
+      return host;
+    };
+    return { dbPath, spawns, runId: first.runId, reopen };
+  }
+
+  it("a crash after the packet step was recorded and before the gate opened replays the step and opens the gate", async () => {
+    const { dbPath, spawns, runId, reopen } = await gatedThenClosed();
+    rewindToBeforeGate(dbPath, runId);
+
+    const host = await reopen();
+    await vi.waitFor(() => expect(host.runtime.status(runId)?.status).toMatch(/^(paused|recovery_required)$/));
+
+    expect(host.runtime.status(runId)?.status).toBe("paused");
+    expect(host.gates.get(gateId(runId, "approve-merge"))?.status).toBe("pending");
+    expect(spawns).toHaveLength(1);
+  });
+
+  it("a gate resumed from before the packet step existed records no step and spawns no packager", async () => {
+    const { dbPath, spawns, runId, reopen } = await gatedThenClosed();
+    stripPacketSteps(dbPath, runId);
+    spawns.length = 0;
+
+    const host = await reopen();
+    host.runtime.signal(runId, "approve-merge", { decision: "merge", headSha: H1 }, OWNER);
+    await vi.waitFor(() => expect(host.runtime.status(runId)?.status).toBe("completed"));
+
+    expect(spawns).toEqual([]);
+    expect(packetSteps(host, runId)).toEqual([]);
+  });
+
+  it("a second visual gate at the same head records no second step and spawns no second packager", async () => {
+    const { spawns, agents } = packagerAgents();
+    const { host, runId } = await gatedAtH1(ports("on", agents));
+
+    host.gates.cancel(gateId(runId, "approve-merge"), `${REREVIEW}synthetic reason at head ${H1}`);
+    await gateOpened(host, gateId(runId, "approve-merge", 1));
+
+    expect(host.gates.get(gateId(runId, "approve-merge", 1))?.prompt).toContain(`at head ${H1}`);
+    expect(spawns).toHaveLength(1);
+    expect(packetSteps(host, runId)).toHaveLength(1);
   });
 });
 

@@ -9,9 +9,12 @@
 // that drifts a target out from under a sidecar fails on that PR instead of on a later unrelated one (TP-4439).
 // `--finds` runs only that check and the spec parse: no test runs, so it is fast enough for every PR.
 //
-//   node scripts/mutation-kills-audit.mjs --finds [sidecar...]       only the find check
-//   node scripts/mutation-kills-audit.mjs [sidecar...]               default: every tracked *.test.mutations.json
-//   node scripts/mutation-kills-audit.mjs --base <ref> [sidecar...]  default: the sidecars of test files changed since <ref>
+//   node scripts/mutation-kills-audit.mjs                            the sidecars changed, or beside a changed test file, since origin/main
+//   node scripts/mutation-kills-audit.mjs --base <ref> [sidecar...]  default: the same since <ref>
+//   node scripts/mutation-kills-audit.mjs --all                      every tracked *.test.mutations.json (20+ min)
+//   node scripts/mutation-kills-audit.mjs <sidecar...>               only the named sidecars
+//   node scripts/mutation-kills-audit.mjs --finds [sidecar...]       only the find check; default: every tracked sidecar
+// "Changed" means committed: the diff is <ref>...HEAD.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -22,6 +25,7 @@ import { checkMutation, CONFIG_PATH, parseFixProofConfig, parseMutationSpec } fr
 import { changedLines, missedChange, touchedTests } from "./mutation-kills-touched.mjs";
 
 const SUFFIX = ".mutations.json";
+const DEFAULT_BASE = "origin/main";
 const TEST_EXTENSIONS = ["ts", "tsx", "mjs"];
 
 /** The one test file beside a sidecar, as fix-proof's `testFileOfSpec` pairs them; null when none or several exist. */
@@ -60,7 +64,12 @@ function namesOfRun(testFile) {
   }
 }
 
-const git = (...args) => spawnSync("git", args, { encoding: "utf8" }).stdout;
+/** Throws on any failure: empty output would read as "nothing changed" and pass the audit. */
+function git(...args) {
+  const run = spawnSync("git", args, { encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.error?.message ?? run.stderr}`);
+  return run.stdout;
+}
 
 function missedChangeOf(path, testFile, sidecar, base) {
   if (base === null) return [];
@@ -127,27 +136,32 @@ function trackedSidecars() {
   return git("ls-files", "*.test.mutations.json").split("\n").filter(Boolean);
 }
 
-/** The sidecar beside each changed test file that has one; a test file without a sidecar is not audited, as fix-proof treats it. */
+/** Each changed sidecar and the sidecar beside each changed test file, once, if it exists; a test file without a sidecar is not audited, as fix-proof treats it. */
 export function sidecarsOfChanged(changed, exists) {
-  return changed
-    .filter((path) => /\.test\.(ts|tsx|mjs)$/.test(path))
-    .map((path) => `${path.replace(/\.(ts|tsx|mjs)$/, "")}${SUFFIX}`)
-    .filter(exists);
+  const paths = changed.map((path) => path.replace(/\.test\.(ts|tsx|mjs)$/, `.test${SUFFIX}`));
+  return [...new Set(paths)].filter((path) => path.endsWith(`.test${SUFFIX}`) && exists(path));
 }
 
-/** Renames count, so a renamed and edited test file is audited under its new name. */
+/** The sidecars the diff touches, directly or through their test file. Renames count, so a renamed file is audited under its new name. */
 function changedSidecars(base) {
   return sidecarsOfChanged(git("diff", "--name-only", "--diff-filter=AMR", `${base}...HEAD`).split("\n"), existsSync);
 }
 
-function main(argv) {
+/** A kills run that names no scope takes the changed sidecars, since running all of them takes 20+ min (TP-7190). `--finds` runs no test, so it still covers all. */
+function scopeOf(argv) {
   const findsOnly = argv.includes("--finds");
-  const rest = argv.filter((arg) => arg !== "--finds");
+  const all = argv.includes("--all");
+  const rest = argv.filter((arg) => arg !== "--finds" && arg !== "--all");
   const at = rest.indexOf("--base");
-  const base = at === -1 ? null : rest[at + 1];
   const args = at === -1 ? rest : rest.filter((_, index) => index !== at && index !== at + 1);
+  const fallback = all || findsOnly || args.length > 0 ? null : DEFAULT_BASE;
+  return { findsOnly, all, args, base: at === -1 ? fallback : rest[at + 1] };
+}
+
+function main(argv) {
+  const { findsOnly, all, args, base } = scopeOf(argv);
   const config = configAtHead();
-  const sidecars = args.length > 0 ? args : base === null ? trackedSidecars() : changedSidecars(base);
+  const sidecars = args.length > 0 ? args : all || base === null ? trackedSidecars() : changedSidecars(base);
   const problems = sidecars.flatMap((path) => (existsSync(path) ? audit(path, base, findsOnly, config) : [`${path}: no sidecar beside a changed test file`]));
   for (const problem of problems) console.log(problem);
   console.log(`${sidecars.length} sidecars, ${problems.length} problems`);

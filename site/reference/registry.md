@@ -81,7 +81,8 @@ message. If a validation formatter throws, `formatError` handles it.
 ## The projections
 
 **CLI.** Commander-free helpers, so the product owns the commander wiring:
-`commandPath("task.done")` gives the sub-command path, `positionalSpec` gives `<slug>` or
+`commandPath("task.done")` gives the sub-command path, `ensureGroup` walks or creates the
+parent sub-commands on the product's program, `positionalSpec` gives `<slug>` or
 `[slug]` from the schema, `optionFlagSpec` gives `--force` or `--x <value>`, and
 `collectCliArgs` reads commander's parsed values back into an args record, coerced by schema
 kind. An array-typed field's flag repeats (`--tag a --tag b` yields `["a", "b"]`);
@@ -101,6 +102,8 @@ or false) for Commander, without parsing args or running schema transforms.
 them at the root. Its optional third argument accepts zod's `io` and `override`: use
 `{ io: "input" }` for accepted-input schemas, and `override` for a consumer's schema
 representation. Omitted `io` preserves the existing output-mode default. Tool names are `${prefix}${command.replaceAll(".", "__")}`.
+A command declaring `mcp: false` is left out of the [`daemon`](/reference/daemon) tool list and
+refused if called over MCP; the CLI and `/rpc` still serve it, so it is not an authorization check.
 
 **HTTP.** [`daemon`](/reference/daemon) mounts `POST /rpc/:name` over the same
 `invokeCommand`, so the envelope and exit codes are identical on every surface.

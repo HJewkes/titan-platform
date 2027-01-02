@@ -28,6 +28,7 @@ import { linkHost } from "./lan-cert.js";
 import { APP_VERSION } from "./paths.js";
 import { warmCards, type ConsoleSources } from "./commands.js";
 import type { ClassedCommand, ConsoleContext } from "./owner-guard.js";
+import { consolePush, type PushService } from "./push/service.js";
 import { consoleContextFor, createConsoleRegistry } from "./registry.js";
 import { mountRoundMedia } from "./round-clip.js";
 import type { LiveReader } from "./round-live.js";
@@ -56,9 +57,9 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
   const ports = { console: config.port, story: config.storyPort ?? null };
   const perf = createPerfRecorder({ dir: path.join(config.stateDir, "perf") });
   const sources = withKeptInbox(withStoryOrigin(createSources(config, logger, perf), config, ports));
-  const { upstreams } = sources;
+  const push = consolePush({ mode: config.push, stateDir: config.stateDir }, sources, logger);
   const build = readBuildInfo();
-  const registry: CommandRegistry<ConsoleContext> = createConsoleRegistry(sources, [...(options.extraCommands ?? []), ...perfCommandList(perf, () => registry.list().map(({ name }) => name))]);
+  const registry: CommandRegistry<ConsoleContext> = createConsoleRegistry({ ...sources, push: push.status }, [...(options.extraCommands ?? []), ...perfCommandList(perf, () => registry.list().map(({ name }) => name))]);
   const handle = await startDaemon({
     registry,
     createContext: consoleContextFor(config.ownerWrites),
@@ -70,14 +71,20 @@ export async function startConsoleDaemon(options: ConsoleDaemonOptions): Promise
     onRpc: (sample) => perf.record(sample),
     rpcBodyLimit: { perCommand: { [INBOX_DEPOSIT]: INBOX_DEPOSIT_BODY_LIMIT, [PERF_REPORT]: PERF_REPORT_BODY_LIMIT } },
     // Targets only: /health must answer without waiting on an upstream. `build` is what the self-updater checks after a restart.
-    health: () => ({ upstreams: upstreams.map(({ id, target }) => ({ id, target })), build }),
+    health: () => ({ upstreams: sources.upstreams.map(({ id, target }) => ({ id, target })), build }),
     mountRoutes: (app) => mountRoutes(app, sources, staticRoot),
     logger,
   });
   Object.assign(ports, { console: handle.port, story: handle.contentPort ?? null });
   void sources.listeners?.sweep();
-  const relay = relayEvents(handle.hub, sources, config, logger);
+  const relay = relayWithPush(relayEvents(handle.hub, sources, config, logger), push);
   return { ...handle, close: async () => closeAll([relay.close(), handle.close()], perf) };
+}
+
+/** The push service hears the relay's frames, so the two start and stop together. */
+function relayWithPush(relay: EventsRelay, push: PushService): EventsRelay {
+  push.start();
+  return { close: async () => void (await Promise.all([relay.close(), push.close()])) };
 }
 
 async function closeAll(closing: Promise<unknown>[], perf: PerfRecorder): Promise<void> {
@@ -103,7 +110,7 @@ function withKeptInbox(sources: ConsoleSources): KeptSources {
 function relayEvents(hub: DaemonHandle["hub"], sources: KeptSources, config: ConsoleConfig, logger: Logger): EventsRelay {
   const inbox = { ...sources.inboxCache, shown: () => warmShownRows(sources, sources.inboxCache) };
   const evidence = sources.evidence === undefined ? {} : { evidence: sources.evidence };
-  const warm = keepWarm({ activeWork: sources.activeWork, inbox, shepherd: sources.shepherd, ...evidence, cards: () => warmCards(sources), logger });
+  const warm = keepWarm({ activeWork: sources.activeWork, inbox, shepherd: sources.shepherd, ...evidence, cards: (activeWork) => warmCards(sources, activeWork), logger });
   void warm.prime();
   sources.invalidation?.onRefreshed("active-work", () => announceRefreshed(hub, "active-work"));
   return startEventsRelay({

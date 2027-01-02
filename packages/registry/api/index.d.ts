@@ -27,6 +27,11 @@ interface Command<Args = unknown, Result = unknown, Ctx extends BaseContext = Ba
     result: ZodType<Result>;
     cli?: CliMeta;
     /**
+     * `false` keeps the command off the MCP surface, for actions an agent must not be offered as a
+     * tool. The CLI and HTTP routes still serve it, so it is not an authorization check.
+     */
+    mcp?: false;
+    /**
      * A property, not a method: method parameters are bivariant, so a command whose `run` needs a
      * narrower context than `Ctx` would typecheck as a `Command<…, Ctx>` and run without its fields.
      */
@@ -110,6 +115,15 @@ declare function optionFlagSpec(cmd: AnyCommand<never>, key: string, opt: CliOpt
 declare function positionalSpec(cmd: AnyCommand<never>, name: string): string;
 /** `task.add` becomes `["task", "add"]`: the commander sub-command path. */
 declare function commandPath(name: string): string[];
+/** The part of a commander `Command` that `ensureGroup` uses; structural so this package needs no commander. */
+interface CommandGroup<T> {
+    readonly commands: readonly T[];
+    name(): string;
+    command(name: string): T;
+    description(text: string): unknown;
+}
+/** Walk or create the sub-command chain for `parts` and return its leaf, the parent of the action sub-command. */
+declare function ensureGroup<T extends CommandGroup<T>>(root: T, parts: string[]): T;
 /** Explicit zod default for a command field, for the product's Commander option wiring. */
 declare function optionDefault(cmd: AnyCommand<never>, key: string): unknown;
 
@@ -175,4 +189,4 @@ interface TruncateResult {
  */
 declare function truncateOutput(input: string, options: TruncateOptions): TruncateResult;
 
-export { type AnyCommand, type BaseContext, type CliMeta, type CliOption, type Command, type CommandMapOf, type CommandRegistry, type ErrorDescription, type InProcessCall, type Invocation, type InvokeOptions, type McpToolDescriptor, type SchemaKind, type ToolNaming, type ToolSchemaOptions, type TruncateOptions, type TruncateResult, arrayElementKind, camelizeFlagKey, coerceCliValue, collectCliArgs, collectOptionParser, commandNameToToolName, commandPath, commandToTool, createRegistry, defineCommand, describeError, fieldSchema, flagToKey, inProcessCaller, invokeCommand, isOptionalField, optionDefault, optionFlagSpec, positionalSpec, readCommanderOption, schemaKind, toolNameToCommandName, truncateOutput, unwrapSchema };
+export { type AnyCommand, type BaseContext, type CliMeta, type CliOption, type Command, type CommandGroup, type CommandMapOf, type CommandRegistry, type ErrorDescription, type InProcessCall, type Invocation, type InvokeOptions, type McpToolDescriptor, type SchemaKind, type ToolNaming, type ToolSchemaOptions, type TruncateOptions, type TruncateResult, arrayElementKind, camelizeFlagKey, coerceCliValue, collectCliArgs, collectOptionParser, commandNameToToolName, commandPath, commandToTool, createRegistry, defineCommand, describeError, ensureGroup, fieldSchema, flagToKey, inProcessCaller, invokeCommand, isOptionalField, optionDefault, optionFlagSpec, positionalSpec, readCommanderOption, schemaKind, toolNameToCommandName, truncateOutput, unwrapSchema };

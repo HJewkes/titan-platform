@@ -18,17 +18,27 @@ function ports(missing: string[]): HostPorts {
   };
 }
 
-async function doctor(args: string[], missing: string[] = []) {
+async function doctor(args: string[], missing: string[] = [], env: NodeJS.ProcessEnv = { TITAN_PROJECTS_ROOT: "/p" }, hostPorts = ports(missing)) {
   const out: string[] = [];
   const code = await runCli(["host", "doctor", ...args], {
     stdout: (t) => out.push(t),
     stderr: () => undefined,
-    env: { TITAN_PROJECTS_ROOT: "/p" },
+    env,
     home: "/h",
     platform: "linux",
-    hostPorts: ports(missing),
+    hostPorts,
   });
   return { code, stdout: out.join("") };
+}
+
+/** A host whose projects, agent-chat and config trees exist only under their override roots. */
+function movedRootPorts(): HostPorts {
+  const moved = ["/h/projects/", "/h/.agent-chat/", "/h/.config/"];
+  const roots = ["/h/", "/p/", "/a/", "/c/"];
+  return {
+    ...ports([]),
+    stat: async (path) => (roots.some((root) => path.startsWith(root)) && !moved.some((root) => path.startsWith(root)) ? "dir" : null),
+  };
 }
 
 describe("titan host doctor", () => {
@@ -43,6 +53,19 @@ describe("titan host doctor", () => {
     expect(groups.slice(0, 12)).toEqual([...Array(3).fill("product"), ...Array(9).fill("cli")]);
     expect(groups.length).toBeGreaterThan(12);
     expect(groups.slice(12).every((group) => group === "inventory")).toBe(true);
+  });
+
+  it("finds inventory paths under the overridden projects, agent-chat and config roots", async () => {
+    const env = { TITAN_PROJECTS_ROOT: "/p", AGENT_CHAT_HOME: "/a", XDG_CONFIG_HOME: "/c" };
+
+    const { code, stdout } = await doctor(["--json"], [], env, movedRootPorts());
+
+    const report = hostDoctorReportSchema.parse(JSON.parse(stdout));
+    expect(report.rows.filter((row) => row.status !== "ok")).toEqual([]);
+    expect(report.ok).toBe(true);
+    expect(code).toBe(0);
+    const ids = report.rows.map((row) => row.id);
+    expect(ids).toEqual(expect.arrayContaining(["inventory:~/projects/titan-platform", "inventory:~/.agent-chat/config.json", "inventory:~/.config/git"]));
   });
 
   it("exits 1 with ok false when a CLI is missing", async () => {

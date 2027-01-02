@@ -7,7 +7,8 @@
       "find": "  if (!sources.agentChat) gaps.push(...AGENT_CHAT_FOLLOW_UPS);\n",
       "replace": "",
       "kills": [
-        "collectDigest lists Shepherd's merges and stuck runs and names the agent-chat follow-ups when no ledger source is wired (TP-4628)"
+        "collectDigest lists Shepherd's merges and stuck runs and names the agent-chat follow-ups when no ledger source is wired (TP-4628)",
+        "collectDigest with the merged owner list lists a broker ask from the merged owner list among the asks, not as a gap line (TP-4628)"
       ]
     },
     {
@@ -34,7 +35,8 @@
       "find": ".filter((item) => item.kind !== \"know\")",
       "replace": ".filter((item) => item.kind !== \"know\" && item.sources[0]!.system !== \"agent-chat\")",
       "kills": [
-        "collectDigest with the merged owner list lists a broker ask from the merged owner list among the asks, not as a gap line (TP-4628)"
+        "collectDigest with the merged owner list lists a broker ask from the merged owner list among the asks, not as a gap line (TP-4628)",
+        "collectDigest with the merged owner list reads needsYou from the merged list, asks only (no news), not the separate gate, queue and chat reads"
       ]
     },
     {
@@ -43,7 +45,7 @@
       "find": "const since = now.getTime() - ATTEST_DAYS * 24 * 60 * 60 * 1000;",
       "replace": "const since = now.getTime() - 360 * 60 * 1000;",
       "kills": [
-        "attestations merged in the last 7 days are listed, older ones are not"
+        "owner gates passed on a demotion rule attestations merged in the last 7 days are listed, older ones are not"
       ]
     }
   ]

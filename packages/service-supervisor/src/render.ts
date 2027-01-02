@@ -30,6 +30,15 @@ function assertSingleLine(what: string, value: string): string {
   return value;
 }
 
+/** Both renderers refuse a bad key: a newline, quote or `=` in one would rewrite the directive, and neither supervisor can export such a name. */
+function environmentEntriesOf(environment: Readonly<Record<string, string>>): [string, string][] {
+  const entries = Object.entries(environment);
+  for (const [key] of entries) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`environment key ${JSON.stringify(key)} is not a valid variable name`);
+  }
+  return entries;
+}
+
 /** `Environment="KEY=value"`: `\` and `"` are escaped for the quotes, `%` because it is a unit specifier. */
 function systemdEnvironment(key: string, value: string): string {
   assertSingleLine(`environment ${key}`, value);
@@ -52,7 +61,7 @@ export function renderSystemdUserService(spec: ServiceSpec): string {
     `ExecStart=${execStart}`,
     `Restart=${restart}`,
     `RestartSec=${spec.restartSec ?? 5}`,
-    ...Object.entries(spec.environment).map(([key, value]) => systemdEnvironment(key, value)),
+    ...environmentEntriesOf(spec.environment).map(([key, value]) => systemdEnvironment(key, value)),
     `StandardOutput=append:${noSpecifiers(assertSingleLine("stdoutPath", spec.stdoutPath))}`,
     `StandardError=append:${noSpecifiers(assertSingleLine("stderrPath", spec.stderrPath))}`,
     "",
@@ -76,7 +85,7 @@ function keepAlive(restart: RestartPolicy): string[] {
 }
 
 function environmentEntries(environment: Readonly<Record<string, string>>): string[] {
-  return Object.entries(environment).flatMap(([key, value]) => [`    <key>${escapeXml(key)}</key>`, str(value, "    ")]);
+  return environmentEntriesOf(environment).flatMap(([key, value]) => [`    <key>${key}</key>`, str(value, "    ")]);
 }
 
 function startInterval(seconds: number | undefined): string[] {

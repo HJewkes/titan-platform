@@ -1,3 +1,4 @@
+import { prepareSessionCostRollup } from '@titan-design/session-graph';
 import { z } from 'zod';
 import type { WorkspaceGraph } from './graph.js';
 
@@ -310,19 +311,28 @@ function merge(graph: WorkspaceGraph, row: PreservedRow): boolean {
  * costs one statement per preserved row, and running it every pass means a
  * partial or accidental delete heals itself rather than waiting for someone to
  * notice.
+ *
+ * The refresh has already rolled costs up by the time this runs, so sessions
+ * whose requests come back are rolled up here.
  */
 export function replayPreserved(graph: WorkspaceGraph): ReplaySummary {
   const summary: ReplaySummary = { restored: 0, merged: 0, skipped: 0 };
   graph.db.transaction(() => {
+    const repriced = new Set<string>();
     for (const row of listPreserved(graph)) {
       if (row.mode === 'merge') {
         if (merge(graph, row)) summary.merged++;
         else summary.skipped++;
         continue;
       }
-      if (restore(graph, row)) summary.restored++;
-      else summary.skipped++;
+      if (!restore(graph, row)) {
+        summary.skipped++;
+        continue;
+      }
+      summary.restored++;
+      if (row.table === 'request') repriced.add(String(row.payload.session_id));
     }
+    if (repriced.size > 0) prepareSessionCostRollup(graph.db)(JSON.stringify([...repriced]));
   })();
   return summary;
 }

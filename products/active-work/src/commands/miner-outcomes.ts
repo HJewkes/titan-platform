@@ -2,6 +2,7 @@ import path from 'node:path';
 import {
   costPerOutcome,
   costPerOutcomeSchema,
+  normalizeTimeBound,
   renderCostPerOutcomeText,
   type ReportWindow,
 } from '@titan-design/session-analytics';
@@ -40,16 +41,9 @@ function defaultLogsDir(): string {
   return path.join(getInitiativeDir('claude-channels'), 'sources', 'autonomy', 'logs');
 }
 
-/** The graph compares `ts` as strings, so an offset bound like `-06:00` must become UTC `Z` first. */
-function toUtc(value: string, flag: string): string {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new Error(`${flag}: not a valid date or ISO timestamp: ${value}`);
-  return new Date(ms).toISOString();
-}
-
 function resolveOutcomeWindow(args: Args, now: Date = new Date()): ReportWindow {
-  const until = args.until === undefined ? null : toUtc(args.until, '--until');
-  if (args.since !== undefined) return { since: toUtc(args.since, '--since'), until };
+  const until = args.until === undefined ? null : normalizeTimeBound(args.until, '--until');
+  if (args.since !== undefined) return { since: normalizeTimeBound(args.since, '--since'), until };
   if (args.days === undefined) return { since: null, until };
   const end = until ? Date.parse(until) : now.getTime();
   return { since: new Date(end - args.days * DAY_MS).toISOString(), until };

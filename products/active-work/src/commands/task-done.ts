@@ -5,14 +5,14 @@ import { defineCommand, type CommandContext } from '../registry/index.js';
 import { splitByShown, unrestrictedScan } from '../sessions/visibility.js';
 import { createDepFinder, openDeps } from '../tasks/blockers.js';
 import { closedStatusIds } from './_categories.js';
-import taskList from './task-list.js';
+import { readTasksNaming } from './_task-dependents.js';
 import { TaskSchema, type Task } from '../schemas/task.js';
 import { getActiveRoot, getInitiativeDir, getLockPath } from '../utils/paths.js';
 import { withFileLock } from '../utils/fs-atomic.js';
 import { readYaml, writeYaml } from '../utils/yaml-io.js';
-import { nowIso, today } from '../utils/today.js';
+import { today } from '../utils/today.js';
 import { NotFoundError } from '../errors.js';
-import { filedOrigins } from './_task-provenance.js';
+import { closeTask } from './_task-close.js';
 import {
   quietOption,
   QuietArg,
@@ -30,28 +30,23 @@ const ArgsSchema = z.object({
 
 type Args = z.infer<typeof ArgsSchema>;
 
-/** The closer's reason, marked as filed; closing without one keeps whatever the task carried. */
-function doneReason(task: Task, reason: Args['reason']): Partial<Task> {
-  if (reason === undefined) return {};
-  return { done_reason: reason, field_origin: filedOrigins(task.field_origin, ['done_reason']) };
-}
-
 interface Unblocked {
   named: string[];
   hidden: number;
 }
 
 /**
- * The open tasks, in any initiative, whose last open dep was `done`. The scan reuses task.list's
- * parse cache; an initiative the caller may not see is counted so its ids do not leak.
+ * The non-closed tasks, in any initiative, whose last open dep was `done`. An initiative the caller may
+ * not see is scanned too and counted, so its ids do not leak.
  */
 async function findUnblocked(done: Task, ctx: CommandContext): Promise<Unblocked> {
   const activeRoot = getActiveRoot();
-  const { tasks } = await taskList.run({ all_initiatives: true, status: 'open' }, unrestrictedScan(ctx));
+  const tasks = await readTasksNaming(activeRoot, done.id, unrestrictedScan(ctx));
   const lookup = { closed: await closedStatusIds(activeRoot), find: createDepFinder(activeRoot) };
   const ready: Array<Task & { slug: string }> = [];
   for (const task of tasks) {
-    if (task.id === done.id || !readEdges(task).dep.includes(done.id)) continue;
+    if (task.id === done.id || lookup.closed.has(task.status)) continue;
+    if (!readEdges(task).dep.includes(done.id)) continue;
     if ((await openDeps(task, lookup)).length === 0) ready.push(task);
   }
   const { shown, hidden } = await splitByShown(ctx, ready);
@@ -103,14 +98,7 @@ export default defineCommand<Args, TaskOrLine>({
         }
         throw err;
       }
-      const date = today();
-      const updated: Task = {
-        ...task,
-        status: 'done',
-        done_at: nowIso(),
-        updated: date,
-        ...doneReason(task, args.reason),
-      };
+      const updated: Task = { ...closeTask(task, args.reason), updated: today() };
       await writeYaml(file, updated, TaskSchema);
       return updated;
     });

@@ -2,6 +2,15 @@
   "v": 1,
   "mutations": [
     {
+      "name": "the prompt states the runtime target where the band's floor belongs",
+      "file": "products/explainer/src/audition-sample.ts",
+      "find": "between ${runtime.minS} and",
+      "replace": "between ${runtime.targetS} and",
+      "kills": [
+        "audition sampling reply the prompt states the profile's runtime band and the turn words the sentence needs"
+      ]
+    },
+    {
       "name": "a spine's beat outside its block's listed kinds stands",
       "file": "products/explainer/src/audition-sample.ts",
       "find": "allowed.length > 0 && !allowed.includes(block.beat)",

@@ -41,8 +41,8 @@ describe("the tasks layout", () => {
     await screen.findByTestId("stage-group-review");
     expect(screen.getAllByText("Task")).toHaveLength(1);
     expect(screen.queryByText("Stage")).toBeNull();
-    expect(within(screen.getByTestId("stage-row-review")).getByText("In review (1)")).toBeTruthy();
-    expect(within(screen.getByTestId("task-row-OR-1")).queryByText("In review")).toBeNull();
+    expect(within(screen.getByTestId("stage-row-review")).getByText("Review (1)")).toBeTruthy();
+    expect(within(screen.getByTestId("task-row-OR-1")).queryByText("Review")).toBeNull();
   });
 
   it("lays the filters out in one row on a desktop, the text filter taking the rest", async () => {

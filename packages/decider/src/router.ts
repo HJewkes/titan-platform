@@ -1,6 +1,6 @@
 import { alwaysAskList } from "./always-ask.js";
 import type { Route } from "./ledger.js";
-import { categoryKey, normalizeKey } from "./normalize.js";
+import { isHumanOnlyInitiative, normalizeKey } from "./normalize.js";
 import {
   categoryPolicy,
   isLockedCategory,
@@ -48,21 +48,12 @@ function hardStopHit(
   });
 }
 
-function isHumanOnly(
-  initiative: string | null | undefined,
-  humanOnly: readonly string[]
-): boolean {
-  if (initiative == null) return false;
-  const key = categoryKey(initiative);
-  return key.length > 0 && humanOnly.some((name) => categoryKey(name) === key);
-}
-
 /** Why rule 1 holds for this question, or undefined when it does not. */
 function alwaysAskReason(
   q: RouteQuestion,
   policy: RoutingPolicy
 ): string | undefined {
-  if (isHumanOnly(q.initiative, policy.humanOnlyInitiatives))
+  if (isHumanOnlyInitiative(q.initiative, policy.humanOnlyInitiatives))
     return `initiative ${q.initiative} is human-only`;
   const list = alwaysAskList(policy.hardStops);
   if (isLockedCategory(q.category, list))

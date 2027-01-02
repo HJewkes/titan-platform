@@ -1,5 +1,5 @@
 import { loadBeatSpecs } from "./beat-load.js";
-import type { BeatSpec } from "./beat-schema.js";
+import type { BeatSpec, SpeechBand } from "./beat-schema.js";
 import type { L0Check } from "./eval-l0.js";
 import { bodyBeats, countRow, ruleRow } from "./lint-text.js";
 import { loadProfiles, profileFor, type ProfileSet } from "./profile-load.js";
@@ -36,23 +36,34 @@ export function scriptPacing(script: Pick<ScriptV1, "profile">): TimingProfile["
   return profiles.profiles.has(script.profile) ? timingProfile(profileFor(profiles, script.profile)).pacing : undefined;
 }
 
+/** The speed the script's profile voices at; 1 for a profile the doctrine does not hold. */
+export function scriptVoiceRate(script: Pick<ScriptV1, "profile">): number {
+  const { profiles } = doctrine();
+  return profiles.profiles.has(script.profile) ? profileFor(profiles, script.profile).voice.rate : 1;
+}
+
 interface Drawn {
-  /** The beat's voiced words against its cap at its beat type's band rate, numbers spelled as the voice reads them. */
-  budget: BudgetRow;
+  band: SpeechBand;
   kind: string;
   /** Whether a script cue can change the picture: the emphasis gate fails a cue on a kind with no emphasis targets. */
   takesCues: boolean;
 }
 
 function drawn(beat: ScriptBeat): Drawn | undefined {
-  const { specs, bands } = doctrine();
+  const { specs } = doctrine();
   const found = resolveBeat(beat, specs, shippedVisualRouter());
   if ("code" in found) return undefined;
   const targets = specs.get(found.beat)?.emphasis?.targets ?? [];
-  return { budget: beatBudget(spellSpokenNumbers(beat), found.band, bands), kind: found.beat, takesCues: found.layer === "custom" || targets.length > 0 };
+  return { band: found.band, kind: found.beat, takesCues: found.layer === "custom" || targets.length > 0 };
 }
 
-export const voicedBudget = (beat: ScriptBeat): BudgetRow | undefined => drawn(beat)?.budget;
+/** The beat's voiced words against its cap at its band's voiced rate, numbers spelled as the voice reads them. */
+const budgetAt = (beat: ScriptBeat, band: SpeechBand, voiceRate: number): BudgetRow => beatBudget(spellSpokenNumbers(beat), band, doctrine().bands, voiceRate);
+
+export function voicedBudget(beat: ScriptBeat, voiceRate: number): BudgetRow | undefined {
+  const found = drawn(beat);
+  return found && budgetAt(beat, found.band, voiceRate);
+}
 
 /** The one kind whose only cue target is its own text: a cue past its first word lights the claim. */
 export const CLAIM_CARD = "claim-card";
@@ -70,7 +81,7 @@ export function cuelessKind(beat: ScriptBeat): string | undefined {
 
 interface PlannedCue {
   cue: string;
-  /** Seconds into the beat's speech at the voiced band rate. */
+  /** Seconds into the beat's speech at the voiced rate: the band rate times the profile's voice rate. */
   s: number;
 }
 
@@ -78,7 +89,7 @@ interface PlannedClock {
   cues: PlannedCue[];
   /** The end of the voiced words, held to plannedS. */
   endS: number;
-  /** The voiced words' length at the band rate, unheld, as truing reads the speech. */
+  /** The voiced words' length at the voiced rate, unheld, as truing reads the speech. */
   speechS: number;
   /** Any spoken word's time into the speech, or undefined for a word the beat never says. */
   wordS: (word: string) => number | undefined;
@@ -99,10 +110,11 @@ function wordClock(beat: ScriptBeat, wordsPerS: number): (word: string) => numbe
  * The beat's planned speech clock: each cue at its word's time, and the end of the voiced words. A kind that takes no
  * cue counts none, as qa's picture-change sees no cue move it.
  */
-export function plannedCues(beat: ScriptBeat): PlannedClock | undefined {
+export function plannedCues(beat: ScriptBeat, voiceRate: number): PlannedClock | undefined {
   const found = drawn(beat);
   if (!found) return undefined;
-  const { budget, takesCues } = found;
+  const { takesCues } = found;
+  const budget = budgetAt(beat, found.band, voiceRate);
   const voiced = spellSpokenNumbers(beat);
   const index = spokenWordIndex(voiced);
   const speechS = budget.words / budget.wordsPerS;
@@ -118,21 +130,21 @@ export function stretches(times: readonly number[], endS: number): [number, numb
 }
 
 /** The longest planned stretch with no cue: from the cut in, between cues, and to the end of the voiced words. */
-export function longestCueGapS(beat: ScriptBeat): number | undefined {
-  const planned = plannedCues(beat);
+export function longestCueGapS(beat: ScriptBeat, voiceRate: number): number | undefined {
+  const planned = plannedCues(beat, voiceRate);
   if (!planned) return undefined;
   return Math.max(0, ...stretches(planned.cues.map((cue) => cue.s), planned.endS).map(([from, to]) => to - from));
 }
 
-const isHeld = (beat: ScriptBeat): boolean => beat.band === "held" || (beat.heldS ?? 0) > 0;
+const isHeld = (beat: ScriptBeat): boolean => (beat.heldS ?? 0) > 0;
 
-/** The beats the script declares held, by `heldS` or the held speech band, as qa's timing gates read them. */
+/** The beats the script declares held by `heldS`, as qa's G12 counts them. */
 export const heldBeats = (beats: readonly ScriptBeat[]): string[] => beats.filter(isHeld).map((beat) => beat.id);
 
 /** Body beats whose voiced words fall under the fill floor of their cap; a held beat is quiet on purpose. */
-export const underfilledBeats = (beats: readonly ScriptBeat[]): { beat: ScriptBeat; budget: BudgetRow }[] =>
+export const underfilledBeats = (beats: readonly ScriptBeat[], voiceRate: number): { beat: ScriptBeat; budget: BudgetRow }[] =>
   bodyBeats(beats).filter((beat) => !isHeld(beat)).flatMap((beat) => {
-    const budget = voicedBudget(beat);
+    const budget = voicedBudget(beat, voiceRate);
     return budget && budget.words < Math.ceil(FILL_FLOOR * budget.cap) ? [{ beat, budget }] : [];
   });
 
@@ -140,7 +152,8 @@ export const underfilledBeats = (beats: readonly ScriptBeat[]): { beat: ScriptBe
 export const cueGapCheck: L0Check = ({ script }) => {
   const pacing = scriptPacing(script);
   if (!pacing) return [];
-  const over = script.beats.filter((beat) => (longestCueGapS(beat) ?? 0) > pacing.pictureChangeFailS).map((beat) => beat.id);
+  const voiceRate = scriptVoiceRate(script);
+  const over = script.beats.filter((beat) => (longestCueGapS(beat, voiceRate) ?? 0) > pacing.pictureChangeFailS).map((beat) => beat.id);
   return [countRow("Q-D17", over)];
 };
 
@@ -154,4 +167,4 @@ export const heldCountCheck: L0Check = ({ script }) => {
 };
 
 /** Q-D19: every body beat speaks at least the fill floor of its word cap. */
-export const fillFloorCheck: L0Check = ({ script }) => [countRow("Q-D19", underfilledBeats(script.beats).map(({ beat }) => beat.id))];
+export const fillFloorCheck: L0Check = ({ script }) => [countRow("Q-D19", underfilledBeats(script.beats, scriptVoiceRate(script)).map(({ beat }) => beat.id))];

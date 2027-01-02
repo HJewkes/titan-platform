@@ -160,7 +160,7 @@ describe("titan sessions jump", () => {
 
     await mac.run("jump", SESSION_A);
 
-    const { sessions } = await new SnapshotService(mac.host()).read();
+    const { sessions } = await new SnapshotService(mac.host(), () => undefined).read();
     expect(sessions[0]?.lookedAt).toBe(NOW.getTime());
   });
 
@@ -203,13 +203,40 @@ describe("titan sessions mark", () => {
     expect(out).toContain("star: yes\n");
   });
 
+  it.each([
+    ["unreadable", () => mkdirSync(mac.transcriptFile(SESSION_A), { recursive: true })],
+    ["not written yet", () => undefined],
+  ])("marks a session whose transcript is %s, and warns once that nothing will be inherited later", async (why, arrange) => {
+    mac.start({ name: "example session" });
+    arrange();
+
+    const { code, out, err } = await mac.run("mark", SESSION_A, "--star");
+
+    expect({ code, starred: out.includes("star: yes\n") }).toEqual({ code: 0, starred: true });
+    expect(err).toBe(
+      `titan sessions: cannot tell what example session was branched from (its transcript is ${why}); marks from an earlier session will not be inherited later\n`,
+    );
+    expect((await mac.run("mark", SESSION_A, "--tag", "again")).err).toBe("");
+  });
+
+  it("prints no warning for a session whose transcript can be read and names no earlier session", async () => {
+    mac.start();
+    mac.writeTranscript(SESSION_A, finishedTurn);
+
+    const { code, err } = await mac.run("mark", SESSION_A, "--star");
+
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+  });
+
   it("marks a session that has closed", async () => {
     mac.start({ name: "example session" });
     await mac.run("ls");
     mac.exit();
     mac.now = new Date(NOW.getTime() + 60_000);
 
-    expect((await mac.run("mark", "example session", "--star")).code).toBe(0);
+    const { code, err } = await mac.run("mark", "example session", "--star");
+
+    expect({ code, err }).toEqual({ code: 0, err: "" });
     expect((await mac.run("closed")).out).toContain("★ example session");
   });
 

@@ -11,6 +11,7 @@ const NEW = "b".repeat(40);
 const RELEASE = `${ROOT}/releases/${NEW}`;
 const OPTIONS: BootstrapOptions = { root: ROOT, stateDir: "/state" };
 const BUILT = `${RELEASE}/apps/console/dist/build-info.json`;
+const LOCK = "/state/self-update-bootstrap.lock";
 
 const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
 
@@ -21,6 +22,8 @@ interface Scenario {
   /** The exit code of the target's `--apply`, and whether it records an outcome first. */
   apply?: { code: number; records: boolean };
   liveHolder?: number;
+  /** Runs just before a lock rename, as another run racing for the same stale lock would. */
+  beforeRename?: (files: Map<string, string>) => void;
 }
 
 interface Fake {
@@ -57,6 +60,14 @@ function fakePorts(scenario: Scenario = {}): Fake {
     readFile: (file) => files.get(file),
     writeFile: (file, text) => void files.set(file, text),
     createExclusive: (file, text) => (files.has(file) ? false : (files.set(file, text), true)),
+    rename: (from, to) => {
+      scenario.beforeRename?.(files);
+      const text = files.get(from);
+      if (text === undefined) return false;
+      files.delete(from);
+      files.set(to, text);
+      return true;
+    },
     remove: (file) => void files.delete(file),
     isAlive: (pid) => pid === scenario.liveHolder,
     exists: (file) => [...files.keys()].some((key) => key === file || key.startsWith(`${file}/`)),
@@ -145,7 +156,7 @@ describe("the console update bootstrap", () => {
 
   it("refuses while another run holds its lock, and stops on a missing current symlink", async () => {
     const locked = fakePorts({ liveHolder: 4242 });
-    locked.files.set("/state/self-update-bootstrap.lock", "4242");
+    locked.files.set(LOCK, "4242");
     const unlinked = fakePorts({ served: undefined });
 
     expect(await bootstrap(locked.ports, OPTIONS)).toBe(EXIT.LOCKED);
@@ -153,7 +164,26 @@ describe("the console update bootstrap", () => {
 
     expect(locked.calls).toEqual([]);
     expect(handOffs(unlinked)).toEqual([]);
-    expect(unlinked.files.has("/state/self-update-bootstrap.lock")).toBe(false);
+    expect(unlinked.files.has(LOCK)).toBe(false);
+  });
+
+  it("stands down as locked when another run moved the stale lock first", async () => {
+    const fake = fakePorts({ beforeRename: (files) => files.delete(LOCK) });
+    fake.files.set(LOCK, "4242");
+
+    expect(await bootstrap(fake.ports, OPTIONS)).toBe(EXIT.LOCKED);
+
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("puts back a fresh lock it moved by mistake and stands down", async () => {
+    const fake = fakePorts({ beforeRename: (files) => files.set(LOCK, "888") });
+    fake.files.set(LOCK, "4242");
+
+    expect(await bootstrap(fake.ports, OPTIONS)).toBe(EXIT.LOCKED);
+
+    expect(fake.calls).toEqual([]);
+    expect(fake.files.get(LOCK)).toBe("888");
   });
 });
 

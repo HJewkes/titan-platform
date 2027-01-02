@@ -112,6 +112,26 @@ describe("shell helpers", () => {
     expect(commandCwd("git status", "/elsewhere")).toBe("/elsewhere");
   });
 
+  it("ignores a git -C inside a quoted commit message", () => {
+    expect(commandCwd('git commit -m "note: git -C /tmp/x" && git push origin feat/y', "/repo")).toBe("/repo");
+  });
+
+  it("ignores a git -C inside a heredoc body", () => {
+    expect(commandCwd("git commit -F - <<'EOF'\ngit -C /tmp/x\nEOF\ngit push origin feat/y", "/repo")).toBe("/repo");
+  });
+
+  it("reads a quoted -C directory containing a space as one path", () => {
+    expect(commandCwd('git -C "/my repo" push', "/elsewhere")).toBe("/my repo");
+  });
+
+  it("ends a leading cd target at a newline", () => {
+    expect(commandCwd("cd /repo\ngit push", "/elsewhere")).toBe("/repo");
+  });
+
+  it("prefers a later git -C over a leading cd, and drops a subshell closer from it", () => {
+    expect(commandCwd("cd /repo && (git -C /other)", "/elsewhere")).toBe("/other");
+  });
+
   it("extracts PR titles with shell unescaping and task ids only from aw commands", () => {
     expect(parsePrCreateTitle('gh pr create --title "Fix \\`thing\\`" --body x')).toBe("Fix `thing`");
     expect(parsePrCreateTitle("gh pr create --title 'raw \\ title'")).toBe("raw \\ title");

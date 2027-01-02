@@ -18,6 +18,25 @@
       "kills": [
         "the VT §4 id checklist is covered by a rule with the same ref and layer for every source that has a craft file"
       ]
+    },
+    {
+      "name": "the unchecked headline style takes the Q-D7 check and leaves every prompt",
+      "file": "products/explainer/doctrine/craft/talks-and-slides.yaml",
+      "find": "break a wrapped one at a natural phrase.\"",
+      "replace": "break a wrapped one at a natural phrase.\"\n    check: { kind: qrule, ref: Q-D7, live: true }",
+      "kills": [
+        "the shipped registries' prompt slices gives a build the headline style Q-D7 does not check, and not the half it does",
+        "the shipped registries' prompt slices gives the script guide, which asks for headlines, that same headline style"
+      ]
+    },
+    {
+      "name": "the headline style skips the script stage, which writes headlines",
+      "file": "products/explainer/doctrine/craft/talks-and-slides.yaml",
+      "find": "break a wrapped one at a natural phrase.\"\n    evidence: []\n    scope: { layer: U }\n    enforcement: [base]\n    stages: [script, build]",
+      "replace": "break a wrapped one at a natural phrase.\"\n    evidence: []\n    scope: { layer: U }\n    enforcement: [base]\n    stages: [build]",
+      "kills": [
+        "the shipped registries' prompt slices gives the script guide, which asks for headlines, that same headline style"
+      ]
     }
   ]
 }

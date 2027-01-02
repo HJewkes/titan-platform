@@ -82,7 +82,8 @@ Refusals name their code first:
 | `[not_found]` | No autoresearch run has that id. |
 
 The commands behind the verbs are `autoresearch.start`, `autoresearch.add-idea`,
-`autoresearch.milestone` and `autoresearch.close`, and like every factory command they are also MCP tools on serve.
+`autoresearch.milestone` and `autoresearch.close`. `add-idea`, `milestone` and `close` are also
+MCP tools on serve; `start` is not, because it spends a run budget.
 
 ### When a run stops unfinished
 

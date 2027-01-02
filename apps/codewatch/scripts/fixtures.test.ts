@@ -2,6 +2,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { CONTRACT } from "@titan-design/code-read/query";
 import { parseSnapshot, staticSource, type Snapshot } from "@titan-design/rpc-client";
 import { EXIT, type JsonEnvelope } from "@titan-design/rpc-protocol";
 import { CALLS, NO_FILTERS } from "../src/data/calls.js";
@@ -13,38 +15,36 @@ const DESIGN = {
   commit: "028e30b1495ba5f61cf1500415fa5a02a62640bb", dirtyFiles: 4,
 };
 
-interface Provenance {
-  repo: string;
-  commit: string;
-  dirty: boolean;
-  dirtyFiles: number;
-}
+const Fixture = z.object({
+  provenance: z.object({ repo: z.string(), commit: z.string(), dirty: z.boolean(), dirtyFiles: z.number() }),
+});
 
-function load(name: string): Snapshot & { provenance: Provenance } {
-  return parseSnapshot(JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures", name), "utf8"))) as Snapshot & { provenance: Provenance };
+function load(name: string): Snapshot & z.infer<typeof Fixture> {
+  const raw: unknown = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures", name), "utf8"));
+  return { ...parseSnapshot(raw), ...Fixture.parse(raw) };
 }
 
 function answer(snapshot: Snapshot, command: string, args: unknown): Promise<JsonEnvelope<unknown>> {
   return staticSource({ snapshot }).call(command, args);
 }
 
-async function data<T>(snapshot: Snapshot, command: string, args: unknown): Promise<T> {
+async function data(snapshot: Snapshot, command: string, args: unknown): Promise<unknown> {
   const envelope = await answer(snapshot, command, args);
   if (!envelope.ok) throw new Error(`${command} ${JSON.stringify(args)}: ${envelope.error}`);
-  return envelope.data as T;
+  return envelope.data;
 }
 
-interface NodeData {
-  metrics: Array<{ name: string; value: number | null }>;
+async function listSnapshots(snapshot: Snapshot) {
+  return CONTRACT["snapshot.list"].result.parse(await data(snapshot, "snapshot.list", { limit: 500 })).snapshots;
 }
 
-interface SnapshotList {
-  snapshots: Array<{ id: number; indexVersion: string; takenAt: string; commit: string }>;
+async function findings(snapshot: Snapshot, args: unknown) {
+  return CONTRACT["findings.list"].result.parse(await data(snapshot, "findings.list", args));
 }
 
 /** takenAt is the commit's date, not the indexing clock, and the newest one is the file's createdAt. */
 async function expectPinnedDates(snapshot: Snapshot): Promise<void> {
-  const { snapshots } = await data<SnapshotList>(snapshot, "snapshot.list", { limit: 500 });
+  const snapshots = await listSnapshots(snapshot);
   const times = snapshots.map((s) => Date.parse(s.takenAt));
   expect(times).toEqual([...times].sort((a, b) => b - a));
   expect(times[0]).toBe(Date.parse(snapshot.createdAt));
@@ -52,11 +52,11 @@ async function expectPinnedDates(snapshot: Snapshot): Promise<void> {
 
 /** The series a line chart draws: one node's metric at each snapshot, oldest first, null where the node is absent. */
 async function timeline(snapshot: Snapshot, nodeId: string, metric: string): Promise<Array<number | null>> {
-  const { snapshots } = await data<SnapshotList>(snapshot, "snapshot.list", { limit: 500 });
+  const snapshots = await listSnapshots(snapshot);
   const points: Array<number | null> = [];
   for (const info of [...snapshots].reverse()) {
     const envelope = await answer(snapshot, "node.get", CALLS.node(info.id, nodeId));
-    points.push(envelope.ok ? ((envelope.data as NodeData).metrics.find((m) => m.name === metric)?.value ?? null) : null);
+    points.push(envelope.ok ? (CONTRACT["node.get"].result.parse(envelope.data).metrics.find((m) => m.name === metric)?.value ?? null) : null);
   }
   return points;
 }
@@ -66,7 +66,7 @@ async function replay(snapshot: Snapshot): Promise<{ calls: number; gaps: number
   const source = staticSource({ snapshot });
   let gaps = 0;
   for (const key of Object.keys(snapshot.calls)) {
-    const [command, args] = JSON.parse(key) as [string, unknown];
+    const [command, args] = z.tuple([z.string(), z.unknown()]).parse(JSON.parse(key));
     const envelope = await source.call(command, args);
     if (envelope.ok) continue;
     expect(`${command} ${envelope.code}`).toBe(`node.get ${EXIT.NOINPUT}`);
@@ -79,7 +79,7 @@ describe("titan-platform history fixture", () => {
   const snapshot = load("titan-platform-history.snapshot.json");
 
   it("holds one snapshot per indexed tag, all from the same indexer", async () => {
-    const { snapshots } = await data<SnapshotList>(snapshot, "snapshot.list", { limit: 500 });
+    const snapshots = await listSnapshots(snapshot);
     expect(snapshots).toHaveLength(PLATFORM.snapshots);
     expect([...new Set(snapshots.map((s) => s.indexVersion))]).toEqual(["0.15.0"]);
   });
@@ -98,7 +98,7 @@ describe("titan-platform history fixture", () => {
   });
 
   it("has no findings, because the rules it was built with are the ones CI keeps at zero", async () => {
-    const counts = await data<{ total: number }>(snapshot, "findings.list", CALLS.findingCounts(PLATFORM.newest));
+    const counts = await findings(snapshot, CALLS.findingCounts(PLATFORM.newest));
     expect(counts.total).toBe(0);
   });
 
@@ -116,17 +116,13 @@ describe("titan-design fixture", () => {
   const snapshot = load("titan-design.snapshot.json");
 
   it("holds the findings its facets were counted from", async () => {
-    const counts = await data<{ total: number; facets: Record<string, Record<string, number>> }>(
-      snapshot,
-      "findings.list",
-      CALLS.findingCounts(DESIGN.snapshot),
-    );
+    const counts = await findings(snapshot, CALLS.findingCounts(DESIGN.snapshot));
     expect(counts.total).toBe(DESIGN.findings);
-    expect(counts.facets.rule).toEqual(DESIGN.ruleFacets);
+    expect(counts.facets?.rule).toEqual(DESIGN.ruleFacets);
   });
 
   it("pages that list twenty-five rows at a time", async () => {
-    const page = await data<{ rows: unknown[]; total: number }>(snapshot, "findings.list", CALLS.findingsPage(DESIGN.snapshot, NO_FILTERS, "severity", 0));
+    const page = await findings(snapshot, CALLS.findingsPage(DESIGN.snapshot, NO_FILTERS, "severity", 0));
     expect(page.rows).toHaveLength(DESIGN.pageRows);
     expect(page.total).toBe(DESIGN.findings);
   });

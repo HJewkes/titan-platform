@@ -73,7 +73,8 @@ never appear in the next call's envelope. The returned function fits a `DataSour
 
 Commander-free helpers so the product owns the commander wiring:
 
-- `commandPath("task.done")` gives the sub-command path.
+- `commandPath("task.done")` gives the sub-command path, and `ensureGroup(program, parts)` walks or
+  creates the parent sub-commands on a commander program.
 - `positionalSpec(cmd, "slug")` gives `<slug>` or `[slug]` depending on the schema.
 - `optionFlagSpec(cmd, "force", opt)` gives `--force` for booleans, `--x <value>` otherwise.
 - `collectOptionParser(cmd, "tags")` gives commander's accumulator function for an
@@ -109,6 +110,12 @@ const name = toolNameToCommandName("active__task__done", naming); // "task.done"
 
 `inputSchema` comes from zod 4's native `toJSONSchema`, with `$schema` and `definitions`
 stripped because some MCP clients reject them at the root.
+
+A command declaring `mcp: false` is not offered as an MCP tool. The
+[`daemon`](../daemon/README.md) MCP server leaves it out of `ListTools` and answers
+`CallTool` for it as an unknown tool. A product that builds its own tool list from
+`commandToTool` filters on `cmd.mcp !== false`. The CLI and `/rpc` still serve the command,
+so this is not an authorization check.
 
 ## Schema introspection
 

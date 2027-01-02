@@ -1,8 +1,14 @@
 import { messageOf } from "./error-message.js";
 import type { JournalRow } from "../host/ports.js";
 import type { AgentIdentity } from "../roster/types.js";
-import type { FinishedHolds } from "./retire-finished.js";
-import { allocatedWorktree, liveBlocker, parkable } from "./park-rules.js";
+import { connectedBlocker, type FinishedHolds } from "./retire-finished.js";
+import type { MergedRetirePort } from "./retire-merged.js";
+import {
+  allocatedWorktree,
+  liveBlocker,
+  parkable,
+  type ParkTarget,
+} from "./park-rules.js";
 import { adopterBlocker } from "./tenancy.js";
 
 /**
@@ -15,7 +21,8 @@ import { adopterBlocker } from "./tenancy.js";
 
 type Outcome = { ok: boolean; reason?: string };
 
-export interface ReportRetirePort {
+export interface ReportRetirePort
+  extends Pick<MergedRetirePort, "treeHold" | "presence" | "parking"> {
   current(agentId: string): AgentIdentity | undefined;
   roster(): AgentIdentity[];
   events(): readonly JournalRow[];
@@ -69,7 +76,7 @@ async function closeOut(
     adopterBlocker(agent, target, port.roster()) ??
     (await port.holds.shepherd(agent, target));
   if (blocked) return kept(blocked);
-  const parked = parkable(target) ? await port.park(agentId) : undefined;
+  const parked = await parkTree(port, agentId, target);
   if (parked?.ok === false) return kept(parked.reason ?? "park refused");
   const late = lateBlocker(port, agentId, agent.name);
   if (late) return kept(late);
@@ -81,6 +88,17 @@ async function closeOut(
     parked: parked !== undefined,
     ...reasonOf(retired),
   };
+}
+
+/** A burndown claim that still reads the tree refuses the park, as the park itself would. */
+async function parkTree(
+  port: ReportRetirePort,
+  agentId: string,
+  target: ParkTarget | undefined
+): Promise<Outcome | undefined> {
+  if (!parkable(target)) return undefined;
+  const held = port.treeHold(target.worktree);
+  return held ? { ok: false, reason: held } : port.park(agentId);
 }
 
 export const NOT_FINISHED =
@@ -104,7 +122,9 @@ function lateBlocker(
 ): string | undefined {
   const now = port.current(agentId);
   if (now?.name !== name) return "no longer the agent that exited";
-  const live = liveBlocker(now, port.tracked(agentId));
+  if (port.parking(agentId)) return "being parked";
+  const live =
+    liveBlocker(now, port.tracked(agentId)) ?? connectedBlocker(port, now);
   return live === undefined ? undefined : `became ${live} before the retire`;
 }
 

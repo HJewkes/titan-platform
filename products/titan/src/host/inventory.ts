@@ -80,26 +80,43 @@ export const INVENTORY: InventoryEntry[] = [
   { path: "~/projects/audiobook/.mcp.json", categories: ["c", "d"], platform: both, optional: true },
 ];
 
+/** Directories a host has moved; an unset one stays at its place under home. */
+interface InventoryRoots {
+  projectsRoot?: string;
+  agentChatDir?: string;
+  configHome?: string;
+}
+
+const MOVABLE: [prefix: string, root: keyof InventoryRoots][] = [
+  ["~/projects/", "projectsRoot"],
+  ["~/.agent-chat/", "agentChatDir"],
+  ["~/.config/", "configHome"],
+];
+
+type Resolve = (path: string) => string;
+
 /** One presence row per inventory path on this platform. Every check is a stat; nothing is opened. */
 export async function inventoryRows(
   ports: HostPorts,
   home: string,
   platform: NodeJS.Platform,
   entries: InventoryEntry[] = INVENTORY,
+  roots: InventoryRoots = {},
 ): Promise<HostDoctorRow[]> {
   const onPlatform = entries.filter((entry) => entry.platform === "both" || entry.platform === platform);
-  const rows = await Promise.all(onPlatform.map((entry) => entryRows(entry, ports, home)));
+  const resolve: Resolve = (path) => absolute(path, home, roots);
+  const rows = await Promise.all(onPlatform.map((entry) => entryRows(entry, ports, resolve)));
   return rows.flat();
 }
 
-async function entryRows(entry: InventoryEntry, ports: HostPorts, home: string): Promise<HostDoctorRow[]> {
-  const paths = await expand(entry.path, ports, home);
+async function entryRows(entry: InventoryEntry, ports: HostPorts, resolve: Resolve): Promise<HostDoctorRow[]> {
+  const paths = await expand(entry.path, ports, resolve);
   if (paths.length === 0) return [absentRow(entry, entry.path)];
-  return Promise.all(paths.map((path) => presenceRow(entry, path, ports, home)));
+  return Promise.all(paths.map((path) => presenceRow(entry, path, ports, resolve)));
 }
 
-async function presenceRow(entry: InventoryEntry, path: string, ports: HostPorts, home: string): Promise<HostDoctorRow> {
-  const kind = await ports.stat(absolute(path, home));
+async function presenceRow(entry: InventoryEntry, path: string, ports: HostPorts, resolve: Resolve): Promise<HostDoctorRow> {
+  const kind = await ports.stat(resolve(path));
   if (!kind) return absentRow(entry, path);
   return { id: `inventory:${path}`, group: "inventory", status: "ok", detail: `present ${kind} (${label(entry)})` };
 }
@@ -114,16 +131,20 @@ function label(entry: InventoryEntry): string {
 }
 
 /** Expands a whole `*` segment to the directories under its parent; other paths pass through. */
-async function expand(path: string, ports: HostPorts, home: string): Promise<string[]> {
+async function expand(path: string, ports: HostPorts, resolve: Resolve): Promise<string[]> {
   const star = path.indexOf("/*/");
   if (star === -1) return [path];
   const parent = path.slice(0, star);
   const rest = path.slice(star + 3);
-  const names = await ports.list(absolute(parent, home));
-  const dirs = await Promise.all(names.map(async (name) => ((await ports.stat(absolute(`${parent}/${name}`, home))) === "dir" ? name : null)));
+  const names = await ports.list(resolve(parent));
+  const dirs = await Promise.all(names.map(async (name) => ((await ports.stat(resolve(`${parent}/${name}`))) === "dir" ? name : null)));
   return dirs.filter((name): name is string => name !== null).sort().map((name) => `${parent}/${name}/${rest}`);
 }
 
-function absolute(path: string, home: string): string {
+function absolute(path: string, home: string, roots: InventoryRoots): string {
+  for (const [prefix, key] of MOVABLE) {
+    const root = roots[key];
+    if (root !== undefined && path.startsWith(prefix)) return join(root, path.slice(prefix.length));
+  }
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }

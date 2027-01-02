@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the renewal check is removed",
+      "file": "packages/messaging/src/apns/token.ts",
+      "find": "cached === undefined || at - cached.issuedAtMs > RENEW_AFTER_MS",
+      "replace": "cached === undefined",
+      "kills": [
+        "ApnsSender token renewal renews a token older than 50 minutes"
+      ]
+    },
+    {
+      "name": "a bad device token is not gone",
+      "file": "packages/messaging/src/apns/result.ts",
+      "find": "status === 410 || reason === \"BadDeviceToken\"",
+      "replace": "status === 410",
+      "kills": [
+        "ApnsSender refusals reports 400 BadDeviceToken as gone"
+      ]
+    },
+    {
+      "name": "a timeout reads as never sent",
+      "file": "packages/messaging/src/apns/exchange.ts",
+      "find": "resolve(failed(\"indeterminate\",",
+      "replace": "resolve(failed(\"unreachable\",",
+      "kills": [
+        "ApnsSender failures without an answer reports a timeout as indeterminate and reconnects for the next send",
+        "ApnsSender failures without an answer gives up on a connection that never finishes opening"
+      ]
+    },
+    {
+      "name": "a connection that never opened reads as maybe sent",
+      "file": "packages/messaging/src/apns/exchange.ts",
+      "find": "settle(failed(\"unreachable\", describeCause(cause))),",
+      "replace": "settle(failed(\"indeterminate\", describeCause(cause))),",
+      "kills": [
+        "ApnsSender failures without an answer reports a refused connection as unreachable"
+      ]
+    }
+  ]
+}

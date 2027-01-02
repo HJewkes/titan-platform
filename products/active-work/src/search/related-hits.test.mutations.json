@@ -11,15 +11,15 @@
     {
       "name": "the hit drops its byte length",
       "file": "products/active-work/src/search/related.ts",
-      "find": "return { ref, class: cls, initiative, title, path, excerpt, byteOffset, byteLength };",
-      "replace": "return { ref, class: cls, initiative, title, path, excerpt, byteOffset };",
+      "find": "return { ref, class: cls, initiative, title, path, spanFile, excerpt, byteOffset, byteLength };",
+      "replace": "return { ref, class: cls, initiative, title, path, spanFile, excerpt, byteOffset };",
       "kills": ["relatedContext carries the winning span as a byte range into the file"]
     },
     {
       "name": "the hit drops its excerpt",
       "file": "products/active-work/src/search/related.ts",
-      "find": "return { ref, class: cls, initiative, title, path, excerpt, byteOffset, byteLength };",
-      "replace": "return { ref, class: cls, initiative, title, path, byteOffset, byteLength };",
+      "find": "return { ref, class: cls, initiative, title, path, spanFile, excerpt, byteOffset, byteLength };",
+      "replace": "return { ref, class: cls, initiative, title, path, spanFile, byteOffset, byteLength };",
       "kills": ["relatedContext returns openable hits and the query that found them"]
     }
   ]

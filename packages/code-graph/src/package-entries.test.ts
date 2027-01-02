@@ -24,6 +24,8 @@ const json = (value: unknown) => JSON.stringify(value);
 
 const TSCONFIG = json({ compilerOptions: { outDir: "dist", rootDir: "src" } });
 
+const ROOT_DIR_TSCONFIG = json({ compilerOptions: { outDir: "dist", rootDir: "." } });
+
 const LIB_FILES = [
   "packages/lib/src/index.ts",
   "packages/lib/src/browser.ts",
@@ -130,6 +132,24 @@ describe("package manifest entries as dead-module roots", () => {
       },
     };
     expect([...packageEntryFileIds(REPO, LIB_FILES, source)]).toEqual(["packages/lib/src/cli.ts"]);
+  });
+
+  it.each([
+    ["a dist main", { main: "./dist/index.js" }],
+    ["a dot main", { main: "." }],
+  ])("%s falls back to src when the configured rootDir holds no source", (_name, manifest) => {
+    const source = libSource(manifest, { "packages/lib/tsconfig.json": ROOT_DIR_TSCONFIG });
+    const entries = packageEntryFileIds(REPO, ["packages/lib/src/index.ts", "packages/lib/src/orphan.ts"], source);
+    expect([...entries]).toEqual(["packages/lib/src/index.ts"]);
+  });
+
+  it.each([
+    ["a dist main", { main: "./dist/index.js" }],
+    ["a dot main", { main: "." }],
+  ])("%s seeds only the configured source when src holds the same name", (_name, manifest) => {
+    const source = libSource(manifest, { "packages/lib/tsconfig.json": ROOT_DIR_TSCONFIG });
+    const entries = packageEntryFileIds(REPO, ["packages/lib/index.ts", "packages/lib/src/index.ts"], source);
+    expect([...entries]).toEqual(["packages/lib/index.ts"]);
   });
 
   it("a malformed manifest contributes no entries", () => {

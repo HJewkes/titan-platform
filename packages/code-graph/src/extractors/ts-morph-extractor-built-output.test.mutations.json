@@ -1,0 +1,57 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a tsconfig's outDir and rootDir are ignored",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "const configured = configuredMappings(repoRoot, dir, source);",
+      "replace": "const configured: OutputMapping[] = [];",
+      "kills": [
+        "imports of a workspace package's built types point at the source under the outDir a tsconfig names",
+        "imports of a workspace package's built types point at the tsconfig's rootDir source over a src file of the same name"
+      ]
+    },
+    {
+      "name": "a configured mapping drops the dist-to-src fallback",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "return (named ? [configured] : [configured, [fallback]]).filter((tier) => tier.length > 0);",
+      "replace": "return [configured.length > 0 ? configured : [fallback]];",
+      "kills": ["imports of a workspace package's built types point at src when the tsconfig's rootDir holds no source for a bundled dist file"]
+    },
+    {
+      "name": "only .d.ts declaration files are mapped",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "const DECLARATION_FILE = /\\.d\\.[mc]?ts$/;",
+      "replace": "const DECLARATION_FILE = /\\.d\\.ts$/;",
+      "kills": ["imports of a workspace package's built types point at the .mts source of .d.mts types"]
+    },
+    {
+      "name": "only the nearest ancestor dir is tried",
+      "file": "packages/code-graph/src/output-mapping.ts",
+      "find": "if (dir === \".\") return abs;",
+      "replace": "return abs;",
+      "kills": [
+        "imports of a workspace package's built types point at the source under the outDir a tsconfig names",
+        "imports of a workspace package's built types point at the .mts source of .d.mts types",
+        "imports of a workspace package's built types point at src for a dist dir when no tsconfig names dirs",
+        "imports of a workspace package's built types point at src when the tsconfig's rootDir holds no source for a bundled dist file",
+        "imports of a workspace package's built types point at the tsconfig's rootDir source over a src file of the same name",
+        "imports of a workspace package's built types point past a package.json the build wrote inside its output dir"
+      ]
+    },
+    {
+      "name": "call edges keep the built declaration path",
+      "file": "packages/code-graph/src/extractors/ts-calls.ts",
+      "find": "const abs = ctx.toSource(sf.getFilePath());",
+      "replace": "const abs = sf.getFilePath();",
+      "kills": [
+        "imports of a workspace package's built types point at the source under the outDir a tsconfig names",
+        "imports of a workspace package's built types point at the .mts source of .d.mts types",
+        "imports of a workspace package's built types point at src for a dist dir when no tsconfig names dirs",
+        "imports of a workspace package's built types point at src when the tsconfig's rootDir holds no source for a bundled dist file",
+        "imports of a workspace package's built types point at the tsconfig's rootDir source over a src file of the same name",
+        "imports of a workspace package's built types point past a package.json the build wrote inside its output dir"
+      ]
+    }
+  ]
+}

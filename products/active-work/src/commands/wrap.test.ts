@@ -13,6 +13,7 @@ import { today } from '../utils/today.js';
 import { setGitRunner, resetRunners, type CommandRunner } from '../utils/git-gh.js';
 import { expandTilde } from '../utils/paths.js';
 import { ValidationError } from '../errors.js';
+import { NoteFrontmatterSchema } from '../schemas/note.js';
 import type { CommandContext } from '../registry/index.js';
 
 function makeCtx(activeRoot: string): CommandContext {
@@ -385,6 +386,28 @@ describe('wrap', () => {
       await expect(
         wrap.run(baseArgs({ no_loops: true, facts: '{nope' }), makeCtx(activeRoot)),
       ).rejects.toThrow(/--facts must be a JSON object/);
+    });
+  });
+
+  it.each([
+    [
+      'a ledger flag',
+      { tasks_filed: '["SI-1", ""]' },
+      'Invalid --tasks-filed: 1: Too small: expected string to have >=1 characters',
+    ],
+    [
+      '--facts',
+      { facts: JSON.stringify({ ...WORKER_FACTS, authored: { next_why: 'x'.repeat(1500) } }) },
+      'Invalid --facts: authored: authored must serialize to at most 1500 characters',
+    ],
+  ])('prints a schema failure for %s as field: message', async (_name, flag, message) => {
+    await withTempActiveRoot(async (activeRoot) => {
+      const error: unknown = await wrap
+        .run(baseArgs({ no_loops: true, no_tasks: false, ...flag }), makeCtx(activeRoot))
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toHaveProperty('message', message);
     });
   });
 
@@ -899,6 +922,65 @@ describe('wrap', () => {
         ).rejects.toThrow();
         expect(await fs.readdir(sessionsDir)).toEqual(before);
       });
+    });
+
+    function argsWithNoteTitle(title: string) {
+      return baseArgs({
+        session_id: 'sess-note-title',
+        no_loops: true,
+        no_notes: undefined,
+        notes: JSON.stringify([{ kind: 'fyi', title, body: 'synthetic\n' }]),
+      });
+    }
+
+    it('refuses a title over the note.add bound before writing anything', async () => {
+      await withTempActiveRoot(async (activeRoot) => {
+        const sessionsDir = path.join(activeRoot, SLUG, 'sessions');
+        const before = await fs.readdir(sessionsDir);
+
+        const run = wrap.run(argsWithNoteTitle('a'.repeat(121)), makeCtx(activeRoot));
+
+        await expect(run).rejects.toThrow(ValidationError);
+        await expect(run).rejects.toThrow(/at most 120 characters/);
+        expect(await fs.readdir(sessionsDir)).toEqual(before);
+        await expect(fs.readdir(path.join(activeRoot, SLUG, 'sources', 'notes'))).rejects.toThrow(
+          /ENOENT/,
+        );
+      });
+    });
+
+    it('accepts a title exactly at the note.add bound', async () => {
+      await withTempActiveRoot(async (activeRoot) => {
+        const result = await wrap.run(argsWithNoteTitle('a'.repeat(120)), makeCtx(activeRoot));
+
+        expect(result.filed.notes).toBe(1);
+      });
+    });
+
+    async function fileNoteFrontmatter(note: Record<string, unknown>) {
+      return withTempActiveRoot(async (activeRoot) => {
+        const notes = JSON.stringify([
+          { kind: 'fyi', title: 'synthetic', body: 'synthetic\n', ...note },
+        ]);
+        await wrap.run(
+          baseArgs({ session_id: 'sess-read-if', no_loops: true, no_notes: undefined, notes }),
+          makeCtx(activeRoot),
+        );
+        const file = path.join(activeRoot, SLUG, 'sources', 'notes', `${today()}-synthetic.md`);
+        return readFrontmatter(file);
+      });
+    }
+
+    it('keeps a supplied read_if in the note frontmatter', async () => {
+      const frontmatter = await fileNoteFrontmatter({ read_if: 'editing the sample parser' });
+
+      expect(NoteFrontmatterSchema.parse(frontmatter).read_if).toBe('editing the sample parser');
+    });
+
+    it('writes no read_if key for a note without one', async () => {
+      const frontmatter = await fileNoteFrontmatter({});
+
+      expect(frontmatter).not.toHaveProperty('read_if');
     });
   });
 

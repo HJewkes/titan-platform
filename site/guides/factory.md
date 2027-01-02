@@ -194,7 +194,10 @@ stays out of the repo.
   moves each open PR still based on the merged head branch onto that PR's base before it deletes
   the branch, and records them as `retargeted`. GitHub closes every open PR based on a branch
   deleted through the API (TP-3277). Cleanup lists the open PRs again just before the delete,
-  and keeps the branch with a caveat while any of them is still based on it.
+  and keeps the branch with a caveat while any of them is still based on it. A merged branch
+  that was re-created and now heads another open PR in the repo is kept too, since deleting it
+  would close that PR: `sh-cleanup` records `head-open` with a caveat naming the PR, and
+  retargets nothing (TP-3800).
 - `statusContexts: ["<context>"]` names commit-status contexts that count as the repo's CI beside
   its GitHub Actions check runs, for a repo whose CI posts a commit status instead of running
   Actions (TP-4645). Land's `ci-wait`, its no-required-checks rule and `sh-main-ci` read each
@@ -659,7 +662,7 @@ Shepherd sweep also marks a merged run `sh-reverted` when a later main commit re
 | `POST /gates/resolve-proof` | applies an owner-signed proof and returns each item's outcome; see [Owner-signed proofs](#owner-signed-proofs) |
 | `POST /holds/release-proof` | lifts one Shepherd hold on an owner-signed release; see [Owner-signed hold release](#owner-signed-hold-release) |
 | `POST /gates/answer-ship` | only with `shepherd.consoleAnswers` set: resolves an approve-merge gate as `owner-remote` from a console Ship answer; see the factory README |
-| `/mcp` | the same commands as MCP tools over streamable HTTP |
+| `/mcp` | the same commands as MCP tools over streamable HTTP, except `factory.land` and `autoresearch.start` |
 
 ```sh
 curl -s http://127.0.0.1:7410/health
@@ -711,8 +714,10 @@ curl -s -X POST http://127.0.0.1:7410/rpc/needs.count \
 A permission prompt or endorsement from agent-chat is always a one-way `approve` item whose
 source names the broker's msg_id; nothing reshapes it into a decision.
 
-The MCP tool names carry no prefix: `factory__land`, `factory__status`,
-`factory__gates`, `needs__list`, `shepherd__register`, and so on. To add the server to Claude Code:
+The MCP tool names carry no prefix: `factory__status`,
+`factory__gates`, `needs__list`, `shepherd__register`, and so on. `factory.land` and
+`autoresearch.start` are not MCP tools: landing is a merge authority action and starting a run
+spends its budget, so both stay on the CLI and `/rpc`. To add the server to Claude Code:
 
 ```sh
 claude mcp add --transport http --scope user titan-factory http://127.0.0.1:7410/mcp

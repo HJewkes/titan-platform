@@ -52,6 +52,8 @@ export interface BeatGuardOptions {
   speechClean?: SpeechVerdict;
   /** The longest sentence a verdict can rescue; defaults to Q-V9's own vetted ceiling. */
   maxVettedSentenceWords?: number;
+  /** Sentences the plan told the writer to delete or fold; the length rule accepts the line with or without them. */
+  cuts?: readonly string[];
 }
 
 const DEFAULT_LENGTH_TOLERANCE = 0.35;
@@ -148,10 +150,7 @@ function vagueRejections(before: string, after: BeatRewrite): BeatRejection[] {
   }));
 }
 
-/**
- * A beat may keep a colon, tail, semicolon, "let's" or "no X" it had, but not gain one: these rows cap with no floor,
- * so a rewrite never needs to add one.
- */
+/** A beat may keep a colon, tail, semicolon, "let's" or "no X" it had, but not gain one: these rows cap with no floor. */
 function deviceRejections(before: string, after: BeatRewrite): BeatRejection[] {
   const was = spokenText([before]).text;
   const now = spokenText([after.spoken]).text;
@@ -232,10 +231,7 @@ const listRejections = (lists: readonly NamedList[], after: BeatRewrite): BeatRe
     .filter((item) => !itemInLine(item, after) && !itemCarried(item, after))
     .map((item) => ({ rule: "list-lost" as const, detail: `list item "${item.raw}" left the line and is not in an appended label` }));
 
-/**
- * A collapsed list must leave the line saying something: one of its items, or a word its sentence said about them.
- * "There are three of them" with every item on screen tells the listener nothing.
- */
+/** A collapsed list must leave the line saying one of its items or a word about them: "There are three of them" says nothing. */
 function emptiedListRejections(lists: readonly NamedList[], after: BeatRewrite): BeatRejection[] {
   const said = contentTerms(after.spoken);
   return lists
@@ -379,6 +375,9 @@ const entityAllowed = (rule: string, detail: string, after: BeatRewrite, ids: re
   return rule === "entity" && [...after.labelsAdded, ...ids.map((id) => id.text)].some((text) => hasWord(text, entity));
 };
 
+/** A line without the sentences a plan cuts, each matched as a hallmark row quotes it: markup reduced to its words. */
+export const withoutCuts = (spoken: string, cuts: readonly string[]): string => spokenText([spoken]).sentences.filter((sentence) => !cuts.includes(sentence.trim())).join(" ");
+
 /**
  * Every reason a rewritten beat may not replace its original; empty when it may. A beat with any rejection keeps its
  * original text. A number may leave `spoken` only when the screen does not show it.
@@ -386,8 +385,10 @@ const entityAllowed = (rule: string, detail: string, after: BeatRewrite, ids: re
 export function guardBeat(before: ScriptBeat, after: BeatRewrite, opts: BeatGuardOptions = {}): BeatRejection[] {
   const guard: GuardOptions = { lengthTolerance: DEFAULT_LENGTH_TOLERANCE, minLengthSlack: DEFAULT_LENGTH_SLACK, ...opts.guard };
   const ids = spokenIds(before);
+  // A deleted cut shortens the line and a folded one does not, so the length rule accepts either baseline.
+  const cutFits = opts.cuts && !guardRewrite(withoutCuts(before.spoken, opts.cuts), after.spoken, "", guard).some(({ rule }) => rule === "length");
   const generic: BeatRejection[] = guardRewrite(before.spoken, after.spoken, "", guard)
-    .flatMap(({ rule, detail }) => (rule === "number" || rule === "terms" || entityAllowed(rule, detail, after, ids) ? [] : [{ rule, detail }]));
+    .flatMap(({ rule, detail }) => (rule === "number" || rule === "terms" || (rule === "length" && cutFits) || entityAllowed(rule, detail, after, ids) ? [] : [{ rule, detail }]));
   const terms: BeatRejection[] = guardRewrite(withoutCarried(before, after), after.spoken, "", guard)
     .flatMap(({ rule, detail }) => (rule === "terms" ? [{ rule, detail }] : []));
   const lists = namedLists(before.spoken);

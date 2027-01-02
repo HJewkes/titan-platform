@@ -1,6 +1,6 @@
 /**
- * MCP projection of the registry: every command becomes a tool, with `inputSchema` derived
- * from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
+ * MCP projection of the registry: every command without `mcp: false` becomes a tool, with
+ * `inputSchema` derived from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -14,6 +14,7 @@ import {
   type BaseContext,
   type JsonEnvelope,
   type McpToolDescriptor,
+  type ToolSchemaOptions,
 } from "@titan-design/registry";
 import type { SurfaceOptions } from "./surface.js";
 
@@ -23,6 +24,8 @@ export interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends
   /** Server identity reported in the MCP handshake. */
   name: string;
   version: string;
+  /** Zod projection controls applied to every listed tool's `inputSchema`. */
+  toolSchema?: ToolSchemaOptions;
 }
 
 export interface ToolCallOutcome {
@@ -30,9 +33,10 @@ export interface ToolCallOutcome {
   envelope: JsonEnvelope<unknown>;
 }
 
-/** Every registered command as an MCP tool, sorted by the registry. */
+/** Every command that has not opted out with `mcp: false`, as an MCP tool, sorted by the registry. */
 export function listTools<Ctx extends BaseContext>(options: McpServerOptions<Ctx>): McpToolDescriptor[] {
-  return options.registry.list().map((cmd) => commandToTool(cmd, { prefix: options.toolPrefix }));
+  const offered = options.registry.list().filter((cmd) => cmd.mcp !== false);
+  return offered.map((cmd) => commandToTool(cmd, { prefix: options.toolPrefix }, options.toolSchema));
 }
 
 /** Resolve a tool name to its command and run it. Always returns an envelope; never throws. */
@@ -43,7 +47,8 @@ export async function invokeTool<Ctx extends BaseContext>(
 ): Promise<ToolCallOutcome> {
   const commandName = toolNameToCommandName(toolName, { prefix: options.toolPrefix });
   const cmd = commandName ? options.registry.get(commandName) : undefined;
-  if (!cmd) {
+  // A client can call a name it was never listed, so the opt-out is enforced here too.
+  if (!cmd || cmd.mcp === false) {
     return { isError: true, envelope: errorEnvelope(`Unknown tool: ${toolName}`, EXIT.USAGE) };
   }
 

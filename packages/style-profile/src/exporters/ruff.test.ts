@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { exportProfile } from "./export-index.js";
 import { generateRuffExport } from "./ruff.js";
 import type { Profile } from "../schema/profile.js";
 
@@ -59,6 +60,26 @@ describe("generateRuffExport", () => {
     expect(file.content).toContain('"N"');
   });
 
+  it("selects the prefix of a rule's ruff extension codes", () => {
+    const profile = makeProfile({
+      errorHandling: {
+        lineChecks: { convention: true, confidence: 0.9, extensions: { ruff: { codes: ["E501"] } } },
+      },
+    });
+    const file = generateRuffExport(profile);
+    expect(file.content).toContain('select = ["E"]');
+  });
+
+  it("adds nothing for a ruff codes value that is not an array", () => {
+    const profile = makeProfile({
+      errorHandling: {
+        lineChecks: { convention: true, confidence: 0.9, extensions: { ruff: { codes: "E501" } } },
+      },
+    });
+    const file = generateRuffExport(profile);
+    expect(file.content).not.toContain("select");
+  });
+
   it("includes import ordering rules", () => {
     const profile = makeProfile({
       structure: {
@@ -92,6 +113,21 @@ describe("generateRuffExport", () => {
     const file = generateRuffExport(profile);
     expect(file.content).toContain("[lint.mccabe]");
     expect(file.content).toContain("max-complexity = 30");
+  });
+
+  it("exports no pydocstyle or C90 for a jsdoc convention and non-numeric function length", () => {
+    const profile = makeProfile({
+      documentation: {
+        functionDocs: { convention: "jsdoc-selective", confidence: 0.85 },
+      },
+      structure: {
+        functionMaxLines: { convention: "short", confidence: 0.78 },
+      },
+    });
+    const file = exportProfile(profile, "ruff")[0]!;
+    expect(file.content).toContain('select = ["D"]');
+    expect(file.content).not.toContain("[lint.pydocstyle]");
+    expect(file.content).not.toContain("C90");
   });
 
   it("includes line-length from formatting", () => {

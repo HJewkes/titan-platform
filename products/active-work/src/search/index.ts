@@ -21,7 +21,7 @@ import { workspaceSpanReader } from './workspace-spans.js';
  * foreign hit beating a weak local one is the entire point.
  *
  * The one filter is privacy: a hit is returned only when the caller's `Shown` allows its
- * initiative (TP-5453 P6, TP-5556).
+ * initiative (TP-5453 P6, TP-5556) and every initiative the matched text belongs to.
  */
 
 interface SearchOptions {
@@ -96,9 +96,11 @@ export async function searchWorkspace(
     });
 
     const response = await engine.search(query, { limit });
-    const resolved = (
-      await resolveHits(graph, response.results, activeRoot, options.excerptWidth ?? 160)
-    ).filter((hit) => options.visible(hit.initiative));
+    const resolved = await resolveHits(graph, response.results, {
+      activeRoot,
+      excerptWidth: options.excerptWidth ?? 160,
+      visible: options.visible,
+    });
 
     const boosted = options.initiative
       ? resolved

@@ -13,7 +13,9 @@
       "file": "products/factory/src/definition.ts",
       "find": "if (missing.length > 0) throw",
       "replace": "if (false) throw",
-      "kills": ["registered recipes A17: recipes call only registered steps: a workflow declaring an unregistered step does not open"]
+      "kills": [
+        "guardedContext registry a workflow declaring a step the registry lacks is refused by name"
+      ]
     }
   ]
 }

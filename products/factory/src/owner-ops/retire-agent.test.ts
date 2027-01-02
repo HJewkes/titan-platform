@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OwnerOp } from "@titan-design/owner-queue";
+import { RECLAIM_GRACE_MS } from "@titan-design/worktree";
 import type { Outcome } from "../console-action/outcome.js";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { callCommand, shepherdFixture } from "../test-support/shepherd.js";
@@ -143,14 +144,14 @@ describe("retire-agent", () => {
     };
 
     it("refuses an agent exited 119 s ago, inside agent-chat's grace, and calls no retire", async () => {
-      const w = forcedWorld({ exitedAt: exitedAgo(119_000) });
+      const w = forcedWorld({ exitedAt: exitedAgo(RECLAIM_GRACE_MS - 1_000) });
 
       expect(await w.tap({ force: true })).toMatchObject({ outcome: "refused", reason: "class", detail: expect.stringMatching(/^Wait 1 s/) });
       expect(w.retireCalls()).toBeUndefined();
     });
 
     it("retires an agent exited 121 s ago with --force", async () => {
-      const w = forcedWorld({ exitedAt: exitedAgo(121_000) });
+      const w = forcedWorld({ exitedAt: exitedAgo(RECLAIM_GRACE_MS + 1_000) });
 
       expect(await w.tap({ force: true })).toMatchObject({ outcome: "retired", name: NAME });
       expect(w.retireCalls()).toEqual(["agent", "retire", NAME, "--force"]);

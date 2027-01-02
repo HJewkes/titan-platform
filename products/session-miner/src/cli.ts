@@ -7,6 +7,7 @@ import {
   collectCliArgs,
   collectOptionParser,
   commandPath,
+  ensureGroup,
   invokeCommand,
   optionFlagSpec,
   positionalSpec,
@@ -115,12 +116,6 @@ interface RootOptions {
 
 function configOverrides(root: RootOptions): ConfigOverrides {
   return { stateDir: root.state, corpusRoot: root.corpus, codexHome: root.codexHome, namespace: root.namespace, graph: root.graph };
-}
-
-function ensureGroup(root: Command, parts: string[]): Command {
-  let current = root;
-  for (const part of parts) current = current.commands.find((c) => c.name() === part) ?? current.command(part).description(`${part} commands`);
-  return current;
 }
 
 function emit(io: CliIo, envelope: JsonEnvelope<unknown>, format: "human" | "json"): void {

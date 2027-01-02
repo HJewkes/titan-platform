@@ -72,15 +72,19 @@ const SINGLE_TOKEN = /^[^\s'"]*$/;
 export function gitCommands(raw: string): string[] {
   const commands: string[] = [];
   for (const words of splitCommands(raw)) {
-    const args = words.slice(programStart(words));
-    const program = args[0];
-    if (program && !program.quoted && GIT_OR_GH.test(program.text.replace(/^\(+/, ''))) {
-      const last = args.length - 1;
-      const bare = args.map((word, i) => (i === last && i > 0 ? withoutSubshellCloser(word) : word));
-      commands.push(bare.map(rejoinWord).join(' ').replace(/^\(+/, ''));
-    }
+    const args = gitOrGhWords(words);
+    if (args.length > 0) commands.push(args.map(rejoinWord).join(' ').replace(/^\(+/, ''));
   }
   return commands;
+}
+
+/** The words from an unquoted `git` or `gh` program on, or none when the command runs something else. */
+function gitOrGhWords(words: readonly ShellWord[]): ShellWord[] {
+  const args = words.slice(programStart(words));
+  const program = args[0];
+  if (!program || program.quoted || !GIT_OR_GH.test(program.text.replace(/^\(+/, ''))) return [];
+  const last = args.length - 1;
+  return args.map((word, i) => (i === last && i > 0 ? withoutSubshellCloser(word) : word));
 }
 
 /** Drops `)` that closes an enclosing subshell, keeping those balanced inside the word (`$(…)`). */
@@ -127,16 +131,30 @@ export function realCommand(raw: string): string {
  * corpus, and the session's own `cwd` is frequently somewhere else entirely —
  * a state directory, a scratch dir. Attributing the branch to the session's
  * `cwd` therefore named the wrong repo, or none (AW-91). `git -C <dir>` wins
- * over a leading `cd` because it is the more specific of the two.
+ * over a leading `cd` because it is the more specific of the two. Both are read
+ * from parsed words, so a quoted message or heredoc body never sets the cwd.
  */
 export function commandCwd(raw: string, sessionCwd: string | null): string | null {
-  const dashC = raw.match(/\bgit\s+-C\s+(\S+)/)?.[1];
-  const cd = raw.trim().match(/^cd\s+([^&;|]+?)\s*(?:&&|;|$)/)?.[1];
-  const target = (dashC ?? cd)?.trim().replace(/^['"]|['"]$/g, '');
+  const segments = splitCommands(raw);
+  const target = dashCDir(segments) ?? leadingCdTarget(segments);
   if (!target) return sessionCwd;
   const expanded = expandHome(target);
   if (path.isAbsolute(expanded)) return expanded;
   return sessionCwd ? path.resolve(sessionCwd, expanded) : null;
+}
+
+/** The directory of the first `git -C <dir>`. */
+function dashCDir(segments: readonly ShellWord[][]): string | undefined {
+  for (const words of segments) {
+    const [program, flag, dir] = gitOrGhWords(words);
+    if (program?.text.replace(/^\(+/, '') === 'git' && flag?.text === '-C' && dir) return dir.text;
+  }
+  return undefined;
+}
+
+function leadingCdTarget(segments: readonly ShellWord[][]): string | undefined {
+  const [program, target] = segments[0] ?? [];
+  return program?.text === 'cd' && !program.quoted ? target?.text : undefined;
 }
 
 export interface GitIntent {
@@ -312,9 +330,8 @@ export function parseTaskIntents(command: string): TaskIntent[] {
   for (const match of command.matchAll(RE_TASK)) {
     const [, verb, taskId, tail] = match;
     if (!taskId) continue;
-    const intent = { taskId, status: statusFrom(verb, tail) };
-    const seen = byId.get(taskId);
-    if (!seen || (intent.status !== null && seen.status === null)) byId.set(taskId, intent);
+    const status = statusFrom(verb, tail);
+    if (!byId.has(taskId) || status !== null) byId.set(taskId, { taskId, status });
   }
   return [...byId.values()];
 }

@@ -4,8 +4,8 @@
     {
       "name": "work.task reads every initiative's done tasks again to find one id",
       "file": "apps/console/server/tasks.ts",
-      "find": "[activeWork.read(\"task.list\", { all_initiatives: true }), personalSlugs(activeWork, source.work)]",
-      "replace": "[activeWork.read(\"task.list\", { all_initiatives: true, status: \"all\" }), personalSlugs(activeWork, source.work)]",
+      "find": "[activeWork.read(\"task.list\", { all_initiatives: true }), keepsSlug(activeWork, source.work ?? {})]",
+      "replace": "[activeWork.read(\"task.list\", { all_initiatives: true, status: \"all\" }), keepsSlug(activeWork, source.work ?? {})]",
       "kills": [
         "work.task returns a done task with the done stage, read from its own initiative by id",
         "work.task never asks for every initiative's done tasks to find one id",
@@ -13,12 +13,13 @@
       ]
     },
     {
-      "name": "a daemon without task.show fails the done-task lookup",
+      "name": "work.tasks keeps every initiative's tasks in an export",
       "file": "apps/console/server/tasks.ts",
-      "find": "if (code === EXIT.USAGE) return",
-      "replace": "if (code === -1) return",
+      "find": "keepsSlug(source.activeWork, source.work ?? {}),",
+      "replace": "() => true,",
       "kills": [
-        "work.task finds a done task through one initiative's list on a daemon without task.show"
+        "work.tasks leaves out a task whose initiative the inventory does not list, for an export",
+        "work.tasks leaves out a personal initiative's tasks for an export"
       ]
     },
     {
@@ -33,8 +34,8 @@
     {
       "name": "the work.task shell reads context.graph again",
       "file": "apps/console/server/tasks.ts",
-      "find": "const [repos, sessions, joined] = await Promise.all([",
-      "replace": "const [, repos, sessions, joined] = await Promise.all([activeWork.read(\"context.graph\", { id }),",
+      "find": "const [closed, repos, sessions, joined] = await Promise.all([",
+      "replace": "const [, closed, repos, sessions, joined] = await Promise.all([activeWork.read(\"context.graph\", { id }),",
       "kills": [
         "work.task returns the shell without reading mentions or any branch's PR state"
       ]

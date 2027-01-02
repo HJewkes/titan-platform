@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { DiscoveryHit, DiscoverySourceError } from './types.js';
+import { parseWorktreePorcelain } from '../utils/git-worktrees.js';
 import { runCommand, type RunCommand } from '../utils/run-command.js';
 
 /**
@@ -129,33 +130,6 @@ async function collectStashes(
   } catch (err) {
     errors.push({ source: sourceId, error: errStr(err) });
   }
-}
-
-interface WorktreeEntry {
-  path?: string;
-  head?: string;
-  branch?: string;
-}
-
-function parseWorktreePorcelain(stdout: string): WorktreeEntry[] {
-  const entries: WorktreeEntry[] = [];
-  let current: WorktreeEntry = {};
-  for (const rawLine of stdout.split('\n')) {
-    const line = rawLine.trimEnd();
-    if (line === '') {
-      if (Object.keys(current).length > 0) entries.push(current);
-      current = {};
-      continue;
-    }
-    if (line.startsWith('worktree ')) current.path = line.slice('worktree '.length);
-    else if (line.startsWith('HEAD ')) current.head = line.slice('HEAD '.length);
-    else if (line.startsWith('branch ')) {
-      const ref = line.slice('branch '.length);
-      current.branch = ref.replace(/^refs\/heads\//, '');
-    }
-  }
-  if (Object.keys(current).length > 0) entries.push(current);
-  return entries;
 }
 
 function splitLines(s: string): string[] {

@@ -37,7 +37,7 @@ function readIfPresent(file: string, what: string): string | undefined {
   try {
     return fs.readFileSync(file, "utf-8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
     throw new ConfigError(`${what} could not be read`);
   }
 }

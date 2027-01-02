@@ -102,6 +102,8 @@ const start = defineCommand<StartArgs, ArStarted, FactoryContext>({
   description: "Start an autoresearch run on a configured target at a pinned commit on its default branch; refused while the target has an unfinished run",
   args: z.object({ target: id, pin: z.string().regex(/^[0-9a-f]{7,40}$/, "must be a commit sha"), config: SettingsOverride.optional() }),
   result: z.custom<ArStarted>(),
+  // Starting spends a run budget, so agents are not offered it as a tool.
+  mcp: false,
   async run({ target, pin, config }, ctx) {
     const settings = configured(ctx);
     if (!settings.targets[target]) throw refused(`[no-target] ${target} is not under autoresearch.targets`, EXIT.CONFIG);

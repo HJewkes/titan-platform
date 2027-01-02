@@ -13,6 +13,7 @@ import { stoppedAt } from "../roster/fold.js";
 import type { AgentIdentity } from "../roster/types.js";
 import type { Allocation, IsolationStrategy } from "./strategy.js";
 import { occupantOf } from "./tenancy.js";
+import { dispatchIgnoredFiles } from "./unsaved-work.js";
 import { inspectForRelease } from "./worktree.js";
 
 /**
@@ -94,31 +95,9 @@ function heldWorktrees(held: ReadonlyMap<string, HeldAllocation>): HeldWorktree[
 
 const baseOf = (held: HeldAllocation | undefined): string => held?.allocation.ref?.["base"] ?? "HEAD";
 
-/**
- * The package judges a tree's files by its own ignored-file list, which misses build outputs and
- * paid data, so its lifecycle verdict is kept and the work verdict is re-made under dispatch's policy
- * (`unsaved-work.ts`). An unknown owner is not a reason to destroy commits. TP-4688 gives the
- * package a policy hook; this goes when dispatch adopts it.
- */
-async function judgeByDispatchPolicy(
-  entry: SweptWorktree,
-  held: ReadonlyMap<string, HeldAllocation>,
-): Promise<SweptWorktree> {
-  if (entry.status === "held" || entry.status === "in-grace") return entry;
-  const base = baseOf(held.get(entry.branch));
-  const safety = await inspectForRelease(entry.gitRoot, entry.worktree, entry.branch, base);
-  const unsafe = safety.dirty || safety.unmerged;
-  const reasons = [safety.dirty && "uncommitted changes", safety.unmerged && "commits that exist nowhere else"];
-  const idle =
-    entry.agent === undefined
-      ? "no agent in the log claims this branch, and it holds nothing"
-      : `${entry.agent.name} is ${entry.agent.state}, and it holds nothing`;
-  return {
-    ...entry,
-    status: unsafe ? "holds-work" : "reclaimable",
-    detail: unsafe ? reasons.filter(Boolean).join(" and ") : idle,
-  };
-}
+/** Names which kind of work is held; the file list is in release's refusal. */
+const heldDetail = ({ dirty, unmerged }: { dirty: boolean; unmerged: boolean }): string =>
+  [dirty && "uncommitted changes", unmerged && "commits that exist nowhere else"].filter(Boolean).join(" and ");
 
 /**
  * Every agent worktree this machine is holding, classified. `roster` is passed in rather than
@@ -132,15 +111,16 @@ export async function sweepWorktrees(
   // The clock is read before the store, so an allocation written after `now` is never judged by it.
   const now = (options.now ?? Date.now)();
   const held = options.store.held();
-  const swept = await platformSweepWorktrees({
+  return platformSweepWorktrees({
     ...(options.roots === undefined ? {} : { roots: options.roots }),
     held: heldWorktrees(held),
     branchPrefix: BRANCH_PREFIX,
     list: options.list ?? porcelain,
     now: () => now,
     ownerOf: ownerOf(roster),
+    ignoredFiles: dispatchIgnoredFiles,
+    formatSafetyDetail: heldDetail,
   });
-  return Promise.all(swept.map((entry) => judgeByDispatchPolicy(entry, held)));
 }
 
 export interface ReclaimOptions {

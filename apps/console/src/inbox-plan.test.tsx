@@ -64,6 +64,7 @@ describe("the inbox's planning taps", () => {
     expect(within(sheet).getByText("Tasks alpha/AL-12")).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByTestId("inbox-confirm-ok")));
     expect(screen.getByTestId("inbox-confirm-outcome").textContent).toContain("Selected alpha/B1; plan bet list --week now returns them");
+    expect(screen.getByTestId("inbox-confirm-outcome").outerHTML).toMatch(/success/);
   });
 
   it("reads an outcome edit back as the field now and what it becomes, leaving an unchanged field out", async () => {

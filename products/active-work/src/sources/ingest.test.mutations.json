@@ -11,8 +11,8 @@
     {
       "name": "an unchanged source is always re-extracted",
       "file": "products/active-work/src/sources/ingest.ts",
-      "find": "if (await isCurrent(extractedPath, header))",
-      "replace": "if (false && (await isCurrent(extractedPath, header)))",
+      "find": "if (current?.startsWith(header))",
+      "replace": "if (false && current?.startsWith(header))",
       "kills": ["ingestSource is a noop on unchanged bytes and leaves the extracted file untouched"]
     },
     {
@@ -28,6 +28,16 @@
       "find": "    `extractor_version: ${EXTRACTOR_VERSION}`,\n",
       "replace": "",
       "kills": ["ingestSource writes the extracted markdown with frontmatter followed by the text"]
+    },
+    {
+      "name": "another source's extracted file is taken over",
+      "file": "products/active-work/src/sources/ingest.ts",
+      "find": "if (current === undefined || current.startsWith(owner))",
+      "replace": "if (true)",
+      "kills": [
+        "ingestSource keeps colliding stems apart when ingesting notes.md, notes.txt, then notes.txt.md",
+        "ingestSource keeps colliding stems apart when ingesting notes.txt.md, notes.md, then notes.txt"
+      ]
     }
   ]
 }

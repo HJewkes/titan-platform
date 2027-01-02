@@ -107,6 +107,31 @@ describe("extractTranscript", () => {
     expect(relations.filter((r) => r.includes("pr:acme/demo#42"))).toEqual(["session:sess-1 linked pr:acme/demo#42"]);
   });
 
+  it("records a file for a NotebookEdit call and a subagent for a Task call", async () => {
+    const line = {
+      type: "assistant",
+      sessionId: SESSION,
+      cwd: FIXTURE_CWD,
+      timestamp: "2026-07-01T00:03:00Z",
+      message: {
+        role: "assistant",
+        id: "msg-notebook-task",
+        content: [
+          { type: "tool_use", id: "nb1", name: "NotebookEdit", input: { notebook_path: `${FIXTURE_CWD}/src/notes.ipynb` } },
+          { type: "tool_use", id: "task1", name: "Task", input: { subagent_type: "Explore", description: "look around" } },
+        ],
+      },
+    };
+    writeFileSync(transcript, renderTranscript([line]), "utf8");
+
+    const result = await extractTranscript(transcript);
+
+    expect.soft(result.files.map((f) => f.fileRef)).toEqual(["file:demo/src/notes.ipynb"]);
+    expect.soft(relationsOf(result)).toContain("session:sess-1 touched file:demo/src/notes.ipynb");
+    expect.soft(result.subagents).toEqual([expect.objectContaining({ agentRef: "agent:task1", agentType: "Explore" })]);
+    expect.soft(relationsOf(result)).toContain("session:sess-1 spawned agent:task1");
+  });
+
   it("records both mode and permission-mode phase candidates", async () => {
     const result = await extractTranscript(transcript);
     expect(result.phases).toEqual([

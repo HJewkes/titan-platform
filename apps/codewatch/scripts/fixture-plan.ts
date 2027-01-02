@@ -1,5 +1,6 @@
 // The calls a fixture records beyond the app's first paint: the table cases, a drill-down, and a growth timeline.
 import type { SnapshotInfo } from "@titan-design/code-read";
+import { CONTRACT } from "@titan-design/code-read/query";
 import type { JsonEnvelope } from "@titan-design/rpc-protocol";
 import type { PlannedCall } from "../server/plan.js";
 import { CALLS, NO_FILTERS, childMetrics, isStoredKind, type FindingFilters, type SortKey } from "../src/data/calls.js";
@@ -22,8 +23,8 @@ export interface FindingsPage {
   facets?: Record<string, Record<string, number>>;
 }
 
-export function read<T>(envelope: JsonEnvelope<unknown>): T | null {
-  return envelope.ok ? (envelope.data as T) : null;
+export function readFindings(envelope: JsonEnvelope<unknown>): FindingsPage | null {
+  return envelope.ok ? CONTRACT["findings.list"].result.parse(envelope.data) : null;
 }
 
 function findingsPage(snapshot: number, filters: Partial<FindingFilters>, sort: SortKey, offset: number): PlannedCall {

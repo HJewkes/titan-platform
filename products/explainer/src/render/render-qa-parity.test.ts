@@ -50,6 +50,9 @@ function failedRenderRecord() {
 /** Nothing on the MP4 changes from frame to frame: the page passes render's pre-capture gate, the MP4 fails motion-happened. */
 const STILL: FakeQaOptions = { diffAt: () => 0 };
 
+/** What a run rejected with, so a run that resolves or rejects otherwise fails by assertion. */
+const refusalOf = (run: Promise<unknown>): Promise<unknown> => run.then(() => "resolved", (error: unknown) => error);
+
 describe("render's qa gate before capture", () => {
   const OFF_FRAME: Finding = { kind: "off-frame", el: "div.card", text: "Graph walk", at: { x: 1960, y: 300, w: 880, h: 400 } };
   /** One 4 s beat: its cue moments are 0, 0.3, 2 and 3.8 s, so 1 and 1.5 s are sweep samples only. */
@@ -68,7 +71,7 @@ describe("render's qa gate before capture", () => {
       const render = renderVideo({ timeline, pageUrl: "http://127.0.0.1:1/", pageSha: "a".repeat(64), workers: 1, outDir, stem: "sample", qa: { mode: "gate", gate } }, counted);
 
       // Assert
-      await expect(render).rejects.toThrow(QaRefused);
+      expect(await refusalOf(render)).toBeInstanceOf(QaRefused);
       expect(captured).toBe(0);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
@@ -99,14 +102,14 @@ describe("render's qa gate after encode", () => {
     const render = renderStage(STILL);
 
     // Assert
-    await expect(render).rejects.toThrow(/qa: refusing to render render: 0 held errors, qa gates failed: motion-happened/);
+    expect(String(await refusalOf(render))).toMatch(/qa: refusing to render render: 0 held errors, qa gates failed: motion-happened/);
     expect(failedRenderRecord().checks.find((check) => check.name === "qa:motion-happened")).toMatchObject({ gate: true, pass: false });
   });
 
   it("render's kept qa.json equals the qa stage's on the same inputs", async () => {
     // Arrange
     seeded();
-    await expect(renderStage(STILL)).rejects.toThrow(/refusing to render/);
+    expect(String(await refusalOf(renderStage(STILL)))).toMatch(/refusing to render/);
     const kept = artifact(failedRenderRecord().outputs["qa-report"]!);
     const rendered = await renderStage(STILL, { noQa: true });
     const { mp4, timeline, page, vtt } = rendered.outputs;

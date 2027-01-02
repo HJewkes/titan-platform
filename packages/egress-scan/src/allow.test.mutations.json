@@ -10,6 +10,15 @@
         "allow globs checks a non-matching path in linear work for d/ and 20 stars",
         "allow globs checks a non-matching path in linear work for 12 globstar segments"
       ]
+    },
+    {
+      "name": "the derived set drops only private-term and lets credential-token be allowable",
+      "file": "packages/egress-scan/src/allow.ts",
+      "find": "!NEVER_ALLOWABLE.includes(id),",
+      "replace": "id !== \"private-term\",",
+      "kills": [
+        "ALLOWABLE_RULES holds only the path rules, so no term or credential rule can be allowed"
+      ]
     }
   ]
 }

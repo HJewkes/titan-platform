@@ -10,6 +10,7 @@ import type { Profile } from "@titan-design/style-profile";
 const packageDir = fileURLToPath(new URL("../..", import.meta.url));
 const sampleFile = join(packageDir, "fixtures/eslint/sample.ts");
 const brokenFile = join(packageDir, "fixtures/eslint/broken.ts");
+const varFile = join(packageDir, "fixtures/eslint/var.ts");
 
 const profile: Profile = {
   schemaVersion: "1.0.0",
@@ -44,6 +45,20 @@ describe("runEslint with the real ESLint devDependency", () => {
         rule: "max-lines-per-function",
       }),
     ]);
+  }, 60_000);
+
+  it("still runs the other rules when a rule needs type information", async () => {
+    const typed = "@typescript-eslint/no-floating-promises";
+    const rules = { "no-var": "error", [typed]: "error" };
+
+    const result = await runEslint([{ files: ["**/*.ts"], rules }], [varFile], { cwd: packageDir });
+
+    expect(result.diagnostics).toEqual([expect.objectContaining({ file: varFile, rule: "no-var" })]);
+    expect(result.failures).toEqual([]);
+    expect(result.skippedRules).toEqual([{
+      tool: "eslint", rule: typed, plugin: "@typescript-eslint",
+      reason: `"${typed}" needs type information, which this ESLint run does not provide`,
+    }]);
   }, 60_000);
 
   it("reports a file ESLint could not parse as a failure, not as clean", async () => {

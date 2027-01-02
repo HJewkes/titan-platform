@@ -49,6 +49,11 @@ titan-factory bot-token scan [--json]                         # A17: name every 
 config, database and port when `XDG_CONFIG_HOME` cannot be changed.
 Owner-specific bindings live in that config file, never in this repo.
 
+`serve` honours the factory host lease: when `$AGENT_CHAT_HOME/factory-host` (else
+`~/.agent-chat/factory-host`) exists and names another host, or is empty or unreadable, it refuses to
+start. The name is compared with this machine's hostname after trimming, ignoring case; a domain
+suffix such as `.local` counts as a different name.
+
 ### A host whose database is frozen: `remoteFactory`
 
 When the live factory moves to another host, set `remoteFactory` in the old host's config file to
@@ -228,8 +233,9 @@ installing the new `.pem`, removing the old one, then `titan-factory service res
 `shepherd.register`, `status`, `list`, `timeline`, `hold`, `release` and `merge` are registry
 commands. `titan-factory serve` exposes each as the MCP tool `shepherd__<cmd>` and as
 `POST /rpc/shepherd.<cmd>`; the `titan-factory shepherd <cmd>` verb calls the server when one
-answers and the database directly otherwise. The tool prefix is empty, so `factory.land` is
-`factory__land`.
+answers and the database directly otherwise. The tool prefix is empty, so `factory.status` is
+`factory__status`. `factory.land` and `autoresearch.start` declare `mcp: false`, so they are on
+the CLI and `/rpc` only.
 
 - `register` resolves the seat policy first, so a repo on a deny list or a charter hard stop
   is refused before anything starts. It is idempotent on `repo#pr` and on the PR's head
@@ -672,6 +678,10 @@ repo-specific: the clone, the base branch, the task, the gate command and its ev
 preflight and deploy commands, optional validator commands for targets, reports and reviews, the implementer and
 reviewer profiles, the run and slice budgets, the fix-round caps and the slices with their dependencies. The
 workflow itself names no repo.
+
+A spec command gets `PATH`, `HOME`, `USER` and the build's `BS_*` names. The spec's optional `passEnv` lists more
+variables of serve's env to hand every spec command, e.g. `passEnv: [TMPDIR]`; one serve does not have stays unset.
+A name containing `TOKEN`, `SECRET`, `KEY`, `PASSWORD` or `CREDENTIAL`, in any case, fails the spec at parse.
 
 ```
 titan-factory build-surface start owner/repo --spec docs/BUILD-SPEC.md

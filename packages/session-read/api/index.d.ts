@@ -432,9 +432,9 @@ declare class EventFolder {
     /** Timestamps merge as min/max: a branch is seen from many chunks and many transcripts. */
     private foldBranch;
     /**
-     * `keyed` keeps the first event for a key, but a session usually reads a task
-     * before it closes one: `task list TP-1`, then `task done TP-1`. A status-
-     * bearing mention therefore upgrades a bare one, never the other way round.
+     * `keyed` keeps the first event for a key, but a task's status moves during a
+     * session. The latest status-bearing mention wins, as it does in the upsert
+     * across chunks; a bare mention never erases one.
      */
     private foldTask;
     private keyed;
@@ -759,7 +759,8 @@ declare function realCommand(raw: string): string;
  * corpus, and the session's own `cwd` is frequently somewhere else entirely —
  * a state directory, a scratch dir. Attributing the branch to the session's
  * `cwd` therefore named the wrong repo, or none (AW-91). `git -C <dir>` wins
- * over a leading `cd` because it is the more specific of the two.
+ * over a leading `cd` because it is the more specific of the two. Both are read
+ * from parsed words, so a quoted message or heredoc body never sets the cwd.
  */
 declare function commandCwd(raw: string, sessionCwd: string | null): string | null;
 interface GitIntent {

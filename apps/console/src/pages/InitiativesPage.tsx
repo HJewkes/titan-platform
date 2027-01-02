@@ -43,7 +43,7 @@ function statsOf(rows: readonly Row[]): PortfolioOverviewStat[] {
 export function InitiativesPage(): ReactNode {
   const portfolio = useQuery("work.portfolio");
   if (portfolio.status === "loading") return <Spinner size="sm" label="Loading initiatives" />;
-  if (portfolio.data === undefined) return <Alert status="error" message={`Could not load initiatives: ${portfolio.error?.message ?? "no answer"}`} />;
+  if (portfolio.data === undefined) return <Alert status="error" message={`Could not load initiatives: ${portfolio.error.message}`} />;
   const { initiatives, personalKnown, parseErrors } = portfolio.data;
   return (
     <VStack gap={6}>

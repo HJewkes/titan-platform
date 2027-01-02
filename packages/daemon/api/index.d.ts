@@ -1,4 +1,4 @@
-import { BaseContext, CommandRegistry, ErrorDescription, JsonEnvelope, McpToolDescriptor } from '@titan-design/registry';
+import { BaseContext, CommandRegistry, ErrorDescription, ToolSchemaOptions, JsonEnvelope, McpToolDescriptor } from '@titan-design/registry';
 import { Hono } from 'hono';
 import { SseMessage } from '@titan-design/rpc-protocol';
 export { CLIENT_HEADER, SseMessage } from '@titan-design/rpc-protocol';
@@ -371,8 +371,8 @@ declare const consoleLogger: Logger;
 declare const silentLogger: Logger;
 
 /**
- * MCP projection of the registry: every command becomes a tool, with `inputSchema` derived
- * from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
+ * MCP projection of the registry: every command without `mcp: false` becomes a tool, with
+ * `inputSchema` derived from its zod args. The same handlers serve stdio and the daemon's `/mcp` route.
  */
 
 interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
@@ -381,12 +381,14 @@ interface McpServerOptions<Ctx extends BaseContext = BaseContext> extends Surfac
     /** Server identity reported in the MCP handshake. */
     name: string;
     version: string;
+    /** Zod projection controls applied to every listed tool's `inputSchema`. */
+    toolSchema?: ToolSchemaOptions;
 }
 interface ToolCallOutcome {
     isError: boolean;
     envelope: JsonEnvelope<unknown>;
 }
-/** Every registered command as an MCP tool, sorted by the registry. */
+/** Every command that has not opted out with `mcp: false`, as an MCP tool, sorted by the registry. */
 declare function listTools<Ctx extends BaseContext>(options: McpServerOptions<Ctx>): McpToolDescriptor[];
 /** Resolve a tool name to its command and run it. Always returns an envelope; never throws. */
 declare function invokeTool<Ctx extends BaseContext>(options: McpServerOptions<Ctx>, toolName: string, rawArgs: unknown): Promise<ToolCallOutcome>;
@@ -469,7 +471,7 @@ interface ContentOriginOptions {
     mountRoutes: (app: Hono) => void;
 }
 
-interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
+interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx>, Pick<McpServerOptions<Ctx>, "toolSchema"> {
     /** Reported by `/health`, `/version`, and the pid metadata. */
     version: string;
     /** Directory for `daemon.pid` and `daemon.meta.json`; created if missing. */

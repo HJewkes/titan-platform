@@ -9,6 +9,7 @@ export { CONTEXT_BANDS, GAP_BANDS, bandOf, contextBand, gapBand } from "./bands.
 export type { CostBucket, CostReport, CostReportOptions, MechanicalShare, RoleActions, TokenClass, WakeCauseBucket, WakeGapCell } from "./cost-report.js";
 export { TOKEN_CLASSES, costReport, costReportSchema } from "./cost-report.js";
 export type { ReportWindow } from "./cost-report-queries.js";
+export { normalizeTimeBound } from "./time-bound.js";
 export type { ActionCall, ActionClass, ActionRule } from "./turn-action.js";
 export { ACTION_CLASSES, DEFAULT_ACTION_RULES, DEFAULT_MECHANICAL_CLASSES, classifyRequest } from "./turn-action.js";
 export { readRequestToolCalls } from "./request-owner.js";
@@ -198,7 +199,7 @@ export { coordDutyTableSchema, dutyTable } from "./coord-duty/table.js";
 export { seatOf } from "./coord-duty/transcript.js";
 export type { Outcome, Trigger } from "./coord-duty/turn-signals.js";
 export type { DispatchRecord, ScorecardJournalInput, ScorecardJournalRowId, ScorecardRow } from "./scorecard-rows.js";
-export { MIN_COST_COVERAGE, NOT_MEASURED, readDispatchJournal, scorecardJournalRows, scorecardRowText } from "./scorecard-rows.js";
+export { journalInstant, MIN_COST_COVERAGE, NOT_MEASURED, readDispatchJournal, scorecardJournalRows, scorecardRowText } from "./scorecard-rows.js";
 export type { Divergence, DivergenceGroup, PrefixReuse, PrefixReuseOptions, PrefixRow } from "./prefix-reuse.js";
 export { firstDivergence, prefixReuse } from "./prefix-reuse.js";
 export type {

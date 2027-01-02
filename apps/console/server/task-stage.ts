@@ -1,10 +1,9 @@
-import { CLOSED_TASK_STATUSES, type WireTask } from "./active-work.js";
+import type { TaskStage } from "@titan-design/react-ui";
+import type { WireTask } from "./active-work.js";
 
-// A copy of titan-design's `TaskStage` (packages/ui/src/components/custom/ActiveWork/task-stage.ts), which no released
-// @titan-design/react-ui exports yet. Swap this for `import type { TaskStage } from "@titan-design/react-ui"` once the
-// console's pinned react-ui carries it; task-stage.test.ts fails while the two lists differ.
-export const TASK_STAGES = ["blocked", "ready", "in-progress", "review", "done"] as const;
-export type TaskStage = (typeof TASK_STAGES)[number];
+// Listed here because react-ui exports its list only from the main entry, which pulls React into node.
+export const TASK_STAGES = ["blocked", "ready", "in-progress", "review", "done"] as const satisfies readonly TaskStage[];
+export type { TaskStage };
 
 /** Which rule produced a stage. Only `default` is a guess: it means no evidence was found either way. */
 export type StageRule = "status-done" | "open-pr" | "live-ref" | "dependency" | "unresolved-dependency" | "hold" | "open-slices" | "merged-commit" | "default";
@@ -42,6 +41,8 @@ export interface PrEvidence {
 
 /** Everything the rules read besides the task itself, indexed by upper-case task id. */
 export interface StageEvidence {
+  /** The statuses the category registry marks closed. */
+  closedStatuses: ReadonlySet<string>;
   openIds: ReadonlySet<string>;
   /** Open tasks naming each id in a `parent:` or `epic:` tag. */
   openChildren: ReadonlyMap<string, number>;
@@ -62,7 +63,7 @@ const verdict = (stage: TaskStage, rule: StageRule, reason: string): StageVerdic
 
 /** Rules in precedence order: done, review, in-progress, blocked, then ready with or without evidence. */
 export function deriveStage(task: StagedTask, evidence: StageEvidence): StageVerdict {
-  if (CLOSED_TASK_STATUSES.has(task.status)) return verdict("done", "status-done", `The task status is ${task.status}`);
+  if (evidence.closedStatuses.has(task.status)) return verdict("done", "status-done", `The task status is ${task.status}`);
   const pr = evidence.openPrs.get(task.id)?.[0];
   if (pr) return verdict("review", "open-pr", `PR ${pr.repo}#${pr.number} is open (head ${pr.headRef})`);
   const ref = liveRef(task.id, evidence);

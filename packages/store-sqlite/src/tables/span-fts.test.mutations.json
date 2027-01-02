@@ -20,12 +20,13 @@
       ]
     },
     {
-      "name": "the option no longer reaches the DDL",
+      "name": "an unmentioned twin is left out of id allocation",
       "file": "packages/store-sqlite/src/tables/span-fts.ts",
-      "find": "${contentlessDelete ? \", contentless_delete=1\" : \"\"}",
-      "replace": "",
+      "find": "tableExists(db, `${name}_tri`) ? [fts, tri] : [fts]",
+      "replace": "[fts]",
       "kills": [
-        "SpanFtsTables contentlessDelete creates a contentless-delete FTS table"
+        "SpanFtsTables trigram twin never reuses a twin's rowid when reopened as search without the trigram option",
+        "SpanFtsTables trigram twin never reuses a twin's rowid when reopened as SEARCH without the trigram option"
       ]
     },
     {

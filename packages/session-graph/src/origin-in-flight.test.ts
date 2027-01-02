@@ -1,3 +1,4 @@
+import { EXECUTION_PHASES, TERMINAL_EXECUTION_PHASES } from "@titan-design/agent-protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openSessionGraph, type SessionGraph } from "./graph.js";
 import { resolveOrigins, sessionsNeedingOrigin } from "./origin.js";
@@ -5,6 +6,7 @@ import { resolveOrigins, sessionsNeedingOrigin } from "./origin.js";
 const ENDED = "2026-09-01T00:00:00.000Z";
 const WITHIN_BOUND = "2026-09-30T23:59:59.000Z";
 const PAST_BOUND = "2026-10-01T00:00:01.000Z";
+const NON_TERMINAL = EXECUTION_PHASES.filter((phase) => !(TERMINAL_EXECUTION_PHASES as readonly string[]).includes(phase));
 
 interface StoredRow { endedAt?: string | null; resolvedAt: string; phase: string | null; taskSource?: string | null; spawnedAt?: string | null }
 
@@ -31,7 +33,7 @@ describe("offering a session whose execution is in flight (TP-6688)", () => {
     expect(graph.db.prepare("SELECT execution_phase FROM session_origin").get()).toEqual({ execution_phase: "recovery_required" });
   });
 
-  it.each(["prepared", "dispatching", "running", "cancel_requested", "recovery_required"])("offers a %s row within the bound and not past it", (phase) => {
+  it.each(NON_TERMINAL)("offers a %s row within the bound and not past it", (phase) => {
     store({ resolvedAt: WITHIN_BOUND, phase });
     const offeredWithin = sessionsNeedingOrigin(graph);
     graph.db.prepare("UPDATE session_origin SET resolved_at = ?").run(PAST_BOUND);
@@ -83,7 +85,7 @@ describe("offering a session whose execution is in flight (TP-6688)", () => {
     expect(sessionsNeedingOrigin(graph)).toEqual(["worker"]);
   });
 
-  it.each(["succeeded", "failed", "cancelled", null])("does not offer a row whose phase is %s", (phase) => {
+  it.each([...TERMINAL_EXECUTION_PHASES, null])("does not offer a row whose phase is %s", (phase) => {
     store({ resolvedAt: WITHIN_BOUND, phase });
 
     expect(sessionsNeedingOrigin(graph)).toEqual([]);

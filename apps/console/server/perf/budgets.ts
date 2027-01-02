@@ -66,6 +66,7 @@ export const RPC_BUDGETS: readonly RpcBudget[] = [
   row("inbox.list", {}, { maxMs: 6450, maxBytes: 150 * KB, maxUpstreamCalls: 5, maxUpstreamCallsWarm: 3, maxUpstreamBytes: 1546 * KB }),
   row("inbox.prepare", { itemId: `round:${ROUND}/q1` }, { maxUpstreamCalls: 0 }, "the fixture leaves inbox actions off"),
   row("prTaps.prepare", { target: { kind: "close-pr", repo: "perf/repo", pr: 1, headSha: "a".repeat(40) } }, { maxUpstreamCalls: 0 }, "the fixture leaves inbox actions off"),
+  row("push.status", {}, { maxBytes: 1 * KB, maxUpstreamCalls: 0 }),
   row("rounds.frame", { id: ROUND, key: "frame-0" }, { maxUpstreamCalls: 0 }, NO_MEDIA),
   row("rounds.frameDelta", { id: ROUND, key: "frame-0" }, { maxUpstreamCalls: 0 }, NO_MEDIA),
   row("rounds.frames", { id: ROUND }, { maxBytes: 1 * KB, maxUpstreamCalls: 0 }),
@@ -95,7 +96,7 @@ export const RPC_BUDGETS: readonly RpcBudget[] = [
   row("work.task", { id: "AA-1" }, { maxMs: 50, maxBytes: 1 * KB, maxUpstreamCalls: 4, maxUpstreamBytes: 1862 * KB }),
   row("work.taskArtifacts", { id: "AA-1", slug: "amber-00" }, { maxBytes: 1 * KB, maxUpstreamCalls: 1, maxUpstreamBytes: 1 * KB }),
   row("work.taskMentions", { id: "AA-1" }, { maxBytes: 1 * KB, maxUpstreamCalls: 1, maxUpstreamBytes: 1 * KB }),
-  row("work.tasks", {}, { maxMs: 100, maxBytes: 12 * KB, maxUpstreamBytes: 1862 * KB }),
+  row("work.tasks", {}, { maxMs: 100, maxBytes: 12 * KB, maxUpstreamCalls: 3, maxUpstreamBytes: 1862 * KB }),
 ];
 
 export function budgetFor(rpc: string): RpcBudget | undefined {

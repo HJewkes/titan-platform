@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a round is keyed by its question",
+      "file": "apps/console/server/push/items.ts",
+      "find": "system === \"round\" ? roundIdOf(ref) : ref",
+      "replace": "ref",
+      "kills": [
+        "an ask whose inbox row changes while it stays open a round left with one open question is neither notified again nor called answered",
+        "an ask whose inbox row changes while it stays open a round whose question merges into another round's row stays open, and keeps its own notice",
+        "an ask whose inbox row changes while it stays open a gate folded into a round's row stays open, with every ask merged into it"
+      ]
+    },
+    {
+      "name": "a row's kind comes from its first source alone",
+      "file": "apps/console/server/push/items.ts",
+      "find": "new Set(sources.map((source) =>",
+      "replace": "new Set(sources.slice(0, 1).map((source) =>",
+      "kills": [
+        "an ask whose inbox row changes while it stays open gathers a merge approval whose gate also has a chat ask"
+      ]
+    },
+    {
+      "name": "folded asks count as closed",
+      "file": "apps/console/server/push/items.ts",
+      "find": "...(item.covers ?? [])",
+      "replace": "",
+      "kills": [
+        "an ask whose inbox row changes while it stays open a round whose question merges into another round's row stays open, and keeps its own notice",
+        "an ask whose inbox row changes while it stays open a gate folded into a round's row stays open, with every ask merged into it"
+      ]
+    },
+    {
+      "name": "the round cap line counts as a gap",
+      "file": "apps/console/server/push/items.ts",
+      "find": "!ROUND_CAP_LINE.test(gap)",
+      "replace": "true",
+      "kills": [
+        "a rounds dir holding more closed rounds than are read reads the cap line as more rounds existing, so the notice goes out and the card reports no unreadable source",
+        "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line"
+      ]
+    },
+    {
+      "name": "no gap line counts",
+      "file": "apps/console/server/push/items.ts",
+      "find": "!ROUND_CAP_LINE.test(gap)",
+      "replace": "false",
+      "kills": [
+        "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line",
+        "a rounds dir holding more closed rounds than are read still counts a rounds dir that cannot be listed"
+      ]
+    }
+  ]
+}

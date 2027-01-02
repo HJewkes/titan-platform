@@ -15,6 +15,7 @@ import { closedStatusIds } from './_categories.js';
 import { loadEdgeIndex } from '../tasks/edge-index.js';
 import type { Task } from '../schemas/task.js';
 import { coerceDates } from '../utils/coerce-dates.js';
+import { formatIssues } from '../utils/schema-issues.js';
 import { withFileLock } from '../utils/fs-atomic.js';
 import { writeYaml } from '../utils/yaml-io.js';
 
@@ -53,7 +54,7 @@ export async function writeDeliverable(
 ): Promise<void> {
   const parsed = DeliverableSchema.safeParse(deliverable);
   if (!parsed.success) {
-    throw new ValidationError(`Invalid deliverable ${deliverable.id}: ${parsed.error.message}`);
+    throw new ValidationError(`Invalid deliverable ${deliverable.id}: ${formatIssues(parsed.error)}`);
   }
   await writeYaml(deliverablePath(activeRoot, deliverable.id), parsed.data, DeliverableSchema);
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { refusal } from "./agents.js";
+import { DispatchTimeoutError } from "./dispatch.js";
 import { ResumeError, buildResumeAgentArgs, resumeArgs } from "./resume.js";
 
 describe("resumeArgs", () => {
@@ -28,5 +30,15 @@ describe("buildResumeAgentArgs", () => {
     expect(buildResumeAgentArgs("agent-x", "CI is red", { launchedBy: "shepherd", launchReason: "fix round" })).toEqual([
       "agent", "resume", "agent-x", "--message", "CI is red", "--launched-by", "shepherd", "--launch-reason", "fix round",
     ]);
+  });
+});
+
+describe("resume reply timeout", () => {
+  it("maps an advised resume timeout on stderr to a timeout", () => {
+    // agent-chat's timeoutAdvice text for a resume frame; `resumeAgent` rejects through this `refusal`.
+    const stderr =
+      "broker did not answer resume_result: the broker may still resume item-42. Before retrying, check agent_list prefix:item-42 for a live row.\n";
+
+    expect(refusal("agent resume", { status: 1, stdout: "", stderr })).toBeInstanceOf(DispatchTimeoutError);
   });
 });

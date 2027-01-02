@@ -1,5 +1,3 @@
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import type { BetLookup, IntentLine } from '@titan-design/pm';
 import {
   loadLaneIntentLines,
@@ -15,6 +13,7 @@ import {
 } from '@titan-design/pm/node';
 import { LockTimeoutError, NotFoundError, ValidationError } from '../errors.js';
 import type { CommandContext } from '../registry/types.js';
+import { isInitiativeSlug } from '../sessions/initiatives.js';
 import { listSlugsForCaller } from '../sessions/visibility.js';
 
 /*
@@ -47,12 +46,17 @@ export function writeLaneIntent(activeRoot: string, initiative: string, lane: st
 }
 
 export async function assertInitiativeExists(activeRoot: string, initiative: string): Promise<void> {
-  const stat = await fs.stat(path.join(activeRoot, initiative)).catch(() => null);
-  if (!stat?.isDirectory()) throw new NotFoundError(`Initiative not found: ${initiative}`);
+  if (!(await isInitiativeSlug(activeRoot, initiative))) throw new NotFoundError(`Initiative not found: ${initiative}`);
 }
 
 export function loadPlanRecords<K extends PlanKind>(activeRoot: string, initiative: string, kind: K): Promise<PlanRecords[K][]> {
-  return loadStoredRecords(activeRoot, initiative, kind);
+  return mapErrors(() => loadStoredRecords(activeRoot, initiative, kind));
+}
+
+/** pm refuses a name that is not a slug; in a listing such a directory holds no records. */
+function noneWhenRefused(err: unknown): [] {
+  if (err instanceof PlanStoreError && err.kind === 'not-found') return [];
+  throw err;
 }
 
 /** Records of one kind across every initiative this caller may list. */
@@ -61,7 +65,7 @@ export async function loadVisiblePlanRecords<K extends PlanKind>(
   kind: K,
 ): Promise<PlanRecords[K][]> {
   const slugs = await listSlugsForCaller(ctx.activeRoot, ctx);
-  const perSlug = await Promise.all(slugs.map((slug) => loadStoredRecords(ctx.activeRoot, slug, kind)));
+  const perSlug = await Promise.all(slugs.map((slug) => loadStoredRecords(ctx.activeRoot, slug, kind).catch(noneWhenRefused)));
   return perSlug.flat();
 }
 

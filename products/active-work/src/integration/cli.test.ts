@@ -81,6 +81,12 @@ describe('cli integration', () => {
     expect(res.stderr).toMatch(/--title/);
   });
 
+  it('names the field and reason when an argument fails validation', async () => {
+    const res = await runCliInProcess(['new', 'my-slug', '--title', ''], { ACTIVE_ROOT: activeRoot });
+    expect(res.status).toBe(64);
+    expect(res.stderr).toContain('error: Invalid arguments: title: Too small');
+  });
+
   it('active-work new creates an initiative dir and prints success envelope in --json', async () => {
     const res = runCli(
       ['--json', 'new', 'my-test-slug', '--title', 'Test', '--ship-target', '2026-Q3'],

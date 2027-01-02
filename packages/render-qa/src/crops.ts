@@ -1,5 +1,5 @@
 import { mkdir, rm } from 'node:fs/promises'
-import { captureFrame } from '@titan-design/frame-capture'
+import { captureFrame, retryScreenshot } from '@titan-design/frame-capture'
 import type { Browser, Page } from 'playwright-core'
 import type { HeldFinding } from './held.js'
 import type { InspectOptions } from './inspect.js'
@@ -38,7 +38,7 @@ async function annotatedCrop(page: Page, held: HeldFinding, path: string, opts: 
     box.textContent = label
     document.body.append(box)
   }, { x, y, w, h, label: held.kind })
-  await page.screenshot({ path, clip })
+  await retryScreenshot(() => page.screenshot({ path, clip }))
   await page.evaluate(() => document.getElementById('__qa-annotation')?.remove())
 }
 

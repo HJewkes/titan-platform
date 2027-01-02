@@ -2,7 +2,7 @@ import { Node, SyntaxKind, type CallExpression, type NewExpression, type SourceF
 import type { GraphEdge } from "../types.js";
 import { addCallSite, type CallSite } from "./call-sites.js";
 import { symbolId } from "./ids.js";
-import { inRepoFileId, remapDistToSrc } from "./module-resolution.js";
+import { inRepoFileId } from "./module-resolution.js";
 import { declarationQualifiedName } from "./ts-scope.js";
 
 interface TsCallContext {
@@ -10,7 +10,8 @@ interface TsCallContext {
   /** Qualified names this file has symbol nodes for; a caller must be one of them. */
   localSymbols: ReadonlySet<string>;
   repoRoot: string;
-  fileExists: (abs: string) => boolean;
+  /** Maps an emitted declaration file to its source. */
+  toSource: (abs: string) => string;
 }
 
 type Call = CallExpression | NewExpression;
@@ -48,7 +49,7 @@ function resolveCallee(call: Call, ctx: TsCallContext): string | null {
 
 function declarationId(decl: Node, ctx: TsCallContext): string | null {
   const sf = decl.getSourceFile();
-  const abs = remapDistToSrc(sf.getFilePath(), ctx.fileExists);
+  const abs = ctx.toSource(sf.getFilePath());
   if (sf.isDeclarationFile() && abs === sf.getFilePath()) return null;
   const fileId = inRepoFileId(ctx.repoRoot, abs);
   const name = fileId ? declarationQualifiedName(decl) : null;

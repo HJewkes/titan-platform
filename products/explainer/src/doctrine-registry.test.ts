@@ -6,6 +6,7 @@ import { DEFAULT_DOCTRINE_DIR, loadDoctrine } from "./doctrine-load.js";
 import { DOCTRINE_STAGES, type DoctrineRule } from "./doctrine-schema.js";
 import { craftRule, registryWith } from "./doctrine-fixtures.test-helpers.js";
 import { sliceForStage } from "./doctrine-slice.js";
+import { guidePlan } from "./guide-plan.js";
 import { loadRuleRegistry, resolveRule } from "./rules.js";
 
 interface ChecklistRow {
@@ -86,5 +87,23 @@ describe("the shipped registries' prompt slices", () => {
     const leaked = [...prompt, ...base, ...packet].filter(codeEnforced).map((rule) => rule.id);
 
     expect(leaked).toEqual([]);
+  });
+
+  it("gives a build the headline style Q-D7 does not check, and not the half it does", () => {
+    const { base } = sliceForStage(registry, qRules, { stage: "build", type: "repo-tour", beats: registry.vocabulary.beats });
+
+    const headlineRules = base.map((rule) => rule.id).filter((id) => id.startsWith("talks-T1"));
+
+    expect(headlineRules).toEqual(["talks-T1.2"]);
+  });
+
+  it("gives the script guide, which asks for headlines, that same headline style", () => {
+    const guide = guidePlan("script");
+
+    const line = /\*\*talks-T1\.2\*\*: (.*)/.exec(guide)?.[1] ?? "";
+
+    expect(line).toContain("sentence case");
+    expect(line).toContain("no full stop");
+    expect(line).toContain("break a wrapped one at a natural phrase");
   });
 });

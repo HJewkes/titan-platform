@@ -16,7 +16,9 @@ import {
   collectCliArgs,
   collectOptionParser,
   commandPath,
+  ensureGroup,
   fieldSchema,
+  invokeCommand,
   optionFlagSpec,
   positionalSpec,
   schemaKind,
@@ -29,25 +31,6 @@ import { exitAfterFlush } from './utils/exit.js';
 import { attachSpawnCommand } from './spawn/args.js';
 import { processSpawnDeps } from './spawn/run.js';
 
-/**
- * Walk/create a chain of `commander` sub-commands for the given group
- * parts (e.g. `['task']` for `task.add`). Returns the leaf parent so the
- * caller can attach the final action sub-command.
- */
-function ensureGroup(root: Command, parts: string[]): Command {
-  let current = root;
-  for (const part of parts) {
-    const existing = current.commands.find((c) => c.name() === part);
-    if (existing) {
-      current = existing;
-      continue;
-    }
-    const next = current.command(part).description(`${part} commands`);
-    current = next;
-  }
-  return current;
-}
-
 interface InvocationOutput {
   exitCode: number;
   success: boolean;
@@ -58,16 +41,14 @@ async function emitSuccess(cmd: AnyCommand, result: unknown, ctx: CommandContext
     process.stdout.write(JSON.stringify(successEnvelope(result, ctx.warnings)) + '\n');
     return;
   }
-  // Human mode: a bare string result is printed raw (e.g. `prompt` dumps the
-  // bootstrap text); everything else is pretty-printed JSON for now. Commands
-  // can layer richer output later by checking ctx.format themselves.
-  if (typeof result === 'string') {
-    process.stdout.write(result.endsWith('\n') ? result : result + '\n');
-  } else if (result !== undefined && result !== null) {
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  // Human mode: a command's rendered text or a bare string result is printed raw (e.g.
+  // `prompt` dumps the bootstrap text); everything else is pretty-printed JSON.
+  const output = cmd.renderHuman ? cmd.renderHuman(result) : result;
+  if (typeof output === 'string') {
+    process.stdout.write(output.endsWith('\n') ? output : output + '\n');
+  } else if (output !== undefined && output !== null) {
+    process.stdout.write(JSON.stringify(output, null, 2) + '\n');
   }
-  // Touch cmd to avoid an unused-parameter warning when extending later.
-  void cmd;
 }
 
 export function emitError(message: string, code: number, format: 'human' | 'json'): void {
@@ -133,24 +114,13 @@ async function invoke(
     emitError('--quiet and --json cannot be combined', EXIT.USAGE, format);
     return { exitCode: EXIT.USAGE, success: false };
   }
-  let parsed: unknown;
-  try {
-    parsed = cmd.args.parse(raw);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    emitError(`invalid arguments: ${message}`, EXIT.USAGE, format);
-    return { exitCode: EXIT.USAGE, success: false };
-  }
-
-  try {
-    const result = await cmd.run(parsed, ctx);
-    await emitSuccess(cmd, result, ctx);
-    return { exitCode: EXIT.OK, success: true };
-  } catch (err) {
-    const { message, code } = formatError(err);
-    emitError(message, code, format);
-    return { exitCode: code, success: false };
-  }
+  const { envelope, exitCode } = await invokeCommand(cmd, raw, ctx, {
+    formatError,
+    invalidArgsCode: EXIT.USAGE,
+  });
+  if (envelope.ok) await emitSuccess(cmd, envelope.data, ctx);
+  else emitError(envelope.error, exitCode, format);
+  return { exitCode, success: envelope.ok };
 }
 
 /** Single-tag flags: commander would keep only the last of a repeat and drop the rest silently. */

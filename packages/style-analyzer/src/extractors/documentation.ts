@@ -83,21 +83,7 @@ export class DocumentationExtractor implements StyleExtractor {
     if (language === "python") {
       return this.hasPythonDocstring(node);
     }
-    return this.hasJSDoc(node);
-  }
-
-  private hasJSDoc(node: Node): boolean {
-    const prev = node.previousSibling;
-    if (prev?.type === "comment" && prev.text.startsWith("/**")) {
-      return true;
-    }
-    if (node.parent?.type === "export_statement") {
-      const exportPrev = node.parent.previousSibling;
-      if (exportPrev?.type === "comment" && exportPrev.text.startsWith("/**")) {
-        return true;
-      }
-    }
-    return false;
+    return this.getLeadingComment(node) !== null;
   }
 
   private hasPythonDocstring(node: Node): boolean {

@@ -204,7 +204,7 @@ declare function workingTreeSource(): IndexSource;
  * index version is never reused, so a change to node/edge shape or to a metric's
  * value for the same bytes can never be carried forward from an incompatible graph.
  */
-declare const INDEX_VERSION = "0.38.0";
+declare const INDEX_VERSION = "0.40.0";
 interface IndexOptions {
     /** Roots to walk. Node ids are still rooted at the git toplevel, so importers across roots share an id space. */
     paths: string[];
@@ -321,7 +321,7 @@ declare class TsMorphGraphExtractor implements Extractor<GraphFragment> {
     private readonly ownsProject;
     private readonly source;
     private readonly retired;
-    private readonly fileExists;
+    private readonly toSource;
     constructor(options: TsMorphGraphExtractorOptions);
     extract(file: ParsedFile): GraphFragment[];
     private retire;

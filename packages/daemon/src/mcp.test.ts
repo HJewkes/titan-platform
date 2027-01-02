@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { defineCommand } from "@titan-design/registry";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createMcpServer, listTools, type McpServerOptions } from "./mcp.js";
+import { createMcpServer, invokeTool, listTools, type McpServerOptions } from "./mcp.js";
 import { createTestContext, createTestRegistry, type TestContext } from "./test-fixtures.js";
 
 const options: McpServerOptions<TestContext> = {
@@ -38,6 +39,51 @@ describe("listTools", () => {
     expect(greet?.description).toBe("Greet someone");
     expect(greet?.inputSchema).toMatchObject({ type: "object", properties: { name: { type: "string" } } });
     expect(greet?.inputSchema).not.toHaveProperty("$schema");
+  });
+
+  it("applies a schema override to the listed tool's inputSchema", () => {
+    const toolSchema: McpServerOptions<TestContext>["toolSchema"] = {
+      override: ({ jsonSchema }) => {
+        if (jsonSchema.type === "string") jsonSchema.description = "overridden";
+      },
+    };
+
+    const greet = listTools({ ...options, toolSchema }).find((t) => t.name === "test__greet");
+
+    expect(greet?.inputSchema).toMatchObject({ properties: { name: { type: "string", description: "overridden" } } });
+  });
+
+  it("emits the default inputSchema byte for byte when no schema options are given", () => {
+    const greet = listTools(options).find((t) => t.name === "test__greet");
+
+    expect(JSON.stringify(greet?.inputSchema)).toBe(
+      '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}',
+    );
+  });
+});
+
+describe("a command declaring mcp: false", () => {
+  const registry = createTestRegistry();
+  registry.register(
+    defineCommand({
+      name: "deploy",
+      description: "A synthetic write command",
+      args: z.object({}),
+      result: z.object({}),
+      mcp: false,
+      run: async () => ({}),
+    }),
+  );
+  const withCliOnly = { ...options, registry };
+
+  it("is left out of the tool list", () => {
+    expect(listTools(withCliOnly).map((t) => t.name)).toEqual(["test__boom", "test__greet"]);
+  });
+
+  it("is refused as an unknown tool when called by name", async () => {
+    const outcome = await invokeTool(withCliOnly, "test__deploy", {});
+
+    expect(outcome).toEqual({ isError: true, envelope: { ok: false, error: "Unknown tool: test__deploy", code: 64 } });
   });
 });
 

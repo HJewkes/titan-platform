@@ -18,6 +18,8 @@ export interface LayerPacket {
   scene?: string;
   band: ResolvedBeat["band"];
   planned_s: number;
+  /** Set when the script holds the beat, so the layer check trues it as tts does. */
+  heldS?: number;
   fact_ids: string[];
   /** The cited facts the run's facts artifact holds; a cited id it lacks is in `fact_ids` only. */
   sources: ResolvedSource[];
@@ -53,6 +55,7 @@ export function buildLayerPacket(input: LayerPacketInput): BuiltLayerPacket {
     ...(beat.visual.scene === undefined ? {} : { scene: beat.visual.scene }),
     band: resolved.band,
     planned_s: beat.plannedS,
+    ...(beat.heldS === undefined ? {} : { heldS: beat.heldS }),
     fact_ids: beat.fact_ids,
     sources: beat.fact_ids.flatMap((id) => facts.get(id) ?? []),
     lexicon: lexicon ? lexiconEntriesFor(lexicon, [beat.spoken]) : [],

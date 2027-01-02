@@ -22,6 +22,7 @@ import {
 } from './checks-host.js';
 import {
   checkArtifactHashes,
+  checkCharter,
   checkLeases,
   checkNoteTitles,
   checkReservedSlugs,
@@ -56,6 +57,8 @@ export interface DoctorDeps {
   supervisorActive?: () => Promise<{ kind: string; active: boolean; path?: string } | null>;
   /** Sweep session leases; defaults to the real `.sessions/` walk. */
   sweepLeases?: (activeRoot: string) => Promise<LeaseSweepResult>;
+  /** Read the charter's human-only list; defaults to the real file. */
+  loadHumanOnly?: (activeRoot: string) => Promise<ReadonlySet<string>>;
   /**
    * The initiatives the caller may see named; findings under any other are left out (TP-5556).
    * Required, so no path into doctor can fall back to naming every initiative.
@@ -76,7 +79,7 @@ function checkInstall(deps: DoctorDeps): Promise<DoctorCheck[]> {
 
 /** Run all health checks and return a report. `ok` is false iff any check failed. */
 export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
-  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex] =
+  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex, charter] =
     await Promise.all([
       checkInstall(deps),
       checkSessions(deps),
@@ -85,6 +88,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
       checkArtifactHashes(deps),
       checkLeases(deps),
       checkWorkspaceIndexRefs(deps),
+      checkCharter(deps),
     ]);
   const checks = [
     ...installChecks,
@@ -94,6 +98,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
     artifactHashes,
     leases,
     workspaceIndex,
+    charter,
   ];
   return { ok: checks.every((c) => c.status !== 'fail'), checks };
 }

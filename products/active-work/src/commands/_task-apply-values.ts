@@ -5,14 +5,15 @@
  */
 import { betProblem, checkCategories, type BetLookup, type CategoryError, type CategoryRegistry } from '@titan-design/pm';
 import type { Task } from '../schemas/task.js';
-import { loadCategoryRegistry } from './_categories.js';
+import { builtInKindErrors, loadCategoryRegistry } from './_categories.js';
 import { isSetOp, setFieldOf, type ApplyOp, type PlanEntry } from './_task-apply-plan.js';
 
 const CATEGORY_AXES = new Set(['kind', 'cos', 'area']);
 
-/** What the checks share across one run: the registry (null when the root has none) and a bet lookup. */
+/** What the checks share across one run: the registry (null when the root has none, undefined when
+ * no line needs it) and a bet lookup. */
 export interface ValueChecks {
-  registry: CategoryRegistry | null;
+  registry: CategoryRegistry | null | undefined;
   bets: BetLookup;
 }
 
@@ -34,7 +35,7 @@ export async function loadValueChecks(
   const fields = setFieldsOf(entries);
   const needsRegistry = [...fields].some((field) => CATEGORY_AXES.has(field) || field === 'due');
   if (!needsRegistry && !fields.has('bet')) return undefined;
-  const registry = needsRegistry ? await loadCategoryRegistry(activeRoot) : null;
+  const registry = needsRegistry ? await loadCategoryRegistry(activeRoot) : undefined;
   const seen = new Map<string, Promise<boolean>>();
   const once: BetLookup = {
     has: (betId) => {
@@ -72,6 +73,8 @@ export async function valueProblem(
     const problem = await betProblem(next, checks.bets);
     if (problem !== null) return problem;
   }
-  const errors = checkCategories(next, checks.registry).filter((e) => touches(e, changed));
+  const found = checkCategories(next, checks.registry ?? null);
+  if (checks.registry === null) found.push(...builtInKindErrors(next));
+  const errors = found.filter((e) => touches(e, changed));
   return errors.length === 0 ? undefined : `${next.id}: ${errors.map(describe).join('; ')}`;
 }

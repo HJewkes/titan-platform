@@ -44,6 +44,22 @@ function names(name: string): { span: string; fts: string; tri: string } {
   return { span: quoteIdent(`${name}_span`), fts: quoteIdent(`${name}_fts`), tri: quoteIdent(`${name}_tri`) };
 }
 
+/** NOCASE because SQLite table names are case-insensitive but `sqlite_master` comparisons are not. */
+function tableExists(db: Db, table: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE").get(table) !== undefined;
+}
+
+/** Allocates past every rowid in `rowidTables` too: contentless rows outlive their span. */
+function insertSpanSql(span: string, rowidTables: string[]): string {
+  const maxima = [
+    `SELECT COALESCE(MAX(span_id), 0) AS id FROM ${span}`,
+    ...rowidTables.map((table) => `SELECT COALESCE(MAX(rowid), 0) AS id FROM ${table}`),
+  ];
+  return `INSERT INTO ${span} (span_id, owner_ref, field, source_id, byte_offset, byte_length)
+    VALUES ((SELECT MAX(id) + 1 FROM (${maxima.join(" UNION ALL ")})), ?, ?, ?, ?, ?)
+    ON CONFLICT (owner_ref, field, source_id, byte_offset) DO NOTHING`;
+}
+
 export function spanFtsTablesDdl({ name = "search", contentlessDelete = false, trigram = false }: SpanFtsOptions = {}): string {
   const { span, fts, tri } = names(name);
   const twinDeleteOption = contentlessDelete ? ", contentless_delete=1" : "";
@@ -172,11 +188,8 @@ export class SpanFtsTables {
     this.twin = twin;
     // Contentless FTS retains orphan rowids after a purge. Never reuse one: old
     // tokens would otherwise become visible through an unrelated replacement span.
-    this.insertSpan = db.prepare(
-      `INSERT INTO ${span} (span_id, owner_ref, field, source_id, byte_offset, byte_length)
-       VALUES ((SELECT MAX(id) + 1 FROM (SELECT COALESCE(MAX(span_id), 0) AS id FROM ${span} UNION ALL SELECT COALESCE(MAX(rowid), 0) AS id FROM ${fts})), ?, ?, ?, ?, ?)
-       ON CONFLICT (owner_ref, field, source_id, byte_offset) DO NOTHING`,
-    );
+    // A twin from an earlier `trigram: true` open counts even when this open did not ask for it.
+    this.insertSpan = db.prepare(insertSpanSql(span, tableExists(db, `${name}_tri`) ? [fts, tri] : [fts]));
     this.findSpan = db.prepare<[string, string, number, number], { span_id: number }>(
       `SELECT span_id FROM ${span} WHERE owner_ref = ? AND field = ? AND source_id = ? AND byte_offset = ?`,
     );

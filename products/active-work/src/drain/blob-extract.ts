@@ -1,5 +1,5 @@
 import { hasErrorSignal } from '@titan-design/cluster';
-import { toolTypeFor } from './partition.js';
+import { ANCHOR_CONFIGS, toolTypeFor } from './partition.js';
 
 /**
  * Projects one transcript JSONL line into the tool-result *blobs* the Drain
@@ -125,7 +125,7 @@ export function extractBlobs(line: Json, toolNames: Map<string, string>): Extrac
       rawText,
       sessionId,
       timestamp,
-      eligible: isError || hasErrorSignal(toolType, rawText),
+      eligible: isError || hasErrorSignal(toolType, rawText, ANCHOR_CONFIGS),
     });
   }
   return found;

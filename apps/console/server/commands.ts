@@ -19,6 +19,7 @@ import { graphCommands } from "./graph.js";
 import { inboxCommands, type InboxSource } from "./inbox.js";
 import { inboxActionCommands, type InboxActionOptions } from "./inbox-actions.js";
 import { prTapCommands } from "./pr-tap.js";
+import { pushCommands, type PushStatusSource } from "./push/status.js";
 import { retireTapCommands } from "./retire-tap.js";
 import { inboxViewCommands, type InboxSources } from "./inbox-view.js";
 import type { Invalidation } from "./invalidation.js";
@@ -105,6 +106,8 @@ export interface ConsoleSources {
   configStore?: ConfigStoreSource;
   /** Optional so test sources need not build one; absent, the `scorecard.*` reads are not served. */
   scorecard?: ScorecardSource;
+  /** The daemon's push service, which it wires itself; absent, `push.status` is not served. */
+  push?: PushStatusSource;
   /** Hours before `blockers.banner` shows an item; absent means 12. */
   blockerHours?: number;
 }
@@ -211,11 +214,11 @@ type CardsWarmSources = Pick<ConsoleSources, "coordinator" | "shepherd"> & Requi
  * TP-6756: after a restart, coord.cards' first read waited on a timeline per merged run and then on its titles read. The
  * primer reads the cards once, so the merge times and the titles' kept answer are there before the owner's first read.
  */
-export async function warmCards({ coordinator, shepherd, inboxCache }: CardsWarmSources): Promise<void> {
+export async function warmCards({ coordinator, shepherd, inboxCache }: CardsWarmSources, activeWork: ActiveWork): Promise<void> {
   const cards = coordinator?.cards;
   if (coordinator === undefined || cards === undefined) return;
   const now = coordinator.now ?? Date.now;
-  await readCards({ ...cards, shepherd: keptFinished(shepherd, inboxCache) }, { roots: coordinator.roots, dayStart: coordinator.dayStart, now: now() });
+  await readCards({ ...cards, activeWork, shepherd: keptFinished(shepherd, inboxCache) }, { roots: coordinator.roots, dayStart: coordinator.dayStart, now: now() });
 }
 
 /** The coordinator view's reads, each served only when its source is wired. */
@@ -228,8 +231,13 @@ function coordinatorReads(coordinator: CoordinatorSource | undefined, shipped: S
   };
 }
 
+/** What the console reads from files of its own host, each served only when its source is wired. */
+function selfReads(scorecard: ScorecardSource | undefined, push: PushStatusSource | undefined) {
+  return { ...(scorecard === undefined ? {} : scorecardCommands(scorecard)), ...(push === undefined ? {} : pushCommands(push)) };
+}
+
 /** Every command the console daemon serves, keyed by name so the browser's hooks can be typed from it. */
-export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard }: ConsoleSources) {
+export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard, push }: ConsoleSources) {
   const configReaders = surfaceReaders(coordinatorRoots, hostSurfaces);
   const cache = inboxCache ?? inboxReadCache({ factory, rounds, inbox, shepherd, agents });
   return {
@@ -256,7 +264,7 @@ export function consoleCommands({ upstreams, agents, sessions, activeWork, evide
     ...(reviews === undefined ? {} : reviewsCommands(reviews)),
     ...workCommands(activeWork, work),
     ...coordinatorReads(coordinator, shipped, shepherd, cache),
-    ...(scorecard === undefined ? {} : scorecardCommands(scorecard)),
+    ...selfReads(scorecard, push),
   };
 }
 

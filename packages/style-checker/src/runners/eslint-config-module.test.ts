@@ -91,6 +91,41 @@ describe("buildEslintConfigModule", () => {
     });
   });
 
+  it("does not report a rule that needs type information as skipped when it is off", () => {
+    const typed = `module.exports = { rules: { typed: { meta: { docs: { requiresTypeChecking: true } } } } };`;
+    const dir = fakeProject({ "@typescript-eslint/parser": PARSER, "eslint-plugin-unicorn": typed });
+
+    for (const off of ["off", 0, ["off"], [0, {}]]) {
+      const built = buildEslintConfigModule([{ rules: { "unicorn/typed": off } }], dir);
+
+      expect(built).toMatchObject({ ok: true, skippedRules: [] });
+    }
+  });
+
+  it("skips a rule that needs type information from the meta-package plugin", () => {
+    const meta = `module.exports = { parser: {}, plugin: { rules: { typed: { meta: { docs: { requiresTypeChecking: true } } } } } };`;
+    const dir = fakeProject({ "typescript-eslint": meta });
+
+    const built = buildEslintConfigModule([{ rules: { "@typescript-eslint/typed": ["error"] } }], dir);
+
+    expect(built).toMatchObject({ ok: true, ruleCount: 0, skippedRules: [{ rule: "@typescript-eslint/typed" }] });
+  });
+
+  it("keeps naming-convention unless a selector asks for types", () => {
+    const typed = `{ meta: { docs: { requiresTypeChecking: true } } }`;
+    const meta = `module.exports = { parser: {}, plugin: { rules: { "naming-convention": ${typed} } } };`;
+    const dir = fakeProject({ "typescript-eslint": meta });
+    const rule = "@typescript-eslint/naming-convention";
+    const selector = { selector: "variable", format: ["camelCase"] };
+
+    const untyped = buildEslintConfigModule([{ rules: { [rule]: ["error", selector] } }], dir);
+    const typedSelector = { ...selector, types: ["boolean"] };
+    const withTypes = buildEslintConfigModule([{ rules: { [rule]: ["error", typedSelector] } }], dir);
+
+    expect(untyped).toMatchObject({ ok: true, ruleCount: 1, skippedRules: [] });
+    expect(withTypes).toMatchObject({ ok: true, ruleCount: 0, skippedRules: [{ rule }] });
+  });
+
   it("fails with the parser's package name when TypeScript cannot be parsed", () => {
     const dir = fakeProject({});
 

@@ -51,6 +51,9 @@ interface HostDoctorOptions {
   home: string;
   /** Where the product checkouts live (`~/projects` unless overridden). */
   projectsRoot: string;
+  /** Stand in for `~/.agent-chat` and `~/.config` in the inventory when set. */
+  agentChatDir?: string;
+  configHome?: string;
 }
 
 export async function hostDoctor(ports: HostPorts, options: HostDoctorOptions): Promise<HostDoctorReport> {
@@ -60,7 +63,7 @@ export async function hostDoctor(ports: HostPorts, options: HostDoctorOptions): 
       ...PRODUCTS.map((product) => cliRow(product.bin, ports, join(options.projectsRoot, ...product.checkout))),
       ...TOOLS.map((tool) => cliRow(tool, ports)),
     ]),
-    inventoryRows(ports, options.home, options.platform),
+    inventoryRows(ports, options.home, options.platform, undefined, options),
   ]);
   const rows = [...toolRows, ...inventory];
   return { host: options.host, platform: options.platform, ok: rows.every(isPassing), rows };

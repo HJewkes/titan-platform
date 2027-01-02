@@ -1,6 +1,6 @@
 // Synthetic active-work answers for tests and screenshots. Nothing here is copied from a real workspace.
 import { EXIT } from "@titan-design/registry";
-import { failure, type ActiveWork } from "./active-work.js";
+import { activeWorkFrom, failure, type ActiveWork } from "./active-work.js";
 
 type Args = Record<string, unknown>;
 
@@ -229,9 +229,14 @@ export interface FixtureOptions {
   humanOnlyKnown?: boolean;
 }
 
+function activityAnswer(command: "session.list" | "loops", args: Args): unknown {
+  const records = args.slug === "orbit-relay";
+  if (command === "session.list") return { sessions: records ? SESSIONS : [], errors: [] };
+  return { slug: args.slug, open: records ? LOOPS : [], resolved: [] };
+}
+
 /** What the synthetic active-work daemon answers for one read; only `orbit-relay` has records behind its lists. */
 export function fixtureAnswer(command: string, args: Args, options: FixtureOptions = {}): unknown {
-  const records = args.slug === "orbit-relay";
   switch (command) {
     case "list":
       return list();
@@ -239,10 +244,11 @@ export function fixtureAnswer(command: string, args: Args, options: FixtureOptio
       return inventory(options.humanOnlyKnown ?? true);
     case "task.list":
       return { tasks: forSlug(TASKS, args) };
+    case "category.list":
+      return [];
     case "session.list":
-      return { sessions: records ? SESSIONS : [], errors: [] };
     case "loops":
-      return { slug: args.slug, open: records ? LOOPS : [], resolved: [] };
+      return activityAnswer(command, args);
     case "note.list":
       return { notes: forSlug(NOTES, args), errors: [] };
     case "note.read":
@@ -263,6 +269,5 @@ export function fixtureAnswer(command: string, args: Args, options: FixtureOptio
 
 /** The fixture as an in-process source, for a test that needs no socket. */
 export function fixtureActiveWork(options: FixtureOptions = {}): ActiveWork {
-  const answer = async (command: string, args: Args = {}) => fixtureAnswer(command, args, options) as never;
-  return { read: answer, write: answer };
+  return activeWorkFrom(async (command, args) => fixtureAnswer(command, args, options));
 }

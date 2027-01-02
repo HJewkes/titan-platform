@@ -7,11 +7,12 @@ import { ArtifactsSchema } from '../schemas/artifacts.js';
 import { getInitiativeDir } from '../utils/paths.js';
 import { atomicWrite } from '../utils/fs-atomic.js';
 import { writeFrontmatter } from '../utils/gray-matter-io.js';
-import { derivePrefix, validateSlug } from '../utils/slug.js';
+import { derivePrefix } from '../utils/slug.js';
 import { today } from '../utils/today.js';
-import { UsageError, ValidationError } from '../errors.js';
+import { UsageError } from '../errors.js';
 import { stringify as yamlStringify } from 'yaml';
 import { appendTriagedLog } from '../discover/triaged-log.js';
+import { assertCreatableSlug } from './_assert-creatable-slug.js';
 
 /**
  * `active-work track <ref> --slug <slug>` — scaffold a fresh initiative from a
@@ -61,10 +62,7 @@ export default defineCommand({
     },
   },
   async run(args) {
-    const validation = validateSlug(args.slug);
-    if (!validation.ok) {
-      throw new ValidationError(validation.error);
-    }
+    assertCreatableSlug(args.slug);
     const dir = getInitiativeDir(args.slug);
 
     if (await dirExists(dir)) {

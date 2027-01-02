@@ -987,6 +987,8 @@ interface MorningCounts {
     ambiguous: number;
     /** Answers whose id an earlier line in the same file already answered, under any id of the item; the first stands. */
     duplicate: number;
+    /** Rows the ledger stores as bulk: one answer that accepted several decisions. */
+    bulk: number;
 }
 interface MorningJoin {
     rows: LedgerRowWire[];

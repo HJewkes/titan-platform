@@ -11,15 +11,6 @@
       ]
     },
     {
-      "name": "the extract stays in the sources folder",
-      "file": "products/active-work/src/plan/owner-messages.ts",
-      "find": "path.join(activeRoot, 'factory', 'plan', 'owner-messages.jsonl')",
-      "replace": "path.join(activeRoot, 'titan-platform', 'sources', 'owner-intent', 'owner-messages.jsonl')",
-      "kills": [
-        "owner-message extract import writes the extract to factory/plan/owner-messages.jsonl, skipping ids already there"
-      ]
-    },
-    {
       "name": "the old extract is no longer read",
       "file": "products/active-work/src/plan/owner-messages.ts",
       "find": "  return readOwnerMessageFile(legacyOwnerMessagesPath(activeRoot));\n}",
@@ -29,21 +20,36 @@
       ]
     },
     {
-      "name": "digest lines drop their message reference",
+      "name": "a msg: ref missing from the extract is accepted",
       "file": "products/active-work/src/commands/plan-intent.ts",
-      "find": "(quote: ${line.ref})",
-      "replace": "(quote: msg:none)",
+      "find": "if (ref?.startsWith(MESSAGE_REF)) await",
+      "replace": "if (false) await",
       "kills": [
-        "plan intent verbs digest renders a titan-intent-digest whose lines cite their message ids"
+        "plan intent verbs add --ref refuses a msg: id the extract lacks, writing nothing, and accepts one it holds"
       ]
     },
     {
-      "name": "a lane digest renders the initiative as its slug",
+      "name": "a lane named after another initiative is accepted",
       "file": "products/active-work/src/commands/plan-intent.ts",
-      "find": "`slug: ${lane}`",
-      "replace": "`slug: ${initiative}`",
+      "find": "if (isOwnLane(args) || !(await isInitiativeSlug(activeRoot, laneOf(args)))) return;",
+      "replace": "return;",
       "kills": [
-        "plan intent lanes digest --lane renders the lane as slug and the initiative as initiative, and parses"
+        "plan intent lanes add refuses a lane named after another initiative, writing nothing"
+      ]
+    },
+    {
+      "name": "the digest writes --out unchecked",
+      "file": "products/active-work/src/commands/plan-intent.ts",
+      "find": "atomicWrite(await digestTarget(ctx, args.out), markdown)",
+      "replace": "atomicWrite(args.out, markdown)",
+      "kills": [
+        "plan intent digest --out containment refuses a path outside the active root from an agent, writing nothing",
+        "plan intent digest --out containment refuses a path outside the active root from an unmarked caller, writing nothing",
+        "plan intent digest --out containment refuses a path outside the active root from the owner over a remote surface, writing nothing",
+        "plan intent digest --out containment refuses a path that leaves the active root through ..",
+        "plan intent digest --out containment refuses a sibling directory whose name starts with the active root",
+        "plan intent digest --out containment refuses a path whose parent is a symlink out of the active root",
+        "plan intent digest --out containment writes where it checked when .. follows a symlink out of the active root"
       ]
     }
   ]

@@ -15,6 +15,7 @@ import {
   uninstallSupervision,
   isUnitActive,
 } from './supervision-systemd.js';
+import { getSupervisor } from './supervision.js';
 import type { StepPaths } from './steps.js';
 
 interface FakeChild {
@@ -187,6 +188,67 @@ describe('getUnitPath / getUnitDir', () => {
   it('points at ~/.config/systemd/user', () => {
     expect(getUnitDir('/home/foo')).toBe('/home/foo/.config/systemd/user');
     expect(getUnitPath('/home/foo')).toBe(`/home/foo/.config/systemd/user/${UNIT_NAME}`);
+  });
+
+  it('does not read XDG_CONFIG_HOME from the environment itself', () => {
+    vi.stubEnv('XDG_CONFIG_HOME', '/env/config');
+    expect(getUnitDir('/home/foo')).toBe('/home/foo/.config/systemd/user');
+    vi.unstubAllEnvs();
+  });
+
+  it('gives the systemd supervisor the unit path under the XDG dir it is handed', () => {
+    const definition = getSupervisor('linux')?.definitionPath('/home/foo', '/xdg/config');
+    expect(definition).toBe(`/xdg/config/systemd/user/${UNIT_NAME}`);
+  });
+});
+
+describe('supervision under XDG_CONFIG_HOME', () => {
+  let paths: StepPaths;
+  let cleanup: () => void;
+  let xdgConfigHome: string;
+  const unitUnder = (config: string) => path.join(config, 'systemd', 'user', UNIT_NAME);
+
+  beforeEach(() => {
+    const t = makeTempPaths();
+    paths = t.paths;
+    cleanup = t.cleanup;
+    xdgConfigHome = path.join(path.dirname(paths.homeDir), 'xdg');
+    setPlatform('linux');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    cleanup();
+    restorePlatform();
+  });
+
+  it('installs the unit under an absolute XDG dir and uninstalls it from there', async () => {
+    const withXdg = { ...paths, xdgConfigHome };
+    const { spawn } = makeFakeSpawn();
+    await stepInstallSupervision({ paths: withXdg, spawn, cliEntry: '/x/cli.js' });
+    expect(existsSync(unitUnder(xdgConfigHome))).toBe(true);
+    expect(existsSync(getUnitPath(paths.homeDir))).toBe(false);
+
+    const result = await uninstallSupervision({ paths: withXdg, spawn });
+    expect(result.ok && result.done).toBe(true);
+    expect(existsSync(unitUnder(xdgConfigHome))).toBe(false);
+  });
+
+  it('falls back to <home>/.config when the XDG value is relative', async () => {
+    const { spawn } = makeFakeSpawn();
+    const relative = { ...paths, xdgConfigHome: 'relative/config' };
+    await stepInstallSupervision({ paths: relative, spawn, cliEntry: '/x/cli.js' });
+    expect(existsSync(unitUnder(path.join(paths.homeDir, '.config')))).toBe(true);
+  });
+
+  it('takes XDG_CONFIG_HOME from the environment when no paths are injected', async () => {
+    vi.stubEnv('HOME', paths.homeDir);
+    vi.stubEnv('XDG_CONFIG_HOME', xdgConfigHome);
+    const { spawn } = makeFakeSpawn();
+    await stepInstallSupervision({ spawn, cliEntry: '/x/cli.js' });
+    expect(existsSync(unitUnder(xdgConfigHome))).toBe(true);
+
+    await uninstallSupervision({ spawn });
+    expect(existsSync(unitUnder(xdgConfigHome))).toBe(false);
   });
 });
 

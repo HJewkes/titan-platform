@@ -3,10 +3,11 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createQueryResolver } from "@titan-design/code-read";
 import { embedSnapshot } from "@titan-design/react-app";
-import { canonicalArgs, snapshotKey, type Snapshot } from "@titan-design/rpc-client";
+import { snapshotKey, type Snapshot } from "@titan-design/rpc-client";
 import { exportSnapshot } from "@titan-design/rpc-client/node";
 import { inProcessCaller, type BaseContext, type CommandRegistry } from "@titan-design/registry";
 import { datasetSource } from "../src/data/dataset.js";
+import { comparable } from "./comparable.js";
 import { encodeDataset } from "./dataset-export.js";
 import { firstPaintCalls, type PlannedCall } from "./plan.js";
 import { DIST_DIR } from "./paths.js";
@@ -14,19 +15,6 @@ import { createContext, createReportRegistry } from "./registry.js";
 
 const SNAPSHOT_FILE = path.join(DIST_DIR, "report-snapshot.json");
 const REPORT_FILE = path.join(DIST_DIR, "report.html");
-
-/** Fields that differ by design: the export says "static", serves flagged files only, and carries the newest snapshot alone. */
-function comparable(command: string, envelope: unknown): string {
-  const value = structuredClone(envelope) as { data?: Record<string, unknown> };
-  if (command === "api.describe" && value.data) {
-    delete value.data.dataset;
-    delete value.data.capabilities;
-    delete value.data.indexVersions;
-  }
-  const excerpt = value.data?.excerpt as { origin?: string } | null | undefined;
-  if (excerpt) delete excerpt.origin;
-  return JSON.stringify(canonicalArgs(value));
-}
 
 /** Answers each recorded call through the live registry too, and lists the ones whose answers differ. */
 async function liveMismatches(registry: CommandRegistry<BaseContext>, snapshot: Snapshot, plan: readonly PlannedCall[]): Promise<string[]> {

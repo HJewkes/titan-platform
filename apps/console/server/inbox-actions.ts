@@ -33,6 +33,7 @@ import { APPROVE_AT_SESSION, approveChatReadBackOf, dispatchVerdict, verdictFor,
 import { g10Signal, isG10Release, releaseG10, type G10Action, type G10Signal } from "./g10-hold.js";
 import { nextStateOf, type NextState } from "./inbox-next.js";
 import { movedMessage, opMessageOf, opReadBackOf, postedOp, type MergeWait, type OpAction, type OpReadBack } from "./inbox-op.js";
+import { LANDED } from "./landed.js";
 import { CONSOLE_DECISION_IDS, readInbox, type ConsoleDecision, type InboxItem, type InboxSources } from "./inbox-view.js";
 import type { ActionOutcome, OwnerActionClient, Unreachable } from "./owner-action.js";
 import { ownerWriteCommand, readCommand } from "./owner-guard.js";
@@ -351,8 +352,6 @@ async function act(ctx: ActContext, store: PreparedStore, tap: Tap): Promise<Act
   const next = await nextAfter(ctx.sources, record, outcome);
   return { actionId: tap.confirm, outcome, message: messageOf(outcome, record), ...(log !== undefined && { log }), ...(next !== undefined && { next }) };
 }
-
-const LANDED: ReadonlySet<Outcome["status"]> = new Set(["resolved", "released", "accepted", "approved", "pr-closed", "pause-cleared", "plan-applied", "already"]);
 
 /** Only a landed tap on a PR has a next state to read; an answer to an agent has no run. */
 function nextAfter(sources: InboxSources, record: ActionRecord, outcome: Outcome): Promise<NextState | undefined> {

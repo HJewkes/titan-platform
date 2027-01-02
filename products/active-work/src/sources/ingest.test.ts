@@ -98,6 +98,29 @@ describe('ingestSource', () => {
     expect(written.endsWith('version two\n')).toBe(true);
   });
 
+  it.each([
+    ['notes.md', 'notes.txt', 'notes.txt.md'],
+    ['notes.txt.md', 'notes.md', 'notes.txt'],
+  ])('keeps colliding stems apart when ingesting %s, %s, then %s', async (...names) => {
+    const ingest = async (name: string) => {
+      const file = await writeSource(name, `body of ${name}\n`);
+      return ingestSource({ initiativeDir: initiativeDir(), file, db });
+    };
+
+    const results = [];
+    for (const name of names) results.push(await ingest(name));
+
+    const paths = results.map((result) => result.extractedPath);
+    expect(new Set(paths).size).toBe(names.length);
+    for (const [index, name] of names.entries()) {
+      expect(path.dirname(paths[index])).toBe(path.join(initiativeDir(), 'sources', 'extracted'));
+      const written = await fs.readFile(paths[index], 'utf8');
+      expect(written).toContain(`source_file: ${name}\n`);
+      expect(written.endsWith(`body of ${name}\n`)).toBe(true);
+      expect(await ingest(name)).toEqual({ ...results[index], noop: true });
+    }
+  });
+
   it('refuses a pdf', async () => {
     const file = await writeSource('paper.pdf', '%PDF-1.4 synthetic');
 

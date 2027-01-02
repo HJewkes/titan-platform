@@ -219,7 +219,9 @@ and readonly database classification remain in the product. An empty ignored
 subset cannot waive dirty status, failed reads, origin/HEAD proof, lifecycle or
 nonforced Git removal failures. No-policy probes/results/types remain unchanged,
 and ignoredFiles alone returns the existing success shape. This adds no provider,
-assignment, force, release or atomic-removal guarantee.
+assignment, force or atomic-removal guarantee.
+
+`inspectForRelease` and `sweepWorktrees` accept the same `protectedEntries` policy as `ignoredFiles`, applied as park applies it, beside the older `disposable` globs.
 
 ## Lazy local backing candidates
 

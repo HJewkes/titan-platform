@@ -22,8 +22,8 @@ function fileFor(root: string, url: string | undefined): string | undefined {
 }
 
 async function answer(root: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const file = fileFor(root, request.url);
   try {
+    const file = fileFor(root, request.url);
     if (!file) throw new Error("outside the tree");
     const body = await readFile(file);
     response.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(body);

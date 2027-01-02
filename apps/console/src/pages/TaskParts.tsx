@@ -1,41 +1,16 @@
 import type { ReactNode } from "react";
-import { Badge, Link, Typography } from "@titan-design/react-ui";
+import { Link, TASK_STAGE_META, TASK_STAGE_ORDER, Typography } from "@titan-design/react-ui";
 import type { TaskStage } from "../../server/task-stage.js";
 import { refToRoute } from "../refs.js";
 import { open } from "../router.js";
 
-type BadgeColor = "default" | "primary" | "secondary" | "success" | "error" | "warning" | "info";
-
 /** Stage groups in board order; a list of open tasks has no done group, but a done task's detail still shows its stage. */
-export const STAGE_ORDER: readonly TaskStage[] = ["blocked", "ready", "in-progress", "review", "done"];
+export const STAGE_ORDER: readonly TaskStage[] = TASK_STAGE_ORDER;
 
-const STAGE_BADGES: Record<TaskStage, { label: string; color: BadgeColor }> = {
-  blocked: { label: "Blocked", color: "error" },
-  ready: { label: "Ready", color: "default" },
-  "in-progress": { label: "In progress", color: "info" },
-  review: { label: "In review", color: "warning" },
-  done: { label: "Done", color: "success" },
-};
-
-/** A stage the console does not know (newer server, untrusted input) shows its raw text on a neutral pill. */
-function badgeFor(stage: string): { label: string; color: BadgeColor } {
-  const known: Partial<Record<string, { label: string; color: BadgeColor }>> = STAGE_BADGES;
-  return known[stage] ?? { label: stage, color: "default" };
-}
-
-export const stageLabel = (stage: string): string => badgeFor(stage).label;
-
-/**
- * Stands in for react-ui's `TaskStagePill`, which only the unreleased react-ui 0.22.0 exports.
- * Once the console pins that release, this function becomes `<TaskStagePill stage={stage} />`.
- */
-export function TaskStageBadge({ stage }: { stage: string }): ReactNode {
-  const { label, color } = badgeFor(stage);
-  return (
-    <Badge variant="subtle" size="sm" color={color}>
-      {label}
-    </Badge>
-  );
+/** A stage the console does not know (newer server, untrusted input) shows its raw text. */
+export function stageLabel(stage: string): string {
+  const known: Partial<Record<string, { label: string }>> = TASK_STAGE_META;
+  return known[stage]?.label ?? stage;
 }
 
 export function GuessedCaption(): ReactNode {

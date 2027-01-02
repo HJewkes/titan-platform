@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { readLocatorText } from '@titan-design/locator';
 import type { WorkspaceGraph } from '../session-index/graph.js';
+import type { Shown } from '../sessions/visibility.js';
 import { WORKSPACE_SPAN_SOURCE_BASE } from '../workspace-index/schema.js';
 import { toAbsolute } from '../workspace-index/refs.js';
 import { classOf } from './classes.js';
@@ -20,8 +21,10 @@ export interface ResolvedHit {
   title: string | null;
   /** Path relative to the active root for workspace rows; absolute for transcripts. */
   path: string | null;
+  /** Absolute path of the winning span's file, which need not be `path`. */
+  spanFile: string | null;
   excerpt: string | null;
-  /** The winning span's byte range in `path`, null when no span resolved. */
+  /** The winning span's byte range in `spanFile`, null when no span resolved. */
   byteOffset: number | null;
   byteLength: number | null;
   score: number;
@@ -101,6 +104,28 @@ function fileForSource(graph: WorkspaceGraph, sourceId: number, activeRoot: stri
     : row.source_key;
 }
 
+/**
+ * Every initiative whose text a span may hold, which need not be the row's: one
+ * ref can name files in several. A workspace key starts with its slug. A
+ * transcript sits outside the root, so it belongs to each one recording it.
+ */
+function spanInitiatives(graph: WorkspaceGraph, sourceId: number, ref: string): string[] {
+  if (sourceId >= WORKSPACE_SPAN_SOURCE_BASE) {
+    return graph.db
+      .prepare<[number], { source_key: string }>(
+        'SELECT source_key FROM workspace_file WHERE source_id = ?',
+      )
+      .all(sourceId - WORKSPACE_SPAN_SOURCE_BASE)
+      .map((row) => row.source_key.split('/', 1).join());
+  }
+  return graph.db
+    .prepare<[string], { initiative: string }>(
+      'SELECT initiative FROM session_record WHERE session_ref = ?',
+    )
+    .all(ref)
+    .map((row) => row.initiative);
+}
+
 /** Collapse to one line and bound the width, so a result list stays readable. */
 function oneLine(text: string, width: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
@@ -115,14 +140,11 @@ function oneLine(text: string, width: number): string {
  * case, not an error — and one unreadable excerpt must not cost a whole search.
  */
 async function excerptFor(
-  graph: WorkspaceGraph,
+  file: string | null,
   payload: SpanPayload | undefined,
-  activeRoot: string,
   width: number,
 ): Promise<string | null> {
-  if (!payload) return null;
-  const file = fileForSource(graph, payload.sourceId, activeRoot);
-  if (file === null) return null;
+  if (!payload || file === null) return null;
   try {
     // The locator's first element names a transcript row; the file is already
     // resolved here, so only the byte range matters.
@@ -131,6 +153,12 @@ async function excerptFor(
   } catch {
     return null;
   }
+}
+
+interface ResolveOptions {
+  activeRoot: string;
+  excerptWidth: number;
+  visible: Shown;
 }
 
 interface FusedInput {
@@ -146,28 +174,38 @@ function spanPayload(result: FusedInput): SpanPayload | undefined {
   return first as unknown as SpanPayload | undefined;
 }
 
+async function resolveHit(
+  graph: WorkspaceGraph,
+  result: FusedInput,
+  { activeRoot, excerptWidth, visible }: ResolveOptions,
+): Promise<ResolvedHit | null> {
+  const payload = spanPayload(result);
+  const row = rowFor(graph, result.id);
+  const owners = payload ? spanInitiatives(graph, payload.sourceId, result.id) : [];
+  // Before any read: neither the text nor the path of a hidden file may reach the hit.
+  if (![row?.initiative ?? null, ...owners].every((owner) => visible(owner))) return null;
+  const spanFile = payload ? fileForSource(graph, payload.sourceId, activeRoot) : null;
+  return {
+    ref: result.id,
+    class: classOf(result.id, payload?.field),
+    initiative: row?.initiative ?? null,
+    title: row?.title ?? null,
+    path: row?.path ?? null,
+    spanFile,
+    excerpt: await excerptFor(spanFile, payload, excerptWidth),
+    byteOffset: payload?.byteOffset ?? null,
+    byteLength: payload?.byteLength ?? null,
+    score: result.score,
+    sources: result.sources,
+  };
+}
+
+/** The hits the caller may be served, in the order given. */
 export async function resolveHits(
   graph: WorkspaceGraph,
   results: FusedInput[],
-  activeRoot: string,
-  excerptWidth: number,
+  options: ResolveOptions,
 ): Promise<ResolvedHit[]> {
-  return Promise.all(
-    results.map(async (result) => {
-      const payload = spanPayload(result);
-      const row = rowFor(graph, result.id);
-      return {
-        ref: result.id,
-        class: classOf(result.id, payload?.field),
-        initiative: row?.initiative ?? null,
-        title: row?.title ?? null,
-        path: row?.path ?? null,
-        excerpt: await excerptFor(graph, payload, activeRoot, excerptWidth),
-        byteOffset: payload?.byteOffset ?? null,
-        byteLength: payload?.byteLength ?? null,
-        score: result.score,
-        sources: result.sources,
-      };
-    }),
-  );
+  const hits = await Promise.all(results.map((result) => resolveHit(graph, result, options)));
+  return hits.filter((hit) => hit !== null);
 }

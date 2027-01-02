@@ -2,7 +2,8 @@ import { z } from "zod";
 import { L0_CHECKS, runL0, type L0Check, type L0Result } from "./eval-l0.js";
 import { judgeLabel, type JudgeConfig, type JudgeHarness } from "./eval-harness.js";
 import { wordsOf } from "./lint-text.js";
-import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, voiceCheck, voiceCheckWith, type SpeechVerdict } from "./lint-voice.js";
+import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, type SpeechVerdict } from "./lint-voice.js";
+import { withSpeechVerdict } from "./speech-vet-gate.js";
 import { spokenText } from "./lint-register.js";
 import { guardBeat, rewrittenBeat, splitOverlong, type BeatGuardOptions, type BeatRejection } from "./rewrite-guard.js";
 import { MAX_REWRITE_ROUNDS, REWRITE_AIMED_ROWS, REWRITE_TARGET_ROWS, planRegisterEdits, idBeats, type RefusalRule, type RegisterEditPlan } from "./rewrite-plan.js";
@@ -148,10 +149,6 @@ export function chapterRefusal(before: readonly L0Result[], after: readonly L0Re
   return flipped.length > 0 ? { why: "a protected row turned red", rows: flipped } : undefined;
 }
 
-/** L0 as the pass sees it: with a verdict, a vetted long sentence is no Q-V9 error. */
-const passChecks = (speechClean: SpeechVerdict | undefined): readonly L0Check[] =>
-  speechClean ? L0_CHECKS.map((check) => (check === voiceCheck ? voiceCheckWith([], { speechClean }) : check)) : L0_CHECKS;
-
 interface ChapterReply {
   call: RewriteCall;
   beats?: ReplyBeat[];
@@ -181,25 +178,25 @@ interface Merged {
 function mergeReplies(script: ScriptV1, plan: RegisterEditPlan, replies: readonly ChapterReply[], deps: RewriteDeps): Merged {
   const answered = new Map(replies.flatMap((reply) => reply.beats ?? []).map((beat) => [beat.id, beat]));
   const called = new Set(replies.filter((reply) => reply.beats).map((reply) => reply.call.chapter));
-  const directed = new Set(plan.directives.map((directive) => directive.beat));
+  const directed = new Map(plan.directives.map((directive) => [directive.beat, directive]));
   const merged: Merged = { beats: [], rewritten: [], accepted: [], rejected: [] };
   for (const beat of script.beats) {
     const reply = directed.has(beat.id) && called.has(beat.chapter) ? answered.get(beat.id) : undefined;
     if (directed.has(beat.id) && called.has(beat.chapter) && !reply) {
       merged.rejected.push({ beat: beat.id, rejections: [{ rule: "missing", detail: "the reply has no entry for this beat" }] });
     }
-    merged.beats.push(reply ? applyReply(beat, reply, merged, deps) : beat);
+    merged.beats.push(reply ? applyReply(beat, reply, directed.get(beat.id)?.cuts, merged, deps) : beat);
   }
   return merged;
 }
 
-function applyReply(beat: ScriptBeat, reply: ReplyBeat, merged: Merged, deps: RewriteDeps): ScriptBeat {
+function applyReply(beat: ScriptBeat, reply: ReplyBeat, cuts: string[] | undefined, merged: Merged, deps: RewriteDeps): ScriptBeat {
   const labelsAdded = reply.labels_added.map((label) => label.trim()).filter(Boolean);
   // Spelled and declared before the guard so its cap, the speech-vet and L0 all judge the words the voice will read,
   // and a reply that drops a `[w](=reading)` its context decides is not reverted for Q-V10.
   const spoken = splitOverlong(beat.spoken, declareReadings(spellSpokenNumbers({ spoken: reply.spoken, visual: beat.visual }).spoken), deps.speechClean);
   if (spoken === beat.spoken && labelsAdded.length === 0) return beat;
-  const options: BeatGuardOptions = { ...(deps.guard ? { guard: deps.guard } : {}), ...(deps.speechClean ? { speechClean: deps.speechClean } : {}) };
+  const options: BeatGuardOptions = { ...(deps.guard ? { guard: deps.guard } : {}), ...(deps.speechClean ? { speechClean: deps.speechClean } : {}), ...(cuts ? { cuts } : {}) };
   const rejections = guardBeat(beat, { spoken, labelsAdded }, options);
   if (rejections.length > 0) {
     merged.rejected.push({ beat: beat.id, rejections, candidate: { spoken, labels_added: labelsAdded } });
@@ -365,7 +362,7 @@ function checkRounds(rounds: number): number {
  */
 export async function rewriteScript(script: ScriptV1, deps: RewriteDeps): Promise<RewriteResult> {
   const rounds = checkRounds(deps.rounds ?? MAX_REWRITE_ROUNDS);
-  const checks = passChecks(deps.speechClean);
+  const checks = deps.speechClean ? withSpeechVerdict(L0_CHECKS, deps.speechClean) : L0_CHECKS;
   const spelledInput = spellScript(script);
   const before = runL0(spelledInput, undefined, checks);
   let current: RoundInput = { script: spelledInput, rows: before, refused: new Map() };

@@ -1,5 +1,5 @@
 import { compileGlobs, expandBraces } from "@titan-design/fix-proof";
-import type { RuleId } from "./rules.js";
+import { RULE_IDS, type RuleId } from "./rules.js";
 
 export type AllowableRule = Exclude<RuleId, "private-term" | "credential-token">;
 
@@ -27,9 +27,11 @@ export class AllowFileError extends Error {
   }
 }
 
-const ALLOWABLE: readonly string[] = ["home-path", "aw-data-path"];
 // A credential in a pushed file is a leak wherever it sits; fixtures build theirs at runtime.
 const NEVER_ALLOWABLE: readonly string[] = ["private-term", "credential-token"];
+export const ALLOWABLE_RULES: readonly AllowableRule[] = RULE_IDS.filter(
+  (id): id is AllowableRule => !NEVER_ALLOWABLE.includes(id),
+);
 const TASK_ID = /\b[A-Z]+-\d+\b/;
 
 // A glob made only of wildcard segments would allow a rule across the whole tree.
@@ -56,9 +58,10 @@ function parseEntry(entry: string, line: number): AllowEntry {
   if (!fields) throw new AllowFileError(line, "expected <glob> <rule-id> <reason>");
   const [, glob = "", rule = "", reason = ""] = fields;
   if (NEVER_ALLOWABLE.includes(rule)) throw new AllowFileError(line, `${rule} is never allowable`);
-  if (!ALLOWABLE.includes(rule)) throw new AllowFileError(line, "unknown rule id");
+  const allowable = ALLOWABLE_RULES.find((id) => id === rule);
+  if (allowable === undefined) throw new AllowFileError(line, "unknown rule id");
   if (!TASK_ID.test(reason)) throw new AllowFileError(line, "reason must name a task id");
-  return { glob, rule: rule as AllowableRule, line, matches: compileEntry(glob, line) };
+  return { glob, rule: allowable, line, matches: compileEntry(glob, line) };
 }
 
 export function parseAllow(text: string): AllowList {

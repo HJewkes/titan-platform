@@ -375,6 +375,41 @@ describe("computePartitionQuality — barrel resolution", () => {
     expect(pair.edges).toBe(1);
   });
 
+  it("keeps an import of a barrel that re-exports nothing, counted to its package", () => {
+    const result = computePartitionQuality({
+      packages: pkgs(["a", "b"]),
+      fileByPackage: fbp({ a: ["a/main.ts"], b: ["b/index.ts"] }),
+      nodes: [file("a/main.ts"), file("b/index.ts", "barrel")],
+      edges: [imports("a/main.ts", "b/index.ts")],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([{ from: "a", to: "b", edges: 1 }]);
+    expect(result.totalEdges).toBe(1);
+  });
+
+  it("keeps an import that reaches an empty barrel through another barrel", () => {
+    const result = computePartitionQuality({
+      packages: pkgs(["a", "b", "c"]),
+      fileByPackage: fbp({
+        a: ["a/main.ts"],
+        b: ["b/outer.ts"],
+        c: ["c/empty.ts"],
+      }),
+      nodes: [
+        file("a/main.ts"),
+        file("b/outer.ts", "barrel"),
+        file("c/empty.ts", "barrel"),
+      ],
+      edges: [
+        imports("a/main.ts", "b/outer.ts"),
+        reExports("b/outer.ts", "c/empty.ts"),
+      ],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([{ from: "a", to: "c", edges: 1 }]);
+    expect(result.totalEdges).toBe(1);
+  });
+
   it("default behavior: resolveBarrels=false keeps re-exports as substantive edges", () => {
     // Without resolution, the chain A→barrel + barrel-re-exports→foo
     // produces two real edges (one cross-pkg, one intra-pkg).
@@ -400,6 +435,42 @@ describe("computePartitionQuality — barrel resolution", () => {
     // b internal edge: 1 (barrel→foo re-export, kept).
     const b = result.perPackage.find((p) => p.pkgId === "b")!;
     expect(b.internalEdges).toBe(1);
+  });
+
+  it.each([
+    ["one", "two"],
+    ["two", "one"],
+  ])("resolves both barrels of a cycle to every leaf, visiting %s before %s", (first, second) => {
+    const result = computePartitionQuality({
+      packages: pkgs(["app", "barrels", "p1", "p2"]),
+      fileByPackage: fbp({
+        app: ["app/main.ts"],
+        barrels: ["b/one.ts", "b/two.ts"],
+        p1: ["p1/leaf.ts"],
+        p2: ["p2/leaf.ts"],
+      }),
+      nodes: [
+        file("app/main.ts"),
+        file(`b/${first}.ts`, "barrel"),
+        file(`b/${second}.ts`, "barrel"),
+        file("p1/leaf.ts"),
+        file("p2/leaf.ts"),
+      ],
+      edges: [
+        imports("app/main.ts", "b/one.ts"),
+        imports("app/main.ts", "b/two.ts"),
+        reExports("b/one.ts", "b/two.ts"),
+        reExports("b/one.ts", "p1/leaf.ts"),
+        reExports("b/two.ts", "b/one.ts"),
+        reExports("b/two.ts", "p2/leaf.ts"),
+      ],
+      resolveBarrels: true,
+    });
+    expect(result.pairCoupling).toMatchObject([
+      { from: "app", to: "p1", edges: 2 },
+      { from: "app", to: "p2", edges: 2 },
+    ]);
+    expect(result.totalEdges).toBe(4);
   });
 
   it("survives barrel cycles without infinite recursion", () => {

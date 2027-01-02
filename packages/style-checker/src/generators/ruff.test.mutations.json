@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "generateRuffConfig drops the extension-only E code",
+      "file": "packages/style-checker/src/generators/ruff.ts",
+      "find": "{ select: rules.select };\n",
+      "replace": "{ select: rules.select.filter((code) => code !== \"E\") };\n",
+      "kills": [
+        "generateRuffConfig selects the prefix of a rule's ruff extension codes"
+      ]
+    }
+  ]
+}

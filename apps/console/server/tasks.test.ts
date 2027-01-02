@@ -9,7 +9,7 @@ import { activeWorkClient } from "./active-work.js";
 import type { BranchInput, BranchStates } from "./branch-prs.js";
 import type { RepoEvidence } from "./repo-evidence.js";
 import { tasksCommands, type TaskArtifacts, type TaskDetail, type TaskMentions, type TasksResult, type TasksSource } from "./tasks.js";
-import { startFakeDaemon, type FakeDaemon } from "./test-support.js";
+import { dataWith, startFakeDaemon, type FakeDaemon } from "./test-support.js";
 
 // Synthetic records in active-work's wire shapes; nothing here comes from a real workspace.
 const task = (slug: string, id: string, fields: Record<string, unknown> = {}) => ({
@@ -60,7 +60,13 @@ const CLASSES = { tasks: EMPTY, sessions: EMPTY, notes: EMPTY, sources: EMPTY, n
 const SESSION = "0a1b2c3d-0000-4000-8000-0000000000aa";
 const OTHER = "0a1b2c3d-0000-4000-8000-0000000000bb";
 
+/** The status axis as `category.list` answers it. */
+const statusRow = (id: string, closed: boolean) => ({ axis: "status", id, closed, dispatchable: id === "open" });
+const STATUSES = [statusRow("open", false), statusRow("done", true), statusRow("wont-do", true), statusRow("icebox", false)];
+
 let daemon: FakeDaemon | undefined;
+let statuses: ReturnType<typeof statusRow>[];
+let extraTasks: ReturnType<typeof task>[];
 let dir: string;
 let calls: string[];
 let taskLists: Record<string, unknown>[];
@@ -83,6 +89,8 @@ beforeEach(async () => {
   taskShowServed = true;
   failing = new Set();
   branchLookups = [];
+  statuses = STATUSES;
+  extraTasks = [];
 });
 
 afterEach(async () => {
@@ -97,18 +105,21 @@ const notFound = (message: string) => Object.assign(new Error(message), { code: 
 
 function showTask(args: Record<string, unknown>): unknown {
   if (!taskShowServed) throw new Error("Unknown command: task.show");
-  const found = TASKS.find((entry) => entry.slug === args.slug && entry.id === args.id);
+  const found = [...TASKS, ...extraTasks].find((entry) => entry.slug === args.slug && entry.id === args.id);
   if (!found) throw notFound(`task ${String(args.id)} not found in ${String(args.slug)}`);
   return Object.fromEntries(Object.entries(found).filter(([key]) => key !== "slug"));
 }
 
 function answer(command: string, args: Record<string, unknown>): unknown {
   calls.push(command);
-  if (failing.has(command)) throw new Error("The operation was aborted due to timeout");
+  if (failing.has(command)) throw Object.assign(new Error("The operation was aborted due to timeout"), { code: EXIT.UNAVAILABLE });
   switch (command) {
     case "task.list":
       taskLists.push(args);
-      return { tasks: TASKS.filter((entry) => (args.slug === undefined || entry.slug === args.slug) && (args.status === "all" || entry.status === "open")) };
+      return { tasks: [...TASKS, ...extraTasks].filter((entry) => (args.slug === undefined || entry.slug === args.slug) && (args.status === "all" || entry.status === (args.status ?? "open"))) };
+    case "category.list":
+      if (!registryServed) throw Object.assign(new Error("Unknown command category.list"), { code: EXIT.USAGE });
+      return statuses;
     case "task.show":
       return showTask(args);
     case "list":
@@ -152,9 +163,17 @@ async function source(fields: Partial<TasksSource> = {}): Promise<TasksSource> {
   return { activeWork: activeWorkClient(daemon.port), sessions: { graphPath }, evidence: async () => EVIDENCE, branches: fakeBranches, ...fields };
 }
 
+const RESULT_KEY = { "work.tasks": "fetchedAt", "work.task": "task", "work.taskMentions": "mentions", "work.taskArtifacts": "branches" };
+
 async function invoke<T>(name: "work.tasks" | "work.task" | "work.taskMentions" | "work.taskArtifacts", args: Record<string, unknown>, fields: Partial<TasksSource> = {}) {
   const { envelope, exitCode } = await invokeCommand(tasksCommands(await source(fields))[name], args, { warnings: [], format: "json" });
-  return { envelope, exitCode, data: (envelope as { data?: T }).data as T };
+  return {
+    envelope,
+    exitCode,
+    get data() {
+      return dataWith<T>(envelope, RESULT_KEY[name]);
+    },
+  };
 }
 
 describe("work.tasks", () => {
@@ -215,11 +234,76 @@ describe("work.tasks", () => {
     expect(data.tasks.map((row) => row.slug)).not.toContain("garden-plan");
   });
 
+  it("leaves out a task whose initiative the inventory does not list, for an export", async () => {
+    extraTasks = [task("moon-lab", "ML-1")];
+
+    const { data } = await invoke<TasksResult>("work.tasks", {}, { work: { excludePersonal: true } });
+
+    expect(data.tasks.map((row) => row.id)).toContain("OR-1");
+    expect(data.tasks.map((row) => row.id)).not.toContain("ML-1");
+  });
+
   it("reports GitHub as degraded instead of failing when open pull requests cannot be read", async () => {
     const evidence = async (): Promise<RepoEvidence[]> => [{ ...EVIDENCE[0]!, openPrs: null, degraded: "Open pull requests in example/orbit unread: offline" }];
     const { data } = await invoke<TasksResult>("work.tasks", {}, { evidence });
     expect(data.tasks.find((row) => row.id === "OR-1")?.stage).toBe("ready");
     expect(data.evidence.degraded).toEqual(["Open pull requests in example/orbit unread: offline"]);
+  });
+});
+
+describe("task statuses from the category registry", () => {
+  const stagesOf = (data: TasksResult) => Object.fromEntries(data.tasks.map((row) => [row.id, [row.stage, row.stageReason]]));
+  const dependent = task("orbit-relay", "OR-11", { dep: ["OR-10"] });
+
+  it("is done for a status the registry adds as closed, and no longer blocks its dependents", async () => {
+    statuses = [...STATUSES, statusRow("shelved", true)];
+    extraTasks = [task("orbit-relay", "OR-10", { status: "shelved" }), dependent];
+
+    const { data } = await invoke<TasksResult>("work.tasks", {});
+    const page = await invoke<TaskDetail>("work.task", { id: "OR-10" });
+
+    expect(page.data.task).toMatchObject({ stage: "done", stageReason: "The task status is shelved" });
+    expect(stagesOf(data)["OR-11"]?.[0]).toBe("ready");
+  });
+
+  it("stays live for a status the registry adds as not closed", async () => {
+    statuses = [...STATUSES, statusRow("parked", false)];
+    extraTasks = [task("orbit-relay", "OR-10", { status: "parked" }), dependent];
+
+    const { data } = await invoke<TasksResult>("work.tasks", {});
+    const page = await invoke<TaskDetail>("work.task", { id: "OR-10" });
+
+    expect(page.data.task.stage).toBe("ready");
+    expect(stagesOf(data)["OR-11"]).toEqual(["blocked", "Depends on OR-10 (open)"]);
+  });
+
+  it("follows the registry's flag over the usual meaning of a status, on one task's page too", async () => {
+    statuses = [statusRow("open", false), statusRow("done", true), statusRow("wont-do", true), statusRow("icebox", true)];
+    extraTasks = [task("orbit-relay", "OR-10", { status: "icebox" })];
+
+    const { data } = await invoke<TaskDetail>("work.task", { id: "OR-10" });
+
+    expect(data.task).toMatchObject({ stage: "done", stageRule: "status-done" });
+  });
+
+  it.each([
+    ["the root has no registry", () => void (statuses = [])],
+    ["the daemon has no category.list", () => void (registryServed = false)],
+  ])("closes only done when %s", async (_, arrange) => {
+    arrange();
+    extraTasks = [task("orbit-relay", "OR-10", { status: "wont-do" })];
+
+    const { data } = await invoke<TaskDetail>("work.task", { id: "OR-10" });
+
+    expect(data.task.stage).toBe("ready");
+  });
+
+  it("fails the read when the registry cannot be read, so no closed task shows as live", async () => {
+    failing = new Set(["category.list"]);
+
+    const { exitCode } = await invoke<TasksResult>("work.tasks", {});
+
+    expect(exitCode).toBe(EXIT.UNAVAILABLE);
   });
 });
 
@@ -291,7 +375,7 @@ describe("work.task", () => {
 
   it("never asks for every initiative's done tasks to find one id", async () => {
     await invoke<TaskDetail>("work.task", { id: "OR-9" });
-    expect(taskLists).toEqual([{ all_initiatives: true }]);
+    expect(taskLists).toEqual([{ all_initiatives: true }, { all_initiatives: true, status: "icebox" }]);
   });
 
   it("finds a done task through one initiative's list on a daemon without task.show", async () => {

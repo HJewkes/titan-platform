@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a profile outside the allowlist is dispatched",
+      "file": "packages/agent-dispatch/src/dispatch.ts",
+      "find": "if (!allowedProfiles.includes(req.profile)) {",
+      "replace": "if (false) {",
+      "kills": [
+        "profile allowlist refuses a profile that is neither the implementer nor the reviewer"
+      ]
+    },
+    {
+      "name": "an advised reply timeout reads as a refusal",
+      "file": "packages/agent-dispatch/src/dispatch.ts",
+      "find": "_result(?:: .*)?$/m,",
+      "replace": "_result$/m,",
+      "kills": [
+        "broker reply timeout rejects a spawn whose stderr is an advised reply timeout with a timeout"
+      ]
+    },
+    {
+      "name": "a lost reply with delivery unknown reads as a refusal",
+      "file": "packages/agent-dispatch/src/dispatch.ts",
+      "find": "Delivery is unknown — .*$/m,",
+      "replace": "Delivery is unheard — .*$/m,",
+      "kills": [
+        "broker reply timeout rejects a spawn whose stderr is a lost reply with delivery unknown with a timeout"
+      ]
+    }
+  ]
+}

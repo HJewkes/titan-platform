@@ -111,7 +111,7 @@ function filterArgs({ filters }: PrioritiesQuery): FindingFilters {
 }
 
 function NoFindings({ query }: { query: PrioritiesQuery }): ReactNode {
-  const filtered = Object.values(query.filters).some((v) => v && v.length > 0);
+  const filtered = Object.values(query.filters).some((v) => v.length > 0);
   if (filtered) return <Note>No findings match these filters.</Note>;
   return <Note>No findings: every rule passes on this snapshot. Rules with stricter thresholds would surface more.</Note>;
 }

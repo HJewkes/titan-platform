@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, ButtonText, Drawer, DrawerBody, DrawerFooter, Typography, VStack } from "@titan-design/react-ui";
 import { Spinner } from "../shell/Loading.js";
 import type { JsonEnvelope } from "@titan-design/registry";
+import { LANDED } from "../../server/landed.js";
 import { useInvalidate } from "../data/rpc.js";
 import { useAnswerSource } from "../data/submit.js";
 import { PHONE_TAP } from "./phone.js";
@@ -22,8 +23,6 @@ interface Acted {
 }
 
 type Sheet<R> = { status: "reading" } | { status: "refused"; reason: string } | { status: "ready"; prepared: R } | { status: "acting"; prepared: R } | { status: "acted"; prepared: R; acted: Acted } | { status: "failed"; prepared?: R; error: string };
-
-const LANDED = new Set(["resolved", "released", "accepted", "approved", "retired", "pr-closed", "pause-cleared", "already", "plan-applied", "plan-approved", "answered"]);
 
 const isRecord = (data: unknown): data is Record<string, unknown> => typeof data === "object" && data !== null;
 const isPrepared = <R extends TapReady>(data: unknown): data is Prepared<R> => isRecord(data) && (data.status === "ready" || data.status === "no-action");

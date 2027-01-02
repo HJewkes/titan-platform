@@ -178,6 +178,16 @@ function createExclusive(file: string, text: string): boolean {
   }
 }
 
+function rename(from: string, to: string): boolean {
+  try {
+    renameSync(from, to);
+    return true;
+  } catch (error) {
+    if (errnoCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -223,6 +233,7 @@ export function nodeUpdatePorts(inboxDir: string): UpdatePorts {
     readFile,
     remove: (file) => rmSync(file, { force: true }),
     createExclusive,
+    rename,
     isAlive,
     smoke: (release, sha) => smokeRelease(release, sha),
     runNode: (script, args) => runNode(script, args),

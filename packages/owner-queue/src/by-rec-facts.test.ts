@@ -40,6 +40,14 @@ const FACTS: ByRecFactsInput = {
 
 const read = (overrides: Record<string, unknown>) => byRecFactsSchema.parse({ ...FACTS, ...overrides });
 
+/** Facts with a stated "none" of `null`. Every other fact must refuse it; each new fact belongs in one of the two lists. */
+const NULLABLE = ["silentSince", "onSilence", "declaration", "default", "decisionClass", "authority", "headRef", "category", "op"];
+const NON_NULLABLE = [
+  "source", "id", "initiative", "openedAt", "closed", "expired", "kind", "door", "irreversible", "recommendation",
+  "options", "holdClasses", "ownerAtHead", "ownerFlags", "keys", "paths", "audience", "humanOnly", "personal",
+  "changeRequested", "blind", "ship", "planApproval", "text",
+];
+
 /** The facts a parse refuses, by name; empty when it admits them all. */
 function malformed(raw: unknown): string[] {
   const issues = byRecFactsSchema.safeParse(raw).error?.issues ?? [];
@@ -66,6 +74,18 @@ describe("byRecFactsSchema", () => {
 
   it.each(Object.keys(byRecFactsSchema.shape))("an undefined or wrongly typed fact is malformed: %s", (fact) => {
     for (const value of [undefined, Number.NaN, 7, {}, [null]]) expect(malformed({ ...FACTS, [fact]: value })).toEqual([fact]);
+  });
+
+  it("sorts every fact in the schema into nullable or non-nullable", () => {
+    expect([...NULLABLE, ...NON_NULLABLE].sort()).toEqual(Object.keys(byRecFactsSchema.shape).sort());
+  });
+
+  it.each(NON_NULLABLE)("a null fact with no null form is malformed: %s", (fact) => {
+    expect(malformed({ ...FACTS, [fact]: null })).toEqual([fact]);
+  });
+
+  it.each(NULLABLE)("a null fact that states none is admitted: %s", (fact) => {
+    expect(malformed({ ...FACTS, [fact]: null })).toEqual([]);
   });
 
   it("an unknown fact is malformed", () => {

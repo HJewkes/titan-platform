@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the lock takes any initiative name",
+      "file": "packages/pm/src/node/plan-lock.ts",
+      "find": "  assertInitiativeSlug(initiative);\n  const stat",
+      "replace": "  const stat",
+      "kills": [
+        "the plan store refuses an initiative that is not a slug, and touches nothing outside the active root"
+      ]
+    },
+    {
+      "name": "the loader takes any initiative name",
+      "file": "packages/pm/src/node/plan-store.ts",
+      "find": "  assertInitiativeSlug(initiative);\n  const dir",
+      "replace": "  const dir",
+      "kills": [
+        "the plan store refuses an initiative that is not a slug, and touches nothing outside the active root"
+      ]
+    }
+  ]
+}

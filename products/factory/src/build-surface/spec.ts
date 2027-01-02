@@ -10,6 +10,11 @@ import { z } from "zod";
  */
 const SLICE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const Argv = z.array(z.string().min(1)).min(1);
+const SECRET_NAME = /TOKEN|SECRET|KEY|PASSWORD|CREDENTIAL/i;
+const PassedName = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name")
+  .refine((name) => !SECRET_NAME.test(name), { error: (issue) => `"${String(issue.input)}" looks like a secret; a build spec cannot pass it to a step command` });
 
 const SliceSchema = z.object({
   id: z.string().regex(SLICE_ID, "a slice id is a lowercase letter, then lowercase letters, digits and dashes"),
@@ -55,6 +60,8 @@ export const BuildSpecSchema = z.object({
   preview: z.object({ command: Argv, deviceStep: z.string().min(1).max(280).optional() }).optional(),
   deploy: z.object({ command: Argv, approve: z.boolean().default(true) }).optional(),
   preflight: z.object({ command: Argv }).optional(),
+  /** Variables of serve's own env that every step command also gets, e.g. TMPDIR; one serve lacks is left unset. */
+  passEnv: z.array(PassedName).optional(),
   validate: z.object({ targets: Argv.optional(), report: Argv.optional(), review: Argv.optional() }).default({}),
   implementer: z.object({ profile: z.string().min(1).default("bd-implementer") }).default({ profile: "bd-implementer" }),
   /** The reviewer's read-only profile; absent means no review step, so the gates alone decide. */

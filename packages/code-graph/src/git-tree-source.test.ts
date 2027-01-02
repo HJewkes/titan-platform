@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gitTreeSource } from "./git-tree-source.js";
 import { readSnapshot, type Snapshot } from "./incremental.test-helpers.js";
+import { workingTreeSource, type IndexSource } from "./index-source.js";
 import { indexPaths, type IndexOptions } from "./indexer.js";
 import { ALIAS_BASE_ATTR } from "./identity/lineage.js";
 import { daysAgo } from "./history/test-repo.js";
@@ -190,5 +191,44 @@ describe("gitTreeSource", () => {
 
     expect(source.revision?.commit).toBe(firstSha);
     expect(source.revision?.commitEpoch).toBe(Number(git("show", "-s", "--format=%ct", firstSha)));
+  });
+});
+
+describe("gitTreeSource listFiles with a committed virtualenv", () => {
+  let repo: string;
+
+  beforeAll(async () => {
+    // Realpath'd so both sources spell the paths they list the same way.
+    repo = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "code-graph-git-venv-")));
+    seedRepo(repo, {
+      "app.py": "x = 1\n",
+      "toolenv/pyvenv.cfg": "home = /usr/bin\n",
+      "toolenv/lib/dep.py": "x = 2\n",
+    });
+  });
+
+  afterAll(async () => {
+    await fs.rm(repo, { recursive: true, force: true });
+  });
+
+  /** The same listing from the commit and from its clean checkout, as repo-relative paths. */
+  async function listBoth(root: string): Promise<{ atRev: string[]; checkout: string[] }> {
+    const list = async (source: IndexSource) =>
+      (await source.listFiles([root], ["python"])).map((abs) => path.relative(repo, abs).split(path.sep).join("/")).sort();
+    return { atRev: await list(gitTreeSource(repo, "HEAD")), checkout: await list(workingTreeSource()) };
+  }
+
+  it("skips a virtualenv below the root, as a checkout walk does", async () => {
+    const { atRev, checkout } = await listBoth(repo);
+
+    expect(checkout).toEqual(["app.py"]);
+    expect(atRev).toEqual(checkout);
+  });
+
+  it("keeps the files of an indexed root that holds pyvenv.cfg itself", async () => {
+    const { atRev, checkout } = await listBoth(path.join(repo, "toolenv"));
+
+    expect(checkout).toEqual(["toolenv/lib/dep.py"]);
+    expect(atRev).toEqual(checkout);
   });
 });

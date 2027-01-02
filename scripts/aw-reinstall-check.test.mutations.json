@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a current install is reinstalled anyway",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (contains(deps, installed, latest)) {\n",
+      "replace": "  if (false) {\n",
+      "kills": ["checkAwReinstall does nothing when the installed sha already contains that commit"]
+    },
+    {
+      "name": "an unknown installed sha is treated as behind",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (result.status === 1) return false;\n",
+      "replace": "  return false;\n",
+      "kills": ["checkAwReinstall reports and does not reinstall when the installed sha is unknown to git"]
+    },
+    {
+      "name": "a link outside the staged builds is accepted",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (!/^[0-9a-f]{40}$/.test(sha)) throw",
+      "replace": "  if (false) throw",
+      "kills": ["checkAwReinstall reports a link under a directory that is not a sha and does not reinstall"]
+    },
+    {
+      "name": "a failed daemon is left down",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (shown.stdout.trim() !== \"failed\") return;\n",
+      "replace": "  return;\n",
+      "kills": ["checkAwReinstall reports and restarts a failed daemon when the install is current"]
+    },
+    {
+      "name": "a failed daemon restart is swallowed",
+      "file": "scripts/aw-reinstall-check.mjs",
+      "find": "  if (restarted.status !== 0) throw",
+      "replace": "  if (false) throw",
+      "kills": ["checkAwReinstall fails when the install is current and the daemon restart fails"]
+    }
+  ]
+}

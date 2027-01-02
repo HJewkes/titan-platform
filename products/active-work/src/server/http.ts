@@ -12,13 +12,13 @@
  * key exactly.
  */
 import type { EventHub } from '@titan-design/daemon';
-import { buildHttpApp as pkgBuildHttpApp } from '@titan-design/daemon';
+import { buildHttpApp as pkgBuildHttpApp, mountStaticApp } from '@titan-design/daemon';
 import type { Hono } from 'hono';
 import { registry, type CommandContext } from '../registry/index.js';
 import '../commands/index.js'; // populate the registry on import
 import { formatError } from '../errors.js';
 import { getActiveRoot } from '../utils/paths.js';
-import { handleDashboard } from './dashboard-routes.js';
+import { dashboardRoot } from './dashboard-root.js';
 import { startedAt, type HealthIndexState } from './health.js';
 import { BUILD_VERSION } from '../version.js';
 
@@ -56,8 +56,7 @@ export function buildHttpApp(options: BuildHttpAppOptions): Hono {
     ready: options.ready,
     health: () => ({ index: options.indexState?.() ?? null }),
     mountRoutes: (app) => {
-      app.get('/ui', (c) => handleDashboard(c));
-      app.get('/ui/*', (c) => handleDashboard(c));
+      mountStaticApp(app, { root: dashboardRoot(), base: '/ui' });
     },
   });
 }

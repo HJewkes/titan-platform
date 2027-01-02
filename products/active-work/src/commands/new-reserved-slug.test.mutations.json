@@ -2,12 +2,20 @@
   "v": 1,
   "mutations": [
     {
-      "name": "new accepts a reserved miner key",
-      "file": "products/active-work/src/commands/new.ts",
+      "name": "a reserved miner key is accepted as a new initiative name",
+      "file": "products/active-work/src/commands/_assert-creatable-slug.ts",
       "find": "  if (RESERVED_MINER_KEYS.has(slug)) {",
       "replace": "  if (RESERVED_MINER_KEYS.has(`${slug}-`)) {",
       "kills": [
-        "new refuses the reserved miner key unknown as a slug"
+        "new refuses the reserved miner key unknown as a slug",
+        "new refuses the reserved miner key other as a slug",
+        "new refuses the reserved miner key owner-only as a slug",
+        "track refuses the reserved miner key unknown and creates nothing",
+        "track refuses the reserved miner key other and creates nothing",
+        "track refuses the reserved miner key owner-only and creates nothing",
+        "rename refuses the reserved miner key unknown and moves nothing",
+        "rename refuses the reserved miner key other and moves nothing",
+        "rename refuses the reserved miner key owner-only and moves nothing"
       ]
     }
   ]
