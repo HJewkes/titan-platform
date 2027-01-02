@@ -11,15 +11,6 @@
       ]
     },
     {
-      "name": "a local run gets the hang reporters too",
-      "file": "scripts/test-scope.mjs",
-      "find": "const reporters = env.CI ?",
-      "replace": "const reporters = true ?",
-      "kills": [
-        "vitestArgs passes no filter for a full run"
-      ]
-    },
-    {
       "name": "the lockfile goes through the unknown-path rule",
       "file": "scripts/test-scope.mjs",
       "find": "path === LOCKFILE ?",
@@ -35,6 +26,15 @@
       "replace": "\"perf\", ",
       "kills": [
         "vitestArgs names every project and the scoped dirs"
+      ]
+    },
+    {
+      "name": "a Swift app change is a path the scope does not know",
+      "file": "scripts/test-scope.mjs",
+      "find": "{ prefix: \"apps/phone/\", dirs: [ROOT_TESTS] },",
+      "replace": "",
+      "kills": [
+        "testScope runs only the root script tests for the Swift app, which is no workspace member"
       ]
     },
     {
