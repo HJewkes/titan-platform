@@ -7,7 +7,7 @@ import { errorMessage } from "../narrow.js";
 import { activeWorkOrigin } from "../shepherd/active-work-origin.js";
 import { isoWeek } from "../shepherd/stats.js";
 import { readEligibility, readLaneTasks } from "./active-work.js";
-import { admitLane, filingFlow, holdsFor, limitsOf, type Admission, type BackPressureLimits, type Filing, type LaneSignalRead, type LaneSignals } from "./back-pressure.js";
+import { admitLane, filingFlow, holdsFor, limitsOf, type Admission, type BackPressureLimits, type Filing, type LaneSignalRead, type LaneSignals, type ResourceSignals } from "./back-pressure.js";
 import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
 import { explainRank, RankSchema, type RankFacts } from "./rank.js";
@@ -52,6 +52,25 @@ function signalCounts(signals: LaneSignals): LaneReport["signals"] {
     reviewersExhausted: signals.reviewers?.exhausted ?? null,
     deployCauses: signals.deployStall?.length ?? null,
     redMainRepos: signals.redMain?.length ?? null,
+    ...(signals.resources && resourceCounts(signals.resources)),
+  };
+}
+
+/** Machine-wide readings, so an admitted lane shows how close each is to a hold. */
+function resourceCounts({ cpuSomeAvg60, memory, headless, accounts, actionsQueue, repoOpenPrs }: ResourceSignals): LaneReport["signals"] {
+  const queues = actionsQueue?.flatMap(({ queue }) => (queue ? [queue] : []));
+  const [longest] = [...(queues ?? [])].sort((a, b) => b.queued - a.queued || b.oldestMinutes - a.oldestMinutes);
+  return {
+    cpuSomeAvg60: cpuSomeAvg60 ?? null,
+    freeMemoryPct: memory?.freePct ?? null,
+    memoryPressureLevel: memory?.pressureLevel ?? null,
+    headless: headless ?? null,
+    accounts: accounts?.length ?? null,
+    accountsUnread: accounts?.filter((account) => account.usedPct === undefined).length ?? null,
+    queuedRuns: longest?.queued ?? null,
+    queuedMinutes: longest?.oldestMinutes ?? null,
+    reposQueueUnread: actionsQueue && queues ? actionsQueue.length - queues.length : null,
+    repoOpenPrs: repoOpenPrs ? Math.max(0, ...Object.values(repoOpenPrs)) : null,
   };
 }
 
