@@ -20,7 +20,12 @@ async function readAddresses(file: string): Promise<PushAddress[]> {
     if (error.code === "ENOENT") return "[]";
     throw error;
   });
-  return z.array(pushAddress).parse(JSON.parse(text));
+  try {
+    return z.array(pushAddress).parse(JSON.parse(text));
+  } catch {
+    // No cause: a JSON error quotes the file, which holds device addresses, and the logger and callers would carry it.
+    throw new Error("the push addresses file is malformed");
+  }
 }
 
 async function writeAddresses(file: string, addresses: readonly PushAddress[]): Promise<void> {

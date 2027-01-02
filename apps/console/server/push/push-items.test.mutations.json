@@ -30,6 +30,26 @@
         "an ask whose inbox row changes while it stays open a round whose question merges into another round's row stays open, and keeps its own notice",
         "an ask whose inbox row changes while it stays open a gate folded into a round's row stays open, with every ask merged into it"
       ]
+    },
+    {
+      "name": "the round cap line counts as a gap",
+      "file": "apps/console/server/push/items.ts",
+      "find": "!ROUND_CAP_LINE.test(gap)",
+      "replace": "true",
+      "kills": [
+        "a rounds dir holding more closed rounds than are read reads the cap line as more rounds existing, so the notice goes out and the card reports no unreadable source",
+        "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line"
+      ]
+    },
+    {
+      "name": "no gap line counts",
+      "file": "apps/console/server/push/items.ts",
+      "find": "!ROUND_CAP_LINE.test(gap)",
+      "replace": "false",
+      "kills": [
+        "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line",
+        "a rounds dir holding more closed rounds than are read still counts a rounds dir that cannot be listed"
+      ]
     }
   ]
 }

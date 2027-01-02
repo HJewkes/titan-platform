@@ -79,11 +79,17 @@ export function pushItems(inbox: readonly InboxItem[], queue: readonly BrokerEve
   return { items, open: new Set(inbox.flatMap((item) => keysOf(stillOpen([...item.sources, ...(item.covers ?? [])])))) };
 }
 
+/**
+ * The queue read's line for a rounds dir over its cap. Only sent and withdrawn rounds go unread then, so every open ask is
+ * still listed and the line holds no push.
+ */
+const ROUND_CAP_LINE = /^rounds: \d+ sent or withdrawn rounds were not read; only \d+ rounds are read unless more are open$/;
+
 type PushSources = Pick<ConsoleSources, "agents" | "factory" | "inbox" | "inboxCache" | "rounds" | "shepherd">;
 
 /** Leaves out the roster and GitHub reads, which place and decorate a row but never change its kind. */
 export async function readPushItems({ agents, factory, inbox, inboxCache, rounds, shepherd }: PushSources): Promise<PushRead> {
   const sources = { factory: inboxCache?.factory ?? factory, inbox, rounds: { dir: rounds.dir }, shepherd };
   const [list, queue] = await Promise.all([readInbox(sources, { lineage: false }), agents.broker.queue()]);
-  return { ...pushItems(list.items, queue), gaps: list.gaps.length };
+  return { ...pushItems(list.items, queue), gaps: list.gaps.filter((gap) => !ROUND_CAP_LINE.test(gap)).length };
 }
