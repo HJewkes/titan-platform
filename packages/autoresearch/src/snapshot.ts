@@ -166,11 +166,14 @@ async function syncStep(run: SnapshotRun, stepId: string, input: SyncRequest): P
 /** A conflict or a frozen change holds the run at a gate until the owner names a merge, which goes back through the sync port. */
 async function settledSync(run: SnapshotRun, stepId: string, input: SyncRequest): Promise<SyncResult | Failed> {
   let result = await syncStep(run, stepId, input);
+  // Every gate's paths stay allowed, since a later sync may report only what is newly frozen.
+  const allowed = new Set<string>();
   while (!("failed" in result) && holds(result) && input.round !== "end") {
     const { prompt, brief } = gateText(input, result);
     const answer = await run.ctx.assisted(`${arStepId("sync-gate")}:${input.round}`, prompt, { schema: SyncGateAnswerSchema, brief });
     const { resolved } = SyncGateAnswerSchema.parse(answer.data);
-    result = await syncStep(run, `${stepId}.resolved`, { ...input, resolved, allowedFrozen: result.frozen ?? [] });
+    for (const path of result.frozen ?? []) allowed.add(path);
+    result = await syncStep(run, `${stepId}.resolved`, { ...input, resolved, allowedFrozen: [...allowed] });
   }
   return result;
 }
