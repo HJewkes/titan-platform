@@ -45,9 +45,12 @@ export const parseWritingGatePolicy = (text: string): WritingGatePolicy => Writi
 
 let policy: WritingGatePolicy | undefined;
 
-/** `doctrine/writing-gate.json`, read once: the owner changes a row's threshold or severity there, never in code. */
+/** The shipped writing gate: each row's threshold, severity and evidence. */
+export const WRITING_GATE_FILE = new URL("../genres/narration/writing-gate.json", import.meta.url);
+
+/** `WRITING_GATE_FILE`, read once: the owner changes a row's threshold or severity there, never in code. */
 export const writingGatePolicy = (): WritingGatePolicy => {
-  policy ??= parseWritingGatePolicy(readFileSync(new URL("../doctrine/writing-gate.json", import.meta.url), "utf8"));
+  policy ??= parseWritingGatePolicy(readFileSync(WRITING_GATE_FILE, "utf8"));
   return policy;
 };
 
@@ -58,7 +61,7 @@ export function overrideWritingGatePolicy(next: WritingGatePolicy | undefined): 
 
 /**
  * A writing-check row's status after the owner's override, which sits on top of the calibrated table so a
- * recalibration of `doctrine/writing-check.json` cannot undo it.
+ * recalibration of `genres/narration/writing-check.json` cannot undo it.
  */
 export const ownerStatus = (row: string, calibrated: WritingStatus): WritingStatus => writingGatePolicy().overrides["writing-check"][row] ?? calibrated;
 

@@ -852,7 +852,15 @@ importers:
         specifier: 7.0.0
         version: 7.0.0
 
-  packages/prose: {}
+  packages/prose:
+    dependencies:
+      '@titan-design/evidence':
+        specifier: workspace:^
+        version: link:../evidence
+    devDependencies:
+      zod:
+        specifier: ^4.4.3
+        version: 4.5.4
 
   packages/queue-mirror:
     dependencies:

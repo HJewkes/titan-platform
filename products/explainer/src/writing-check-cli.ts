@@ -1,18 +1,14 @@
 import { readFileSync } from "node:fs";
+import { formatWritingReport, parseWritingCheck, scoreWriting, WRITING_CHECK_FILE, type GateRow, type WritingBeat, type WritingReport, type WritingRow } from "@titan-design/prose";
 import { Command, Option } from "commander";
 import { createJudgeHarness, type JudgeConfig, type JudgeHarness } from "./eval-harness.js";
 import { appendRun, appendTsv, benchLayout, deterministicRun, freezeScript, rulesSha, STRUCTURE_COLUMNS, type StructureRow } from "./eval-store.js";
 import { migrateSpike } from "./migrate.js";
 import { parseScript } from "./script-load.js";
-import { parseWritingCheck } from "./writing-calibrate.js";
-import { scoreWriting, type WritingBeat, type WritingReport, type WritingRow } from "./writing-check.js";
-import type { GateRow } from "./writing-gate.js";
-import { formatWritingReport } from "./writing-check-format.js";
 import { runWritingJudge, WritingJudgeConfigSchema, type WritingJudgeResult } from "./writing-judge.js";
 
 const EXIT = { OK: 0, FAILURE: 1, USAGE: 2 } as const;
 const WRITING_EVAL_ID = "writing-check";
-const SHIPPED_TABLE = new URL("../doctrine/writing-check.json", import.meta.url);
 const FORMATS = ["v1", "spike", "text"] as const;
 type WritingFormat = (typeof FORMATS)[number];
 
@@ -92,7 +88,7 @@ async function evalWriting(file: string, flags: WritingFlags, deps: WritingCheck
   if (flags.bench !== undefined && flags.config === undefined) throw new Error("--bench needs --config <id>");
   const now = deps.now ?? (() => new Date());
   const started = now();
-  const tableBytes = readFileSync(flags.table ?? SHIPPED_TABLE);
+  const tableBytes = readFileSync(flags.table ?? WRITING_CHECK_FILE);
   const tableSha = rulesSha(tableBytes);
   const { raw, beats } = readScript(file, flags.format);
   const judged = await judgeWriting(beats, flags, deps);
@@ -104,7 +100,7 @@ async function evalWriting(file: string, flags: WritingFlags, deps: WritingCheck
 
 export function writingCommand(deps: WritingCheckDeps, onResult: (code: number) => void): Command {
   return new Command("writing")
-    .description("Score a script's AI-isms, rhythm and specificity against doctrine/writing-check.json at the script's length; $0 without --judge, and writes nothing unless --bench is given")
+    .description("Score a script's AI-isms, rhythm and specificity against the prose package's writing-check.json at the script's length; $0 without --judge, and writes nothing unless --bench is given")
     .argument("<script>", "script file")
     .addOption(new Option("--format <format>", "script/v1 JSON, a motion-spike script.json, or plain text with one beat per line").choices(FORMATS).default("v1"))
     .option("--json", "print the report as JSON")

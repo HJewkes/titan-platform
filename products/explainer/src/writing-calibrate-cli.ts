@@ -1,14 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { calibrateWriting, formatWritingCheck, StatusThresholdsSchema, WRITING_CHECK_FILE, type CorpusDoc, type StatusThresholds, type WritingCheck } from "@titan-design/prose";
 import { Command } from "commander";
 import { z } from "zod";
-import { calibrateWriting, formatWritingCheck, type CorpusDoc, type WritingCheck } from "./writing-calibrate.js";
-import { StatusThresholdsSchema, type StatusThresholds } from "./writing-status.js";
 
 const EXIT = { OK: 0, USAGE: 2 } as const;
 const COLUMNS = ["id", "path", "label", "set", "split", "cluster", "caption_kind", "words", "sha256_12"] as const;
-const SHIPPED_CHECK = new URL("../doctrine/writing-check.json", import.meta.url);
 
 const ManifestRowSchema = z.object({
   id: z.string().min(1),
@@ -66,7 +64,7 @@ interface WritingCalibrateFlags {
 
 function runCalibration(manifest: string, flags: WritingCalibrateFlags): WritingCheck {
   const { docs, manifestSha256 } = loadCorpus(manifest);
-  const thresholds = readThresholds(flags.thresholds ?? SHIPPED_CHECK);
+  const thresholds = readThresholds(flags.thresholds ?? WRITING_CHECK_FILE);
   return calibrateWriting({ docs, thresholds, precision: readPrecision(flags.precision), manifestSha256, sourceSha: flags.sourceSha });
 }
 
@@ -75,8 +73,8 @@ export function writingCalibrateCommand(onResult: (code: number) => void): Comma
     .description("Derive per-row discrimination, human false-positive rates and statuses from a corpus manifest; writes numbers only, never corpus text")
     .argument("<manifest>", "corpus manifest TSV: id, path, label, set, split, cluster, caption_kind, words, sha256_12")
     .requiredOption("--precision <file>", "hand-labelled span precision per row, JSON of {correct, labelled}")
-    .requiredOption("--source-sha <sha>", "commit of lint-register.ts these rows were measured with, recorded in the output")
-    .requiredOption("--out <file>", "where to write writing-check JSON, usually doctrine/writing-check.json")
+    .requiredOption("--source-sha <sha>", "commit of packages/prose/src/measures.ts these rows were measured with, recorded in the output")
+    .requiredOption("--out <file>", "where to write writing-check JSON, usually packages/prose/genres/narration/writing-check.json")
     .option("--thresholds <file>", "writing-check JSON to read meta.thresholds from, by default the shipped one")
     .exitOverride()
     .action((manifest: string, flags: WritingCalibrateFlags) => {

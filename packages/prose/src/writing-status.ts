@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The status rule's cut-offs. They are data in `doctrine/writing-check.json`; `rowStatus` only applies them. */
+/** The status rule's cut-offs. They are data in `genres/narration/writing-check.json`; `rowStatus` only applies them. */
 export const StatusThresholdsSchema = z.strictObject({
   dropAucUpper: z.number(),
   dropFpr: z.number(),

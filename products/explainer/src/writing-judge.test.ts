@@ -3,7 +3,7 @@ import type { JudgeHarness } from "./eval-harness.js";
 import { runWritingJudge, type JudgedPolicy } from "./writing-judge.js";
 import { beatsOf, CANARY_LINE, CONFIG, fakeHarness, FILLER, judgedRow as row, mark, RUBRICS, term, termName, termQuotes } from "./writing-judge-fixtures.test-helpers.js";
 
-// The test's own policy, so a recalibration of doctrine/writing-gate.json cannot move these tests.
+// The test's own policy, so a recalibration of writing-gate.json cannot move these tests.
 const POLICY: JudgedPolicy = {
   minWords: 150,
   judged: {

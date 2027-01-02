@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
+import { overrideWritingGatePolicy, parseWritingGatePolicy, WRITING_GATE_FILE, type WritingGatePolicy } from "@titan-design/prose";
 import { afterAll, beforeAll } from "vitest";
-import { overrideWritingGatePolicy, parseWritingGatePolicy, type WritingGatePolicy } from "./writing-gate-policy.js";
 
-/** The shipped `doctrine/writing-gate.json`, parsed fresh so a test may edit its copy. */
-export const shippedGatePolicy = (): WritingGatePolicy =>
-  parseWritingGatePolicy(readFileSync(new URL("../doctrine/writing-gate.json", import.meta.url), "utf8"));
+/** The prose package's shipped `writing-gate.json`, parsed fresh so a test may edit its copy. */
+export const shippedGatePolicy = (): WritingGatePolicy => parseWritingGatePolicy(readFileSync(WRITING_GATE_FILE, "utf8"));
 
 /** The shipped policy with every gate and hallmark row report-only: the rows still print, and none fails. */
 function reportOnlyGatePolicy(): WritingGatePolicy {

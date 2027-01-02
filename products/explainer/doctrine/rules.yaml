@@ -78,7 +78,7 @@ rules:
     l0: { severity: error, status: implemented, checks: ["Q-V8"], scope: chapter }
   - id: Q-V9
     rule: "Sentences at most 62 words, the human 99th percentile; 26 to 62 fail only when speech-vet runs and reports the sentence unclean to speak, and otherwise pass pending a hand vet (a TTS guardrail, never a target)"
-    note: "Owner round tp5721-qv9-sentence-length-r1 (2026-11-17, option A) supersedes decision 517's error above 25 words. The caps and their evidence live in doctrine/writing-gate.json sentence-cap."
+    note: "Owner round tp5721-qv9-sentence-length-r1 (2026-11-17, option A) supersedes decision 517's error above 25 words. The caps and their evidence live in packages/prose/genres/narration/writing-gate.json sentence-cap."
     fields: [beats.spoken]
     aliases: [K13]
     related: ["EL 5"]
@@ -90,11 +90,11 @@ rules:
     owner_support: none
     l0: { severity: error, status: implemented, checks: ["Q-V10"], scope: chapter }
   - id: Q-V11
-    rule: 'Spoken register sits in the human-explainer band: number mentions, "you", "we", sentence length mean and spread, contractions, triads, colon reveals, "Y, not X" tails (and "never X", "no X"), semicolons, "let''s", the over-represented phrases of doctrine/voice-phrases.json, verbless "no X" negation and downtoners, and at most one number mention in a beat'
+    rule: 'Spoken register sits in the human-explainer band: number mentions, "you", "we", sentence length mean and spread, contractions, triads, colon reveals, "Y, not X" tails (and "never X", "no X"), semicolons, "let''s", the over-represented phrases of packages/prose/genres/narration/voice-phrases.json, verbless "no X" negation and downtoners, and at most one number mention in a beat'
     fields: [beats.spoken]
     related: [Q-V5, Q-V7, Q-V9]
     owner_support: none
-    note: "Tracking, one warning row a metric (TP-3810). Bands are human-creator P25 to P90 from the TP-3765 script-tells research and live in src/lint-register.ts, never in a prompt. A script under 150 spoken words reports values without warning. register:shortest-last (TP-4308) is reported only, against chance, until a beat-level human band exists. register:neg-synthetic and register:downtoners (TP-4321) cap at the human P90 of the TP-4306 register research. Each row's status (gate, warning, report-only or drop) lives in doctrine/writing-check.json per length bucket (TP-4662); a row that is report-only or dropped at the script's own bucket reports its value without warning, and the rewrite pass neither targets nor protects it for human-ness. Noun density has no row: on that corpus it flags the scripts the contractions and second-person floors already flag. register:phrases is report-only at every length by the owner's override in doctrine/writing-gate.json (TP-5721): AI vocabulary lists do not separate human from machine text."
+    note: "Tracking, one warning row a metric (TP-3810). Bands are human-creator P25 to P90 from the TP-3765 script-tells research and live in packages/prose/src/measures.ts, never in a prompt. A script under 150 spoken words reports values without warning. register:shortest-last (TP-4308) is reported only, against chance, until a beat-level human band exists. register:neg-synthetic and register:downtoners (TP-4321) cap at the human P90 of the TP-4306 register research. Each row's status (gate, warning, report-only or drop) lives in packages/prose/genres/narration/writing-check.json per length bucket (TP-4662); a row that is report-only or dropped at the script's own bucket reports its value without warning, and the rewrite pass neither targets nor protects it for human-ness. Noun density has no row: on that corpus it flags the scripts the contractions and second-person floors already flag. register:phrases is report-only at every length by the owner's override in packages/prose/genres/narration/writing-gate.json (TP-5721): AI vocabulary lists do not separate human from machine text."
     l0:
       severity: warning
       status: implemented
@@ -132,14 +132,14 @@ rules:
     fields: [beats.spoken]
     related: [Q-V9, Q-V11]
     owner_support: none
-    note: "TP-5721. The thresholds and severity live in doctrine/writing-gate.json (short-register), from the writing lab's human whole-script bands; each measure alone flags about a tenth of human scripts, so only the conjunction fails. eval writing reports the two measures alone as warnings (sentence-mean, long-share)."
+    note: "TP-5721. The thresholds and severity live in packages/prose/genres/narration/writing-gate.json (short-register), from the writing lab's human whole-script bands; each measure alone flags about a tenth of human scripts, so only the conjunction fails. eval writing reports the two measures alone as warnings (sentence-mean, long-share)."
     l0: { severity: error, status: implemented, checks: ["writing:short-register"] }
   - id: Q-V17
     rule: "No hallmark of machine-drafted explainer prose past its cap: the naming refrain, a repeated clause frame, staccato runs, colon tricolons, teaser and promise formulas, parallel recaps, label-first lines"
     fields: [beats.spoken, beats.chapter]
     related: [Q-V7, Q-V11]
     owner_support: none
-    note: "TP-5721, one check id a hallmark. Each row's cap and severity (error, warning or report-only) lives in doctrine/writing-gate.json; the naming refrain is the error, warning at two. Under 150 spoken words every row reports only. The judged hallmarks (decorative simile, aphorism, assert-not-show, uniform shape) are eval writing --judge rows, not L0."
+    note: "TP-5721, one check id a hallmark. Each row's cap and severity (error, warning or report-only) lives in packages/prose/genres/narration/writing-gate.json; the naming refrain is the error, warning at two. Under 150 spoken words every row reports only. The judged hallmarks (decorative simile, aphorism, assert-not-show, uniform shape) are eval writing --judge rows, not L0."
     l0:
       severity: error
       status: implemented

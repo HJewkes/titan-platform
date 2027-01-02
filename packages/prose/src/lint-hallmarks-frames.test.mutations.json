@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "a lone short sentence is a staccato run",
-      "file": "products/explainer/src/lint-hallmarks.ts",
+      "file": "packages/prose/src/lint-hallmarks.ts",
       "find": "if (run.length >= rule.runLength) runs.push(run);",
       "replace": "if (run.length >= 1) runs.push(run);",
       "kills": [
@@ -12,7 +12,7 @@
     },
     {
       "name": "a parallel recap needs four sentences",
-      "file": "products/explainer/src/lint-hallmarks-frames.ts",
+      "file": "packages/prose/src/lint-hallmarks-frames.ts",
       "find": "if (run.length >= rule.run) runs.push(run);",
       "replace": "if (run.length >= rule.run + 1) runs.push(run);",
       "kills": [
@@ -21,7 +21,7 @@
     },
     {
       "name": "the frame refrain ignores chapters",
-      "file": "products/explainer/src/lint-hallmarks-frames.ts",
+      "file": "packages/prose/src/lint-hallmarks-frames.ts",
       "find": "`${s.chapter}\\u0000${lead.join(\" \")}`",
       "replace": "lead.join(\" \")",
       "kills": [
@@ -30,7 +30,7 @@
     },
     {
       "name": "label-first matches mid-sentence",
-      "file": "products/explainer/src/lint-hallmarks.ts",
+      "file": "packages/prose/src/lint-hallmarks.ts",
       "find": "const LABEL_FIRST = /^the",
       "replace": "const LABEL_FIRST = /the",
       "kills": [

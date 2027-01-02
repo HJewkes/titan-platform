@@ -29,7 +29,7 @@ import { stillStretchCheck } from "./lint-still.js";
 import { hallmarkCheck } from "./lint-hallmarks.js";
 import { termSpokenShownCheck } from "./lint-terms.js";
 import { termMotivationCheck } from "./lint-term-motivation.js";
-import { writingGateCheck } from "./writing-gate.js";
+import { writingGateCheck } from "./lint-writing-gate.js";
 import { cameraPathCheck, type CameraPathInput } from "./camera-path.js";
 import type { SpineV1 } from "./spine-schema.js";
 import type { ScriptTiming } from "./timing.js";

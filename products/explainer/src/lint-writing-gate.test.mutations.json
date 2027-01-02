@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "Q-V16 carries every writing gate row into L0",
+      "file": "products/explainer/src/lint-writing-gate.ts",
+      "find": ".filter((row) => row.id === SHORT_REGISTER_ID)",
+      "replace": "",
+      "kills": [
+        "Q-V16 at L0 fails a script/v1 tour in the short register as an error row, and adds no other row"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import type { L0Check, L0Input, L0Result } from "./eval-l0.js";
 import { countRow, maskEntities, repoEntities, ruleRow, sentencesOf, wordsOf } from "./lint-text.js";
 import type { ScriptBeat, ScriptV1 } from "./script-schema.js";
-import { writingGatePolicy } from "./writing-gate-policy.js";
+import { writingGatePolicy } from "@titan-design/prose";
 
 // Lexicons are heuristics a judge backs up (L1 J1). Paraphrases evade them on purpose: the held-out
 // synonym list lives with the judge, never here, so a writer cannot be tuned against it.

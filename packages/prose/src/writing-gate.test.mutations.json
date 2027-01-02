@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "short-register fails on either measure alone",
-      "file": "products/explainer/src/writing-gate.ts",
+      "file": "packages/prose/src/writing-gate.ts",
       "find": "shape.mean < row.meanBelow && shape.longShare < row.longShareBelow",
       "replace": "shape.mean < row.meanBelow || shape.longShare < row.longShareBelow",
       "kills": [
@@ -13,7 +13,7 @@
     },
     {
       "name": "short-register reads its mean floor from code",
-      "file": "products/explainer/src/writing-gate.ts",
+      "file": "packages/prose/src/writing-gate.ts",
       "find": "shape.mean < row.meanBelow &&",
       "replace": "shape.mean < 12 &&",
       "kills": [
@@ -22,23 +22,21 @@
     },
     {
       "name": "gate rows judge under the minimum words",
-      "file": "products/explainer/src/writing-gate.ts",
+      "file": "packages/prose/src/writing-gate.ts",
       "find": "(words < minWords ? \"report-only\" : severity)",
       "replace": "(severity)",
       "kills": [
         "writing gate rows under 150 words are all report-only and pass, however short the register",
-        "writing:long-share reports only under 600 words and warns at 600",
-        "Q-V16 at L0 is a passing warning on a 120-word tour"
+        "writing:long-share reports only under 600 words and warns at 600"
       ]
     },
     {
       "name": "the calibrated status wins over the owner's override",
-      "file": "products/explainer/src/writing-gate-policy.ts",
+      "file": "packages/prose/src/writing-gate-policy.ts",
       "find": "writingGatePolicy().overrides[\"writing-check\"][row] ?? calibrated",
       "replace": "calibrated ?? writingGatePolicy().overrides[\"writing-check\"][row]",
       "kills": [
-        "the owner's report-only overrides make phrases report-only in eval writing though the calibrated table says warning",
-        "the owner's report-only overrides keep register:phrases passing at L0, with its value"
+        "the owner's report-only overrides make phrases report-only in eval writing though the calibrated table says warning"
       ]
     }
   ]

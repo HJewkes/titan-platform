@@ -1246,16 +1246,19 @@ Key exports:
 
 ### [`prose`](https://hjewkes.github.io/titan-platform/reference/prose)
 
-Tier 2, `@titan-design/prose@0.0.0`. Measures of English prose: a parsed text, style-device counts, and the human-writing bands they are read against
+Tier 2, `@titan-design/prose@0.0.0`. Coded checks of English prose: a parsed text, style-device counts, the human-writing bands they are read against, a writing gate and its calibration
 
 **Use this when:**
 
 You hold English prose and want coded, model-free measures of how it reads: `spokenText` parses it, `REGISTER_MEASURES` and `WRITING_MEASURES` give each feature's value (number mentions, pronouns, sentence mean and spread, contractions, lists of three, colon reveals, "Y, not X" tails, stock phrases, local burstiness), `REGISTER_BANDS` and `WRITING_BANDS` hold the human range for narration, and `numberSpans`, `triadSpans`, `phraseSpans` and `deviceSpans` return where each match sits. The bands come from spoken explainer scripts, so they do not describe reports or chat. Whether a line can be said aloud belongs to speech-vet; statistics over scores belong to evidence.
+For a verdict on narration, `scoreWriting` scores a text against the shipped calibration table and the writing gate (`writingGateRows`, `textHallmarkRows`), `formatWritingReport` prints it, and `calibrateWriting` rebuilds the table from a labelled corpus.
 
 Key exports:
 
-- `measures`: `DEVICE_METRICS`, `MIN_REGISTER_WORDS`, `REGISTER_BANDS`, `REGISTER_MEASURES`, `REGISTER_METRICS`, `deviceSpans`, `numberSpans`, `phraseSpans`, `sentenceLengths`, `spokenText`, `triadSpans`
+- `measures`: `deviceSpans`, `numberSpans`, `phraseSpans`, `sentenceLengths`, `spokenText`, `triadSpans`
 - `lint-writing`: `adjacentDelta`
+- `lint-hallmarks`: `hallmarkHits`, `hallmarkSentences`, `isNamingRefrain`, `textHallmarkRows`
+- `writing-gate`: `cappedRow`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/prose)
 
 <a id="cap-queue-mirror"></a>
@@ -1732,15 +1735,15 @@ Q-E12 (`seatRoutes`) and Q-E14 (`explainRoutes`) only route beats to the L1 judg
 `runItems` is that L1 item judge: one call per chapter over `itemRoutes` (explain, seat and list routes, nothing else), asking whether each routed item is explained, each routed beat seated, and which listed item is the odd one out;
 it voids any verdict without a verbatim quote, plants a name-only canary beat per call, and
 `explainer eval items` runs it three times by default under eval id `L1-items`.
-`varietyScriptCheck` (in `L0_CHECKS`) adds the script-only variety lints as warnings: `variety:hook-formula`, `variety:connector-share` (the share of beats opening on so, but, then, and or now, report-only by the owner's override in `doctrine/writing-gate.json`), `variety:cue-action` (one cue action across the script) and `variety:framing-run` when beats author `visual.framing`; `resolvedVarietyRows` holds the resolver's choices to the profile's component, template and framing limits at `checks:resolve`.
+`varietyScriptCheck` (in `L0_CHECKS`) adds the script-only variety lints as warnings: `variety:hook-formula`, `variety:connector-share` (the share of beats opening on so, but, then, and or now, report-only by the owner's override in `packages/prose/genres/narration/writing-gate.json`), `variety:cue-action` (one cue action across the script) and `variety:framing-run` when beats author `visual.framing`; `resolvedVarietyRows` holds the resolver's choices to the profile's component, template and framing limits at `checks:resolve`.
 `explainer eval pace` runs only those lints on a spike or script/v1 file, with heard durations from `--timing`, appends their rows and prints items a minute per chapter, then the reused beats to re-voice when there are any.
 To calibrate checks against labels, `LabelsSchema` parses a `labels/v1` labelled set (the v4 one is `fixtures/spike/redesign-explainer-v4/labels.json`) and
 `calibrate` scores structure rows against it: precision and recall per check, with borderline labels counting as neither, and recall on the owner-named beats over error-severity rows.
 `explainer eval calibrate` prints that report.
-`explainer eval writing-calibrate` derives `doctrine/writing-check.json` from a corpus manifest: per-row AUC, human false-positive rate and status per length bucket, numbers only.
+`explainer eval writing-calibrate` derives `packages/prose/genres/narration/writing-check.json` from a corpus manifest: per-row AUC, human false-positive rate and status per length bucket, numbers only.
 `explainer eval writing` scores a script against that table at the script's own length: per row its value, band, human standing, status, verdict and offending spans, exit 1 only when a gate row fails.
-It also prints the writing gate of `doctrine/writing-gate.json` (TP-5721): `writing:short-register` (an error), `writing:sentence-mean` and `writing:long-share` (warnings), `writing:first-person` and `writing:beat-length-cv` (report-only), and the text hallmark rows; an error row fails the verdict as a gate row does.
-`writingGateCheck` (Q-V16, `writing:short-register`) and `hallmarkCheck` (Q-V17, one `hallmark:*` row a hallmark: naming refrain, frame refrain, staccato runs, colon tricolons, teasers, parallel recaps, label-first lines; Q-V18, `hallmark:named-before-defined`) carry the same rows in `L0_CHECKS`. Thresholds and severities are data in `doctrine/writing-gate.json`, with the human false-positive rate behind each; the naming refrain and named-before-defined are errors, the rest warnings, and every row but named-before-defined only reports under 150 spoken words.
+It also prints the writing gate of `packages/prose/genres/narration/writing-gate.json` (TP-5721): `writing:short-register` (an error), `writing:sentence-mean` and `writing:long-share` (warnings), `writing:first-person` and `writing:beat-length-cv` (report-only), and the text hallmark rows; an error row fails the verdict as a gate row does.
+`writingGateCheck` (Q-V16, `writing:short-register`) and `hallmarkCheck` (Q-V17, one `hallmark:*` row a hallmark: naming refrain, frame refrain, staccato runs, colon tricolons, teasers, parallel recaps, label-first lines; Q-V18, `hallmark:named-before-defined`) carry the same rows in `L0_CHECKS`. Thresholds and severities are data in `packages/prose/genres/narration/writing-gate.json`, with the human false-positive rate behind each; the naming refrain and named-before-defined are errors, the rest warnings, and every row but named-before-defined only reports under 150 spoken words.
 `explainer eval writing --judge <config>` adds the model-measured rows (`runWritingJudge`, TP-5721 S5): one hallmark-judge call and one term-extractor call through `createJudgeHarness` (claude-print on the host's CLI keychain login, or codex), quotes verified against the text, a naming-refrain canary after the piece. `writing:hallmark-marks` (distinct marked passages per 1,000 words; error over 28, warning over 20) gates; `writing:words-per-term` (under 60, one term always allowed) only warns until a larger human calibration exists; `writing:terms-first-400` reports only. A failed call or an unmarked canary leaves both rows unmeasured, and an unmeasured hallmark row fails the verdict.
 For a repo explainer, `gatherReview` reads a finished repo review (pinned clone, final label, `unread=0`) into a `review-bundle/v1` and schema-checked `ExplainerFact`s, tour kinds included (plus docs-skim and lifetime-history facts when the review has them), and refuses with coded diagnostics (`GATHER_CODES`) rather than throwing.
 `renderCompanion` renders a repo run's companion doc (the martini-glass bowl) from those facts, one section per repo-tour block (`COMPANION_SECTIONS`), with each chapter's link into it and warnings rather than throws (`W-NO-SUMMARY`).

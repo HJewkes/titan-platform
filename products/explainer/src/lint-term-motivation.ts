@@ -1,8 +1,8 @@
+import { cappedRow, writingGatePolicy } from "@titan-design/prose";
 import type { L0Check } from "./eval-l0.js";
 import { termPosition } from "./lint-terms.js";
+import { gateL0Row } from "./lint-writing-gate.js";
 import type { ScriptBeat } from "./script-schema.js";
-import { cappedRow, gateL0Row } from "./writing-gate.js";
-import { writingGatePolicy } from "./writing-gate-policy.js";
 
 /** Planned seconds from the start of the script to the start of each beat. */
 function beatStartsS(beats: readonly ScriptBeat[]): Map<string, number> {
