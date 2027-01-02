@@ -125,8 +125,8 @@ export async function stepIngestion(deps: SetupDeps = {}): Promise<StepResult> {
       name: STEP_INGEST,
       done: false,
       message:
-        `Skipped ingestion walkthrough. Run \`claude\` in ${paths.activeRoot} ` +
-        'and ask it to run `active-work discover` followed by `active-work fold` / `active-work drop` / `active-work track`.',
+        'Skipped ingestion walkthrough. Run `active-work discover` in your own terminal ' +
+        '(an agent is not shown untracked work), then `active-work fold` / `active-work drop` / `active-work track`.',
     };
   }
   const answer = await prompts.confirm({
@@ -139,8 +139,8 @@ export async function stepIngestion(deps: SetupDeps = {}): Promise<StepResult> {
       name: STEP_INGEST,
       done: false,
       message:
-        `Ingestion skipped. Later: run \`claude\` in ${paths.activeRoot} and ask it to ` +
-        'invoke `active-work discover` to scan your work.',
+        'Ingestion skipped. Later: run `active-work discover` in your own terminal to scan your work ' +
+        '(an agent is not shown untracked work).',
     };
   }
   return {
@@ -148,7 +148,8 @@ export async function stepIngestion(deps: SetupDeps = {}): Promise<StepResult> {
     name: STEP_INGEST,
     done: true,
     message:
-      `Run \`claude\` in ${paths.activeRoot} and paste this prompt: ` +
-      '"Please run `active-work discover`, then walk me through `active-work fold` / `active-work drop` / `active-work track` for each hit."',
+      'Run `active-work discover` in your own terminal (an agent is not shown untracked work). ' +
+      `Then run \`claude\` in ${paths.activeRoot} and paste the output after this prompt: ` +
+      '"Walk me through `active-work fold` / `active-work drop` / `active-work track` for each hit below."',
   };
 }
