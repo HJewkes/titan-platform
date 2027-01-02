@@ -724,7 +724,7 @@ interface ShellWord {
     readonly text: string;
     readonly quoted: boolean;
 }
-/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes and heredocs. */
+/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes, comments and heredocs. */
 declare function splitCommands(raw: string): ShellWord[][];
 /** The same simple commands, grouped into pipelines: the stages a `|` joins stay together, in order. */
 declare function splitPipelines(raw: string): ShellWord[][][];
