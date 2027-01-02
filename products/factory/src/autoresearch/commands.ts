@@ -156,7 +156,7 @@ const close = defineCommand<{ runId: string; reason: string }, ArClosed, Factory
 });
 
 function pinnedOf(found: WorkflowRun): Pinned {
-  const recorded = Object.values(found.stepResults).find((result) => result.stepId === arStepId("pin"));
+  const recorded = Object.values(found.stepResults).find((result) => result.stepId === arStepId("pin") && !result.failure);
   if (!recorded) throw refused(`[no-pin] ${found.id} has not recorded its pin`, EXIT.GENERIC);
   return z.object({ result: PinnedSchema }).parse(recorded.data).result;
 }

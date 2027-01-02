@@ -104,6 +104,12 @@ resolver afterwards. Gates resolved before it keep `resolvedBy` undefined.
   than `maxStepDataBytes` (default 64 KiB) throws `StepOutputInvalidError`,
   which is not retried. A replayed result whose output no longer fits the schema
   fails the run with `WorkflowSchemaDriftError`.
+- `dispatch(stepId, template, { recordFailure: true })` also records a step that fails: the result
+  has no output and carries `failure {error, retryable, errorClass?}` plus the failed attempts'
+  `usage`. A replay throws the same `StepFailedError` (with `replayed` set) instead of running the
+  step again, and emits no second `step_failed`. Set it wherever a workflow catches the failure and
+  goes on, because strict replay otherwise parks that run as diverged. The failed call counts, so
+  dispatching the step again runs under the next iteration. A cancelled step is never recorded.
 - `seed(stepId, fn)` runs deterministic work once per call and merges its data
   into the workflow parameters. Its result records `startedAt`.
 - `assisted(stepId, prompt)` opens a durable gate and waits for

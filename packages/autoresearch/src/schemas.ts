@@ -112,6 +112,8 @@ export const OutcomeSchema = z.object({
   /** Recorded, never capped: the ledger and the planner digest read it. */
   diff: DiffSizeSchema.optional(),
   lesson: z.string().optional(),
+  /** The failed step's error text, when the ladder stopped on one. */
+  error: z.string().optional(),
   against: AgainstSchema.optional(),
   implementer: ImplementerSchema.optional(),
   /** The lane slot, 1 to `lanes`, the ladder held while it ran. */
@@ -124,6 +126,12 @@ export const OutcomeSchema = z.object({
   reeval: ReevalVerdictSchema.optional(),
 });
 export type Outcome = z.infer<typeof OutcomeSchema>;
+
+/** A host fails a step with the error class `retry-later:<code>` when the step was refused for now, before it did any work. */
+export const RETRY_LATER = "retry-later:";
+
+/** The idea was never tried, so it goes back in the queue and no stop, draw or digest counts it. */
+export const isDeferred = (outcome: Outcome): boolean => outcome.verdict === "stopped" && outcome.reason.startsWith(RETRY_LATER);
 
 export function ideaId(proposal: Pick<Proposal, "class" | "targets" | "params" | "mechanism">): string {
   const mechanismNorm = proposal.mechanism.trim().toLowerCase().replace(/\s+/g, " ");

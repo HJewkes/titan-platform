@@ -6,7 +6,7 @@ export async function reportingStepFailure<T>(emit: (event: WorkflowEvent) => vo
   try {
     return await step();
   } catch (error) {
-    if (error instanceof StepFailedError) emit({ type: "step_failed", runId, stepId: error.stepId, error: error.reason });
+    if (error instanceof StepFailedError && !error.replayed) emit({ type: "step_failed", runId, stepId: error.stepId, error: error.reason });
     throw error;
   }
 }

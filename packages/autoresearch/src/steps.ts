@@ -3,9 +3,12 @@ import { z } from "zod";
 
 const INPUT_VAR = "AR_STEP_INPUT";
 
-/** Every dispatch carries its input as JSON; the route's answer comes back under `result`, checked by `schema`. */
+/**
+ * Every dispatch carries its input as JSON; the route's answer comes back under `result`, checked by `schema`. A failed
+ * step is recorded with its error, so a replay of a loop that went on past it throws the same failure and goes on too.
+ */
 export function dispatch<R>(ctx: WorkflowContext, stepId: string, input: object, schema: z.ZodType<R>): Promise<StepResult<{ result: R }>> {
-  return ctx.dispatch(stepId, `{{${INPUT_VAR}}}`, { vars: { [INPUT_VAR]: JSON.stringify(input) }, schema: z.looseObject({ result: schema }) });
+  return ctx.dispatch(stepId, `{{${INPUT_VAR}}}`, { vars: { [INPUT_VAR]: JSON.stringify(input) }, schema: z.looseObject({ result: schema }), recordFailure: true });
 }
 
 export async function step<R>(ctx: WorkflowContext, stepId: string, input: object, schema: z.ZodType<R>): Promise<R> {

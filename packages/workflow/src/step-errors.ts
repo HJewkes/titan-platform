@@ -1,4 +1,4 @@
-import type { StepUsage } from "./types.js";
+import type { StepResult, StepUsage } from "./types.js";
 
 export interface StepFailureDetail {
   /** The last attempt's failure could clear on a fresh call; `false` means repeating it would fail the same way. */
@@ -7,12 +7,15 @@ export interface StepFailureDetail {
   usage?: StepUsage;
   /** The host's class for this failure, set where it failed, so no reader has to classify the text. */
   errorClass?: string;
+  /** Read back from the record, so it was already reported when the step failed live. */
+  replayed?: boolean;
 }
 
 export class StepFailedError extends Error {
   readonly retryable: boolean;
   readonly usage: StepUsage | undefined;
   readonly errorClass: string | undefined;
+  readonly replayed: boolean;
 
   constructor(
     readonly stepId: string,
@@ -25,7 +28,13 @@ export class StepFailedError extends Error {
     this.retryable = detail.retryable ?? false;
     this.usage = detail.usage;
     this.errorClass = detail.errorClass;
+    this.replayed = detail.replayed ?? false;
   }
+}
+
+/** A step that failed under `recordFailure`, as its replay throws it. */
+export function throwIfRecordedFailure({ stepId, iteration, failure, usage }: StepResult): void {
+  if (failure) throw new StepFailedError(stepId, iteration, failure.error, { ...failure, usage, replayed: true });
 }
 
 export type StepOutputFailureKind = "not_json" | "schema" | "too_large";

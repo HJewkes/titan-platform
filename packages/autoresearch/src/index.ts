@@ -66,6 +66,7 @@ export {
   OutcomeSchema,
   ProposalSchema,
   QueueOpsSchema,
+  RETRY_LATER,
   ReevalVerdictSchema,
   TargetSchema,
   ideaId,

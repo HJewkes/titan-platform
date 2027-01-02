@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a failed dispatch step leaves no record",
+      "file": "packages/autoresearch/src/steps.ts",
+      "find": ", recordFailure: true }",
+      "replace": " }",
+      "kills": [
+        "a ladder step that fails live records a failed ar-alloc with its error, and a restarted host replays past it",
+        "a ladder step that fails live records a failed ar-load-wait with its error, and a restarted host replays past it",
+        "a ladder step that fails live records a failed ar-implement with its error, and a restarted host replays past it",
+        "a ladder step that fails live records a failed ar-l0 with its error, and a restarted host replays past it",
+        "a ladder step that fails live records a failed ar-l1 with its error, and a restarted host replays past it",
+        "a ladder step that fails live records a failed ar-eval with its error, and a restarted host replays past it",
+        "a ladder step that fails live records an answer that fails its schema, and a restarted host replays past it",
+        "a step whose failure ends the run is recorded on ar-pin with its error",
+        "a step whose failure ends the run is recorded on ar-inbox with its error",
+        "a step whose failure ends the run is recorded on ar-plan with its error",
+        "a step whose failure ends the run is recorded on ar-ratchet with its error",
+        "a step whose failure ends the run is recorded on ar-integrate with its error",
+        "a step whose failure ends the run is recorded on ar-archive with its error",
+        "a step whose failure ends the run is recorded on ar-registry with its error"
+      ]
+    }
+  ]
+}

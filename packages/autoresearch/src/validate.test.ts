@@ -49,7 +49,8 @@ describe("a validator look", () => {
     const look = await host.runtime.wait(host.runtime.start(AUTORESEARCH_VALIDATE_WORKFLOW, lookParams("run-parent", repo.pin)));
 
     expect(look.status).toBe("failed");
-    expect(look.stepResults["ar-validate:1:0"]).toBeUndefined();
+    expect(look.stepResults["ar-validate:1:0"]).toMatchObject({ failure: { error: expect.stringContaining("perCase") } });
+    expect(look.stepResults["ar-validate:1:0"]).not.toHaveProperty("output");
   });
 
   it("never plans and never writes to the parent run", async () => {

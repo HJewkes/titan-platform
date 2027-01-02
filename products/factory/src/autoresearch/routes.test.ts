@@ -59,6 +59,7 @@ async function callRoute(name: ArDispatchStep, input: object, ports?: ArPorts) {
   return { outcome, body };
 }
 
+const IMPLEMENT = { runId: "run-1", idea: IDEA, tree: "/trees/a", base: "aaa", brief: "b", round: 1, lane: 1, fork: "explore" };
 const RUN_PIN = { runId: "run-1", pin: "ppp" };
 
 describe("autoresearch routes", () => {
@@ -98,6 +99,27 @@ describe("autoresearch routes", () => {
 
     expect(body).toMatchObject({ result: { failed: "[release] refused" } });
   });
+
+  it.each(["the spawn: Not spawned: machine guard: CPU is predicted to pass its limit", `agent resume: machine guard: ${"busy ".repeat(200)}`])(
+    "classes %.14s refused for now as retry-later with its code, and does not retry it at once",
+    async (refusal) => {
+      const message = `agent-chat refused ${refusal}\ncode: machine_predicted_cpu retryable: true`;
+      const ports: ArPorts = { ...answeringPorts(), implement: () => Promise.reject(new Error(message)) };
+
+      const outcome = await routeOutcome("implement", IMPLEMENT, ports);
+
+      expect(outcome).toMatchObject({ ok: false, retryable: false, errorClass: "retry-later:machine_predicted_cpu", error: expect.stringContaining("machine guard") });
+    },
+  );
+
+  it.each(["agent-chat refused the spawn: name is held\ncode: name_held retryable: false", "[final-message] quoted\ncode: machine_predicted_cpu retryable: true"])(
+    "gives no retry-later class to %j",
+    async (message) => {
+      const ports: ArPorts = { ...answeringPorts(), implement: () => Promise.reject(new Error(message)) };
+
+      expect(await routeOutcome("implement", IMPLEMENT, ports)).not.toHaveProperty("errorClass");
+    },
+  );
 
   it("marks an unreachable origin retryable and a frozen-file drift or a missing pin not", async () => {
     const failing = (message: string): ArPorts => ({ ...answeringPorts(), pin: () => Promise.reject(new Error(message)) });

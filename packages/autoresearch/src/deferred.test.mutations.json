@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a refused idea is not queued again",
+      "file": "packages/autoresearch/src/workflow.ts",
+      "find": ", ...deferredIdeas(outcomes, ideas, round)]",
+      "replace": "]",
+      "kills": [
+        "an idea whose implementer spawn was refused for now records the refusal's code and text, goes back in the queue and is built the next round",
+        "an idea whose implementer spawn was refused for now does not count toward the ideas-evaluated stop",
+        "an idea whose implementer spawn was refused for now does not count its round toward the rounds-without-gain stop when nothing else was tried"
+      ]
+    },
+    {
+      "name": "a refused idea counts as evaluated",
+      "file": "packages/autoresearch/src/workflow.ts",
+      "find": "outcomes: [...state.outcomes, ...tried]",
+      "replace": "outcomes: [...state.outcomes, ...outcomes]",
+      "kills": [
+        "an idea whose implementer spawn was refused for now records the refusal's code and text, goes back in the queue and is built the next round",
+        "an idea whose implementer spawn was refused for now does not count toward the ideas-evaluated stop"
+      ]
+    },
+    {
+      "name": "a round of refusals counts as one without gain",
+      "file": "packages/autoresearch/src/workflow.ts",
+      "find": "outcomes.every(isDeferred) ? before : before + 1",
+      "replace": "outcomes.every(isDeferred) ? before + 1 : before + 1",
+      "kills": [
+        "an idea whose implementer spawn was refused for now does not count its round toward the rounds-without-gain stop when nothing else was tried"
+      ]
+    }
+  ]
+}

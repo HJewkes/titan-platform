@@ -1,4 +1,4 @@
-import { arStepHandlers, arStepId, type ArPorts, type ArStepHandler } from "@titan-design/autoresearch";
+import { arStepHandlers, arStepId, RETRY_LATER, type ArPorts, type ArStepHandler } from "@titan-design/autoresearch";
 import type { RoutedStepInput, StepRoute, StepUsage } from "@titan-design/workflow";
 import { z } from "zod";
 import { evidenceRecord } from "../evidence.js";
@@ -13,6 +13,18 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  */
 const RETRYABLE_CODES: readonly string[] = ["pin-fetch"];
 const retryableOf = (message: string): boolean => RETRYABLE_CODES.some((code) => message.startsWith(`[${code}] `));
+
+/**
+ * The trailer agent-chat prints after a coded refusal that clears with time, such as a machine guard's. The idea is tried
+ * in a later round, so the step is not retried at once against the same busy machine.
+ */
+const RETRY_LATER_TRAILER = /^agent-chat refused [\s\S]*\n\s*code: (\S+) retryable: true\s*$/;
+
+/** The code is read before redaction bounds the text, which can cut the trailer off. */
+function failureOf(message: string) {
+  const code = RETRY_LATER_TRAILER.exec(message)?.[1];
+  return { ok: false as const, error: redactForEvidence(message), retryable: retryableOf(message), ...(code === undefined ? {} : { errorClass: `${RETRY_LATER}${code}` }) };
+}
 
 interface PortSpend {
   usd?: unknown;
@@ -51,8 +63,7 @@ function arRoute({ name, onRestart }: ArStepHandler, handlersFor: HandlersFor): 
       const usage = usageOf(result);
       return { ok: true as const, output, ...(usage ? { usage } : {}) };
     } catch (error) {
-      const message = messageOf(error);
-      return { ok: false as const, error: redactForEvidence(message), retryable: retryableOf(message) };
+      return failureOf(messageOf(error));
     }
   };
   return { match: arStepId(name), onRestart, runner: { run } };

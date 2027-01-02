@@ -15,10 +15,19 @@ import { completedTiming, dispatchTiming, newActiveStep, resumeCounts, resumedUs
 import { parseStepOutput } from "./step-output.js";
 import { addUsage } from "./usage.js";
 import { GATE_CANCELLED_SIGNAL, WorkflowCancelledError, WorkflowNonDeterminismError, WorkflowRecoveryRequiredError, WorkflowSchemaDriftError } from "./types.js";
-import { StepFailedError, StepOutputInvalidError } from "./step-errors.js";
+import { StepFailedError, StepOutputInvalidError, throwIfRecordedFailure } from "./step-errors.js";
 import type { ActiveStep, AssistedOptions, AuthorizeOptions, AuthorizeRequest, AuthorizeResult, DispatchOptions, DurableStepOutcome, SeedResult, StepOperation, StepResult, StepRunInput, WorkflowContext, WorkflowRun } from "./types.js";
 
 export type { ContextDeps, RecoveredStep } from "./context-deps.js";
+
+interface DispatchCall {
+  stepId: string;
+  iteration: number;
+  iterKey: string;
+  prompt: string;
+  options: DispatchOptions<unknown>;
+  recovered: RecoveredStep | undefined;
+}
 
 /** Memoized workflow view. Every mutation is written through the runtime's owner fence. */
 export class RunContext implements WorkflowContext {
@@ -83,14 +92,17 @@ export class RunContext implements WorkflowContext {
 
   private async dispatchStep(stepId: string, template: string, options: DispatchOptions<unknown>): Promise<StepResult> {
     const { index: iteration, key: iterKey, cached } = this.recall("dispatch", stepId);
-    if (cached) return this.bump(stepId, this.replayed(cached, iteration, options.schema));
+    if (cached) {
+      this.bump(stepId, cached);
+      throwIfRecordedFailure(cached);
+      return this.replayed(cached, iteration, options.schema);
+    }
     if (this.replay.unread()) await this.replay.beforeLive("dispatch", stepId);
     const recovered = this.deps.recovered.get(iterKey);
     if (recovered) this.claimed.add(iterKey);
     else this.throwIfCancelled();
     const prompt = await renderGuarded(this.deps, this.run, stepId, template, options.vars);
-    const completed = await this.runWithRetry(stepId, iteration, iterKey, prompt, options, recovered);
-    const data = options.schema ? this.parsedData(stepId, iteration, completed, options.schema) : undefined;
+    const { completed, data } = await this.completedStep({ stepId, iteration, iterKey, prompt, options, recovered });
     const result: StepResult = {
       stepId,
       iteration,
@@ -110,6 +122,25 @@ export class RunContext implements WorkflowContext {
     this.record(iterKey, result);
     this.deps.emit({ type: "step_complete", runId: this.runId, stepId, iteration, signal: result.signal });
     return this.bump(stepId, result);
+  }
+
+  private async completedStep({ stepId, iteration, iterKey, prompt, options, recovered }: DispatchCall): Promise<{ completed: CompletedStep; data?: Record<string, unknown> }> {
+    try {
+      const completed = await this.runWithRetry(stepId, iteration, iterKey, prompt, options, recovered);
+      return { completed, data: options.schema ? this.parsedData(stepId, iteration, completed, options.schema) : undefined };
+    } catch (error) {
+      if (options.recordFailure && error instanceof StepFailedError) this.recordFailed(iterKey, error);
+      throw error;
+    }
+  }
+
+  /** The error text is redacted, not refused, since a refusal here would lose the failure it describes. */
+  private recordFailed(iterKey: string, { stepId, iteration, reason, retryable, errorClass, usage }: StepFailedError): void {
+    const error = this.deps.capabilities?.redact(reason) ?? reason;
+    const failure = { error, retryable, ...(errorClass === undefined ? {} : { errorClass }) };
+    const result: StepResult = { stepId, iteration, operation: "dispatch", agentId: null, signal: null, completedAt: nowIso(), ...(usage ? { usage } : {}), failure };
+    this.record(iterKey, result);
+    this.bump(stepId, result);
   }
 
   /** Re-derives `data` from the recorded output under the current schema, leaving the stored result as it was. */

@@ -95,6 +95,10 @@ MCP tools on serve; `start` is not, because it spends a run budget.
 - **`recovery_required`.** The run is parked for a person. `resume` tries it again. When the error
   starts with `replay diverged`, the records no longer match the workflow and a resume parks it
   again: `close` it and start a new run.
+- **An idea that stopped on a failed step.** The failure is recorded on the step and its text is the
+  outcome's `error`; `resume` carries on past it. When agent-chat refuses an implementer for now,
+  such as `machine_predicted_cpu`, the reason is `retry-later:<code>` instead of `error:<step>`. The
+  idea is queued again for the next round and counts toward neither stop.
 - **An idea tree that was not released.** A failed release is recorded on its `ar-release` step as
   `failed` and logged by the process driving the run. The idea keeps its verdict. Files the
   implementer left uncommitted are discarded with the checkout, with a warning that counts them;
