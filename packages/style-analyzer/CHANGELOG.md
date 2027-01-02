@@ -1,5 +1,28 @@
 # @titan-design/style-analyzer
 
+## 0.1.8
+
+### Patch Changes
+
+- f40c471: The extractors now see forms they missed, so analyzer output changes for code that uses them.
+
+  - Documentation coverage includes decorated Python functions and classes.
+  - Complexity measures arrow functions, function expressions and generators bound to a variable. A function's counts leave out the nested functions reported on their own; unnamed callbacks still count toward the function around them.
+  - An early `throw` or `raise` counts as a guard clause.
+  - A TypeScript `else if` chain no longer adds a nesting level per link.
+  - A Python `except X as e` clause reads `X`, so it can count as specific.
+
+- 09d583c: Remove a duplicate JSDoc lookup and dead branches from the documentation and idioms extractors, and document that `Observation.line` is `0` for synthetic observations. No behaviour change.
+- 1acd5f5: Tighten style types. `AggregatedFeature.convention` no longer claims `string[]` (arrays are JSON-stringified), `Stability` comes from style-profile, and `RuleEntry` derives from `StyleRule`. Breaking for style-profile: the `ExtractedRule` alias is removed (use `RuleEntry`), and `RuleEntry.convention` and `RuleEntry.stability` are narrower than `unknown` and `string`.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- 9e17e9e: Drop the private `hasJSDoc` wrapper from the documentation extractor. No behaviour change.
+- Updated dependencies [f437869]
+- Updated dependencies [f1d065e]
+- Updated dependencies [1acd5f5]
+- Updated dependencies [b937077]
+  - @titan-design/style-profile@0.5.0
+
 ## 0.1.7
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # @titan-design/autoresearch
 
+## 0.2.0
+
+### Minor Changes
+
+- d2b5dc7: A target may list `digestMicro`: keys of the micro line's `idea` record. The planner digest carries those numbers in each evidence row's `micro` field, so the planner sees how close a stopped idea came. Unlisted keys and `base` values never reach it, and a target with no list gets the same digest as before.
+- e323c3e: Export the read-model reader schemas, `ArRunViewSchema` and `ArRunSummarySchema`, from the new zod-only subpath
+  `@titan-design/autoresearch/reader-schemas`, and have the console parse with them (TP-5918).
+
+### Patch Changes
+
+- a9ad76f: Keep the frozen paths allowed at earlier sync gates when a resolved sync reports different ones.
+- Updated dependencies [1b4950a]
+- Updated dependencies [1e9e786]
+- Updated dependencies [d8db889]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [de5c481]
+- Updated dependencies [efa6e58]
+- Updated dependencies [f34bb79]
+  - @titan-design/workflow@0.15.1
+  - @titan-design/fix-proof@0.10.0
+  - @titan-design/rpc-client@0.4.3
+
 ## 0.1.1
 
 ### Patch Changes

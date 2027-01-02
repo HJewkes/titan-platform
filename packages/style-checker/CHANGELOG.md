@@ -1,5 +1,28 @@
 # @titan-design/style-checker
 
+## 0.5.0
+
+### Minor Changes
+
+- f1d065e: The exported `eslint.config.js` now loads under ESLint 9 on TypeScript and JavaScript files: it registers its parser and plugins and sets `files`. The export and style-checker's `generateEslintConfig` share one rule mapping, the new `buildEslintRuleSet`, so the export gains the naming, function-length, file-name and JSDoc rules, and the checker gains rules named in `extensions.eslint`. `buildFileNamingRule` and `buildImportOrderRule` no longer emit options that `unicorn/filename-case` and `perfectionist/sort-imports` reject.
+
+### Patch Changes
+
+- f437869: Add `buildRuffRuleSet`, the one profile-to-ruff mapping behind `generateRuffExport` and style-checker's `generateRuffConfig`. The ruff export no longer writes `jsdoc-selective` or `jsdoc-all` as a pydocstyle convention, and selects `C90` only when `functionMaxLines` is numeric. `generateRuffConfig` now also selects the prefix of each `extensions.ruff.codes` entry, and returns `select` sorted.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- 21b8025: An ESLint rule that needs type information, such as `@typescript-eslint/no-floating-promises` named in a profile's `extensions.eslint`, no longer ends the ESLint run. It is left out and listed in `skippedRules`, and the other rules still run.
+- Updated dependencies [f437869]
+- Updated dependencies [f1d065e]
+- Updated dependencies [f40c471]
+- Updated dependencies [09d583c]
+- Updated dependencies [1acd5f5]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [9e17e9e]
+  - @titan-design/style-profile@0.5.0
+  - @titan-design/style-analyzer@0.1.8
+
 ## 0.4.5
 
 ### Patch Changes

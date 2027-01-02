@@ -1,5 +1,19 @@
 # @titan-design/agent-surface
 
+## 0.5.0
+
+### Minor Changes
+
+- ecfd612: Add `readFocusedItermSession`, which returns the UUID of the iTerm2 session the user is looking at, `null` when another app is in front, and `undefined` when iTerm2 cannot be asked.
+- 635b7a0: `readItermLayout()` returns iTerm2's windows, tabs and sessions in order, with each window's bounds and each session's uuid, tty, columns, rows, profile name and name. `focusItermSession(uuid)` selects one session and answers `"focused"` or `"gone"`. Both answer `undefined` when iTerm2 cannot be asked.
+- fa1053b: `openItermLayout(layout, plans, launcher)` opens a saved layout in new iTerm2 windows, with its tabs and splits, and runs the launcher in each pane. It returns old-to-new session UUID pairs, reports a pane that failed or may have opened and still opens the rest, puts focus back, and closes nothing. `AppleScriptRunner` takes an optional second parameter, the arguments for the script's `on run argv`.
+- 2a962cf: Export the launcher entry point as `runLaunchPlan`, so it no longer shares a name with `runAgent` in `@titan-design/agent`. `runAgent` stays as a deprecated alias.
+- b7d8ace: New private package `session-layout`: the `titan-session-layout/v1` save-file schema, `buildSave`, and `planRestore`, which skips a session that is already live, a missing transcript, account or cwd, and an agent-chat agent, each with a reason. `readItermLayout()` in `agent-surface` now reports which tab of each window is `selected`.
+
+### Patch Changes
+
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+
 ## 0.4.0
 
 ### Minor Changes

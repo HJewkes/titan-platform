@@ -1,5 +1,16 @@
 # @titan-design/fix-proof
 
+## 0.10.0
+
+### Minor Changes
+
+- 1e9e786: Export `FIX_PROOF_VERDICTS` and `FixProofVerdict`. `VERDICTS` and `Verdict` are deprecated aliases and keep working.
+
+### Patch Changes
+
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+
 ## 0.9.0
 
 ### Minor Changes

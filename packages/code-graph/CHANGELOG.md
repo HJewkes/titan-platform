@@ -1,5 +1,53 @@
 # @titan-design/code-graph
 
+## 0.20.0
+
+### Minor Changes
+
+- beff4cb: `CacheBlobTable` gains `delete(namespace, model)`, which drops every row under that pair and returns the count, and `models(namespace)`, which lists the models holding rows there with their row counts (TP-220). code-graph's `embedSnapshot` result now carries `staleVectors`, the symbol vectors cached under another model identity, and the new `pruneStaleSymbolVectors(store, model)` deletes them, returning `{ deleted, models }`. `embedSnapshot` does not prune on its own.
+- 45c8371: `indexPaths` stores change coupling per churn window: the file pairs that share at least `coChangeMinCount` commits (default 2) and the window's distinct author count. `getCoChange(store, snapshotId, window)` reads them, and returns null for a window the snapshot never measured. Migration 5 adds the `co_change_window` and `co_change_pair` tables, so an older build refuses a database this one opened. `INDEX_VERSION` moves to 0.38.0, so the first index after upgrading is a full one.
+- 66eef82: `symbol_comment_ratio` is 0 for a function body under `COMMENT_RATIO_MIN_BODY_LINES` (6) code rows, so a one-line body with a one-line provenance note no longer scores 1.0. `computeSourceMetrics` takes `{ commentRatioMinBodyLines }` to change the floor. `INDEX_VERSION` moves to 0.37.0, so an existing index recomputes the ratio instead of carrying the old value forward.
+- 838103e: A Python module id now ends in `@py` instead of dropping the extension (TP-308): `src/sample.py` belongs to module `src/sample@py`, while `src/sample.ts` keeps `src/sample`. Before, a `.ts` and a `.py` file with the same stem shared one module node, and its language came from whichever file merged last. TypeScript module ids, file ids and symbol ids are unchanged. Rules or views that matched Python module ids by their bare stem must add the `@py` tag. `INDEX_VERSION` moves to 0.36.0, so stored indexes with the old ids are not reused.
+- 29b3b5f: `detectRenames` now reads `git diff -z`, so renames of non-ASCII paths carry their real path instead of a quoted one. `RenamePair.similarity` is removed. review-burden exports `parseNameStatus`.
+
+### Patch Changes
+
+- 336296b: Internal clarity refactor in reuse-delta, history-metrics and cognitive-complexity; no behaviour change. The README now states that `IndexOptions.lifetime` maps to `HistoryMetricsOptions.includeLifetime`.
+- d37aad7: Incremental reuse now tests for relative import specifiers with the extractor's own check instead of a private copy.
+- 9814bf3: Reuse the shared symbol id and signature helpers in the deep AST and alias bridge code. No behaviour change.
+- 904fabb: Correct stale source comments: the store module and package names, when `computePartitionQuality` resolves barrels, and which growth-risk metrics apply to Python. No behaviour change.
+- a4bba3a: Fix incremental reuse keeping a stale edge when a repository-root file imports a directory such as `"."` and a higher-priority `index.*` file is added. Reuse now resolves through the extractor's candidate order.
+- 9564175: Tidy internal diff and conventions helpers: `hashText` moves to its own module, and symbol ids are parsed with `parseSymbolId`. No behaviour change.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- aa619b4: `gitTreeSource` now skips a committed virtualenv (a directory below the indexed root that holds `pyvenv.cfg`) in `listFiles`, as a working-tree walk does.
+- 39c5bfb: Import, symbol-reference and call edges into a workspace package now reach its source when it builds outside `dist/` or ships `.d.mts`/`.d.cts` types. The mapping follows the package tsconfig's `outDir`/`rootDir`, the same one entry seeding uses.
+- 01794e9: `computePartitionQuality` with `resolveBarrels: true` now keeps an import of a barrel that re-exports nothing, including one reached through another barrel, and counts it against that barrel's package. Those imports were dropped before.
+- 4b9ee2e: Resolve barrels in a re-export cycle to every leaf in partition quality, whatever order they are visited in. A barrel reached from another barrel by two paths now contributes its leaves once.
+- e8085a5: `INDEX_VERSION` moves to 0.39.0, so an index built before built declaration files were mapped to source through the tsconfig layout (TP-6023) is rebuilt in full instead of keeping the old edges for unchanged files in non-`dist` layouts.
+- 3d63aad: When a tsconfig's `outDir`/`rootDir` mapping finds no source for a built file or a manifest entry, the `dist` to `src` convention is now tried next, so a bundled `dist/index.d.ts` built with `rootDir: "."` resolves to `src/index.ts`. `INDEX_VERSION` moves to 0.40.0, so an existing index is rebuilt in full instead of keeping the old edges for unchanged files.
+- Updated dependencies [beff4cb]
+- Updated dependencies [29b3b5f]
+- Updated dependencies [cffaab7]
+- Updated dependencies [e93951d]
+- Updated dependencies [b33b361]
+- Updated dependencies [144f696]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [1e9e786]
+- Updated dependencies [b937077]
+- Updated dependencies [37bd17f]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [3fec5b7]
+- Updated dependencies [91c1e47]
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/review-burden@0.2.0
+  - @titan-design/retrieval@0.5.0
+  - @titan-design/fix-proof@0.10.0
+  - @titan-design/evidence@0.6.0
+
 ## 0.19.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @titan-design/owner-proof
 
+## 0.1.1
+
+### Patch Changes
+
+- bdda227: First release through the trusted publisher.
+
 ## 0.1.0
 
 ### Minor Changes

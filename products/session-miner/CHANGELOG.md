@@ -1,5 +1,162 @@
 # @titan-design/session-miner
 
+## 0.12.0
+
+### Minor Changes
+
+- ffce8d1: Add `--embedder hash|local|ollama` so `playbook recall` blends vector similarity into its ranking through `MemoryVectors`. When the embedder fails, recall keeps the keyword ranking and reports `memory-vector degraded`.
+- ad58e4f: `memory.report` now reads the global CLAUDE.md in each Claude root and each project's CLAUDE.md, splits them at second-level headings, and groups the sections with the facts and proposes a destination for them. A CLAUDE.md is never proposed for deletion. The envelope reports `instructionSections`.
+- fe6f420: Report dangling, unindexed and past-the-load-limit MEMORY.md pointers in the `memory.scan` result, as counts plus paths and line numbers.
+- 5a64b5e: `playbook.status` now reports `stale` (a count of rules with no feedback in 180 days) and `staleOldest`, the five quietest with their last evidence time.
+- f464d33: Add `session.files` and `task.sessions` lookups to the CLI and MCP: the sessions that wrote a repo-relative path, with transcript locators, and the sessions a task's `ran` edges join, with agent, profile and edge source.
+- e98ea8b: Add `playbook.show <id>` to the CLI and MCP: one playbook rule with its maturity, state and score, the sessions it came from, its feedback log, and the rules it replaced or was replaced by. A retired rule is still shown; an unknown id exits 66.
+
+### Patch Changes
+
+- 1fbfe0f: Every GitHub request an Octokit client sends, and every `gh` process `execGh` or a factory runner starts, writes one line to the gh-calls v1 log with its caller. A 304 is marked `requests: 0`, a multi-request `gh` command carries its page count or `null`, and a call the agent-chat gh shim already logs is not written twice. session-miner's own copy of the logger is gone.
+- 4eb5c07: session-graph now owns the drain ingest: `ingestDrain(graph, { limit })` clusters tool-result errors into recurring failure templates and returns a `DrainSummary`, `listTemplates(graph, limit)` reads them, and `DRAIN_TEMPLATE_MIGRATION` and `DRAIN_SCREENED_MIGRATION` carry the template, occurrence, clusterer_snapshot and drain_screened tables at versions 2000 and 2002. It adds a dependency on `@titan-design/cluster`. session-miner's `drain.ingest` and `drain.templates` commands become thin wrappers over them.
+- 68ac3c8: Use a memory fact file's mtime as its modified date when its frontmatter has none, so the stale-project delete rule can fire on real memory.
+- d44f552: Add `replayPlaybook`, which seeds a playbook bullet from the first occurrence of each recurring Drain cluster and scores how often recall on a later session's opening query would have served it in the top k, next to a baseline repeat rate.
+- 8fb75e2: The liveness and blocked-flow reports no longer print the list-price caveat, since neither shows a dollar figure. Their `--json` data from `titan-miner insights` now omits `caveat`; every other question keeps it.
+- 6842303: The ticket scorecard now lists an initiative with no `tasks/` directory as `tasks:<initiative>` under not measured, and holds the events watermark so its spawns are read once the directory is back.
+- 9155bdb: Read ticket-scorecard task files, archive included, through `@titan-design/pm/node`. The scorecard now also reads `.yaml` task files, and a file that fails to parse no longer counts toward the newest-mtime watermark.
+- 081ab7e: Read throughput task files through `@titan-design/pm/node`'s `readInitiativeTasks`. Throughput now also reads `.yaml` task files, and a task file that cannot be read is reported as `read: ...` in `unparsed`.
+- 5c8299f: Export `profilesRoot(env, home)` from `@titan-design/anthropic-account/node` as the single resolver of the Claude profiles root, and use it in active-work, factory context-audit, session-miner friction transcripts and the titan config report. `CLAUDE_PROFILE_ROOT` now applies to all of them; a relative value is ignored.
+- d3d1d5b: Add `denialOf`, the one classifier for Claude Code permission, auto-mode-classifier and permission-hook-deadline text (TP-5807). The friction gate, blocked-flow denials, the tool-errors insight and the reviewer smoke check now use it, so a non-error result worded "was denied" is counted as a denial.
+- e5d8d29: Export `consoleInboxDir` and `scorecardStorePath` from app-paths and use them in place of the per-product copies (TP-5809). The console inbox spool now expands a leading `~` in `TITAN_CONSOLE_STATE` in yt-scout, and the factory's eligibility check expands a `~` in `TITAN_SCORECARD_STORE`; the other resolutions are unchanged.
+- e5bc26e: Stop exporting file-local symbols in apps and products (TP-5821).
+- 118a7ea: `normalizeTimeBound` turns a `--since`/`--until` value into UTC ISO text, reads a zoneless timestamp as UTC and throws naming the flag on a bad value. `miner cost`, `miner outcomes` and the insight questions use it, so `miner cost` no longer compares an offset bound as text or accepts a bad one, and `miner outcomes` no longer reads a zoneless timestamp as local time. A value that does not start with `YYYY-MM-DD` is now rejected.
+- 008d096: The instruction scan skips a directory it cannot read while decoding a project path, instead of aborting `memory.report`.
+- 4ccb4e3: The instruction scan skips a project whose CLAUDE.md it is denied from reading, instead of aborting `memory.report`.
+- c898a5e: graph-refresh takes over a lock that names pid 0 or a negative pid, instead of reading it as held and exiting 75 on every tick.
+- 32a29b2: While a ticket scorecard initiative has no `tasks/` directory, every watermark is now held, so its run and PR changes are read once the directory is back. `--rebuild` during that time keeps the initiative's task rows instead of dropping them.
+- 89cbb67: Export `ensureGroup` from the registry and use it in both CLIs. The active-work CLI now runs commands through `invokeCommand`, so bad arguments print `Invalid arguments: <path>: <message>` instead of a JSON dump of the zod issues.
+- Updated dependencies [1fbfe0f]
+- Updated dependencies [8a69e02]
+- Updated dependencies [0de5073]
+- Updated dependencies [beff4cb]
+- Updated dependencies [ef807d8]
+- Updated dependencies [f012a1b]
+- Updated dependencies [e114f17]
+- Updated dependencies [078ae3a]
+- Updated dependencies [488b03c]
+- Updated dependencies [ecdddab]
+- Updated dependencies [25f5d83]
+- Updated dependencies [893d4e7]
+- Updated dependencies [5911f78]
+- Updated dependencies [c765d3b]
+- Updated dependencies [84a7cc0]
+- Updated dependencies [d0d858f]
+- Updated dependencies [73cd2ea]
+- Updated dependencies [eabd299]
+- Updated dependencies [9353f86]
+- Updated dependencies [beac1f4]
+- Updated dependencies [7ab2732]
+- Updated dependencies [0f685b4]
+- Updated dependencies [e0773f4]
+- Updated dependencies [8cca58d]
+- Updated dependencies [8231dca]
+- Updated dependencies [d77960e]
+- Updated dependencies [8286432]
+- Updated dependencies [dc4eb2c]
+- Updated dependencies [8fb9ab8]
+- Updated dependencies [4ed6420]
+- Updated dependencies [bbe129b]
+- Updated dependencies [9cffd95]
+- Updated dependencies [1b4950a]
+- Updated dependencies [eb89eaf]
+- Updated dependencies [791557d]
+- Updated dependencies [cffaab7]
+- Updated dependencies [e93951d]
+- Updated dependencies [b33b361]
+- Updated dependencies [144f696]
+- Updated dependencies [7fca9fc]
+- Updated dependencies [13c9b1c]
+- Updated dependencies [ff39530]
+- Updated dependencies [9665eca]
+- Updated dependencies [5e3af03]
+- Updated dependencies [4eb5c07]
+- Updated dependencies [56f2438]
+- Updated dependencies [f5c87b7]
+- Updated dependencies [0ca161b]
+- Updated dependencies [20266a3]
+- Updated dependencies [a56d49d]
+- Updated dependencies [dcfbadd]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [a411d70]
+- Updated dependencies [d8db889]
+- Updated dependencies [664b7b0]
+- Updated dependencies [3f7a333]
+- Updated dependencies [f3f3a7a]
+- Updated dependencies [8fb75e2]
+- Updated dependencies [7890835]
+- Updated dependencies [240a2fd]
+- Updated dependencies [209305e]
+- Updated dependencies [d857d6a]
+- Updated dependencies [b937077]
+- Updated dependencies [17d1110]
+- Updated dependencies [1029d2e]
+- Updated dependencies [5c8299f]
+- Updated dependencies [c759bad]
+- Updated dependencies [d3d1d5b]
+- Updated dependencies [e5d8d29]
+- Updated dependencies [83ed2aa]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [62d9877]
+- Updated dependencies [e4b0a2c]
+- Updated dependencies [2eeeb54]
+- Updated dependencies [bfffa01]
+- Updated dependencies [f94738b]
+- Updated dependencies [a5f10b5]
+- Updated dependencies [118a7ea]
+- Updated dependencies [ae5eb48]
+- Updated dependencies [88a2e58]
+- Updated dependencies [2b28874]
+- Updated dependencies [de5c481]
+- Updated dependencies [0910060]
+- Updated dependencies [3fec5b7]
+- Updated dependencies [07330ed]
+- Updated dependencies [75ffce7]
+- Updated dependencies [91c1e47]
+- Updated dependencies [cf5a9c4]
+- Updated dependencies [3c56719]
+- Updated dependencies [b6ede10]
+- Updated dependencies [22c5ed3]
+- Updated dependencies [7165390]
+- Updated dependencies [4ab63eb]
+- Updated dependencies [d458ecb]
+- Updated dependencies [97c8e19]
+- Updated dependencies [4d9dae4]
+- Updated dependencies [d1aa2f5]
+- Updated dependencies [15f0901]
+- Updated dependencies [cfa99c8]
+- Updated dependencies [dcee235]
+- Updated dependencies [edd49e2]
+- Updated dependencies [d0b9edf]
+- Updated dependencies [89cbb67]
+- Updated dependencies [7acf411]
+- Updated dependencies [efa6e58]
+- Updated dependencies [f34bb79]
+  - @titan-design/github@0.14.0
+  - @titan-design/app-paths@0.2.0
+  - @titan-design/session-read@0.18.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/daemon@0.10.0
+  - @titan-design/owner-queue@0.9.0
+  - @titan-design/pm@0.12.0
+  - @titan-design/memory@0.4.0
+  - @titan-design/session-graph@0.20.0
+  - @titan-design/workflow@0.15.1
+  - @titan-design/session-analytics@0.20.0
+  - @titan-design/retrieval@0.5.0
+  - @titan-design/anthropic-account@0.5.0
+  - @titan-design/registry@0.7.0
+  - @titan-design/hitl@0.10.2
+  - @titan-design/throughput@0.3.3
+
 ## 0.11.9
 
 ### Patch Changes

@@ -1,5 +1,44 @@
 # @titan-design/yt-scout
 
+## 0.1.3
+
+### Patch Changes
+
+- e5d8d29: Export `consoleInboxDir` and `scorecardStorePath` from app-paths and use them in place of the per-product copies (TP-5809). The console inbox spool now expands a leading `~` in `TITAN_CONSOLE_STATE` in yt-scout, and the factory's eligibility check expands a `~` in `TITAN_SCORECARD_STORE`; the other resolutions are unchanged.
+- e5bc26e: Stop exporting file-local symbols in apps and products (TP-5821).
+- 79ed477: A daily reply now adds its verdict as gold to an existing score case instead of replacing the case (TP-5951). Daily replies also accept the `wrong-ts` verdict.
+- 72f6034: A daily reply now keeps the gold total an existing score case already holds, since a reply carries none (TP-7166).
+- Updated dependencies [5698b3f]
+- Updated dependencies [3fe2120]
+- Updated dependencies [3d4a32b]
+- Updated dependencies [8a69e02]
+- Updated dependencies [beff4cb]
+- Updated dependencies [078ae3a]
+- Updated dependencies [9353f86]
+- Updated dependencies [beac1f4]
+- Updated dependencies [7ab2732]
+- Updated dependencies [0f685b4]
+- Updated dependencies [e0773f4]
+- Updated dependencies [8cca58d]
+- Updated dependencies [8231dca]
+- Updated dependencies [d77960e]
+- Updated dependencies [dcfbadd]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [a829037]
+- Updated dependencies [cd0690f]
+- Updated dependencies [b937077]
+- Updated dependencies [e5d8d29]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [f2f05b4]
+- Updated dependencies [22c5ed3]
+  - @titan-design/agent@0.8.0
+  - @titan-design/app-paths@0.2.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/owner-queue@0.9.0
+
 ## 0.1.2
 
 ### Patch Changes

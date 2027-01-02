@@ -1,5 +1,26 @@
 # @titan-design/github
 
+## 0.14.0
+
+### Minor Changes
+
+- 1fbfe0f: Every GitHub request an Octokit client sends, and every `gh` process `execGh` or a factory runner starts, writes one line to the gh-calls v1 log with its caller. A 304 is marked `requests: 0`, a multi-request `gh` command carries its page count or `null`, and a call the agent-chat gh shim already logs is not written twice. session-miner's own copy of the logger is gone.
+- 488b03c: Mark a rules read that GitHub's free plan refused with `planRefused: true`, so a caller can tell it from a read that found no rules. The contexts stay empty, as before.
+- ecdddab: Add `readPrOutcome` to the GitHub port: a PR's state (`open`, `closed` or `merged`), `mergedAt`, `closedAt`, each review's `{state, submittedAt}` and each commit's committed date, read in one GraphQL call over either transport. A malformed answer throws `PrOutcomeMalformed`; past `PR_OUTCOME_CAP` (100) reviews or commits `truncated` is set. `fakeGitHub()` seeds outcomes through `fake.outcomes`.
+- d0b9edf: GitHubPort gains `refActivity`, a branch's repository activity with the account that made each push. Shepherd keeps and carries the owner's release approve-merge answer only to a head that the configured `shepherd.releaseAppLogin` (a `[bot]` login) pushed. It also counts an added CHANGELOG.md as a release file only when the package.json beside it is modified (TP-5606).
+
+### Patch Changes
+
+- ef807d8: Correct the README's `openPr` row: any existing PR for the head branch, including a closed, unmerged one, skips as `exists`, so no new PR is opened. Behaviour is unchanged.
+- 893d4e7: Land carries an owner's approve-merge approval to a head update-branch moved to only when that head is a clean merge-up
+  of the approved head: its first parent the approved head, its second on the base branch, and its tree git's clean
+  merge-tree of the two (TP-6006). A two-parent push with any other tree, or a failed read, asks approve-merge again. The
+  fake GitHub's update-branch commits now carry that merge tree, and `fake.cleanMergeTree` answers it.
+- 9cffd95: `putFile` can replace a file over 1 MB. It compares the blob sha from the contents entry instead of failing because the content is not inlined.
+- d857d6a: A `gh` call killed at its exec deadline now rejects with a `GhError`, not a plain `Error`. A `gh api` GET or HEAD has `transport: "read-timeout"`, so a caller can tell it from other failures; a write has `none`. The package still does not send a timed-out call again.
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- cf5a9c4: `fakeGitHub`'s `getBranchProtected` now rejects with a 404 for a branch that is not in `fake.refs`, as GitHub does.
+
 ## 0.13.0
 
 ### Minor Changes

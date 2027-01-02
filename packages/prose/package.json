@@ -1,6 +1,6 @@
 {
   "name": "@titan-design/prose",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Measures of English prose: a parsed text, style-device counts, and the human-writing bands they are read against",
   "type": "module",
   "main": "./dist/index.js",

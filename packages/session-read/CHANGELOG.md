@@ -1,5 +1,46 @@
 # @titan-design/session-read
 
+## 0.18.0
+
+### Minor Changes
+
+- 0de5073: An adversary Authority label glued to an identifier character is still a reading (TP-6624). `Authority-gate: widened` and
+  `Authority_level: widened` read widened, and any other line whose fold starts `authority` (`Authority-widens: ...`, an
+  `authorityLevel` lead) reads malformed, so it can never sit beside `Authority: unchanged` unread. session-read exports
+  `foldLabelledLine`; its CI-policy reading does not change. Factory bumps `sh-await-verdict`, whose output changes for such
+  replies.
+- bbe129b: Restore the `built_on` relation (pr --built_on--> branch). The `pr_create` event's command half now carries `headRef` and `base`, read from `gh pr create --head`/`-H` and `--base`/`-B`, or from the checked-out branch when no head is named and nothing in the command switches it; `RELATIONS.BUILT_ON` documents the relation. session-graph migration 16 stores the head, base and call time on `pr_create_observation`, and `reconcile` writes one live `built_on` edge per create whose result named a PR, with the base in `attrs` and a `builtOn` count. A failed create writes no edge. Rows indexed before migration 16 gain edges on the next rebuild.
+- a56d49d: `recoverSession` reports `compactions: { count, lastSummaries }`: how many times the session compacted and the last three compaction summaries, oldest first. A compaction with no summary text is counted but not listed, and compactions copied in from a parent conversation are skipped.
+- 664b7b0: Remove `InjectedMarker.anchored`. `hasMarker` never read it; the `^` in `open` is what anchors a marker.
+- 3f7a333: `toolFamily` now puts `MultiEdit` and `NotebookEdit` in `fs_write`, matching the `file_write` signal. A `queue_op`'s `originServer` is read with `parseChannelTag`, so a channel tag quoted past the scan window no longer sets it. `EXTRACT_VERSION` is now 10, so consumers re-extract once.
+- 83ed2aa: Export `transcriptFromPath` from session-read, beside `discoverTranscripts`; active-work's copy is removed.
+- 7165390: Export `readLiveClaudeSessions` from the new `@titan-design/session-read/live` entry: the sessions running `claude` processes hold, read from Claude Code's pid files with dead and recycled pids left out. active-work's copy is removed.
+- 4ab63eb: Add `classifyLiveSession` to `@titan-design/session-read/live`: it reads a live session as needs-you, working, done, error, idle or unknown, and counts the background agents, shells and loops it left running. A status never captured from a real session reads unknown. `LiveClaudeSession` gains `waitingFor` and `startedAt`.
+- 4d9dae4: Add `LiveSessionClassifier` to `@titan-design/session-read/live`: `observe(lines)` takes only the transcript lines appended since the last call, and `read(session, now)` gives the same `state` and `background` as `classifyLiveSession`, plus `restedAt`, when the session came to rest. `classifyLiveSession` now wraps it.
+
+### Patch Changes
+
+- f012a1b: Dedupe Codex message projections in either order through one shared matcher, so a canonical message that precedes its projection no longer yields a duplicate.
+- 0ca161b: Keep the Claude sidechain filename rule, the config-dir lookup and the native record field list in one place each. No behaviour change.
+- 20266a3: A later task status now replaces an earlier one in `parseTaskIntents` and `EventFolder`, so a transcript records the same status whether it is read in one pass or in several. A bare mention still never erases a known status.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- ae5eb48: `readCodexObservations` rejects any rollout record whose `thread_id` names another thread with `foreign_native_session`, as `readRecentSessionTurns` already did. A rollout with a foreign-thread `token_usage_record` is no longer counted toward this conversation.
+- 88a2e58: A `NotebookEdit` call now records a file and a `touched` edge, and a legacy `Task` call now records a `subagent` event and a `spawned` edge. Audit signals are unchanged and `EXTRACT_VERSION` is not bumped, so transcripts already indexed do not gain the new rows.
+- 2b28874: `commandCwd` reads the `git -C` directory and the leading `cd` target from parsed commands, so `git -C` inside a quoted message or a heredoc body no longer sets the cwd.
+- d458ecb: `readLiveClaudeSessions` treats a pid file whose `sessionId` is an empty string as unreadable: it rejects with `UnreadablePidFileError`, or leaves the file out under `onUnreadable: "skip"`.
+- 97c8e19: `classifyLiveSession` no longer reads `done` or `error` from a turn that ran before the process started, such as in a resumed session, or from a turn that was interrupted: both read `idle`. A one-shot cron job now counts as a loop until its scheduled time.
+- edd49e2: `resolveRepo` no longer treats a `.git` directory without `HEAD` as a repo, so an empty sandbox mount point does not claim the files under it.
+- Updated dependencies [81668be]
+- Updated dependencies [bd68bea]
+- Updated dependencies [5d0fbc4]
+- Updated dependencies [a411d70]
+- Updated dependencies [b937077]
+- Updated dependencies [5c8299f]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [d6e2083]
+  - @titan-design/agent-protocol@0.11.0
+  - @titan-design/anthropic-account@0.5.0
+
 ## 0.17.0
 
 ### Minor Changes

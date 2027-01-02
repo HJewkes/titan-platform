@@ -1,5 +1,303 @@
 # @titan-design/factory
 
+## 0.29.0
+
+### Minor Changes
+
+- 431dc36: A build-surface spec may list `passEnv` names that its step commands get from serve's env; secret-shaped names are refused at parse.
+- 44e5516: An owner's `merge` at a ci-policy-weakened (D21) land gate now follows clean merge-ups to the next land gate (556(3), TP-4811). It follows only Shepherd's own merge-up: the head's tree equals the approved head merged with a base commit, there is no fix commit, and the base side brings no carry-fenced path and no repo skill. The next gate must also be a D21 gate whose marker names no other owner-at-head row, with the same CI-policy finding (the card's weakened keys). Any other head asks the owner again. So do skill-path, files-unread and ci-policy-malformed gates, a kind that follows nothing, and a D21 gate with no card.
+- ff04d3a: `shepherd register` marks a red-main freeze's fix PR by itself when the PR is on the episode's fixer branch, is registered on its fix task, or has a task tagged `main-red`; a second candidate is reported, not marked.
+- 078ae3a: Add the `delete-branch` owner op (`{kind, repo, branch, tipSha}`) and its factory effect (TP-3623). The factory re-reads every check before it deletes: a managed repo (`shepherd.repos`), a valid branch name under an allowed prefix (`shepherd.consoleAnswers.branchPrefixes`, default `scratch/`), not the default branch, not protected, no open PR on or into it, no live Shepherd run on it and no agent on its own `agent-chat/<name>` branch. A tip that moved answers `moved`. The op maps to `destructive-remote`, whose owner-remote row denies it, so the console cannot run it until the authority table says otherwise. The console pins no PR for an op that names none.
+- 3e06a72: Route reviewer follow-ups below medium severity to a weekly digest instead of the task list. Shepherd's `sh-follow-ups` step and `shepherd follow-ups` still file medium and high follow-ups as tasks. Low ones become rows in `<active-work root>/<initiative>/sources/follow-up-digest.jsonl`, and the step result lists them under `digested`. Each write to the digest drops rows older than 4 weeks unless they carry `promoted`. `shepherd follow-ups` files nothing for a PR whose Shepherd run stopped and prints `skipped: "stopped"`. If it cannot read Shepherd's runs, it files nothing and exits 69.
+- c585b81: Add the read command `shepherd.ownerMeter({week})`: for one ISO week it returns runs merged, merged runs that held an owner-resolved gate, their share, and owner resolves split into owner-terminal and owner-remote. A delegate's resolve under a grant is not counted as the owner's.
+- f0c8ca4: Add `shepherd stats --nits`: per ISO week, the share of kept verdict text under Nit, Pre-existing or cosmetic headings and the low-severity cosmetic follow-ups filed, with before and after rows for the nit policy.
+- 767fc06: Shepherd: under `shepherd.gateReset.twoMergeRelease: on`, a `g10-adversary` hold now releases itself on the adversary member's clean verdict at the PR's head: a MERGE whose `Authority:` line reads `unchanged` or `tightened`, with required CI green and no change to the owner's rule file. The correctness MERGE and the lineage check are no longer read for the hold; a FIX_FIRST, a `widened` line or a missing line keeps the hold for the owner. A panel that withholds its verdict still records the adversary's MERGE so it can release the hold. The release event's actor is `shepherd:verdict:<agentId>/<sessionId>`, and a `g10-review` hold the release uncovers is judged at once on the opus MERGE in hand. A changesets Version Packages PR on `changeset-release/main`, pushed there by the `shepherd.releaseAppLogin` App, whose diff is version-only (release files only, manifests changing only versions and bumped ranges) takes no G10 touch hold.
+- 9353f86: Add the `host-command` owner op (TP-5265): a deposit may name one vetted owner-only host command by id, starting with `broker-restart-window`, and never a path or argument. The factory's effect starts the vetted script beside the installed agent-chat CLI as a transient `systemd-run --user` unit, outside any agent session's process tree. The op sits under `destructive-local`, which denies owner-remote, until the owner picks its authority row.
+- 343c5b1: Feed the shadow dispatcher's rank with owner-intent quotes, stalled Shepherd runs and dependents outside the lane, refuse a task with an open dep as `open-dep`, and share the machine's free headless slots over the wake's lanes.
+- c7bd865: `shepherd freeze` and an `unfreeze` that lifted a freeze now append `repo-freeze` and `repo-unfreeze` rows to the Shepherd timeline, with no run, the repo, the actor and the reason. The kinds arrive in migration 55; the freeze and thaw kinds and the SLO freeze-hours pairing are unchanged. `shepherd unfreeze` now records the caller as actor.
+- 4b501c1: `shepherd.backPressure.model: "resources"` judges a dispatch lane on real limits: CPU and memory pressure, live headless agents, account headroom, each repo's queued Actions runs and unmerged PRs per repo. Open PRs in the lane then lower its rank score instead of holding it, and the owner's queue is information only. A reading that fails holds what it guards. Absent, or `"landing"`, keeps today's holds.
+- 8eaeeb2: Under `shepherd.backPressure.model: "resources"`, a shadow wake no longer stops a lane at `laneOpenPrs`: its free slots are what the cap of 8 unmerged PRs per repo leaves, and merges waiting on an owner switch-on step hold nothing. Each open PR in the lane takes 0.5 off its tasks' rank scores, shown as `why.openPrs` and in `--explain`. Absent, or `"landing"`, keeps today's slots and scores.
+- ccba368: An unread main after a merge opens no `main-ci-timeout` owner gate. Shepherd tells the repo's seat (`sh-main-notice`), cleans up, and judges main again for 24 hours (`sh-main-ci-late`). A late green redeploys, unfreezes and lets a release follow; a late red tells the seat, freezes the repo and starts the fix. Runs already recorded on the gate replay it. A red at a commit the live freeze's red already contains no longer replaces that red.
+- e12a413: Ship Shepherd's reviewer reader as the `@titan-design/factory/shepherd/reviewer-reader` subpath export, so `pnpm smoke:reviewer` reads transcripts through the real `finishedTurnMessages` instead of a hand-written mirror (TP-5808).
+- 21450df: Add the dispatcher shadow's ready-stock trigger (TP-5964). A rule-file lane may set `floor` and `coordinator`. After each `dispatch shadow-tick`, a floored lane's dispatchable tasks are counted by the work-supply census rule (open, `brief:ready`, and no owner, needs-decision, parked, blocked, plan-first or superseded class). Below the floor, the tick sends one refill request with the count and the floor to the lane's coordinator, or to `compare.operator` when it names none, at most once per lane per UTC day (`<shadow dir>/refill/<day>.jsonl`). Floors are absent by default, so the change is inert until a rule file sets them.
+- e61d9bb: Add the factory-config-set owner op effect (TP-6301). A console tap sets one live editable factory config row only while the file still holds the op's `expectFrom` (a hand edit answers `moved`), refuses a path or value the editable rows reject and a result the config schema rejects, then keeps a `config.json.bak-console-<tag>` backup, replaces the file through a temp file, fsync and rename, appends `config.revisions.jsonl`, reloads the config ref and answers with the value serve now reads.
+- 51d1d3b: `pnpm registry:closure` prints `delta <step>@<12 hex>` for each fact step a change moves: a hash over the change's own added and removed lines in that step's import closure, which stays the same when main moves the closure. It is a notice only and decides nothing yet.
+- c28e4aa: Complete the shadow dispatcher's selection policy (TP-5761, TP-5755 S3). The rule file's `relax` (`bet-field`, `no-fold`, `no-owner-steps`) and `intake` (`minSeverity`, default `medium`; `expireDays`, default 28) keys are now schema fields. `dispatch shadow-tick` judges each lane under that policy: agent-filed work below the minimum severity, filed from a PR whose Shepherd run stopped, or unpromoted past the expiry is refused, as is a task serving another outcome than its bet's, a bet whose outcome is retired, and a task with `blocked_on`. Incidents are never refused by intake. A relaxed pass carries `relaxed` and the strict `strict_codes` on its row. When the active-work daemon answers `plan.*` with Unknown command, the tick reads the plan store's files instead and the wake row says `plan_read: "file"`; any other plan read failure still fails the lane closed. A lane whose initiative active-work withholds from agents (its `inventory` `withheld_from_agents` verdict) writes one `owner-only-initiative` row and reads none of its tasks; an unread inventory fails every lane closed. `dispatch eligible` output is unchanged.
+- 1ecdcd7: Add the dispatcher shadow's upkeep cap (TP-5755 S4): the share of upkeep files among all files the lane's PRs changed in the last `upkeep.windowDays` (7), classed by the checked-in `eligibility/upkeep-paths.json`. At `upkeep.capShare` (0.25) or more, `upkeep-cap` holds tasks tagged `class: upkeep` and untagged tasks whose bet serves one of `upkeep.factoryOutcomes`; product tasks are never held. Changed paths come from `gh api` reads cached in `<shadow.dir>/../cache/pr-files.json`; an unread share holds upkeep tasks.
+- ba41fe3: Read phase-2 bet sheets in the shadow dispatcher (TP-5765, TP-5755 S7). `dispatch sheets check` parses each `titan-bet-sheet/v1` file in the sheet dir (front matter, one `outcome` block, `bet` blocks in proposed order), checks each bet's cites against its intent digest, and prints one line per sheet, exiting non-zero on any error. `dispatch sheets import --dry-run` prints the `plan.outcome.add` and `plan.bet.add` calls a sheet would make; `--apply` makes them over active-work rpc, which write a draft outcome and proposed bets only, and exits 69 when the daemon has no plan commands. The rule file's new `bets` key (`source`: `selected` or `selected-then-sheet`, `sheetDir`, `digestDir`, `sheetWeek`) lets `dispatch shadow-tick` judge a lane with no selected bet this week against its sheet's proposed bets, labelled `basis: "proposed-sheet"` (and `sheet_week` when the week is pinned). A sheet that does not parse refuses its lane with one `sheet-unreadable` row.
+- 8622e6d: Add the landed rules to the shadow dispatcher (TP-5763, TP-5755 S5). A lane task whose PR merged but whose task is still open with a `restart`, `config`, `release`, `publish` or `credential` owner step now counts as `merged-not-switched-on` against the lane's open-PR limit, beside the open and merged-not-deployed counts; a `sitting`-only step does not, and a done task frees its slot. When the lane's filing flow is paused, an agent-filed task created in a paused week is refused as `filing-paused`; an owner-filed task never is. Rows carry `numbers: {open, mergedNotDeployed, mergedNotSwitchedOn, limit}`. `dispatch eligible` output is unchanged.
+- 6d242ba: Add rank v2 to the shadow dispatcher (TP-6960). A rule file with a `rank` block orders each lane by direction tier (selected bet, recent owner-intent quote, owner tag or owner-filed, proposed bet, none), then by value over cost, and each would-dispatch row carries `why` with every component. Without the block the owner's bet order stands and rows are unchanged. `dispatch eligible --explain [id]` prints the same components at the starting weights, for every task or the one named. The selection rules also gain a `backlog` basis, which needs no bet, fold or owner_steps list; no rule file can select it yet. The dispatcher still only runs in shadow.
+- 2ef25a8: Add the backlog basis, repo and catch-all lanes, and honest unreadable counts to the shadow dispatcher (TP-6961). A rule file with `bets.source: "backlog"` judges each lane's open tasks with no bet required; selected bets still order them. A lane may name a `repo` (tasks tagged `repo:<repo>`, alone or with its `tag`), and one `catchAll` lane per initiative takes the tasks no other lane claims. The shadow policy refuses tasks tagged `parked`, `blocked` or `superseded-at:*`, and sends `needs-decision` and `owner-ask` tasks to the owner round as `owner-decision`. `shadow-compare` counts a sheet-unreadable wake as unreadable. The rule file still accepts only `mode: "shadow"`.
+- c5ce69f: Shepherd holds a Version Packages release that only npm blocks as `waiting-on-publish`, with no approve-merge gate per head. Each package npm lacks, or shows without a trusted publisher, files one owner inbox item across head moves. An unreadable registry holds the release and files nothing. The run lands on its own once npm shows every package published by a trusted publisher.
+- bf35036: A `shepherd.repos` entry may set `initiative`, so a red main in that repo holds that initiative's dispatch lanes without the repo being named in source.
+- 8a0694e: Open one owner `approve-merge` gate when the adversary's `MERGE` reads `Authority: widened` and so cannot release its own `g10-adversary` hold. The gate quotes what the adversary says widens, and the owner's approve releases the hold at that head. While it waits, the run keeps no merge-order reservation and updates no stale-green branch. `sh-g10-release` now records why it refused, and `shepherd timeline` prints a refused release as `refused`.
+
+### Patch Changes
+
+- 49af2f0: Under `backPressure.model: "resources"`, the Actions queue is also read for the repos an initiative's lanes map to, so a repo with no recent registration no longer holds its lanes as `signal-unreadable`.
+- 4e54280: The tick refuses a task with no dep field whose `dep:` or `blocked-by:` tag names no task id, and the refusal names the tag.
+- 1fbfe0f: Every GitHub request an Octokit client sends, and every `gh` process `execGh` or a factory runner starts, writes one line to the gh-calls v1 log with its caller. A 304 is marked `requests: 0`, a multi-request `gh` command carries its page count or `null`, and a call the agent-chat gh shim already logs is not written twice. session-miner's own copy of the logger is gone.
+- 61a7e30: An accepted verdict carries the reviewer's Check-candidates: `checkCandidatesFields(text)` returns `checkCandidates` and `checkCandidatesWarning`, which `acceptVerdict` and Shepherd's external-review acceptor spread on MERGE and FIX_FIRST alike. The verdict never reads them.
+- e11e750: An adversary fix round gets a focus section (TP-6412). Given a usable fix-round scope, `shapeBrief("adversary", …)` adds a
+  section that points at the change since the last reviewed head, its line ranges, and the open findings, while the brief
+  still reads the whole PR's diff and carries no unchanged-line rule. Every other member's brief still drops the scope.
+  Under `shepherd.review.scopedRereview: on`, Shepherd passes the scope to the adversary member only, and records its
+  `sh-review` result as `scopeFocus: true` rather than `scoped`. Under `shadow` and `off` the adversary brief is unchanged.
+- 72f372e: An attestation row may name its PR's head branch (`attestations/<branch>.json`, each `/` written `~`) instead of the PR number, so it can be committed before the PR is opened. Shepherd's claim reader accepts both forms; PR-number files keep working.
+- 2e9a0ee: Read delta attestation rows (`<step>-<delta12>.json`) and v2 closure lock rows (`declaredBump`) beside today's formats. Nothing writes them yet.
+- 0de5073: An adversary Authority label glued to an identifier character is still a reading (TP-6624). `Authority-gate: widened` and
+  `Authority_level: widened` read widened, and any other line whose fold starts `authority` (`Authority-widens: ...`, an
+  `authorityLevel` lead) reads malformed, so it can never sit beside `Authority: unchanged` unread. session-read exports
+  `foldLabelledLine`; its CI-policy reading does not change. Factory bumps `sh-await-verdict`, whose output changes for such
+  replies.
+- 4d349a1: Bump the `sh-await-verdict` step version, because its `authority_missing` refusal now carries `quotes` naming the prose line that starts with Authority, and bump the `ci-wait` step version, because its import closure moved through review-panel and no review attested its behaviour unchanged; refresh the closure lock (TP-6608).
+- 35cd366: `behindMain` counts every main commit behind a `-dirty` build instead of clearing the ones outside the factory closure, since a dirty build may hold uncommitted closure edits.
+- bd68bea: Bump the `ci-wait`, `merge` and `sh-await-verdict` step versions, because their import closures moved with `canonicalJson` and no review attested their behaviour unchanged; refresh the closure lock.
+- edec350: Shepherd: a first conflict wake that no agent takes now tells the repo's seat and waits for a new head, instead of ending the run as `not-mergeable`. The run still stops that way when no seat notice can be sent.
+- 9cffd95: The consumer bump sweep reads a lockfile over 1 MB through git blobs instead of failing on it.
+- 4ee239c: Under `shepherd.visualGate: async`, a merge allow no longer says a visual baseline check passed. Nothing reads that check under `async`, so the evidence names only the changed visual files and that they are reviewed after the merge. An absent key still gates a visual path to the owner.
+- 09202cd: A fixer's await-new-head wait now ends when a shepherd review is asked at the same head, so the next land round takes the ask instead of staying parked.
+- 5890f1f: `context-audit` counts the last usage line of a response written over several transcript lines, so its output tokens and API-equivalent USD no longer undercount.
+- 566389c: Shepherd's flake check reads the failing test files from the checked vitest section of a job log, so an Unhandled Errors log, a tail cut before the banner, or a non-vitest red no longer reads as outside the PR's diff.
+- ffdd33f: When GitHub refuses a repo's rules read on the free plan, treat the repo's configured `shepherd.repos.<repo>.statusContexts` as its required contexts, so the merge-evidence gate and the coordinator's evidence read judge them instead of failing closed. Readable rules, empty or not, and repos with no configured contexts are unchanged; each fallback is logged.
+- 488b03c: Fall back to a repo's configured status contexts when the rules read comes back marked `planRefused`. The GitHub wire answers the free-plan 403 as no rules and never throws, so the earlier fallback on a thrown 403 never fired in production.
+- c50ae12: Test-only: the gone-elsewhere RESYNC timeout test fires an injected read timer by hand instead of faking global timers.
+- e5921f1: `titan-factory serve` refuses to start when `$AGENT_CHAT_HOME/factory-host` (else `~/.agent-chat/factory-host`) names another host, or is empty or unreadable. With no file it starts as before.
+- 52d3f4f: Read the bet-sheet plan through the shared plan hook in the eligibility reader instead of a private copy. No behaviour change.
+- 49b8e79: `shepherd stats --reviews` reads retire costs from active-work's real root, including the macOS Application Support directory, by resolving it through `activeWorkRoot`.
+- 16238be: Shepherd register now records a gate-cancel event on the new run when it supersedes a replay-diverged run that had a pending gate, naming the old run, the gate's step and the new run.
+- 72b5bd1: Shepherd no longer tells the seat that main is unread, or watches main for a day, after each merge in a repo whose base branch nothing reports on. When every workflow starts only by hand or from a pull request, and neither the merge, the base branch's tips since, nor the tips before it carry a check run or status, `sh-main-ci` settles at its first limit as `none` with `unreported: true` and the reason. Anything unproven or unreadable keeps the notice and the late watch.
+- 09cb59b: Show only changed pr-visual pairs in the weekly visual round and count the unchanged ones in the packet line.
+- afe4c80: `shepherd register` hints at `--kind feature` or `refactor` when a fix-proof kind is registered on a workflow-only diff, because a workflow-ci fix-proof is NO_REPRO unless a required check is red at the merge base and the kind cannot leave the fix-proof kinds later.
+- 14d8262: Shepherd: a changed-files read that threw at merge time (a rate-limit 403, a 5xx) no longer parks an owner approve-merge gate. Land waits at the head with the settle backoff and re-reads the evidence; past the 20-minute bound the seat is told once and the wait goes on. A truncated list still gates the owner at once, and unread files never merge (TP-6758).
+- a1be27a: Write one freeze per plan-freeze-set tap under concurrent posts and crash replay: the set checks the plan store for the tap's own earlier freeze under the plan lock (TP-5624).
+- fffd80d: An adversary MERGE at the head that names no `Attests:` token for a claimed step now reads `adversary-declined`, not `adversary-missing`, and gets the one implementer send-back a correctness decline gets, with a brief naming the adversary. No adversary verdict at all still gates the owner on `adversary-missing` (TP-5902).
+- 893d4e7: Land carries an owner's approve-merge approval to a head update-branch moved to only when that head is a clean merge-up
+  of the approved head: its first parent the approved head, its second on the base branch, and its tree git's clean
+  merge-tree of the two (TP-6006). A two-parent push with any other tree, or a failed read, asks approve-merge again. The
+  fake GitHub's update-branch commits now carry that merge tree, and `fake.cleanMergeTree` answers it.
+- e3c12b6: `shepherd visual-feedback-notes` now takes a lock in the state dir, so a second sweep started while one runs exits 75 instead of filing the same notes again. Each note's key is written to the ledger before `active-work task add` runs and taken back if the add fails, so a failed ledger write no longer leads the next sweep to file the note a second time (TP-5483).
+- 1845d3c: Cut the shadow dispatcher fence's two edges into the factory config module: `configPath` moves to its own file, and the CLI passes the tick its config reader.
+- 89fa06a: Cut the shadow dispatcher fence's edges into the `dispatch eligible` command and the live lane signals: the CLI passes the tick its lane-signal reader, and `limitsOf` moves beside the limits it fills.
+- ca0d4af: Make the shadow dispatcher fence test follow local imports transitively, with a ratchet allowlist of the edges TP-6157 removes, and move `activeWorkOrigin` to its own module so fenced files no longer pull in the launch-capable cleanup ports.
+- 471ed96: Cut five of the ten edges the shadow dispatcher fence still allowed: Shepherd's run view no longer reaches the agent-dispatch package, and the upkeep cap's `gh api` reader is injected by the CLI as `ghRead`.
+- 9ed0bad: Cut the shadow fence's stop-signals to shepherd/wake edge. The CLI injects the fix-round step id as `fixRoundStep`.
+- 7c4d91e: `dispatch sheets import --apply` reads the plan store first and skips the outcome and bets it already holds, so a re-run or a run after a partial import adds only what is missing (TP-5877).
+- 36b7fb9: Shepherd waits out a spent GitHub core rate limit (a 403 with `x-ratelimit-remaining=0`) on a repeat-safe read step such as `ci-wait` or `await-new-head` for every reset it takes, and resumes, instead of failing the run after two waits. Secondary and unexplained limits keep the two-wait cap, and a write that met a limit is still never sent again.
+- 90d451b: Shepherd stops a draft pull request with the reason `draft`, not `not-mergeable`, and a repeat registration restarts a run that stopped `draft` once the PR is ready.
+- 6faa297: Shepherd's three npm readers share one `registryGet` helper that applies the registry timeout and the 404/non-ok rule. `npmVersionRegistry` no longer hangs on a stalled registry (TP-5944).
+- 27fc142: Shepherd carries a generated-only remerge only while the base still requires the check that content-diffs the generated files (`validate` for titan-platform); otherwise the approval and review carries re-gate.
+- 385d7c7: A configured `statusContexts` name that an Actions check run reports at the head is judged by that run, so `ci-wait` no longer waits out its ceiling on a green head for a commit status nobody posts (TP-7022).
+- e2c474f: Count a merged task that awaits both deploy and switch-on once, as merged-not-deployed, in the dispatcher shadow landed signals (TP-5866).
+- bbca924: The main CI watch now thaws every frozen repo whose default branch is green after its red, including a repo no seat watches.
+- e30b2b4: Shepherd's main CI read after a merge now survives a restart. Its wait counts from the step's first start, a red is held for an hour from when its runs finished, and main is reported unread only after a completed read of the commit being followed, with up to ten more polls when the last one failed (TP-2400, TP-6999).
+- 62473e0: Shepherd's post-merge cleanup keeps a merged PR's head branch when it heads another open PR, so a re-created branch is no longer deleted out from under that PR. The step records `head-open` with a caveat naming the PR.
+- 240a2fd: A command can declare `mcp: false` to stay off the MCP surface: the daemon neither lists it nor runs it over MCP, while the CLI and `/rpc` still serve it. `factory.land` and `autoresearch.start` now declare it, so agents are no longer offered them as tools.
+- 50844ca: `titan-factory planner probe owner-contact` now prints a line naming a console round whose `feedback.json` cannot be read, and why: a symlink, an oversized file, a non-regular file or a failed open (TP-5028). Before, the round was dropped without a word.
+- 1ff1961: `titan-factory planner probe owner-contact` now counts a console round with no readable answer time only while its `feedback.json` was last written inside the window (TP-5042). Before, one old broken round made every later planner window active. A round whose file time cannot be read is still reported.
+- 56c2eb0: Bound single-reviewer not-started retries in the run itself (TP-5386). From the `MAX_NOT_STARTED_REVIEWS`th review dispatch at one head that starts no reviewer, the run takes the existing `no-reviewer` hold and alerts the seat instead of retrying again; before, only the status view read the streak as stalled. A replayed record that went on without the hold keeps its recorded retry, and a not-started review intent (a slow roster) is unchanged.
+- ddf6384: Refuse a `plan-bet-select` owner op that names a bet of another initiative, and show such a bet as missing in the console read-back (TP-5620).
+- 06d9681: An owner-tier merge gate's reason also names any CI-policy, attest, old-path or required-checks row that would gate after it, so the owner approves once (TP-5741).
+- 5c8299f: Export `profilesRoot(env, home)` from `@titan-design/anthropic-account/node` as the single resolver of the Claude profiles root, and use it in active-work, factory context-audit, session-miner friction transcripts and the titan config report. `CLAUDE_PROFILE_ROOT` now applies to all of them; a relative value is ignored.
+- 83085b6: Parse the plan-round drift diff with the shared git-pr-files parser instead of a second copy (TP-5799).
+- 281f4c0: Route the diverged-run sweep's owner-answer merge through the land loop's merge guard, so a frozen, released, g10-held or out-of-order PR stays parked with its reason on the run timeline.
+- d4d1325: Add tests pinning the approved-set carry refusals.
+- fac0cbd: Refuse ensureBranch, putFile, setPrBase, mergeIntoBranch and openPr for an advisory repo, so no branch or PR write of Shepherd's port reaches it. Factory build keeps the unguarded port, so on an advisory repo it still creates its branch and opens a PR for the owner to merge.
+- e5d8d29: Export `consoleInboxDir` and `scorecardStorePath` from app-paths and use them in place of the per-product copies (TP-5809). The console inbox spool now expands a leading `~` in `TITAN_CONSOLE_STATE` in yt-scout, and the factory's eligibility check expands a `~` in `TITAN_SCORECARD_STORE`; the other resolutions are unchanged.
+- e5bc26e: Stop exporting file-local symbols in apps and products (TP-5821).
+- d25e61e: Stop emitting `agent_visible` from `inventory` and `task.keys` (TP-5830). Every reader now takes the `withheld_from_agents` verdict, and `task.keys` rows carry it; the shepherd's task-ref reads a missing verdict as withheld.
+- b0da47b: `dispatch shadow-tick` rebuilds lane visibility from the initiative brief and the charter, through pm's `agentAccess`, when every row of the active-work daemon's `inventory` answer lacks `withheld_from_agents` (an older daemon), instead of refusing every lane as owner-only (TP-5868). An unreadable brief or charter withholds; a mixed, empty or failed answer still fails closed. The wake row carries `visibility_read: "rpc" | "file"`.
+- 1862c2a: The shadow tick reads a lane's plan and open tasks once when the rule file allows bet sheets and the lane has selected bets; it read them twice before.
+- 92a09f1: Record each changed merge-wait reason as a `merge-wait` Shepherd event, so `shepherd timeline` shows what a merge waits on (TP-5881).
+- 8e1e9b8: Recording a merge-wait timeline row is best-effort (TP-5888): a store error such as SQLITE_BUSY is logged with the PR and no longer fails a held merge step.
+- 5c1ec88: Merge facts no longer read a no-op `edited` fix-proof run's skips over the completed real run at the same head, so a title or body edit after push stops failing `required-contexts-green`. A red real run stays red, and any other skip still gates.
+- f9f8cf2: Give the tests review member the same one correction turn as the adversary when its verdict is malformed (TP-5904).
+- a3c4e3d: Count the root `package.json` and `pnpm-lock.yaml` as build config in Shepherd's stale-green check, so a main delta of only those re-checks a PR before it lands.
+- 5349e53: The retire-agent force check reads the reclaim grace from `@titan-design/worktree` instead of keeping its own copy. Behaviour and messages are unchanged.
+- a5f10b5: Export `journalInstant`, the parser for seat journal timestamps (no offset reads as UTC). `miner outcomes` now reads a zoneless `ts` in `dispatch.jsonl` as UTC instead of host local time.
+- 55aa473: `context-audit` keys Bash tool results by the command that ran, using session-read's `commandHeads`, so `cd dir && pnpm test` is reported as `bash:pnpm test` instead of `bash:cd`. Some rows get finer, such as `bash:gh pr checks` instead of `bash:gh pr`.
+- 390b049: An autoresearch ratchet sync now holds a resolved commit that changes frozen paths the gate did not report, instead of pushing it.
+- 88c2aff: Seed the reviewer question bank with a README behaviour-claim question and a workflow-run provenance question, each selected by changed path (TP-6477).
+- 74c6f54: Add the `check_candidates` table (migration 54) and `shepherd.checkCandidates` (`off`, `record` or `propose`, default `record`). A row holds one class at one head of one PR, with each reviewer member's own verdict and every locator; `confirm` marks named heads and `since` lists rows by date. Nothing writes or gates on the table yet.
+- f51cd69: Shepherd records a reviewer's Check-candidates in a new `sh-check-candidates` step, after `sh-follow-ups`, for a MERGE or a FIX_FIRST and for each panel member. Each candidate becomes one `check_candidates` row with the member (panel shape, reviewer agent id and its own verdict) and the PR's area: the `packages/<x>` or `products/<x>` dir, else the first path segment, with the most changed lines. The step never throws and never changes the verdict; it reads `shepherd.checkCandidates` in its body, so `off` records `skipped: "off"` and writes nothing. A verdict with no block records no step, and a ledger recorded before the step existed replays without it.
+- 2901ffa: Recording a check candidate no longer overwrites a stored `check_candidates` row that cannot be read (TP-6578). The row stays as it is, a `shepherd:` warning names its repo, PR, head and class key, and the other candidates of the verdict are still written; the step's `recorded` counts only the written ones. The table's `since` now returns `{ rows, skipped }`, where `skipped` counts the rows it could not read.
+- 5760d6b: Re-spawn a panel member once when its spawn was admitted but its agent never registered (TP-6831). Two shapes count: the ask went through and no session showed by the start deadline (`sh-review` now marks that `unseen`), or the verdict wait ended on an agent no roster read ever listed and whose transcript stayed empty (`sh-await-verdict` now marks that `unregistered`). The member is spawned once more under the next name in its series, at `sh-review:<head>:<shape>:respawn`. If it still never registers, the round reads `not-started` and retries without counting a failed round, under the existing `MAX_NOT_STARTED_REVIEWS` bound. Before, both shapes ended as "a blocking panel member gave no verdict" and counted toward the dead-end. A member that registered and then said nothing still counts no-verdict, and the dead-end and owner-gate rules are unchanged.
+- e2050db: Under `shepherd.backPressure.model: "resources"`, `dispatch eligible` now reports the CPU, memory, headless, account, Actions queue and repo PR readings as counts in `signals`, in text and JSON, for admitted lanes too; `null` (`unread` in text) where a reading is missing. The landing model's report is unchanged.
+- 711f54e: The backlog eligibility read now shares the task parser, plan view and judge step with the selected read. No behaviour change.
+- 8cc71d7: Shadow tick on the resources model: the repo open-PR cap now counts the picks of every lane on a repo, not each lane alone.
+- 8d38629: The ready-stock census counts only `brief:ready` or `brief:ready=<value>`, so `brief:ready-candidate` and other suffixed tags no longer inflate a lane's count.
+- d0b9edf: GitHubPort gains `refActivity`, a branch's repository activity with the account that made each push. Shepherd keeps and carries the owner's release approve-merge answer only to a head that the configured `shepherd.releaseAppLogin` (a `[bot]` login) pushed. It also counts an added CHANGELOG.md as a release file only when the package.json beside it is modified (TP-5606).
+- 609473f: Count a lane merge inside the 20-minute deploy grace as merged-not-deployed (TP-5667). The deploy block now carries `waitingSince`, the time of the oldest ask or origin/main commit the running build lacks, and the dispatcher cuts off at that instead of waiting for a commit to age past the grace.
+- 7b1d6c4: Shepherd no longer freezes a repo's other merges behind a ready Version Packages PR that is itself held, since a held release cannot land first. A merge step that waits on a hold now names its reason on the console, once for each new reason.
+- 4085a33: The 120 s deploy health watch no longer rolls a build back for a `ci-wait` that began before the restart and ran out its own timer (TP-7011). Serve's `/health` lists those runs as `carriedTimeouts` and its own timers as `ciWaitBounds`; the watch reports a listed run instead of counting it only when its timer was no shorter than the one the old serve published. A deadline that was long past at the restart, or had not come yet, counts. A wait that began after the restart, one whose last read threw, a run with no known step start, and every other failure still count.
+- 862ce51: The shadow dispatcher holds a lane on a red main only in its own initiative's repos, not in any repo.
+- 67034bd: An unreadable seat reviewer that no registration ties to any PR no longer holds every registered PR forever (TP-2886). Once every roster row of its name is exited or deregistered and its newest write is at least 4 hours old, the seat check clears with a warning naming it. Until then it still blocks with a retry, and the reason names the reviewer, `agent-chat agent retire <name>` and the age-out time, or why it never ages out (a row still running, or no write time). Transient read failures and reviewers tied to this PR are unchanged.
+- 682332e: A visual approve-merge gate reaches the owner only when there is something to look at (TP-6776). Before the gate opens,
+  the `sh-visual-packet` step reads the head's `pr-visual` check run and, for a successful run, the frame count in its
+  artifact's manifest. A run that concluded failure, timed_out, cancelled or startup_failure, or a success with zero frames,
+  records `visual-run-empty` with its reason, spawns no packager, and tells the run's seat (`visual-empty` notice); the run
+  waits for a new head and no owner gate opens. A notice that cannot go out opens the gate with a "Nothing to look at" line.
+  A pending run, no run, or an unread frame count opens the gate as before.
+- 8802d0e: Shepherd: a fix-round wake now waits out spawn-gate deferrals for 3 hours, as long as a queued review does, instead of failing at 30 minutes.
+- Updated dependencies [1fbfe0f]
+- Updated dependencies [61a7e30]
+- Updated dependencies [e11e750]
+- Updated dependencies [d8294fb]
+- Updated dependencies [45c8371]
+- Updated dependencies [2a962cf]
+- Updated dependencies [5698b3f]
+- Updated dependencies [3fe2120]
+- Updated dependencies [3d4a32b]
+- Updated dependencies [8a69e02]
+- Updated dependencies [0de5073]
+- Updated dependencies [4d349a1]
+- Updated dependencies [d2b5dc7]
+- Updated dependencies [beff4cb]
+- Updated dependencies [ef807d8]
+- Updated dependencies [336296b]
+- Updated dependencies [45c8371]
+- Updated dependencies [66eef82]
+- Updated dependencies [838103e]
+- Updated dependencies [29b3b5f]
+- Updated dependencies [d37aad7]
+- Updated dependencies [f012a1b]
+- Updated dependencies [e114f17]
+- Updated dependencies [7b87daf]
+- Updated dependencies [078ae3a]
+- Updated dependencies [488b03c]
+- Updated dependencies [ecdddab]
+- Updated dependencies [25f5d83]
+- Updated dependencies [893d4e7]
+- Updated dependencies [73cd2ea]
+- Updated dependencies [9353f86]
+- Updated dependencies [beac1f4]
+- Updated dependencies [7ab2732]
+- Updated dependencies [0f685b4]
+- Updated dependencies [e0773f4]
+- Updated dependencies [8cca58d]
+- Updated dependencies [8231dca]
+- Updated dependencies [d77960e]
+- Updated dependencies [8286432]
+- Updated dependencies [dc4eb2c]
+- Updated dependencies [8fb9ab8]
+- Updated dependencies [4ed6420]
+- Updated dependencies [bbe129b]
+- Updated dependencies [9cffd95]
+- Updated dependencies [1b4950a]
+- Updated dependencies [eb89eaf]
+- Updated dependencies [791557d]
+- Updated dependencies [7b87daf]
+- Updated dependencies [9814bf3]
+- Updated dependencies [62066a3]
+- Updated dependencies [07e7f6d]
+- Updated dependencies [7fca9fc]
+- Updated dependencies [13c9b1c]
+- Updated dependencies [ff39530]
+- Updated dependencies [0ca161b]
+- Updated dependencies [20266a3]
+- Updated dependencies [a56d49d]
+- Updated dependencies [dcfbadd]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [a411d70]
+- Updated dependencies [904fabb]
+- Updated dependencies [a4bba3a]
+- Updated dependencies [9564175]
+- Updated dependencies [1e9e786]
+- Updated dependencies [a829037]
+- Updated dependencies [d8db889]
+- Updated dependencies [664b7b0]
+- Updated dependencies [3f7a333]
+- Updated dependencies [f3f3a7a]
+- Updated dependencies [8fb75e2]
+- Updated dependencies [c99e96c]
+- Updated dependencies [7890835]
+- Updated dependencies [240a2fd]
+- Updated dependencies [d857d6a]
+- Updated dependencies [cd0690f]
+- Updated dependencies [b937077]
+- Updated dependencies [17d1110]
+- Updated dependencies [1029d2e]
+- Updated dependencies [5c8299f]
+- Updated dependencies [c759bad]
+- Updated dependencies [d3d1d5b]
+- Updated dependencies [e5d8d29]
+- Updated dependencies [83ed2aa]
+- Updated dependencies [37bd17f]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [62d9877]
+- Updated dependencies [e4b0a2c]
+- Updated dependencies [f2f05b4]
+- Updated dependencies [d6e2083]
+- Updated dependencies [e323c3e]
+- Updated dependencies [ffa2e4e]
+- Updated dependencies [9710845]
+- Updated dependencies [9486204]
+- Updated dependencies [aa619b4]
+- Updated dependencies [39c5bfb]
+- Updated dependencies [01794e9]
+- Updated dependencies [2eeeb54]
+- Updated dependencies [f94738b]
+- Updated dependencies [a5f10b5]
+- Updated dependencies [118a7ea]
+- Updated dependencies [ae5eb48]
+- Updated dependencies [88a2e58]
+- Updated dependencies [2b28874]
+- Updated dependencies [de5c481]
+- Updated dependencies [07330ed]
+- Updated dependencies [75ffce7]
+- Updated dependencies [cf5a9c4]
+- Updated dependencies [22c5ed3]
+- Updated dependencies [7165390]
+- Updated dependencies [4ab63eb]
+- Updated dependencies [d458ecb]
+- Updated dependencies [97c8e19]
+- Updated dependencies [4d9dae4]
+- Updated dependencies [845a401]
+- Updated dependencies [d22146a]
+- Updated dependencies [4b9ee2e]
+- Updated dependencies [e8085a5]
+- Updated dependencies [3d63aad]
+- Updated dependencies [a9ad76f]
+- Updated dependencies [d1aa2f5]
+- Updated dependencies [15f0901]
+- Updated dependencies [7bc824e]
+- Updated dependencies [dcee235]
+- Updated dependencies [edd49e2]
+- Updated dependencies [d0b9edf]
+- Updated dependencies [89cbb67]
+- Updated dependencies [0cc16f2]
+- Updated dependencies [efa6e58]
+- Updated dependencies [f34bb79]
+  - @titan-design/github@0.14.0
+  - @titan-design/review-panel@0.10.0
+  - @titan-design/agent-dispatch@0.11.0
+  - @titan-design/agent@0.8.0
+  - @titan-design/app-paths@0.2.0
+  - @titan-design/session-read@0.18.0
+  - @titan-design/autoresearch@0.2.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/code-graph@0.20.0
+  - @titan-design/daemon@0.10.0
+  - @titan-design/owner-queue@0.9.0
+  - @titan-design/pm@0.12.0
+  - @titan-design/workflow@0.15.1
+  - @titan-design/session-analytics@0.20.0
+  - @titan-design/worktree@0.5.0
+  - @titan-design/anthropic-account@0.5.0
+  - @titan-design/fix-proof@0.10.0
+  - @titan-design/registry@0.7.0
+  - @titan-design/rpc-client@0.4.3
+  - @titan-design/evidence@0.6.0
+  - @titan-design/coordinator@0.7.4
+  - @titan-design/hitl@0.10.2
+  - @titan-design/cluster@0.3.1
+  - @titan-design/review-workflow@0.2.0
+  - @titan-design/dispatch-ledger@0.1.2
+  - @titan-design/health@0.2.2
+
 ## 0.28.0
 
 ### Minor Changes

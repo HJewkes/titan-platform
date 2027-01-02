@@ -1,5 +1,17 @@
 # @titan-design/render-qa
 
+## 0.1.1
+
+### Patch Changes
+
+- 3b221bb: An annotated crop now takes its screenshot through `retryScreenshot`, so one "Unable to capture screenshot" answer no longer fails the crop.
+- Updated dependencies [65484c3]
+- Updated dependencies [a69e307]
+- Updated dependencies [a1de634]
+- Updated dependencies [dcdbf88]
+- Updated dependencies [0b5b79c]
+  - @titan-design/frame-capture@0.3.0
+
 ## 0.1.0
 
 ### Minor Changes

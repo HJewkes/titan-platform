@@ -1,5 +1,52 @@
 # @titan-design/decider
 
+## 0.7.1
+
+### Patch Changes
+
+- 1fc8813: Carry an edited decision note's new answer into the precedent ledger. A changed note is appended as a superseding revision row (`<key>@<n>`), so `LedgerStore.get` and `rows` return the current text while the ledger stays append-only and unchanged notes and active-work v1 rows still dedupe.
+- 4f756ce: `isExcluded` now compares human-only initiative names the way `route` does, ignoring case, spaces, `-` and `_`, so a row spelled differently from the policy entry no longer enters the ledger.
+- c8d9783: The Morning source sets `covers` to the number of ids on an answer line, so one answer to several items is stored as `bulk` instead of as per-item evidence. `MorningCounts` gains `bulk`, the count of joined rows the ledger stores as `bulk`.
+- 5911f78: `toPrinciple` skips note-ref provenance when collecting cited ledger keys, now that a bullet's provenance can be a note ref.
+- d0d858f: Condensing uses memory's restatement and blocked-pattern rules instead of its own copy, so a proposed "Never X" now cites an existing "Avoid X" principle, and equal text wins over an earlier near-match.
+- db489fe: Bring the README up to the current surface: the decide contract (`validate`, `decideJsonSchemas`) and a current status line.
+- a24a680: Clarify decider internals: the shadow baseline is documented as reported rather than gated, the watermark and change-bucket definitions each live in one place, and `PRINCIPLE_DOMAINS` says why it is not tied to `DECIDABLE_CATEGORIES`. No behaviour change.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3d19ff3: Stop exporting symbols used only inside their own file; no public API change.
+- Updated dependencies [0de5073]
+- Updated dependencies [beff4cb]
+- Updated dependencies [f012a1b]
+- Updated dependencies [5911f78]
+- Updated dependencies [c765d3b]
+- Updated dependencies [84a7cc0]
+- Updated dependencies [d0d858f]
+- Updated dependencies [bbe129b]
+- Updated dependencies [0ca161b]
+- Updated dependencies [20266a3]
+- Updated dependencies [a56d49d]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [664b7b0]
+- Updated dependencies [3f7a333]
+- Updated dependencies [b937077]
+- Updated dependencies [83ed2aa]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [ae5eb48]
+- Updated dependencies [88a2e58]
+- Updated dependencies [2b28874]
+- Updated dependencies [0910060]
+- Updated dependencies [7165390]
+- Updated dependencies [4ab63eb]
+- Updated dependencies [d458ecb]
+- Updated dependencies [97c8e19]
+- Updated dependencies [4d9dae4]
+- Updated dependencies [edd49e2]
+  - @titan-design/session-read@0.18.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/memory@0.4.0
+
 ## 0.7.0
 
 ### Minor Changes

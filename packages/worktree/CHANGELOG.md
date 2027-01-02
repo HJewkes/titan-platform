@@ -1,5 +1,20 @@
 # @titan-design/worktree
 
+## 0.5.0
+
+### Minor Changes
+
+- 7b87daf: `inspectForRelease` and `sweepWorktrees` also accept a `ParkIgnoredFilesPolicy` for `ignoredFiles`, applied exactly as park applies it. The `disposable` glob form still works.
+- c99e96c: `WorktreeAllocation.ref` is now a typed `WorktreeRef`, and its `assigned` and `reused` flags are booleans, not the string `'true'`. Code that compared them to `'true'` must test them as booleans.
+
+  `release` leaves an assigned tree for a boolean `true` as well as for the stored string `'true'`. Before, a ref with a boolean `true` was treated as unassigned, so a release could remove the shared tree.
+
+  `agent-dispatch` keeps writing set flags as `'true'` in its allocation ref, so journals are unchanged.
+
+### Patch Changes
+
+- 7bc824e: `localBackingCandidates`: skip a candidate whose `oid` is not a full hex ID and keep the valid ones, instead of discarding the whole list.
+
 ## 0.4.0
 
 ### Minor Changes

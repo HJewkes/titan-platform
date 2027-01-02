@@ -1,5 +1,37 @@
 # @titan-design/owner-queue
 
+## 0.9.0
+
+### Minor Changes
+
+- 078ae3a: Add the `delete-branch` owner op (`{kind, repo, branch, tipSha}`) and its factory effect (TP-3623). The factory re-reads every check before it deletes: a managed repo (`shepherd.repos`), a valid branch name under an allowed prefix (`shepherd.consoleAnswers.branchPrefixes`, default `scratch/`), not the default branch, not protected, no open PR on or into it, no live Shepherd run on it and no agent on its own `agent-chat/<name>` branch. A tip that moved answers `moved`. The op maps to `destructive-remote`, whose owner-remote row denies it, so the console cannot run it until the authority table says otherwise. The console pins no PR for an op that names none.
+- 9353f86: Add the `host-command` owner op (TP-5265): a deposit may name one vetted owner-only host command by id, starting with `broker-restart-window`, and never a path or argument. The factory's effect starts the vetted script beside the installed agent-chat CLI as a transient `systemd-run --user` unit, outside any agent session's process tree. The op sits under `destructive-local`, which denies owner-remote, until the owner picks its authority row.
+- beac1f4: Add the observed-silence clock. `observeSilence` takes the last record and one complete pass over the owner's queue and says since when the owner has been silent on each question; an outage, a gapped spell, an unreadable record or a restore restarts the wait. `readRestores` (in `/withdraw`) gives the latest restore of each deposit and throws on a log line it cannot read.
+- 7ab2732: A deposit may declare `byRec: { topic, spend, guarded }`, the asker's statement of what the question touches, and the filed `OwnerItem` carries it. All three fields are required once it is given, and an unknown topic is refused. A deposit without it files as before and waits for the owner. `byRecDeclarationSchema` is exported.
+- e0773f4: Add the by-recommendation schemas. `byRecFactsSchema` requires every fact about a question and refuses a missing, unknown or malformed one. `byRecPolicySchema` (`titan/auto-by-rec-policy@1`) takes mode `off` or `shadow` and an `afterHours` of at least 24. `byRecRowSchema` (`titan/auto-by-rec@1`) is the log row, attributed to `BY_REC_RESOLVER`. Nothing decides or answers by recommendation yet.
+- 8cca58d: An answer by class `asker` or `automation` closes only its own item. `recheck` never drops or flags another item on an `automation` answer, as it already did for `asker`, and `consolidate` no longer lets either class add a `shipBlockedBy` entry or replace the owner's change request.
+- 8231dca: Export `parsePrKey`, the one reader of `pr:` keys, and use it in merge, stale, supersede and recheck. A short sha after `@` no longer counts as a pin in recheck, and stale now trims keys as supersede does.
+- d77960e: A sitting deposit: a `do` deposit may carry `steps` (1 to 20, each a title, a command, an optional op and an optional verify hint), filed as one item that counts once against the 5-per-asker cap. The new `@titan-design/owner-queue/sitting` entry records a step done or skipped (`recordStep`, asker only, first outcome stands) and closes the sitting with a tally answer when every step has an outcome; `withStepOutcomes` reads them back. `titan-console inbox step <id> <n> --done|--skipped --as <asker> --actor <seat>` runs it, and the inbox page lists a sitting's steps in order with each status and a copy button per command; the row's tap is the current step's op, through the existing owner-op tap.
+- dcfbadd: Add a strict `start-session` owner op (session name, profile, host, `least-used` or a named account, absolute cwd and brief path, surface, Remote Control, optional brief sha256) and a `sessionKey` helper. `opKeys` keys the op `session:<name>`, which merges, so two deposits starting one session are one item.
+
+### Patch Changes
+
+- 0f685b4: `byRecPolicySchema` spells each exclusion value the way `byRecFactsSchema` spells the fact it is matched against, so `D01`, `G10` and `./.github/` parse to `D1`, `g10` and `.github`. A `source`, `class` or `path` value that no fact can hold now fails the parse.
+- 22c5ed3: `restoreDeposit` writes the restore line to `withdrawals.jsonl` before it deletes the withdrawal marker, so a failed append leaves the deposit withdrawn instead of open with no restore recorded.
+- Updated dependencies [25f5d83]
+- Updated dependencies [73cd2ea]
+- Updated dependencies [8286432]
+- Updated dependencies [dc4eb2c]
+- Updated dependencies [8fb9ab8]
+- Updated dependencies [4ed6420]
+- Updated dependencies [17d1110]
+- Updated dependencies [37bd17f]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [e4b0a2c]
+- Updated dependencies [2eeeb54]
+  - @titan-design/pm@0.12.0
+  - @titan-design/evidence@0.6.0
+
 ## 0.8.2
 
 ### Patch Changes

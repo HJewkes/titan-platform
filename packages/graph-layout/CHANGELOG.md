@@ -1,5 +1,36 @@
 # @titan-design/graph-layout
 
+## 0.3.0
+
+### Minor Changes
+
+- f9e8d81: Export `packageRootOf`, the directory of the package `packageOf` names for a file, so callers that need a package box's root path share the rule the repo map uses for its directory labels.
+- aabd6cb: `emitRepoMap` takes an optional `context` ({ actors, externals, links }). When given, the map gains a level-0 `context` level: a `sys` box around every package, with the actors and externals outside it as top-level boxes and each link drawn as a level-0 protocol arrow. Without it the map and its sha are unchanged.
+
+### Patch Changes
+
+- 566e671: `emitRepoMap` now rejects, naming the id, an actor or external id used twice, an actor or external id that matches a file, and a `from`/`to` context link given twice.
+- Updated dependencies [beff4cb]
+- Updated dependencies [336296b]
+- Updated dependencies [45c8371]
+- Updated dependencies [66eef82]
+- Updated dependencies [838103e]
+- Updated dependencies [29b3b5f]
+- Updated dependencies [d37aad7]
+- Updated dependencies [9814bf3]
+- Updated dependencies [904fabb]
+- Updated dependencies [a4bba3a]
+- Updated dependencies [9564175]
+- Updated dependencies [b937077]
+- Updated dependencies [3d19ff3]
+- Updated dependencies [aa619b4]
+- Updated dependencies [39c5bfb]
+- Updated dependencies [01794e9]
+- Updated dependencies [4b9ee2e]
+- Updated dependencies [e8085a5]
+- Updated dependencies [3d63aad]
+  - @titan-design/code-graph@0.20.0
+
 ## 0.2.0
 
 ### Minor Changes

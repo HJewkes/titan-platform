@@ -1,5 +1,64 @@
 # @titan-design/session-graph
 
+## 0.20.0
+
+### Minor Changes
+
+- bbe129b: Restore the `built_on` relation (pr --built_on--> branch). The `pr_create` event's command half now carries `headRef` and `base`, read from `gh pr create --head`/`-H` and `--base`/`-B`, or from the checked-out branch when no head is named and nothing in the command switches it; `RELATIONS.BUILT_ON` documents the relation. session-graph migration 16 stores the head, base and call time on `pr_create_observation`, and `reconcile` writes one live `built_on` edge per create whose result named a PR, with the base in `attrs` and a `builtOn` count. A failed create writes no edge. Rows indexed before migration 16 gain edges on the next rebuild.
+- 9665eca: Materialize per-session cost in a `session_cost` table (migration 18). `rollupSessions` rewrites the rows for the sessions it rolls up, and for every session holding a copy of one of their requests. Purging a transcript or backfilling its audit facet does the same for the sessions it affects, and replacing the price table re-derives every row.
+- 4eb5c07: session-graph now owns the drain ingest: `ingestDrain(graph, { limit })` clusters tool-result errors into recurring failure templates and returns a `DrainSummary`, `listTemplates(graph, limit)` reads them, and `DRAIN_TEMPLATE_MIGRATION` and `DRAIN_SCREENED_MIGRATION` carry the template, occurrence, clusterer_snapshot and drain_screened tables at versions 2000 and 2002. It adds a dependency on `@titan-design/cluster`. session-miner's `drain.ingest` and `drain.templates` commands become thin wrappers over them.
+- f5c87b7: `session_origin` gains a nullable `execution_phase` column (migration 17, "origin execution phase"), and `ResolvedOrigin` carries `executionPhase`. A launcher's resolver sets it to the phase its execution ledger records for the session, so a session's outcome is queryable without reading the transcript.
+- 209305e: Add `sessionsTouchingFiles` to session-graph (TP-5453 P11b-1). It lists the sessions with a live `touched`
+  edge to any of the given repo-relative files since a time, newest first and capped. Each row has the
+  session's cwd, title, the matching file refs and the initiatives its task edges name. `context.brief` in
+  active-work uses it to add a recent-sessions section for the files an assignment names. The section covers
+  the last 14 days, holds at most 4 lines and stays within 500 bytes. It lists a session only when the agent
+  view shows its initiative, so sessions in owner-only initiatives, or in no initiative, never appear.
+- b6ede10: Export `prepareSessionCostRollup` from session-graph. The active-work session miner uses it to write `session_cost` rows for sessions whose requests are restored from preserved rows after a full refresh.
+- cfa99c8: A refresh or rebuild whose refresh lock is lost now stops before its next write. `refreshCorpus`, `indexTranscript`, `backfillFacets`, `rollupYielding`, `enrichTasks`, `enrichPrs` and `resolveOrigins` take an `AbortSignal` that ends the work with no further write, not even the rollup that follows a throwing yield. `indexTranscript` now commits a transcript's rows and its watermark in one transaction, so a pass stopped partway never counts the same bytes twice.
+- 7acf411: `why <path>:<line>[-<end>]` runs `git blame -L` at HEAD and maps each commit to its PR (the squash subject's `(#n)`), the tasks behind it and the sessions that did the work, printing the rung that found each: `trailer`, `pr-subject`, `pr-task`, `refs`, `session-ran`. An `Agent-Session:` trailer is read first. Sessions and tasks in an initiative the caller may not see are counted in `hidden`, never named. session-graph exports the walk as `commitLineage` (TP-2771).
+
+### Patch Changes
+
+- eabd299: Treat prompts in a transcript with no `promptSource` and an `sdk-cli` entrypoint as headless sdk prompts, so older spawned-agent briefs stay out of prompt spans unless `indexSdkPrompts` is set. Lines that carry a `promptSource` keep their classification.
+- 5e3af03: Derive the in-flight execution phases from `@titan-design/agent-protocol` instead of listing them again. No behaviour change.
+- 56f2438: A session whose stored `execution_phase` is still in flight is no longer offered to the origin resolver once a resolution lands 30 days or more after its last activity, so a ledger row stuck in `recovery_required` stops being asked about on every pass. It is offered again if its transcript grows.
+- b937077: Stop exporting file-local helpers that nothing imports (TP-5793).
+- 3c56719: `syncPrices` no longer rewrites `price` or rebuilds `session_cost` when the stored table already equals the one passed in. `applyDelta` now writes `session_cost` in the same transaction as the `request` rows, so a pass stopped before its rollup leaves no stale cost.
+- Updated dependencies [81668be]
+- Updated dependencies [0de5073]
+- Updated dependencies [beff4cb]
+- Updated dependencies [bd68bea]
+- Updated dependencies [f012a1b]
+- Updated dependencies [bbe129b]
+- Updated dependencies [5d0fbc4]
+- Updated dependencies [0ca161b]
+- Updated dependencies [20266a3]
+- Updated dependencies [a56d49d]
+- Updated dependencies [67dd3fc]
+- Updated dependencies [c55981b]
+- Updated dependencies [a87852f]
+- Updated dependencies [6e78e9d]
+- Updated dependencies [664b7b0]
+- Updated dependencies [3f7a333]
+- Updated dependencies [b937077]
+- Updated dependencies [83ed2aa]
+- Updated dependencies [d6e2083]
+- Updated dependencies [ae5eb48]
+- Updated dependencies [88a2e58]
+- Updated dependencies [2b28874]
+- Updated dependencies [7165390]
+- Updated dependencies [4ab63eb]
+- Updated dependencies [d458ecb]
+- Updated dependencies [97c8e19]
+- Updated dependencies [4d9dae4]
+- Updated dependencies [d22146a]
+- Updated dependencies [edd49e2]
+  - @titan-design/agent-protocol@0.11.0
+  - @titan-design/session-read@0.18.0
+  - @titan-design/store-sqlite@0.6.0
+  - @titan-design/cluster@0.3.1
+
 ## 0.19.0
 
 ### Minor Changes
