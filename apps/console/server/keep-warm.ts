@@ -6,7 +6,7 @@ import type { RelaySource } from "./events-relay.js";
 import type { GateStripReader } from "./gate-strip.js";
 import type { EvidenceReader } from "./repo-evidence.js";
 import type { ShepherdSource } from "./shepherd.js";
-import { readEvidence } from "./tasks.js";
+import { otherLiveTasks, readEvidence } from "./tasks.js";
 
 /**
  * TP-6748: the live active-work daemon is an old build that stalls under load, so the primer's fan-outs (one brief read per
@@ -78,7 +78,7 @@ export function keepWarm({ activeWork, inbox, shepherd, evidence, cards, logger 
     "active-work": () => {
       const list = reader.read("list", {});
       const repos = evidence === undefined ? undefined : readEvidence(reader, evidence);
-      return [list, list.then(briefs), ...WHOLE_TREE_READS.map(([command, args]): Promise<unknown> => reader.read(command, args)), repos];
+      return [list, list.then(briefs), ...WHOLE_TREE_READS.map(([command, args]): Promise<unknown> => reader.read(command, args)), otherLiveTasks(reader), repos];
     },
     factory: () => [inbox.factory?.list(), inbox.finished.read(), strips(), inbox.shown(), cards?.(reader)],
     "agent-chat": () => [],
