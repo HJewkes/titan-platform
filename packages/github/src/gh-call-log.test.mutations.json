@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an Octokit request writes no line",
+      "file": "packages/github/src/octokit-client.ts",
+      "find": "options.request = { ...options.request, signal, fetch };",
+      "replace": "options.request = { ...options.request, signal };",
+      "kills": [
+        "the gh-calls log of an Octokit client writes one line per request with the caller, route and rate headers, and never the token",
+        "the gh-calls log of an Octokit client writes a line for each page, and marks a 304 as costing no quota",
+        "the gh-calls log of an Octokit client keeps each caller's name when they share one client"
+      ]
+    },
+    {
+      "name": "execGh writes no line",
+      "file": "packages/github/src/exec.ts",
+      "find": "  if (command !== \"gh\") return spawnCommand(",
+      "replace": "  if (command !== \"never\") return spawnCommand(",
+      "kills": [
+        "the gh-calls log of a gh process logs execGh with the status and headers that `-i` prints, under the process's name"
+      ]
+    },
+    {
+      "name": "a call the shim logs is written twice",
+      "file": "packages/github/src/exec.ts",
+      "find": "shape === undefined || shimLogs()",
+      "replace": "shape === undefined",
+      "kills": [
+        "the gh-calls log of a gh process leaves the line to the gh shim when the shim is first on PATH"
+      ]
+    }
+  ]
+}

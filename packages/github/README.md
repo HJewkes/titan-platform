@@ -79,6 +79,15 @@ with the same ETag cache, 304 rules and next-page guard. The client, `octokitCli
   - Every call first acquires `sharedRateBudget`, or the client's `budget`, so below `RATE_FLOOR` remaining, calls spread over the time left.
   - A REST call fails after `CORE_TIMEOUT_MS` (60 s) and a GraphQL call after `GRAPHQL_TIMEOUT_MS` (30 s); a timed-out call is not retried. The deadline spans the call's retries and throttle waits.
 
+Every request a client sends and every `gh` that `execGh` starts writes one line to the gh-calls v1 log,
+`$XDG_STATE_HOME/gh-calls/<UTC day>.jsonl` (default `~/.local/state`), with its caller, route, status and
+rate-limit headers. A call never fails because its line could not be written. `requests` is the quota cost when
+that is not 1: `0` for a 304 or `rate_limit`, the page count of `gh api -i --paginate`, `null` when `gh` made an
+unknown number. `identity` marks a call that spent another login's quota. The caller is the innermost
+`withGhCaller(name, run)`, else `AGENT_CHAT_NAME`, else the name the process gave `nameGhCaller`. Code that
+spawns `gh` itself wraps the spawn in `loggedGhRun`, or calls `startGhRun`. Nothing is written when agent-chat's gh shim
+is the `gh` on `PATH`, because the shim logs the call.
+
 `client.budget()` reports the last `x-ratelimit-*` window per lane (`rest`, `graphql`), and the
 cooldowns the throttle is still waiting out. `createCheckRun`, `createReview` (an APPROVE at a
 commit) and `dismissReview` post as the App on its own client and throttle key; `listReviews`
