@@ -543,8 +543,8 @@ the item `recheck` saw, which may be a non-primary item that step 3 merged away.
 ## Resolving by recommendation
 
 These are the input and output shapes for a policy that lets a question with a recommendation
-resolve to it after the owner has stayed silent. The policy itself is not here yet: parsing
-only admits the facts and says nothing about whether a question may resolve.
+resolve to it after the owner has stayed silent, and the decision itself. Nothing calls the
+decision yet, and it never answers, writes or resolves an item.
 
 ```ts
 import { byRecFactsSchema, byRecPolicySchema } from "@titan-design/owner-queue";
@@ -567,6 +567,22 @@ const policy = byRecPolicySchema.parse({ schema: "titan/auto-by-rec-policy@1", m
   tries to allow something, does not parse.
 - **Log row.** `byRecRowSchema` records the facts read and what shadow mode would have done,
   attributed to `BY_REC_RESOLVER` (`{ class: "automation", id: "auto-by-rec" }`).
+
+### The decision
+
+`byRecDecision(facts, now, policy)` takes the facts and the policy file unparsed and returns
+`{ eligible: true, answer }` or `{ eligible: false, reason }`. A question is eligible only when
+every fact is in its allow set:
+
+- It is an open two-way `decide` or `approve` for the owner, from a round or a deposit.
+- The asker declared the topic `design`, `wording`, `content` or `planning`, with `spend` and
+  `guarded` false. The declaration is the asker's word; nothing here verifies it.
+- It has no path, decision row, authority row, hold, head ref, category, op or owner flag, and no
+  key other than `ask:`, `topic:`, `component:` or `token:`.
+- The recommendation is one of the options, and agrees with the default if there is one.
+- No shown text has a slash, a file name, a currency sign or a currency word. **Known limit:** slang
+  for money, such as "forty quid", or a currency it does not list still passes.
+- The observed silence has lasted the longer of the policy's wait and the question's own.
 
 ### Observed silence
 

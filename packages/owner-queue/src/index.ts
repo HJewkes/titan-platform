@@ -24,6 +24,8 @@ export { HOLD_CLASSES, MERGE_WAITS, opKeys, ownerOpSchema } from "./op.js";
 export type { HostCommand, OwnerOp, OwnerOpKind } from "./op.js";
 export { byRecFactsSchema } from "./by-rec-facts.js";
 export type { ByRecFacts, ByRecFactsInput } from "./by-rec-facts.js";
+export { byRecDecision } from "./by-rec.js";
+export type { ByRecDecision, ByRecRefusal } from "./by-rec.js";
 export { observeSilence } from "./by-rec-clock.js";
 export type { SilencePass, SilenceRecord } from "./by-rec-clock.js";
 export { byRecPolicySchema, byRecRowSchema } from "./by-rec-schema.js";
