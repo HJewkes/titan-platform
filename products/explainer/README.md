@@ -246,7 +246,7 @@ Exit 0 when every run finished and the done-when holds, 1 otherwise, 2 on usage.
 `explainer run [--spine <spine.md> --facts <facts.md>] [--from <stage>] [--to <stage>] [--base <runId>]
 [--pin <name=sha>]... [--variant <stage=file>]... [--sample <stage=k>]... [--video <id>] [--budget-usd 20]
 [--script-model sonnet] [--judge <judge.json>] [--rounds 1|2] [--listener-questions] [--listener-threshold <q>]
-[--data-dir <dir>]` makes one video as an
+[--plate <video> | --plate-beats <map.json>] [--data-dir <dir>]` makes one video as an
 `explainer-video` run on `@titan-design/workflow` (`src/workflow/`, the corpus-query host pattern). The data dir
 (default: the per-user data dir) holds `state.sqlite3`, the content-addressed artifact store `artifacts/<sha256>`
 (a directory is stored as a tree of file shas), one `runs/<runId>/` directory per run, and the bridge host file
@@ -262,7 +262,7 @@ Exit 0 when every run finished and the done-when holds, 1 otherwise, 2 on usage.
 | `eval` | in-process L0 (with the spine lints) and pace as gates, then the reported-only cold-viewer rubric | script, spine → l0 |
 | `resolve` | in-process: the resolver tables, code citations and word budgets, then the template fill, with the emphasis-target, word-budget, slot-overrides, template-fill and chart-integrity gates (below), then one custom-layer build per `layer: "custom"` beat (below) | script (+ code, slots, layout when pinned, chapter-links when the script stage wrote them, facts, a pinned custom-layers tree) → resolved, generated-slots, custom-layers |
 | `tts` | in-process: speech-tts Kokoro per beat, realigned and trued (below) | script → words, audio, voice |
-| `render` | in-process, no model call: the template fill to a storyboard, `compileTimeline`, the composition page and `renderVideo` behind the pre-capture QA gate (below) | script, resolved, words, audio (+ code, slots, generated-slots when a run has them) → mp4, vtt, render-manifest, timeline, page |
+| `render` | in-process, no model call: the template fill to a storyboard, `compileTimeline`, the composition page and `renderVideo` behind the pre-capture QA gate (below) | script, resolved, words, audio (+ code, slots, generated-slots, plate when a run has them) → mp4, vtt, render-manifest, timeline, page |
 | `qa` | in-process, no model call: render-qa's gate at the cue moments and the 2 Hz sweep over the served page tree in Chromium, the gate profile's verdict, the DOM probe, and ffprobe and ffmpeg for the MP4's length and frame change (below) | mp4, timeline, words, script, resolved, page (+ visual, code, slots when a run has them) → qa, qa-crops, framediff and qa-probe past 64 kB |
 | `sheets` | in-process, no model call: ffprobe and ffmpeg for the poster, then the theater sidecar and the fingerprint (below) | mp4, script (+ resolved, slots, render-manifest, qa, visual when a run has them) → sidecar, poster, fingerprint |
 | `export` | hard links the declared artifacts into the theater folder, and a run's companion doc as `companion.md` beside them; the run ends here | mp4, sidecars and companion → the same shas |
@@ -675,12 +675,15 @@ With `--visual-path` (repeatable; `**` crosses directories, `*` and `?` stay in 
 `titan-factory shepherd prs --json` and each one's changed files from `gh pr diff --name-only`, once per sweep, and starts
 every non-draft PR at its current head with a changed file matching a glob, owner gate or not; its `brief.json` records
 trigger `visual-path`. A PR whose files cannot be read is skipped. A PR found by both routes starts once.
+A `shepherd prs` read that fails or does not parse skips every `--visual-path` target: the cause is printed as one warning
+line on stderr, owner-gate starts still run, and the exit code does not change.
 Every other PR, seat gates and other owner holds included, is on request only. A start writes
 `<data-dir>/pr-briefs/<owner>--<repo>--<N>--<head12>/brief.json` (profile `pr-overview`, cut `decision-brief`), then
 runs an `explainer-video` run from `gather` to `audition` (`briefRunStart`). `--through script` opts in to the script as well, planned on the spine the audition writes from its pick, at about $1 more a head; it is off by default while most champion scripts still fail L0 (TP-4095), so most such runs would pay to end `refused`: the gather stage writes `facts.jsonl` and
 `gather.json` into the same directory, and `run.json` names the run, its status and each stage's status. A directory
 that already holds `brief.json` is `already`, so a repeated sweep starts each head once. Right before each start the
-sweep reads the gates (or, for a `--visual-path` PR, Shepherd's PR list) again and compares heads only, and a head no longer current there is `moved`. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
+sweep reads the gates (or, for a `--visual-path` PR, Shepherd's PR list) again and compares heads only, and a head no longer current there is `moved`. A `--visual-path` PR is also `moved` when that second read of the PR list
+fails or does not parse, with the same warning, repeated for each such PR. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
 run it by hand, or from whatever the owner wires. Exit 0, or 1 when a start was refused.
 
 `explainer eval pace <script.json> [--format spike|v1] [--timing <words.json>] [--config <id>]
@@ -1176,7 +1179,8 @@ which writes `<stem>.mp4` (stem from the `beats.json` name), `captions.vtt` and 
 - `--plate <video>` composites one plate under the whole render; `--plate-beats <map.json>` takes a JSON map of beat
   id to video, with paths relative to the map. A beat the map does not name sits on black. Each covered beat is marked
   `plate: true`, so its stage is transparent. Late-fill, content-fill and stage-empty skip those beats, because they
-  measure the page DOM, which cannot see the plate (TP-6930). The render stage's `RenderConfig.plate` does the same.
+  measure the page DOM, which cannot see the plate (TP-6930). `explainer run` takes the same two flags: it stores the
+  videos, so their shas enter the render key, and a rerun on a base keeps the base's plate unless given another.
   `explainer plate-cues` takes the same two flags and exits 1 on a plate that ends before its beat or before a cue.
 
 The `render` stage of `explainer run` takes the same path from script and resolved (above). TP-2993 writes the full first-video guide.
