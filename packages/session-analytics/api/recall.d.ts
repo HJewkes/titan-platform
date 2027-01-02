@@ -254,6 +254,8 @@ interface RecallPorts {
     /** Every row after event `afterEventId` whose actor or target is one of `names`. */
     eventsNaming(names: readonly string[], afterEventId: number): readonly EventRow[] | Promise<readonly EventRow[]>;
     eventsById(eventIds: readonly number[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+    /** Every row whose `ref` is one of `refs`, whoever it is from or to. */
+    eventsAbout(refs: readonly string[]): readonly EventRow[] | Promise<readonly EventRow[]>;
 }
 /** Where a document sits in its source, and the raw content its hash pins. */
 interface Placement {
@@ -273,6 +275,8 @@ declare class LineageIndex {
     readonly watermarks: WatermarkTable;
     /** @internal */
     ports: RecallPorts | null;
+    /** @internal As of the last refresh. `recall_source` leaves out the sessions whose transcript was never seen. */
+    lineage: readonly LineageLink[];
     private readonly spans;
     private readonly insertDoc;
     private readonly insertEntity;
@@ -298,11 +302,24 @@ declare function openLineageIndex(file: string): LineageIndex;
  */
 declare function refreshLineageIndex(index: LineageIndex, lineage: readonly LineageLink[], ports: RecallPorts): Promise<void>;
 
+/**
+ * - `decided`: the owner's answers, a decider's answers the owner did not overrule, and endorsed messages
+ * - `owed`: messages and questions to the agent that nothing it sent the asker later can have answered
+ * - `promised`: what the agent told someone it would do, with no later message to them on the same subject
+ * - `asked`: what the owner typed
+ * - `reported`: `Status:` reports the agent received
+ */
+type RecallKind = "decided" | "owed" | "promised" | "asked" | "reported";
+/** `structural` when the log's own fields make it a hit, `phrase` when its wording does. */
+type RecallBasis = "structural" | "phrase";
+
 interface RecallRequest {
     /** Free text; the lines that hold most of its rarer words come first. */
     query?: string;
     /** One pull request, task id, agent name, message id, commit sha or file path, matched whole. Alone, newest first. */
     about?: string;
+    /** What the agent decided on, owes, promised, was asked or was told. Alone, newest first. */
+    kind?: RecallKind;
     /** 1 for the oldest. A resume does not start a new one. */
     generation?: number;
     /** 8 when left out, and never more than 20. */
@@ -317,10 +334,14 @@ interface RecallHit {
     quote: string | null;
     /** The source no longer holds the line that was indexed. */
     pruned: boolean;
+    /** Set when a `kind` was asked for: whether the log's fields or its wording make this line one. */
+    basis?: RecallBasis;
+    /** Set for `asked`: whether a message to the owner or a task add followed in the same generation. */
+    filed?: boolean;
 }
 /** The lines of the lineage that best match, each with a citation and a checked quote. Refresh the index first. */
-declare function recall(index: LineageIndex, { query, about, generation, limit }: RecallRequest): Promise<RecallHit[]>;
+declare function recall(index: LineageIndex, { query, about, kind, generation, limit }: RecallRequest): Promise<RecallHit[]>;
 /** The hit's own line with up to `k` indexed lines on each side of it in the same source, oldest first. */
 declare function neighbours(index: LineageIndex, { citation }: Pick<RecallHit, "citation">, k?: number): Promise<RecallHit[]>;
 
-export { type CompactionBoundary, type EventRow, type ExitRow, type HandoffRow, LineageIndex, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type PullRequestStateRow, type RecallCitation, type RecallHit, type RecallPorts, type RecallRequest, type ResumeRow, type SnapshotCut, type SnapshotPorts, type SnapshotSections, type SpawnRow, type StateSnapshot, type TranscriptStat, buildSnapshot, formatCitation, neighbours, openLineageIndex, parseCitation, recall, refreshLineageIndex, renderSnapshot, resolveLineage };
+export { type CompactionBoundary, type EventRow, type ExitRow, type HandoffRow, LineageIndex, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type PullRequestStateRow, type RecallBasis, type RecallCitation, type RecallHit, type RecallKind, type RecallPorts, type RecallRequest, type ResumeRow, type SnapshotCut, type SnapshotPorts, type SnapshotSections, type SpawnRow, type StateSnapshot, type TranscriptStat, buildSnapshot, formatCitation, neighbours, openLineageIndex, parseCitation, recall, refreshLineageIndex, renderSnapshot, resolveLineage };

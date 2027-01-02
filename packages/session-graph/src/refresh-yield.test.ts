@@ -93,7 +93,9 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
       if (calls === 2) throw new Error("shutdown");
     };
 
-    await expect(indexTranscript(graph, transcript, { yieldPoint: abort })).rejects.toThrow("shutdown");
+    const outcome = await indexTranscript(graph, transcript, { yieldPoint: abort }).catch((err: unknown) => err);
+
+    expect(outcome).toEqual(new Error("shutdown"));
 
     expect(graph.db.inTransaction).toBe(false);
     expect(count(graph, "SELECT COUNT(*) AS n FROM fact")).toBe(0);
@@ -109,10 +111,39 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
       if (n > 0 && n < 6) throw new Error("shutdown");
     };
 
-    await expect(refreshCorpus(graph, transcripts, { yieldPoint: abortMidRollup })).rejects.toThrow("shutdown");
+    const outcome = await refreshCorpus(graph, transcripts, { yieldPoint: abortMidRollup }).catch((err: unknown) => err);
+
+    expect(outcome).toEqual(new Error("shutdown"));
 
     expect(count(graph, "SELECT COUNT(*) AS n FROM turn WHERE ended_at IS NULL")).toBe(0);
     expect(ended()).toBe(6);
+  });
+});
+
+describe("refreshCorpus with a signal (TP-7240)", () => {
+  const RESOLVERS = {
+    resolveOrigins: () => ({ origins: { a: { originSystem: "synthetic" } } }),
+    resolvePrs: () => new Map([["pr:acme/demo#7", { state: "closed" }]]),
+    resolveTasks: () => new Map([["AL-1", { title: "synthetic" }]]),
+  };
+
+  it.each(["resolveOrigins", "resolvePrs", "resolveTasks"] as const)("writes nothing after the signal aborts inside %s", async (name) => {
+    const graph = openGraph();
+    graph.db.exec("INSERT INTO pr (pr_ref, number, repo) VALUES ('pr:acme/demo#7', 7, 'acme/demo')");
+    const controller = new AbortController();
+    const lost = new Error("lock lost");
+    const changes = () => count(graph, "SELECT total_changes() AS n");
+    let changesAtAbort = -1;
+    const abortInside = async () => {
+      changesAtAbort = changes();
+      controller.abort(lost);
+      return RESOLVERS[name]();
+    };
+
+    const outcome = await refreshCorpus(graph, [writeTranscript("a", 2)], { ...RESOLVERS, [name]: abortInside, signal: controller.signal }).catch((err: unknown) => err);
+
+    expect(changes()).toBe(changesAtAbort);
+    expect(outcome).toBe(lost);
   });
 });
 

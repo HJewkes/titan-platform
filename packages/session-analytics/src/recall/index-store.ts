@@ -1,6 +1,7 @@
 import { contentHashOf, openDatabase, quoteIdent, runMigrations, spanFtsTablesDdl, SpanFtsTables, sqlMigration, WatermarkTable, watermarkTableDdl, type Db } from "@titan-design/store-sqlite";
 import { entitiesIn } from "./entities.js";
 import type { RecallDocument } from "./index-documents.js";
+import type { LineageLink } from "./lineage.js";
 import type { EventRow } from "./snapshot-types.js";
 
 /** A file's state without reading it; a transcript with the same two values is taken as unchanged. */
@@ -18,6 +19,8 @@ export interface RecallPorts {
   /** Every row after event `afterEventId` whose actor or target is one of `names`. */
   eventsNaming(names: readonly string[], afterEventId: number): readonly EventRow[] | Promise<readonly EventRow[]>;
   eventsById(eventIds: readonly number[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+  /** Every row whose `ref` is one of `refs`, whoever it is from or to. */
+  eventsAbout(refs: readonly string[]): readonly EventRow[] | Promise<readonly EventRow[]>;
 }
 
 const SPANS = { name: "recall", contentlessDelete: true } as const;
@@ -70,6 +73,8 @@ export class LineageIndex {
   readonly watermarks: WatermarkTable;
   /** @internal */
   ports: RecallPorts | null = null;
+  /** @internal As of the last refresh. `recall_source` leaves out the sessions whose transcript was never seen. */
+  lineage: readonly LineageLink[] = [];
   private readonly spans: SpanFtsTables;
   private readonly insertDoc;
   private readonly insertEntity;

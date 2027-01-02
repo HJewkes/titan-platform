@@ -53,9 +53,10 @@ const said = (document: RecallDocument, isPromptLine: boolean) => (document.text
 function isCovered(name: string, input: Json): boolean {
   if (name === "Bash") return typeof input.command === "string" && commandHeads(input.command).some((head) => TASK_OR_GIT_COMMAND.test(head));
   const { family, mcpServer } = toolFamily(name);
-  const verb = name.slice(name.lastIndexOf("__") + 2);
-  if (family === "mcp_agentchat") return AGENT_CHAT_TOOLS.has(verb);
-  return SPAWN_AND_MESSAGE_TOOLS.has(name) || (mcpServer !== null && mcpServer.includes("active-work") && verb.includes("task"));
+  if (family === "mcp_agentchat") return AGENT_CHAT_TOOLS.has(name.slice(name.lastIndexOf("__") + 2));
+  // `active__task__add` names its noun before its verb.
+  const isAboutTasks = () => name.split("__").slice(2).some((part) => part.includes("task"));
+  return SPAWN_AND_MESSAGE_TOOLS.has(name) || (mcpServer !== null && mcpServer.includes("active-work") && isAboutTasks());
 }
 
 const namesIn = (input: Json): string[] => NAME_FIELDS.flatMap((field) => input[field]).filter((name): name is string => typeof name === "string" && name !== "");
