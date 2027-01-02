@@ -27,7 +27,10 @@ export interface LiveBranchStatus {
   } | null;
 }
 
-export type LiveStatusFetcher = (branches: BranchEntry[]) => Promise<LiveBranchStatus[]>;
+export type LiveStatusFetcher = (
+  branches: BranchEntry[],
+  signal?: AbortSignal,
+) => Promise<LiveBranchStatus[]>;
 
 /** Re-exported so callers can type a sibling list without reaching into `sessions/`. */
 export type SiblingSession = LiveSibling;
