@@ -146,11 +146,7 @@ export function fakeGitHub(options: { base?: string; baseSha?: string; repo?: st
     getBranchRules: async () => read("getBranchRules", () => ({ ...fake.rules, contexts: [...fake.rules.contexts] })),
     getClassicRequiredChecks: async () => read("getClassicRequiredChecks", () => ({ ...fake.classicRules, contexts: [...fake.classicRules.contexts] })),
     reviewRulesBypassable: async () => record("reviewRulesBypassable", fake.reviewBypass),
-    getBranchProtected: async (_repo, branch) => {
-      record("getBranchProtected", undefined);
-      if (!fake.refs.has(branch)) throw new FakeHttpError(404, "Branch not found");
-      return fake.branchProtected;
-    },
+    getBranchProtected: async (_repo, branch) => (record("getBranchProtected", fake.refs).has(branch) ? fake.branchProtected : Promise.reject(new FakeHttpError(404, "Branch not found"))),
     listCheckRuns: async (_repo, sha, filter) => read("listCheckRuns", () => (filter === "all" ? [...(runs.get(sha) ?? [])] : latestAttempts(runs.get(sha) ?? []))),
     createCheckRun: async (target, request) => record("createCheckRun", createCheckRun(fake, runs, options.appId ?? FAKE_APP_ID, target, request, ++counter)),
     getCommit: async (_repo, sha) => record("getCommit", fake.commits.get(sha) ?? { sha, parents: [], tree: fakeSha(`tree:${sha}`) }),

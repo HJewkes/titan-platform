@@ -1,11 +1,11 @@
 {
   "ci-wait": {
-    "closure": "b882a8d422d70f77c4c1c1aa54b84f2206642f0ce1996565dd6f83689e1beecb",
+    "closure": "c67604642da1a73d37d48d7af5a8dcb6219ba0c68a6f4d6c44e45d3effc922ed",
     "schemaHash": "26cea498a3de6ee618690121d1b57f68d71faffbfb84d4a16a4f669aee9e1756",
     "bump": 27
   },
   "merge": {
-    "closure": "4a6bb6ff59e79d523a515b3335f0b9a2f2b0b77dc3b52f1927dd84daa930c5de",
+    "closure": "aab5f1f01cdf610e1b6640c068046b675f3484e4f3bb0574dca9c9c604cb4029",
     "schemaHash": "653b05d2233a372f6a61ca09ffcb45d5e8716ff2d1a8b61b06f131a1fd2bfbcf",
     "bump": 10
   },
