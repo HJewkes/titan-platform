@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type WorkflowRunStore, type WorkflowRun } from "@titan-design/workflow";
 import { loadProfiles, profileFor } from "../profile-load.js";
-import { storePlate } from "../render/plate-artifact.js";
+import { bindPlate, storePlate } from "../render/plate-artifact.js";
 import type { ArtifactStore } from "./artifacts.js";
 import type { RunRequest } from "./host.js";
 import { VIDEO_WORKFLOW } from "./pipeline.js";
@@ -31,6 +31,13 @@ export function inputArtifacts(request: Pick<RunRequest, "spine" | "facts" | "pl
   return { ...texts, ...(request.plate ? { plate: storePlate(request.plate, store) } : {}) };
 }
 
+/** The base plan's artifacts with the outputs of `records`, the base's own, laid over them. */
+function artifactsAfter(base: WorkflowRun, records: readonly StageRecord[]): Record<string, string> {
+  // A record the base itself reused already has its outputs in the base plan, under any pin; folding it again would undo the pin.
+  const ran = records.filter((record) => !record.reusedFrom);
+  return ran.reduce<Record<string, string>>((acc, record) => ({ ...acc, ...record.outputs }), { ...planOf(base).artifacts });
+}
+
 export function reusedFromBase(base: WorkflowRun, from: StageName): { reused: StageRecord[]; artifacts: Record<string, string> } {
   const records = stageRecords(base);
   const before = STAGES.slice(0, STAGES.indexOf(from));
@@ -40,10 +47,23 @@ export function reusedFromBase(base: WorkflowRun, from: StageName): { reused: St
     if (!found) throw new Error(`base run ${base.id} has no completed ${stage} stage; start from ${stage} or earlier`);
     return found;
   }).filter((record) => record !== undefined);
-  // A record the base itself reused already has its outputs in the base plan, under any pin; folding it again would undo the pin.
-  const ran = reused.filter((record) => !record.reusedFrom);
-  const artifacts = ran.reduce<Record<string, string>>((acc, record) => ({ ...acc, ...record.outputs }), { ...planOf(base).artifacts });
-  return { reused, artifacts };
+  return { reused, artifacts: artifactsAfter(base, reused) };
+}
+
+const isAfterResolve = (stage: StageName): boolean => STAGES.indexOf(stage) > STAGES.indexOf("resolve");
+
+/**
+ * `artifacts` with the plate inherited from `base` tied to the script beats it sat on there, for a run that may keep
+ * other beats. A run on the base's own script and resolved keeps the document, and so its render key.
+ */
+export function withInheritedPlate(base: WorkflowRun, from: StageName, artifacts: Record<string, string>, store: ArtifactStore): Record<string, string> {
+  if (artifacts.plate === undefined) return artifacts;
+  const records = stageRecords(base);
+  // A base that stopped before resolve never numbered its beats, and its plan may still carry an older run's resolved.
+  if (!isAfterResolve(planOf(base).from) && !records.some((record) => record.stage === "resolve")) return artifacts;
+  const made = artifactsAfter(base, records);
+  if (isAfterResolve(from) && artifacts.script === made.script && artifacts.resolved === made.resolved) return artifacts;
+  return { ...artifacts, plate: bindPlate(artifacts.plate, made, store) };
 }
 
 export function checkPins(pins: Record<string, string>, store: ArtifactStore): Record<string, string> {

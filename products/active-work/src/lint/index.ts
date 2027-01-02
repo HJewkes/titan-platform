@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { listInitiativeSlugs } from '../sessions/initiatives.js';
+import type { Shown } from '../sessions/visibility.js';
 import { getActiveRoot } from '../utils/paths.js';
 import { lintBrief } from './brief.js';
 import { lintEdges, loadTaskIndex, type TaskIndex } from './edges.js';
@@ -20,6 +21,8 @@ export { lintZeroLoops } from './zero-loops.js';
 export { lintSources } from './sources.js';
 export { lintHashes } from './hashes.js';
 interface LintOptions {
+  /** The initiatives the caller may see named. Required, so no lint can default to naming all of them. */
+  shown: Shown;
   activeRoot?: string;
   limits?: LintLimits;
   /** Injected for determinism; defaults to `new Date()`. */
@@ -36,7 +39,7 @@ interface LintOptions {
  * Per-lint errors propagate; missing artifacts (handled inside each lint)
  * simply yield no findings.
  */
-export async function lintSlug(slug: string, options: LintOptions = {}): Promise<LintFinding[]> {
+export async function lintSlug(slug: string, options: LintOptions): Promise<LintFinding[]> {
   const activeRoot = options.activeRoot ?? getActiveRoot();
   const limits = options.limits ?? DEFAULT_LIMITS;
   const now = options.now ?? new Date();
@@ -53,27 +56,30 @@ export async function lintSlug(slug: string, options: LintOptions = {}): Promise
     lintHashes(slug, initiativeDir),
     lintIntent(slug, initiativeDir),
   ]);
-  const edges = lintEdges(slug, taskIndex);
+  const edges = lintEdges(slug, taskIndex, options.shown);
   return [...brief, ...tasks, ...edges, ...openLoops, ...zeroLoops, ...sources, ...hashes, ...intent];
 }
 
+function unlintable(slug: string, err: unknown): LintFinding {
+  const reason = err instanceof Error ? err.message : String(err);
+  return { level: 'error', slug, file: '.', message: `${slug} could not be linted: ${reason}` };
+}
+
 /**
- * Lint every initiative under `activeRoot` and return the aggregated
- * findings ordered by slug.
+ * Lint every initiative the caller may see and return the aggregated findings ordered by slug.
+ * Edges still resolve against every initiative, and one that cannot be linted becomes a finding.
  */
-export async function lintAll(options: LintOptions = {}): Promise<LintFinding[]> {
+export async function lintAll(options: LintOptions): Promise<LintFinding[]> {
   const activeRoot = options.activeRoot ?? getActiveRoot();
   const slugs = await listInitiativeSlugs(activeRoot);
   const taskIndex = await (options.loadTaskIndex ?? loadTaskIndex)(activeRoot, slugs);
   const findings: LintFinding[] = [];
-  for (const slug of slugs) {
-    const slugFindings = await lintSlug(slug, {
-      activeRoot,
-      taskIndex,
-      limits: options.limits,
-      now: options.now,
-    });
-    findings.push(...slugFindings);
+  for (const slug of slugs.filter((name) => options.shown(name))) {
+    try {
+      findings.push(...(await lintSlug(slug, { ...options, activeRoot, taskIndex })));
+    } catch (err) {
+      findings.push(unlintable(slug, err));
+    }
   }
   return findings;
 }

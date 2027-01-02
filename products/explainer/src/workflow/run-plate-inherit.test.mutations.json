@@ -1,0 +1,44 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a rerun takes the base's plate by position",
+      "file": "products/explainer/src/workflow/host.ts",
+      "find": "? withInheritedPlate(base, from, given, store) : given",
+      "replace": "? given : given",
+      "kills": [
+        "a rerun that inherits a per-beat plate keeps the plate on its script beat when an earlier beat is dropped",
+        "a rerun that inherits a per-beat plate keeps the plate on its script beat through a second rerun that drops another beat",
+        "a rerun that inherits a per-beat plate fails naming the script beat when the plated beat itself is dropped",
+        "a rerun that inherits a per-beat plate keeps the plate on its script beat when a rerun from tts pins a script without an earlier beat"
+      ]
+    },
+    {
+      "name": "a later start skips the check that it kept the base's beats",
+      "file": "products/explainer/src/workflow/host-plan.ts",
+      "find": "if (isAfterResolve(from) && artifacts.script === made.script && artifacts.resolved === made.resolved)",
+      "replace": "if (isAfterResolve(from))",
+      "kills": [
+        "a rerun that inherits a per-beat plate keeps the plate on its script beat when a rerun from tts pins a script without an earlier beat"
+      ]
+    },
+    {
+      "name": "an unchanged rerun rewrites the plate document",
+      "file": "products/explainer/src/workflow/host-plan.ts",
+      "find": "if (isAfterResolve(from) && artifacts.script === made.script && artifacts.resolved === made.resolved) return artifacts;",
+      "replace": "",
+      "kills": [
+        "a rerun that inherits a per-beat plate reads the cached render when a rerun from render changes nothing"
+      ]
+    },
+    {
+      "name": "a plate for a beat the run lost is not refused",
+      "file": "products/explainer/src/render/plate-artifact.ts",
+      "find": "if (unknown.length > 0) throw",
+      "replace": "if (unknown.length > 99) throw",
+      "kills": [
+        "a rerun that inherits a per-beat plate fails naming the script beat when the plated beat itself is dropped"
+      ]
+    }
+  ]
+}
