@@ -10,12 +10,12 @@ import { orphanVerdict, orphanWatch } from "./land-orphan.js";
 import { clearCiWaitHead, noteCiWaitHead } from "./ci-wait-head.js";
 import { ShepherdFailure } from "../shepherd/failure-class.js";
 
-/** Writes go through the port, which re-reads the PR first; the snapshot is dropped once a write is through, so the next read sees it. */
-export async function afterWrite<T>(deps: LandDeps, input: { repo: string }, write: Promise<T>): Promise<T> {
+/** Writes go through the port, which re-reads the PR first; the snapshot drops the PR once a write is through, so the next read sees it. */
+export async function afterWrite<T>(deps: LandDeps, input: { repo: string; pr: number }, write: Promise<T>): Promise<T> {
   try {
     return await write;
   } finally {
-    deps.snapshot?.invalidate(input.repo);
+    deps.snapshot?.invalidate(input.repo, input.pr);
   }
 }
 

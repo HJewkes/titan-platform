@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "every queued review's pull request is read each pass",
+      "file": "products/factory/src/shepherd/review-queue.ts",
+      "find": "  return row !== undefined && row.headSha === target.head ? row.headSha : openHeadOnPort(port)(target);\n",
+      "replace": "  return row === undefined ? undefined : openHeadOnPort(port)(target);\n",
+      "kills": [
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
+      ]
+    },
+    {
+      "name": "the pass does not read the live head of the queue's front",
+      "file": "products/factory/src/shepherd/review-dispatcher.ts",
+      "find": "      await dropIfMoved(book, front.name, front.review, ports.liveHead);\n",
+      "replace": "",
+      "kills": [
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued",
+        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving"
+      ]
+    }
+  ]
+}

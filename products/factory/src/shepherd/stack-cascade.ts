@@ -76,7 +76,7 @@ export async function cascadeStack(deps: CascadeDeps, input: CascadeInput): Prom
   const children = await stackedChildren(deps, input);
   const results: ChildCascade[] = [];
   for (const child of children) results.push(await cascadeChild(deps, input, child));
-  if (children.length > 0) deps.snapshot?.invalidate(input.repo);
+  for (const child of children) deps.snapshot?.invalidate(input.repo, child.number);
   return results;
 }
 

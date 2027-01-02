@@ -25,7 +25,9 @@
       "find": "  const book = waiterBook(ports, () => void pump());",
       "replace": "  const book = waiterBook(ports, () => undefined);",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front on the tick once the machine settles, and nothing between ticks"
+        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front on the tick once the machine settles, and nothing between ticks",
+        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
+        "the push dispatcher starts reviews from the one queue on its three triggers gives up on a review still queued after the hold, as a deferral its step reports"
       ]
     },
     {
@@ -38,9 +40,9 @@
       ]
     },
     {
-      "name": "the pass does not read the live head of a queued review",
+      "name": "the pass does not read the live head of the queue's front",
       "file": "products/factory/src/shepherd/review-dispatcher.ts",
-      "find": "  await dropMovedLive(ports, book);\n",
+      "find": "      await dropIfMoved(book, front.name, front.review, ports.liveHead);\n",
       "replace": "",
       "kills": [
         "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue"

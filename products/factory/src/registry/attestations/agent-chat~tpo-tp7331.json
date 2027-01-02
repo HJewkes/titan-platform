@@ -1,0 +1,4 @@
+[
+  { "step": "ci-wait", "closure": "2fccc42c62b18ad56b70537588893dbd8e28dd611c41fb2eb6636fdae8789267", "branch": "agent-chat/tpo-tp7331" },
+  { "step": "merge", "closure": "0f3eeda16bfa73365bb0e51a97cba9aaa3a1ce0a776389d0204fe6bfe636d4f3", "branch": "agent-chat/tpo-tp7331" }
+]

@@ -102,12 +102,12 @@ function headReader(port: GitHubPort, target: AwaitHeadTarget, timing: AwaitHead
     });
 }
 
-/** The reflog confirm reads through the snapshot once its repo is dropped, so the read also refreshes what ci-wait will see. */
+/** The reflog confirm reads through the snapshot once the PR is dropped, so the read also refreshes what ci-wait will see. */
 function confirmReader(target: AwaitHeadTarget, timing: AwaitHeadTiming, read: () => Promise<PullRequest | undefined>): (() => Promise<PullRequest | undefined>) | undefined {
   const snapshot = timing.snapshot;
   if (snapshot === undefined) return undefined;
   return () => {
-    snapshot.invalidate(target.repo);
+    snapshot.invalidate(target.repo, target.pr);
     return snapshot.getPr(target.repo, target.pr).catch(read);
   };
 }
@@ -198,7 +198,7 @@ export interface AwaitHeadDeps extends AwaitHeadTiming {
 export function awaitNewHeadRoute(deps: AwaitHeadDeps, match = "await-new-head"): StepRoute {
   return codeRoute(match, deps.now ?? Date.now, async (target: AwaitHeadTarget, signal) => {
     const { pr, exited, green, baseRed, asked } = await awaitHeadOrExit(deps.port, target, signal, deps);
-    deps.snapshot?.invalidate(target.repo);
+    deps.snapshot?.invalidate(target.repo, target.pr);
     const why = green && { why: `every required check passed at ${target.headSha} with no new head, on a rerun or a run that outlived a cancelled one` };
     const ended = { ...(exited && { exited }), ...(green && { green }), ...why, ...(baseRed && { baseRed }), ...(asked && { asked }) };
     return { headSha: pr.headSha, state: pr.state, merged: pr.merged, ...ended };

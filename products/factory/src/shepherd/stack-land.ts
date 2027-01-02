@@ -181,7 +181,7 @@ async function attempt(deps: StackLandDeps, input: RestackInput): Promise<Restac
   if (miss !== undefined) return miss;
   const remote: Remote = { ...cacheFor(input.repo, deps), input, defaultBranch };
   const pushed = await serialized(remote.dir, () => buildAndPush(remote));
-  deps.snapshot?.invalidate(input.repo);
+  deps.snapshot?.invalidate(input.repo, input.child.pr);
   return "newHead" in pushed ? retarget(deps, input, child, defaultBranch, pushed) : pushed;
 }
 
