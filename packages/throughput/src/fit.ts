@@ -4,7 +4,7 @@ export const DEFAULT_HALF_LIFE_DAYS = 21;
 export const DEFAULT_MIN_N = 20;
 const MS_PER_DAY = 86_400_000;
 
-export interface FitSettings {
+interface FitSettings {
   asOf: string;
   asOfMs: number;
   halfLifeDays: number;
