@@ -2,7 +2,7 @@ import { Octokit } from "@octokit/core";
 import { retry } from "@octokit/plugin-retry";
 import { throttling } from "@octokit/plugin-throttling";
 import { sharedRateBudget, type RateBudget } from "./budget.js";
-import { execGh } from "./exec.js";
+import { execGh, loggedFetch } from "./exec.js";
 import { redact } from "./redact.js";
 import { CORE_TIMEOUT_MS, GRAPHQL_TIMEOUT_MS } from "./rest.js";
 
@@ -111,7 +111,7 @@ export function octokitClient(options: OctokitClientOptions = {}): GitHubClient 
     budget.observe(new Map(Object.entries(headers).flatMap(([key, value]) => (value === undefined ? [] : [[key.toLowerCase(), String(value)]]))));
   };
   authenticate(octokit, options.token ?? ghAuthToken, options.reauthOn401 ?? true, observe);
-  guard(octokit, budget);
+  guard(octokit, budget, options.throttleId);
   return { request: octokit.request, budget: state.read };
 }
 
@@ -119,13 +119,15 @@ export function octokitClient(options: OctokitClientOptions = {}): GitHubClient 
  * Outermost hook, with `restCaller`'s two guards: the rate floor before every call, and a hung call failing at its lane's
  * deadline (core 60 s, GraphQL 30 s), as `restCaller`'s exec timeout does. Being outermost, the deadline spans retries too.
  */
-function guard(octokit: InstanceType<typeof ThrottledOctokit>, budget: RateBudget): void {
+function guard(octokit: InstanceType<typeof ThrottledOctokit>, budget: RateBudget, identity: string | undefined): void {
   octokit.hook.wrap("request", async (request, options) => {
+    // Bound here because the throttle may send the request from another call's async context.
+    const fetch = loggedFetch(options.request?.fetch ?? globalThis.fetch, identity);
     const graphql = laneOf(options.url) === "graphql";
     await budget.acquire(graphql ? "graphql" : "core");
     const what = `${options.method} ${graphql ? "graphql" : options.url}`;
     return withDeadline(options.method, what, graphql ? GRAPHQL_TIMEOUT_MS : CORE_TIMEOUT_MS, (signal) => {
-      options.request = { ...options.request, signal };
+      options.request = { ...options.request, signal, fetch };
       return request(options);
     });
   });

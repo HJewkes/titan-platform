@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { startGhRun } from "@titan-design/github";
 import { z } from "zod";
 import type { Runner, RunResult } from "../dispatch/runner.js";
 
@@ -39,9 +40,11 @@ export const ghApiRead: Runner = (bin, args, cwd) => {
   const slug = cwd !== undefined && REPO_SLUG.test(cwd);
   const env = slug ? { ...process.env, GH_REPO: cwd } : process.env;
   const where = !slug && cwd !== undefined ? { cwd } : {};
+  const logged = startGhRun(args);
+  const answer = (result: RunResult): RunResult => (logged({ code: result.status ?? 1, stdout: result.stdout, stderr: result.stderr ?? "" }), result);
   try {
-    return { status: 0, stdout: execFileSync(bin, args, { encoding: "utf8", env, timeout: GH_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, stdio: ["ignore", "pipe", "pipe"], ...where }) };
+    return answer({ status: 0, stdout: execFileSync(bin, args, { encoding: "utf8", env, timeout: GH_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, stdio: ["ignore", "pipe", "pipe"], ...where }) });
   } catch (error) {
-    return failedRun(error);
+    return answer(failedRun(error));
   }
 };

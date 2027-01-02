@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { loggedGhRun } from "@titan-design/github";
 import { verifyAnchorText, type AnchorPins, type LineSource } from "@titan-design/evidence";
 import { failureOf } from "./error-class.js";
 import { MAX_REVIEWER_QUESTIONS, reviewerBrief, shapeBrief, type OverlayShape, type ShapeBriefInput } from "@titan-design/review-panel";
@@ -155,7 +156,8 @@ const Artifact = z.object({ expired: z.boolean(), workflow_run: z.object({ id: z
 /** Runs `gh` with `args` and answers its stdout. */
 type GhExec = (args: readonly string[], timeoutMs: number) => Promise<string>;
 
-const execGh = (gh: string): GhExec => async (args, timeoutMs) => (await run(gh, [...args], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 })).stdout;
+const execGh = (gh: string): GhExec => async (args, timeoutMs) =>
+  (await loggedGhRun(args, () => run(gh, [...args], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }))).stdout;
 
 /** Named so the evidence warning, which carries only an error's class, still says the fetch timed out. */
 class GhTimedOut extends Error {
