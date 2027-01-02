@@ -196,6 +196,7 @@ describe("resolving the PR a chat verdict names", () => {
   it("with no family link, the sender's working directory repo picks the PR", async () => {
     const repoDir = path.join(dir, "tools-checkout");
     mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+    writeFileSync(path.join(repoDir, ".git", "HEAD"), "ref: refs/heads/main\n");
     writeFileSync(path.join(repoDir, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:other/tools.git\n');
     origins = { ...origins, solo: { originSystem: "agent-chat", profile: "reviewer" } };
     add("solo", chatSend("solo", "cs1", BEFORE_LAST_COMMIT, "PR #7 — Verdict: CHANGES REQUESTED", repoDir));

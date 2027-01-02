@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a resolved sync allows only the frozen paths of the latest sync",
+      "file": "packages/autoresearch/src/snapshot.ts",
+      "find": "allowedFrozen: [...allowed] });",
+      "replace": "allowedFrozen: result.frozen ?? [] });",
+      "kills": [
+        "ar-sync keeps the frozen paths allowed at the first gate when the resolved sync reports a different one"
+      ]
+    }
+  ]
+}

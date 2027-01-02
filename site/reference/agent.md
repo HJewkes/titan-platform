@@ -72,9 +72,11 @@ is set.
 | binary | `CLAUDE_BIN`, else the first executable file named `claude` on `PATH` |
 | every call | `-p --output-format json --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources "" --max-budget-usd <maxBudgetUsd>` |
 | `maxTurns` | `--max-turns`, at least 2 when `outputSchema` is set; `error_max_turns` is a retryable `runtime_error` |
-| `prompt` | stdin |
+| `prompt` | stdin, with each `@` that could start a file mention sent as U+FF20, because the CLI would replace the mention with the file's contents; the reply gets its `@` back |
+| `maxInputTokens` | no flag: a call that read more input tokens, cached ones included, or did not report them, is a `runtime_error` after the fact; the SDK harness ignores it |
 | `images` | `--input-format stream-json --output-format stream-json --verbose`, with the prompt sent as one stream-json user message (see below) |
 | `model` | `--model` |
+| `effort` | `--effort` (`low`, `medium`, `high`, `xhigh`, `max`); omitted keeps the CLI default, and the SDK harness throws a `TypeError` when given it |
 | `systemPrompt` | `--system-prompt` |
 | `outputSchema` | `--json-schema`, then a local zod parse; a mismatch is `schema_invalid` |
 | `inactivityTimeoutMs` | a wall deadline that kills the child process group |

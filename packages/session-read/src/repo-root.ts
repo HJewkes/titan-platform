@@ -37,7 +37,7 @@ export function clearRepoCache(): void {
   cache.clear();
 }
 
-/** `.git` is a directory in a normal clone, a `gitdir:` pointer in a worktree. */
+/** `.git` is a directory holding `HEAD` in a normal clone, a `gitdir:` pointer in a worktree. */
 function gitDirFor(candidate: string): string | null {
   let stat: fs.Stats;
   try {
@@ -45,7 +45,8 @@ function gitDirFor(candidate: string): string | null {
   } catch {
     return null;
   }
-  if (stat.isDirectory()) return candidate;
+  // As in git, a directory without HEAD is no git dir: sandboxes leave empty `.git` mount points behind.
+  if (stat.isDirectory()) return fs.existsSync(path.join(candidate, 'HEAD')) ? candidate : null;
   if (!stat.isFile()) return null;
   const pointer = readFile(candidate)
     ?.match(/^gitdir:\s*(.+)$/m)?.[1]
