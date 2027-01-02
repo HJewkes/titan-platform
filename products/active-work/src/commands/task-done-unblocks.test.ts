@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import taskDone from './task-done.js';
 import type { CommandContext } from '../registry/index.js';
+import { TaskSchema } from '../schemas/task.js';
 import { asTask } from '../test-support/as-task.js';
 import { withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test-helpers.js';
 import { writeCharter } from '../test-support/visibility.js';
@@ -114,10 +115,50 @@ describe('task.done reports what it unblocks', () => {
     });
   });
 
-  it('still returns the closed task, with a warning, when another initiative holds a malformed task file', async () => {
+  it('parses no task file that does not name the completed task', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeTask(root, 'sample-initiative', 'SI-1');
+      writeTask(root, 'sample-initiative', 'SI-3', dep('SI-1'));
+      for (let n = 1; n <= 20; n += 1) writeTask(root, 'other-initiative', `OT-${n}`);
+      const parse = vi.spyOn(TaskSchema, 'safeParse');
+      const c = ctx(root);
+
+      await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
+      const parsed = parse.mock.calls.map(([value]) => (value as { id: string }).id);
+      parse.mockRestore();
+
+      expect(c.warnings).toEqual(['completing SI-1 unblocks SI-3']);
+      expect(parsed.filter((id) => id.startsWith('OT-'))).toEqual([]);
+    });
+  });
+
+  it('leaves out a dependent of a longer id that contains the completed one', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeTask(root, 'sample-initiative', 'SI-12', '', 'done');
+      writeTask(root, 'sample-initiative', 'SI-3', dep('SI-12'));
+      const c = ctx(root);
+
+      await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
+
+      expect(c.warnings).toEqual([]);
+    });
+  });
+
+  it('names a dependent whose edge is only a dep: tag', async () => {
+    await withTempActiveRoot(async (root) => {
+      writeTask(root, 'sample-initiative', 'SI-3', 'tags:\n  - dep:SI-1\n');
+      const c = ctx(root);
+
+      await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
+
+      expect(c.warnings).toEqual(['completing SI-1 unblocks SI-3']);
+    });
+  });
+
+  it('still returns the closed task, with a warning, when a malformed task file names it', async () => {
     await withTempActiveRoot(async (root) => {
       mkdirSync(path.join(root, 'other-initiative', 'tasks'), { recursive: true });
-      writeFileSync(path.join(root, 'other-initiative', 'tasks', 'BAD-1.yml'), 'id: [unclosed\n', 'utf8');
+      writeFileSync(path.join(root, 'other-initiative', 'tasks', 'BAD-1.yml'), 'dep: [SI-1\n', 'utf8');
       const c = ctx(root);
 
       const result = await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
