@@ -16,7 +16,7 @@
     {
       "name": "the render body drops the plate its key names",
       "file": "products/explainer/src/workflow/stage-workflows.ts",
-      "find": "...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, deps.store) } : {}),",
+      "find": "...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, input.artifacts, deps.store) } : {}),",
       "replace": "",
       "kills": [
         "explainer run with a plate renders the whole video over --plate and records the plate track's sha",

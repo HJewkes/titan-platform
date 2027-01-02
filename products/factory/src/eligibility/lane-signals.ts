@@ -13,8 +13,12 @@ import { FreezeStore } from "../shepherd/freeze.js";
 import { FINISHED_PHASES } from "../shepherd/step-phase.js";
 import { waitingGates } from "../shepherd/waiting.js";
 import { LIST_FILTER, runFinished, waitingFilter, watchRows } from "../shepherd/watch-rows.js";
-import type { LaneScope, LaneSignalRead, LaneSignals, ResourceSignals, SignalName } from "./back-pressure.js";
+import type { LaneScope, LaneSignalRead, LaneSignals, RepoQueue, ResourceSignals, SignalName } from "./back-pressure.js";
+import { laneComponents } from "./lane-components.js";
 import { readActionsQueues, readMachineSignals, resourcePorts, type ResourcePorts } from "./resource-signals.js";
+
+/** The factory config's `shepherd.repos`, as `laneComponents` reads it. */
+type ConfiguredRepos = NonNullable<Parameters<typeof laneComponents>[2]>;
 
 type Unread = Partial<Record<SignalName, string>>;
 
@@ -93,23 +97,41 @@ async function repoOpenPrs(host: FactoryHost, routes: FactoryRoutes): Promise<Re
   return counts;
 }
 
-function recentRepos(host: FactoryHost, routes: FactoryRoutes): string[] {
+interface QueueRepos {
+  /** Repos with a recent or live registration; an unread queue here holds unmapped lanes too. */
+  recent: string[];
+  /** Repos only the lane map names; an unread queue here holds just the lanes mapped to it. */
+  mapped: string[];
+}
+
+/** The lower-cased repos that the lanes of every initiative named in the config or by a registration land in. */
+function mappedRepos(registrations: readonly { task: string }[], configured: ConfiguredRepos): string[] {
+  const tagged = Object.values(configured).flatMap(({ initiative }) => (initiative === undefined ? [] : [initiative]));
+  const initiatives = new Set([...tagged, ...registrations.map(({ task }) => task.split("/")[0] ?? "")]);
+  const components = [...initiatives].flatMap((initiative) => laneComponents({ initiative }, undefined, configured) ?? []);
+  return components.flatMap((component) => (component === "factory-deploy" ? [] : [component.slice("main:".length).toLowerCase()]));
+}
+
+function queueRepos(host: FactoryHost, routes: FactoryRoutes, configured: ConfiguredRepos): QueueRepos {
   if (!routes.shepherd) throw new Error("this host was opened without the shepherd routes");
+  const registrations = routes.shepherd.store.get().all();
   const since = new Date(Date.now() - REPO_ACTIVE_MS).toISOString();
   const statuses = host.runs.statuses();
   const live = (runId: string): boolean => {
     const status = statuses.get(runId);
     return status !== undefined && !runFinished(status);
   };
-  const recent = routes.shepherd.store.get().all().filter((registration) => registration.updatedAt >= since || live(registration.runId));
-  return [...new Set(recent.map((registration) => registration.repo.toLowerCase()))];
+  const active = registrations.filter((registration) => registration.updatedAt >= since || live(registration.runId));
+  const recent = new Set(active.map((registration) => registration.repo.toLowerCase()));
+  const mapped = new Set(mappedRepos(registrations, configured).filter((repo) => !recent.has(repo)));
+  return { recent: [...recent], mapped: [...mapped] };
 }
 
-type RepoSignals = Pick<ResourceSignals, "repoOpenPrs"> & { repos?: string[] };
+type RepoSignals = Pick<ResourceSignals, "repoOpenPrs"> & { repos?: QueueRepos };
 
-async function readRepos(host: FactoryHost, routes: FactoryRoutes, unread: Unread): Promise<RepoSignals> {
+async function readRepos(host: FactoryHost, routes: FactoryRoutes, configured: ConfiguredRepos, unread: Unread): Promise<RepoSignals> {
   const open = await attempt(unread, ["repoOpenPrs"], () => repoOpenPrs(host, routes));
-  const repos = await attempt(unread, ["actionsQueue"], () => recentRepos(host, routes));
+  const repos = await attempt(unread, ["actionsQueue"], () => queueRepos(host, routes, configured));
   return { ...(open && { repoOpenPrs: open }), ...(repos && { repos }) };
 }
 
@@ -134,23 +156,30 @@ interface HostRead {
   repos: RepoSignals;
 }
 
-async function hostSignals(verbs: Verbs, scope: LaneScope, deploy: DeployHealth | undefined, withRepos: boolean, unread: Unread): Promise<HostRead> {
+/** `configured` is the config's `shepherd.repos` under the resources model; undefined reads no repo signal. */
+async function hostSignals(verbs: Verbs, scope: LaneScope, deploy: DeployHealth | undefined, configured: ConfiguredRepos | undefined, unread: Unread): Promise<HostRead> {
   let read: HostRead = { signals: {}, repos: {} };
-  const names: SignalName[] = ["openPrs", "ownerQueue", "reviewers", "redMain", ...(withRepos ? (["repoOpenPrs", "actionsQueue"] as const) : [])];
+  const names: SignalName[] = ["openPrs", "ownerQueue", "reviewers", "redMain", ...(configured ? (["repoOpenPrs", "actionsQueue"] as const) : [])];
   await attempt(unread, names, () =>
     verbs.withHost(async (host, routes) => {
       const signals = await readHost(verbs, host, routes, scope, deploy, unread);
-      read = { signals, repos: withRepos ? await readRepos(host, routes, unread) : {} };
+      read = { signals, repos: configured ? await readRepos(host, routes, configured, unread) : {} };
       return EXIT.OK;
     }),
   );
   return read;
 }
 
+/** A mapped repo's failed read is left out, because an unmapped lane is judged on every repo listed here. */
+async function readQueues(ports: ResourcePorts, { recent, mapped }: QueueRepos): Promise<RepoQueue[]> {
+  const queues = await readActionsQueues(ports, [...recent, ...mapped]);
+  return queues.filter(({ repo, queue }) => queue !== undefined || recent.includes(repo));
+}
+
 async function readResources(ports: ResourcePorts, { repos, ...open }: RepoSignals, unread: Unread): Promise<ResourceSignals> {
   const [machine, actionsQueue] = await Promise.all([
     readMachineSignals(ports, (name, read) => attempt(unread, [name], read)),
-    repos && attempt(unread, ["actionsQueue"], () => readActionsQueues(ports, repos)),
+    repos && attempt(unread, ["actionsQueue"], () => readQueues(ports, repos)),
   ]);
   return { ...machine, ...open, ...(actionsQueue && { actionsQueue }) };
 }
@@ -165,7 +194,7 @@ export function liveLaneSignals(verbs: Verbs, given: Partial<ResourcePorts> = {}
     const shepherd = loadConfig(configPath(verbs.io.env)).shepherd;
     const onResources = shepherd?.backPressure?.model === "resources";
     const deploy = await attempt(unread, ["deploy"], () => readDeploy(verbs));
-    const { signals, repos } = await hostSignals(verbs, scope, deploy, onResources, unread);
+    const { signals, repos } = await hostSignals(verbs, scope, deploy, onResources ? (shepherd.repos ?? {}) : undefined, unread);
     const resources = onResources ? await readResources({ ...resourcePorts(verbs.io.env, shepherd.agentChatBin), ...given }, repos, unread) : undefined;
     return { ...signals, ...(deploy && { deployStall: deploy.alarm ? deploy.causes : [] }), ...(resources && { resources }), unread };
   };

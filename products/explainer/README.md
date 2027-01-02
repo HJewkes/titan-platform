@@ -1181,6 +1181,8 @@ which writes `<stem>.mp4` (stem from the `beats.json` name), `captions.vtt` and 
   `plate: true`, so its stage is transparent. Late-fill, content-fill and stage-empty skip those beats, because they
   measure the page DOM, which cannot see the plate (TP-6930). `explainer run` takes the same two flags: it stores the
   videos, so their shas enter the render key, and a rerun on a base keeps the base's plate unless given another.
+  A per-beat plate kept this way stays on the script beat it sat on in the base, whatever `beat-NN` that beat now has; a
+  rerun without that script beat fails naming it.
   `explainer plate-cues` takes the same two flags and exits 1 on a plate that ends before its beat or before a cue.
 
 The `render` stage of `explainer run` takes the same path from script and resolved (above). TP-2993 writes the full first-video guide.
