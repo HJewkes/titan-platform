@@ -24,6 +24,8 @@ const SECTIONS: SectionView = {
   inboxCursor: { title: "Inbox cursor", line: (c) => `read up to ${c.msgId}; ${c.later} arrived later` },
 };
 
+const isSection = (key: string): key is keyof SnapshotSections => key in SECTIONS;
+
 interface Block {
   header: string;
   lines: string[];
@@ -40,7 +42,7 @@ interface Block {
  */
 export function renderSnapshot(snapshot: StateSnapshot, { maxChars = DEFAULT_MAX_CHARS }: { maxChars?: number } = {}): string {
   const title = `# State of ${clip(snapshot.agentName)} at ${snapshot.cutAt}`;
-  const blocks = (Object.keys(SECTIONS) as (keyof SnapshotSections)[]).map((key) => blockOf(snapshot.sections, key));
+  const blocks = Object.keys(SECTIONS).filter(isSection).map((key) => blockOf(snapshot.sections, key));
   let total = title.length + blocks.reduce((sum, block) => sum + lengthOf(block), 0);
   while (total > maxChars) {
     const longest = blocks.filter((b) => b.dropped < b.lines.length).sort((a, b) => b.chars - a.chars)[0];

@@ -94,10 +94,12 @@ function nameHolder(links: readonly LineageLink[]): SnapshotLog["mine"] {
 async function agentsOf(log: SnapshotLog): Promise<SnapshotAgent[]> {
   const spawns = log.rows.filter((r) => r.kind === "agent_spawned" && r.msgId && r.target && log.mine(r.actor, r.at) && !log.mine(r.target, r.at));
   const lives = groupBy(await log.about(spawns.map((s) => s.msgId!)), (r) => r.ref);
+  const namesakes = groupBy(spawns, (s) => s.target);
+  const mail = groupBy(log.received.filter((m) => m.kind === "message"), (m) => m.actor);
   return spawns
     .map((spawn): SnapshotAgent => {
-      const replaced = spawns.find((s) => s.target === spawn.target && s.eventId > spawn.eventId)?.eventId ?? Infinity;
-      const last = newest(log.received, (m) => m.kind === "message" && m.actor === spawn.target && m.eventId > spawn.eventId && m.eventId < replaced);
+      const replaced = namesakes.get(spawn.target)!.find((s) => s.eventId > spawn.eventId)?.eventId ?? Infinity;
+      const last = newest(mail.get(spawn.target!) ?? [], (m) => m.eventId > spawn.eventId && m.eventId < replaced);
       const report = last ? { ...cite(last), firstLine: parseReport(bodyOf(last)).firstLine } : null;
       const { state, at } = lifeOf(spawn, lives.get(spawn.msgId) ?? []);
       return { ...cite(spawn), at: report && time(report.at) > time(at) ? report.at : at, name: spawn.target!, agentId: spawn.msgId!, state, report };
@@ -123,10 +125,11 @@ async function pullRequestsOf(ports: SnapshotPorts, log: SnapshotLog, session: S
   const mentions = groupBy([...log.sent, ...log.received].flatMap(reportedPullRequest(log)).concat(session.opened).sort(byTime), (m) => m.pr.toLowerCase());
   if (!mentions.size) return [];
   const rows = (await ports.pullRequestStates([...mentions.keys()])).filter((r) => time(r.at) <= time(cut.at)).sort(byTime);
+  const statesOf = groupBy(rows, (r) => r.pr.toLowerCase());
   return [...mentions]
     .map(([key, told]): SnapshotPullRequest => {
       const last = told.at(-1)!;
-      const states = rows.filter((r) => r.pr.toLowerCase() === key);
+      const states = statesOf.get(key) ?? [];
       const now = states.at(-1);
       const head = newest([...told, ...states].sort(byTime), (m) => m.head !== null)?.head ?? null;
       const at = now && time(now.at) > time(last.at) ? now.at : last.at;

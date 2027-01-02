@@ -67,7 +67,8 @@ async function* linesBefore(ports: SnapshotPorts, link: LineageLink, cut: Snapsh
   }
 }
 
-const asJson = (value: unknown): Json | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null);
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const asJson = (value: unknown): Json | null => (isJson(value) ? value : null);
 
 function parseRecord(raw: string): Json | null {
   try {

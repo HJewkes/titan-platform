@@ -13,7 +13,7 @@ export interface EventRow {
   meta: Readonly<Record<string, unknown>>;
 }
 
-export type PullRequestState = "open" | "merged" | "closed";
+type PullRequestState = "open" | "merged" | "closed";
 
 /** A pull request entering a state, or moving its head, at a time. */
 export interface PullRequestStateRow {
