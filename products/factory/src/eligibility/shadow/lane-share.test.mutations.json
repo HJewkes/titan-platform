@@ -7,7 +7,12 @@
       "find": "...shareSlots(judged)",
       "replace": "...judged.flatMap((lane) => lane.rows)",
       "kills": [
-        "the machine's slots shared over the wake's lanes two lanes never name more picks than the machine has free slots, and the rest are refused as machine-slots"
+        "the machine's slots shared over the wake's lanes two lanes never name more picks than the machine has free slots, and the rest are refused as machine-slots",
+        "the machine's slots shared over the wake's lanes a lane's open PRs give its slots to the lane with fewer",
+        "the machine's slots shared over the wake's lanes an even deficit goes to the lane whose first pick ranks higher",
+        "the machine's slots shared over the wake's lanes a heavier lane takes the larger share",
+        "the machine's slots shared over the wake's lanes two lanes on titan-platform together name no more than the repo cap in one wake",
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
       ]
     },
     {
@@ -26,6 +31,25 @@
       "replace": "",
       "kills": [
         "the machine's slots shared over the wake's lanes an even deficit goes to the lane whose first pick ranks higher"
+      ]
+    },
+    {
+      "name": "each lane takes the whole repo cap",
+      "file": "products/factory/src/eligibility/shadow/lane-share.ts",
+      "find": "const numbers = pick && cap && take(cap);",
+      "replace": "const numbers = pick && cap && undefined;",
+      "kills": [
+        "the machine's slots shared over the wake's lanes two lanes on titan-platform together name no more than the repo cap in one wake",
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
+      ]
+    },
+    {
+      "name": "the repo cap needs a rank block",
+      "file": "products/factory/src/eligibility/shadow/lane-share.ts",
+      "find": "rows: lanes.map(({ rows }) => rows), order: unbounded",
+      "replace": "rows: lanes.map(({ rows }) => rows), order: []",
+      "kills": [
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
       ]
     }
   ]
