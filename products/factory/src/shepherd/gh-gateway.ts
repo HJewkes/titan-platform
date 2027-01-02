@@ -1,4 +1,4 @@
-import { GhError, octokitRest, type GatewayBudget, type GitHubClient, type RepoSlug, type Rest } from "@titan-design/github";
+import { GhError, octokitRest, type GatewayBudget, type GitHubClient, type RepoSlug, type Rest, withGhCaller } from "@titan-design/github";
 import { EXIT, defineCommand, type AnyCommand } from "@titan-design/registry";
 import { z } from "zod";
 import type { FactoryContext } from "../context.js";
@@ -120,7 +120,7 @@ async function fetchFresh({ deps, now, rest, memory }: GatewayState, path: strin
   if (deps.client.budget().cooldowns.some((cooldown) => cooldown.lane === "rest")) return staleOr(last, `the REST lane is cooling down, and ${path} has no last answer`);
   const at = new Date(now()).toISOString();
   const log = (status: number) => deps.onCall?.({ v: 1, at, caller, method: "GET", route: matched.route.template, status });
-  const answer = await readGitHub(rest, path, at).catch((error: unknown) => {
+  const answer = await withGhCaller(caller, () => readGitHub(rest, path, at)).catch((error: unknown) => {
     if (error instanceof GhError && error.status !== undefined) log(error.status);
     return staleOr(last, `GitHub refused ${path}: ${error instanceof Error ? error.message : String(error)}`);
   });

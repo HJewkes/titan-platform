@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { loggedGhRun } from "@titan-design/github";
 import { z } from "zod";
 
 /** Runs `gh <args>` and returns its stdout; tests pass a fake that answers `pr view` and `pr diff`. */
@@ -7,7 +8,7 @@ export type GhRun = (args: readonly string[]) => Promise<string>;
 
 const execFileAsync = promisify(execFile);
 
-export const spawnGh: GhRun = async (args) => (await execFileAsync("gh", [...args], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+export const spawnGh: GhRun = async (args) => (await loggedGhRun(args, () => execFileAsync("gh", [...args], { maxBuffer: 64 * 1024 * 1024 }))).stdout;
 
 export interface PrRef {
   repo: string;
