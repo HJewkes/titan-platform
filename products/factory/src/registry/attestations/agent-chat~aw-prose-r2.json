@@ -1,0 +1,5 @@
+[
+  { "step": "ci-wait", "closure": "fb85bc904902c0636fa1eed58753269df7616abc925a4108ef88cebea9dec357", "branch": "agent-chat/aw-prose-r2" },
+  { "step": "merge", "closure": "0f712ecefad83c5aabae203a1146b2a90b06e9f2e0ea58fc276e7476f51f9892", "branch": "agent-chat/aw-prose-r2" },
+  { "step": "sh-await-verdict", "closure": "0a6438d199ff0002629984db2f5f6ff39775a54a7b6d42f4f3329cface91e177", "branch": "agent-chat/aw-prose-r2" }
+]
