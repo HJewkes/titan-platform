@@ -63,11 +63,13 @@ export function allTaskIds(graph: SessionGraph): string[] {
  * transaction because a resolver is async; a crash between the two leaves rows
  * un-enriched, which the next pass corrects. A resolver that throws costs this
  * pass its enrichment and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-export async function enrichTasks(graph: SessionGraph, resolver: TaskResolver | undefined, taskIds: readonly string[]): Promise<TaskEnrichment> {
+export async function enrichTasks(graph: SessionGraph, resolver: TaskResolver | undefined, taskIds: readonly string[], signal?: AbortSignal): Promise<TaskEnrichment> {
   const unique = [...new Set(taskIds)];
   if (!resolver) return NO_ENRICHMENT;
   const outcome = await callResolver(unique.length, () => resolver(unique));
+  signal?.throwIfAborted();
   if (!outcome.ok) return outcome.failure;
   return { requested: unique.length, applied: write(graph, outcome.value), failed: false };
 }

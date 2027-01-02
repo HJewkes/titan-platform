@@ -1,7 +1,7 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readPoolSnapshot, readTaskRows, readWeekRows, type TaskRow } from "@titan-design/session-analytics";
-import { openDatabase } from "@titan-design/store-sqlite";
+import { openDatabase, WatermarkTable } from "@titan-design/store-sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runTicketScorecard, type ScorecardRunOptions, type ScorecardRunResult } from "./run.js";
 import { ScorecardWorld } from "./run.fixture.js";
@@ -29,7 +29,34 @@ function storeRows(world: ScorecardWorld): Map<string, TaskRow & { computedAt: s
   }
 }
 
+function eventsMark(world: ScorecardWorld): number {
+  const db = openDatabase(world.file("scorecard.sqlite3"), { readonly: true });
+  try {
+    return new WatermarkTable(db).get("events:id")?.lastOffset ?? 0;
+  } finally {
+    db.close();
+  }
+}
+
 let world: ScorecardWorld;
+
+/** A second initiative, `beta`, holding task BB-1; `both` runs the scorecard over the two. */
+function addBeta(): { beta: string; both: (now: string) => ScorecardRunOptions } {
+  const beta = path.join(world.file("root"), "beta");
+  mkdirSync(path.join(beta, "tasks"), { recursive: true });
+  const task = { id: "BB-1", title: "Synthetic task BB-1", priority: 1, status: "open", created: "2026-11-01", updated: "2026-11-01", done_at: null, tags: [] };
+  writeFileSync(path.join(beta, "tasks", "BB-1.yml"), JSON.stringify(task));
+  const both = (now: string): ScorecardRunOptions => {
+    const options = world.options(now);
+    return { ...options, paths: { ...options.paths, initiatives: ["alpha", "beta"] } };
+  };
+  return { beta, both };
+}
+
+function dispatchBeta(): void {
+  world.spawn("BB-1", "2026-11-10T11:00:00.000Z");
+  world.register("BB-1", 13, "run-c", { status: "running", startedAt: "2026-11-10T12:00:00.000Z" });
+}
 
 beforeEach(() => {
   world = new ScorecardWorld();
@@ -151,6 +178,67 @@ describe("ticket-scorecard run", () => {
 
     expect(withoutGraph).toMatchObject({ ok: false, exitCode: 69, notMeasured: ["graph", "labels"], taskRowsChanged: 0, marksAdvanced: 0 });
     expect(storeRows(world).size).toBe(0);
+  });
+
+  it("a partly missing initiative is named and its spawns are read once it is back", async () => {
+    const { beta, both } = addBeta();
+    await run(both(W46_MON));
+    const markBefore = eventsMark(world);
+    renameSync(beta, world.file("beta-away"));
+    world.spawn("BB-1", "2026-11-10T11:00:00.000Z");
+    world.addStep("run-a", "sh-await-new-head:0", "2026-11-11T13:00:00.000Z");
+
+    const partial = await run(both(W46_WED));
+    const markDuring = eventsMark(world);
+    renameSync(world.file("beta-away"), beta);
+    const restored = await run(both(W46_THU));
+
+    expect(partial).toMatchObject({ ok: true, exitCode: 0, notMeasured: ["tasks:beta"], taskRowsChanged: 1 });
+    expect(markDuring).toBe(markBefore);
+    expect(restored.notMeasured).toEqual([]);
+    expect([...storeRows(world).keys()].sort()).toEqual(["AA-1", "AA-2", "BB-1"]);
+    expect(eventsMark(world)).toBeGreaterThan(markBefore);
+  });
+
+  it("a run and PR change made while an initiative was missing reaches its row once it is back", async () => {
+    const { beta, both } = addBeta();
+    dispatchBeta();
+    await run(both(W46_MON));
+    renameSync(beta, world.file("beta-away"));
+    world.addStep("run-c", "sh-await-new-head:0", "2026-11-11T13:00:00.000Z");
+    world.complete("run-c", "2026-11-11T14:00:00.000Z");
+    world.pr(13, { mergedAt: "2026-11-11T14:00:00.000Z", checkedAt: "2026-11-11T14:30:00.000Z" });
+    // Later changes in `alpha`, which would carry the run, PR and task-file watermarks past `beta`'s.
+    world.task("AA-1", { priority: 2 });
+    world.complete("run-a", "2026-11-11T15:00:00.000Z");
+    world.pr(11, { checkedAt: "2026-11-11T16:00:00.000Z" });
+
+    await run(both(W46_WED));
+    renameSync(world.file("beta-away"), beta);
+    await run(both(W46_THU));
+
+    expect(storeRows(world).get("BB-1")).toMatchObject({ fixRounds: 1, mergedAt: "2026-11-11T14:00:00.000Z" });
+  });
+
+  it("a rebuild while an initiative is missing keeps that initiative's rows", async () => {
+    const { beta, both } = addBeta();
+    dispatchBeta();
+    await run(both(W46_MON));
+    const before = storeRows(world).get("BB-1")!;
+    renameSync(beta, world.file("beta-away"));
+
+    await run({ ...both(W46_WED), rebuild: true });
+
+    expect(storeRows(world).get("BB-1")).toEqual({ ...before, computedAt: W46_WED });
+    expect(storeRows(world).get("AA-1")?.computedAt).toBe(W46_WED);
+  });
+
+  it("every initiative missing reads as the tasks source not measured", async () => {
+    rmSync(path.join(world.file("root"), "alpha"), { recursive: true });
+
+    const result = await run(world.options(W46_WED));
+
+    expect(result).toMatchObject({ ok: false, exitCode: 69, notMeasured: ["tasks"] });
   });
 
   it("a missing labels file leaves class and its share unmeasured, not zero", async () => {

@@ -4,7 +4,7 @@ import { createRpcClient, liveSource, RpcError, type LiveSourceOptions, type Rpc
 import { z } from "zod";
 import type { LaneTask } from "./back-pressure.js";
 import type { SelectionPolicy } from "./intake.js";
-import { evaluateEligibility, type Eligibility, type PlanView, type RefusedTask } from "./rules.js";
+import { evaluateEligibility, type Eligibility, type PlanView, type RankedPolicy, type RefusedTask } from "./rules.js";
 
 type Rows = { tasks: unknown[] };
 
@@ -36,7 +36,7 @@ async function taskIsDone(client: Client, key: string): Promise<boolean> {
 }
 
 /** Whether a freeze is still in force: not ended by the owner, and an end condition this reader cannot measure keeps it in force. */
-export async function freezeActive(client: Client, freeze: Freeze, today: string): Promise<boolean> {
+async function freezeActive(client: Client, freeze: Freeze, today: string): Promise<boolean> {
   if (freeze.ended_on !== undefined) return false;
   const end = freeze.end_condition;
   if (end.kind === "date") return today < end.date;
@@ -74,11 +74,11 @@ async function filePlanRecords(activeRoot: string, query: EligibilityQuery): Pro
   return { bets: bets.filter((bet) => bet.week === week && bet.state === "selected"), freezes, outOfScope, outcomes };
 }
 
-async function planView(client: Client, query: EligibilityQuery, records: PlanRecords): Promise<PlanView> {
+export async function planView(client: Client, query: EligibilityQuery, records: PlanRecords, basis?: PlanView["basis"]): Promise<PlanView> {
   const active = await Promise.all(records.freezes.map((freeze) => freezeActive(client, freeze, query.today)));
   const bets = [...records.bets].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const freezes = records.freezes.filter((_, at) => active[at]);
-  return { initiative: query.initiative, bets, freezes, outOfScope: records.outOfScope, ...(records.outcomes && { outcomes: records.outcomes }) };
+  return { initiative: query.initiative, bets, freezes, outOfScope: records.outOfScope, ...(records.outcomes && { outcomes: records.outcomes }), ...(basis && { basis }) };
 }
 
 const readPlan = async (client: Client, query: EligibilityQuery): Promise<PlanView> => planView(client, query, await rpcPlanRecords(client, query, false));
@@ -97,9 +97,10 @@ export async function readPlanRecords(client: Client, query: EligibilityQuery, a
   }
 }
 
-async function shadowPlan(client: Client, query: EligibilityQuery, activeRoot: string): Promise<{ plan: PlanView; planRead: PlanReadSource }> {
-  const { records, planRead } = await readPlanRecords(client, query, activeRoot);
-  return { plan: await planView(client, query, records), planRead };
+async function shadowPlan(client: Client, query: EligibilityQuery, context: ShadowReadContext): Promise<{ plan: PlanView; planRead: PlanReadSource }> {
+  const { records, planRead } = await readPlanRecords(client, query, context.activeRoot);
+  const bets = records.bets.length > 0 ? records.bets : [...(context.betsWhenNoneSelected?.() ?? [])];
+  return { plan: await planView(client, query, { ...records, bets }), planRead };
 }
 
 const rowId = (row: unknown): string => z.object({ id: z.string() }).safeParse(row).data?.id ?? "(no id)";
@@ -176,7 +177,7 @@ function readOpenTasks(client: Client, query: EligibilityQuery): Promise<Rows> {
 }
 
 /** A row that does not parse as a task is refused as unreadable, never dropped. */
-async function judge(rows: readonly unknown[], plan: PlanView, policyFor: (tasks: readonly Task[]) => Promise<SelectionPolicy | undefined>): Promise<Eligibility> {
+export async function judge(rows: readonly unknown[], plan: PlanView, policyFor: (tasks: readonly Task[]) => Promise<RankedPolicy | undefined>): Promise<Eligibility> {
   const { tasks, unreadable } = parseTasks(rows);
   const result = evaluateEligibility(tasks, plan, await policyFor(tasks));
   return { eligible: result.eligible, refused: [...result.refused, ...unreadable] };
@@ -186,11 +187,13 @@ interface ShadowReadContext {
   activeRoot: string;
   /** Builds the policy once the tasks are read, since some of its facts are keyed by what the tasks cite. */
   policyFor: (tasks: readonly Task[]) => Promise<SelectionPolicy>;
+  /** Stand-in bets, asked for only when the store selects none this week, so a failure here cannot touch a lane the owner has selected for. */
+  betsWhenNoneSelected?: () => readonly Bet[];
 }
 
 /** As `readEligibility`, under a policy and with the plan-read fallback; the shadow tick's reader only. */
 export async function readShadowEligibility(options: LiveSourceOptions, query: EligibilityQuery, context: ShadowReadContext): Promise<{ result: Eligibility; planRead: PlanReadSource }> {
   const client = createRpcClient<EligibilityCommands>(liveSource(options));
-  const [{ tasks: rows }, { plan, planRead }] = await Promise.all([readOpenTasks(client, query), shadowPlan(client, query, context.activeRoot)]);
+  const [{ tasks: rows }, { plan, planRead }] = await Promise.all([readOpenTasks(client, query), shadowPlan(client, query, context)]);
   return { result: await judge(rows, plan, context.policyFor), planRead };
 }

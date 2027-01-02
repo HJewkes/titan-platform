@@ -118,12 +118,14 @@ export function prsNeedingOutcome(graph: SessionGraph): PrDue[] {
  * it sees the merges the transcripts witnessed and only adds what they missed.
  * Updates rows and never inserts one: a PR enters the graph from a transcript.
  * A resolver that throws costs this pass its outcomes and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-export async function enrichPrs(graph: SessionGraph, resolver: PrResolver | undefined): Promise<PrEnrichment> {
+export async function enrichPrs(graph: SessionGraph, resolver: PrResolver | undefined, signal?: AbortSignal): Promise<PrEnrichment> {
   if (!resolver) return NO_PR_OUTCOMES;
   const prs = prsNeedingOutcome(graph);
   if (prs.length === 0) return NO_PR_OUTCOMES;
   const outcome = await callResolver(prs.length, () => resolver(prs));
+  signal?.throwIfAborted();
   if (!outcome.ok) return outcome.failure;
   return { requested: prs.length, applied: write(graph, outcome.value, new Date().toISOString()), failed: false };
 }

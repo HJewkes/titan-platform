@@ -51,6 +51,8 @@ export function dirtySet(s: RowSources, idx: Indexes, before: Marks, rebuild: bo
   taskFileDirty(s, before, keys);
   const labelsMtimeMs = s.labels?.mtimeMs ?? 0;
   if (rebuild || labelsMtimeMs !== before.labelsMtimeMs) addAll(keys, idx.spawnsByKey.keys());
-  const marks = { eventsId: idx.maxEventId, ...factory, ...graph, tasksMtimeMs: s.tasks.maxMtimeMs, labelsMtimeMs };
+  const read = { eventsId: idx.maxEventId, ...factory, ...graph, tasksMtimeMs: s.tasks.maxMtimeMs, labelsMtimeMs };
+  // An unread initiative's changes resolve to no task, so advancing any mark would skip them for good.
+  const marks = s.tasks.missing.length > 0 ? before : read;
   return { keys: new Set([...keys].filter((key) => idx.spawnsByKey.has(key))), marks };
 }

@@ -17,30 +17,40 @@ import type { SessionGraph } from "./graph.js";
  * `EventFolder`'s rules.
  */
 export function applyDelta(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource = {}): void {
-  graph.db.transaction(() => {
-    for (const step of deltaSteps(graph, transcriptId, delta, source)) step();
+  runSteps(graph.db, deltaSteps(graph, transcriptId, delta, source));
+}
+
+/** One bounded synchronous write. */
+export type WriteStep = () => void;
+
+/** Run every step in one transaction. */
+export function runSteps(db: Db, steps: Iterable<WriteStep>): void {
+  db.transaction(() => {
+    for (const step of steps) step();
   })();
 }
 
 /**
- * `applyDelta` with `yieldPoint` awaited between bounded steps, all inside one
- * transaction held open across the yields, so the delta still commits or rolls
+ * `runSteps` with `yieldPoint` awaited between bounded steps, all inside one
+ * transaction held open across the yields, so the steps still commit or roll
  * back whole. One transcript's delta held the loop 95 to 148 ms locally and
  * about 2.6 s on a loaded CI runner (TP-4175). Rows written so far are visible
  * on this connection during a yield; the refresh lock keeps other writers out.
  * Inside a caller's transaction it runs in one go, as a savepoint cannot span a yield safely.
+ * An aborted `signal` rolls the steps back at the next yield.
  */
-export async function applyDeltaYielding(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource, yieldPoint: () => Promise<void>): Promise<void> {
-  if (graph.db.inTransaction) return applyDelta(graph, transcriptId, delta, source);
-  graph.db.exec("BEGIN");
+export async function runStepsYielding(db: Db, steps: Iterable<WriteStep>, yieldPoint: () => Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (db.inTransaction) return runSteps(db, steps);
+  db.exec("BEGIN");
   try {
-    for (const step of deltaSteps(graph, transcriptId, delta, source)) {
+    for (const step of steps) {
       step();
       await yieldPoint();
+      signal?.throwIfAborted();
     }
-    graph.db.exec("COMMIT");
+    db.exec("COMMIT");
   } catch (err) {
-    rollbackIfOpen(graph.db);
+    rollbackIfOpen(db);
     throw err;
   }
 }
@@ -64,7 +74,7 @@ type LinkedRows = Pick<TranscriptDelta, (typeof LINKED_KEYS)[number]>;
 const NO_LINKED_ROWS: LinkedRows = { turns: [], humanEdits: [], fileCheckpoints: [], subagents: [], subagentTranscripts: [], edges: [] };
 
 /** Facts first, since every later step resolves its `fact_id` from them. */
-function* deltaSteps(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource): Generator<() => void> {
+export function* deltaSteps(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource): Generator<WriteStep> {
   const { db } = graph;
   for (const facts of slices(delta.facts)) yield () => applyFacts(db, transcriptId, facts);
   yield () => {

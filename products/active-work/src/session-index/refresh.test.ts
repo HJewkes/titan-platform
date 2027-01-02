@@ -218,6 +218,50 @@ describe('runRefresh', () => {
       { origin_system: 'agent-chat', agent_name: 'worker-1' },
     ]);
   });
+
+  it.each(['full', 'delta'] as const)(
+    'a %s pass writes nothing after its signal aborts, whichever yield it aborts at',
+    async (mode) => {
+      const transcripts = ['a', 'b', 'c'].map((name) => {
+        const absolutePath = path.join(root, 'demo', `${name}.jsonl`);
+        const body = renderTranscript(FIXTURE_LINES.slice(0, 6)).replaceAll(SESSION, `sess-${name}`);
+        writeFileSync(absolutePath, body, 'utf8');
+        return { projectDir: 'demo', absolutePath, displayPath: absolutePath, subagentId: null, account: null };
+      });
+      const lost = new Error('lock lost');
+
+      let aborted = true;
+      let abortAt = 0;
+      while (aborted) {
+        abortAt += 1;
+        const fresh = openGraph(path.join(dir, `abort-${abortAt}.sqlite3`));
+        const changes = () => selectOne<{ n: number }>(fresh.db, 'SELECT total_changes() AS n').n;
+        const controller = new AbortController();
+        let yields = 0;
+        let changesAtAbort = 0;
+        const yieldPoint = async () => {
+          yields += 1;
+          if (yields !== abortAt) return;
+          changesAtAbort = changes();
+          controller.abort(lost);
+        };
+
+        const outcome = await runRefresh({
+          graph: fresh, transcripts, mode, yieldPoint, signal: controller.signal, skipWorkspace: true, skipPrOutcomes: true,
+        }).catch((err: unknown) => err);
+
+        aborted = controller.signal.aborted;
+        if (aborted) {
+          expect({ abortAt, changes: changes() }).toEqual({ abortAt, changes: changesAtAbort });
+          expect(outcome).toBe(lost);
+        }
+        fresh.db.close();
+      }
+
+      expect(abortAt).toBeGreaterThan(transcripts.length);
+    },
+    30_000,
+  );
 });
 
 function writeSpawnRow(sessionId: string): void {

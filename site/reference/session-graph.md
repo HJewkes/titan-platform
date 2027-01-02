@@ -57,8 +57,8 @@ Run it again with nothing changed and the same call reports `indexed: 0, unchang
 
 1. **`indexTranscript`** asks the watermark table where it stopped, checks the file
    (`unchanged`, `appended`, `rewritten`, `missing`), reads the delta with
-   `extractTranscript`, applies it in one transaction, and advances the watermark with the
-   new prefix hash. A malformed line quarantines *that transcript only*.
+   `extractTranscript`, then applies it and advances the watermark with the new prefix hash in
+   one transaction, so a stopped pass never counts the same bytes twice. A malformed line quarantines *that transcript only*.
 2. **`backfillFacets`** re-extracts the audit facet of already-indexed transcripts whose
    `transcript_facet` version is below session-read's `EXTRACT_VERSION`: up to `facetLimit`
    per pass (default 40), newest `file_mtime` first, each read from byte 0 to its watermark.
