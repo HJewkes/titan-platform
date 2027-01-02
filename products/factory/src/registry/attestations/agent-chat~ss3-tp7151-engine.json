@@ -1,5 +1,5 @@
 [
-  { "step": "ci-wait", "closure": "d1f2cc7212734981ff68d260f8626277ccdba516f6844d1c9098c58c5b57cdee", "branch": "agent-chat/ss3-tp7151-engine" },
-  { "step": "merge", "closure": "c5ebf6eaa2ae3fb36fc595d651d310ac1d6bdbd883c4de8d2789dfe82f9dba82", "branch": "agent-chat/ss3-tp7151-engine" },
-  { "step": "sh-await-verdict", "closure": "76ca551b7361d1d527f1683c52ee87ce8581f6ea6631609249437e0790338275", "branch": "agent-chat/ss3-tp7151-engine" }
+  { "step": "ci-wait", "closure": "a8c955857e8a99da42463f88715de650f35e7e5e4b3a4d23247fab1af38feb3b", "branch": "agent-chat/ss3-tp7151-engine" },
+  { "step": "merge", "closure": "7d895bea5dfcbd64c142cbc2f1c6e422c7f6a33df1258674d3c6a0a74aaa5ea7", "branch": "agent-chat/ss3-tp7151-engine" },
+  { "step": "sh-await-verdict", "closure": "52c1729184355df37a33947cc88340d4b4465a2b653bfbe1f767d617473d40e5", "branch": "agent-chat/ss3-tp7151-engine" }
 ]
