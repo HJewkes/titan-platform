@@ -98,13 +98,14 @@ function seedNext(livePath: string, nextPath: string): { preserved: number; carr
 }
 
 /** The first pass hashes every transcript, as `--full` does; catch-up passes read only what moved. */
-function refreshNext(nextPath: string, first: boolean) {
+function refreshNext(nextPath: string, first: boolean, signal?: AbortSignal) {
   return runRefresh({
     dbPath: nextPath,
     verifyHashes: first,
     facetLimit: Infinity,
     episodeLimit: Infinity,
     skipPrOutcomes: true,
+    signal,
   });
 }
 
@@ -138,15 +139,24 @@ function backupPathFor(livePath: string): string {
  * The live file's WAL and shm go before the rename, so the new file never opens
  * with the old file's.
  */
-async function swapFiles(livePath: string, nextPath: string): Promise<{ backupPath: string; inode: string }> {
+async function swapFiles(
+  livePath: string,
+  nextPath: string,
+  signal: AbortSignal,
+): Promise<{ backupPath: string; inode: string }> {
+  signal.throwIfAborted();
   checkpointTruncate(nextPath);
   if (existsSync(`${nextPath}-wal`)) throw new Error(`${nextPath}-wal outlived the checkpoint; nothing was swapped`);
   checkpointTruncate(livePath);
   const backupPath = backupPathFor(livePath);
   await fs.link(livePath, backupPath);
+  signal.throwIfAborted();
   await fs.rm(`${livePath}-wal`, { force: true });
+  signal.throwIfAborted();
   await fs.rm(`${livePath}-shm`, { force: true });
+  signal.throwIfAborted();
   await fs.rename(nextPath, livePath);
+  signal.throwIfAborted();
   const inode = String(statSync(livePath, { bigint: true }).ino);
   const marker = { swappedAt: new Date().toISOString(), inode, backup: backupPath };
   await atomicWrite(`${livePath}.swapped`, JSON.stringify(marker));
@@ -159,22 +169,26 @@ interface Built {
   passes: number;
 }
 
-/** Both files catch up under the lock, so their totals describe the same corpus. */
+/**
+ * Both files catch up under the lock, so their totals describe the same corpus.
+ * Once `signal` aborts the lock is lost, so nothing more is written or swapped.
+ */
 async function swapIn(
   livePath: string,
   nextPath: string,
   built: Built,
   force: boolean | undefined,
+  signal: AbortSignal,
 ): Promise<RebuildSummary> {
-  const last = await refreshNext(nextPath, false);
-  await runRefresh({ dbPath: livePath, skipPrOutcomes: true });
+  const last = await refreshNext(nextPath, false, signal);
+  await runRefresh({ dbPath: livePath, skipPrOutcomes: true, signal });
   const liveTotals = graphTotals(livePath);
   const nextTotals = graphTotals(nextPath);
   const base = { ...built, nextPath, passes: built.passes + 1, liveTotals, nextTotals, errors: last.errors };
   if (!force && !sameTotals(liveTotals, nextTotals)) {
     return { ...base, backupPath: null, swapped: false, inode: null };
   }
-  return { ...base, ...(await swapFiles(livePath, nextPath)), swapped: true };
+  return { ...base, ...(await swapFiles(livePath, nextPath, signal)), swapped: true };
 }
 
 export async function rebuildGraph(options: RebuildOptions = {}): Promise<RebuildSummary> {
@@ -185,7 +199,7 @@ export async function rebuildGraph(options: RebuildOptions = {}): Promise<Rebuil
     const seeded = await withRefreshLock(async () => seedNext(livePath, nextPath), options.lock);
     const { passes } = await buildNext(nextPath);
     return await withRefreshLock(
-      () => swapIn(livePath, nextPath, { ...seeded, passes }, options.force),
+      (signal) => swapIn(livePath, nextPath, { ...seeded, passes }, options.force, signal),
       options.lock,
     );
   } finally {
