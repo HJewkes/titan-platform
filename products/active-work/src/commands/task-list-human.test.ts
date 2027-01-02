@@ -6,6 +6,7 @@ import { renderTaskList } from './_task-list-render.js';
 import type { CommandContext } from '../registry/index.js';
 import { withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test-helpers.js';
 import { planSeed } from './plan-seed.js';
+import { runCliInProcess } from '../test-support/cli-runner.js';
 
 const SLUG = 'sample-initiative';
 
@@ -46,16 +47,26 @@ describe('renderTaskList', () => {
 });
 
 describe('task.list output format', () => {
-  it('returns the line form in human format', async () => {
+  it('returns the tasks object from run in human format', async () => {
+    await withTempActiveRoot(async (root) => {
+      await seedTask(root, 'SI-1', '');
+
+      const out = await taskList.run({ slug: SLUG }, ctx(root, 'human'));
+
+      expect(out).toMatchObject({ tasks: [{ id: 'SI-1', slug: SLUG }] });
+    });
+  });
+
+  it('prints the line form from the CLI in human mode', async () => {
     await withTempActiveRoot(async (root) => {
       await seedTask(root, 'SI-1', 'due: 2026-03-04\n');
       await seedTask(root, 'SI-2', '');
 
-      const out = await taskList.run({ slug: SLUG }, ctx(root, 'human'));
+      const res = await runCliInProcess(['task', 'list', SLUG], { ACTIVE_ROOT: root });
 
-      expect(typeof out).toBe('string');
-      expect(String(out)).toContain('SI-1  10  open  due 2026-03-04  Task SI-1\n');
-      expect(String(out)).toContain('SI-2  10  open  Task SI-2\n');
+      expect(res.stdout).toBe(
+        'SI-1  10  open  due 2026-03-04  Task SI-1\nSI-2  10  open  Task SI-2\n2 tasks\n',
+      );
     });
   });
 
@@ -89,13 +100,13 @@ describe('task.list output format', () => {
     });
   });
 
-  it('returns the tasks object in json format', async () => {
+  it('prints the tasks envelope from the CLI in json mode', async () => {
     await withTempActiveRoot(async (root) => {
       await seedTask(root, 'SI-1', '');
 
-      const out = await taskList.run({ slug: SLUG }, ctx(root, 'json'));
+      const res = await runCliInProcess(['--json', 'task', 'list', SLUG], { ACTIVE_ROOT: root });
 
-      expect(Array.isArray((out as { tasks: unknown[] }).tasks)).toBe(true);
+      expect(res.stdout).toContain('"tasks":[{"id":"SI-1"');
     });
   });
 });
