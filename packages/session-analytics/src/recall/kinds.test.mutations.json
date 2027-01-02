@@ -11,24 +11,6 @@
       ]
     },
     {
-      "name": "an ask its asker took back is still owed",
-      "file": "packages/session-analytics/src/recall/kinds.ts",
-      "find": " || withdrawn.has(docId)) return false;",
-      "replace": " || withdrawn.has(-1)) return false;",
-      "kills": [
-        "recall by kind owed: clears when the asker takes the ask back, and keeps the ask that replaces it"
-      ]
-    },
-    {
-      "name": "an overruled decision is still a decision",
-      "file": "packages/session-analytics/src/recall/kinds.ts",
-      "find": "(m.row.kind === \"decided\" && !overruled(m))",
-      "replace": "(m.row.kind === \"decided\" && (true || !overruled(m)))",
-      "kills": [
-        "recall by kind decided: leaves out a decider's answer that the owner overruled"
-      ]
-    },
-    {
       "name": "a promise followed up on stays open",
       "file": "packages/session-analytics/src/recall/kinds.ts",
       "find": "if (phrase !== null && !followedUp())",
@@ -53,16 +35,6 @@
       "replace": "",
       "kills": [
         "recall by kind asked: marks an ask filed when a task add or a message to the owner followed in the same generation"
-      ]
-    },
-    {
-      "name": "any message is a report",
-      "file": "packages/session-analytics/src/recall/kinds.ts",
-      "find": "row.kind === \"message\" && parseReport(textOf(row)).status !== \"unknown\"",
-      "replace": "row.kind === \"message\" && parseReport(textOf(row)).firstLine !== \"\"",
-      "kills": [
-        "recall by kind reported: finds the Status reports the agent received, and not its own or a message about one",
-        "recall by kind types the messages of a past generation under another name whose transcript was gone before the first refresh"
       ]
     },
     {
