@@ -30,7 +30,7 @@ import { reloadTlsOnChange, tlsServerOptions, trackTlsFiles } from "./tls-files.
 
 export type { ContentOriginOptions, RemoteListenerOptions };
 
-export interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx> {
+export interface StartDaemonOptions<Ctx extends BaseContext = BaseContext> extends SurfaceOptions<Ctx>, Pick<McpServerOptions<Ctx>, "toolSchema"> {
   /** Reported by `/health`, `/version`, and the pid metadata. */
   version: string;
   /** Directory for `daemon.pid` and `daemon.meta.json`; created if missing. */
@@ -298,7 +298,7 @@ function mcpHandler<Ctx extends BaseContext>(
     formatError: options.formatError,
     toolPrefix: options.toolPrefix,
     name: options.mcpName ?? "titan-daemon",
-    version: options.version,
+    version: options.version, toolSchema: options.toolSchema,
   };
   const guard = createRequestGuard(guardOptions(options), port);
   return (req, res) => handleMcpRequest(mcpOptions, guard, req, res);
