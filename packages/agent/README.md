@@ -195,6 +195,27 @@ tokens. A live triage run saw `input_tokens: 2` beside 2,100 to 37,000
 `cache_creation_input_tokens` per call. `modelUsage` splits input the same way.
 Read the cache fields, or use `totalCostUsd`, when judging what a call cost.
 
+## Judge harness
+
+`createJudgeHarness(config, deps?)` returns one function that asks a model for a single
+schema-bound answer, on either runtime. `JudgeConfigSchema` parses the config: `provider`
+(`claude-print` or `codex`), `model`, and optional `reasoning_effort`, `max_budget_usd`,
+`wall_time_s` and `executable_path`. Keep it in a file, so that swapping the judge is a
+config change.
+
+```ts
+const judge = createJudgeHarness(JudgeConfigSchema.parse({ provider: "claude-print", model: "haiku" }));
+const reply = await judge({ prompt, schema: z.object({ pass: z.boolean() }) });
+if (reply.ok) console.log(reply.output.pass, reply.usd);
+```
+
+A failed run or an answer that misses the schema is `{ ok: false, reason }` with its spend.
+A Codex judge is read-only, not tool-less, so run it from an empty `deps.cwd`. Its
+`max_budget_usd` is not enforced; `wall_time_s` is its limit. `deps.namespace` names its
+conversations and defaults to `"judge"`. `reasoning_effort` reaches Codex only.
+`judgeIdentity` gives the fields that can change a verdict, for hashing into an eval version;
+`judgeLabel` gives a short name.
+
 ## Explicit multi-harness contracts
 
 `dispatchHarnessRun(request, adapter)` is the new, explicit contract for Claude

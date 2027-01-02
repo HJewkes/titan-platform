@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the claude-print judge drops the call's images",
+      "file": "packages/agent/src/judge-harness.ts",
+      "find": "        ...(images?.length ? { images } : {}),\n        cwd,",
+      "replace": "        cwd,",
+      "kills": [
+        "createJudgeHarness claude-print judge forwards the call's images to runAgent"
+      ]
+    },
+    {
+      "name": "the codex judge drops the call's images",
+      "file": "packages/agent/src/judge-harness.ts",
+      "find": "        ...(images?.length ? { images } : {}),\n        ...(config.reasoning_effort",
+      "replace": "        ...(config.reasoning_effort",
+      "kills": [
+        "createJudgeHarness codex judge forwards the call's images"
+      ]
+    },
+    {
+      "name": "the codex judge may write to the working directory",
+      "file": "packages/agent/src/judge-harness.ts",
+      "find": "sandbox: \"read-only\"",
+      "replace": "sandbox: \"workspace-write\"",
+      "kills": [
+        "createJudgeHarness runs a codex judge read-only on the configured model and effort, counting only the latest usage snapshot"
+      ]
+    }
+  ]
+}

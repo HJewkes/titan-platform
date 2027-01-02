@@ -128,6 +128,8 @@ export type {
 } from "./durable-types.js";
 export type { ClaudeCodeAdapterOptions } from "./claude-code-adapter.js";
 export { claudeCodeCapabilities, createClaudeCodeAdapter } from "./claude-code-adapter.js";
+export type { JudgeCall, JudgeConfig, JudgeHarness, JudgeHarnessDeps, JudgeReply } from "./judge-harness.js";
+export { JUDGE_PROVIDERS, JudgeConfigSchema, createJudgeHarness, judgeIdentity, judgeLabel } from "./judge-harness.js";
 export type { LaunchRow } from "./launch-identity.js";
 export {
   AGENT_ID_ENV,
