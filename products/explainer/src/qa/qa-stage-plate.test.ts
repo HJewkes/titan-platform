@@ -31,7 +31,7 @@ const rendered = (plateSha: string | undefined) => () => ({ "render-manifest": h
 /** Which of the three plate-blind checks the stage reported. */
 async function fillFindings(plateMarked: boolean, extra?: () => Record<string, string>): Promise<string[]> {
   const { report } = await harness.run(BARE_PAGE, { timeline: timeline(plateMarked), ...(extra ? { extra } : {}) });
-  const found = new Set([...report.errors.map((error) => error.kind as string), ...report.measured.map((finding) => finding.code)]);
+  const found = new Set<string>([...report.errors.map((error) => error.kind), ...report.measured.map((finding) => finding.code)]);
   return ["late-fill", "content-fill", "stage-empty"].filter((code) => found.has(code));
 }
 

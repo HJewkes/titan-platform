@@ -60,8 +60,8 @@ async function servedReport(input: QaInput, engine: QaEngine, config: QaConfig, 
   try {
     const sources = {
       pageUrl: `${served.origin}/${query}`, mp4, timeline, words: json(input, need(input, "words")),
-      script: json(input, need(input, "script")), resolved: json(input, need(input, "resolved")), vtt: vttText(input), lead: leadLineBeats(input), plated: platedByRender(input, timeline), cropDir: path.join(scratch, "crops"),
-      put: (name: string, text: string) => (outputs[name] = input.store.putText(text, name, input.from)),
+      script: json(input, need(input, "script")), resolved: json(input, need(input, "resolved")), vtt: vttText(input), lead: leadLineBeats(input), cropDir: path.join(scratch, "crops"),
+      plated: platedByRender(input, timeline), put: (name: string, text: string) => (outputs[name] = input.store.putText(text, name, input.from)),
     };
     return await qaCoreRun(sources, engine, config);
   } finally {
