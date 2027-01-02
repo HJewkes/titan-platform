@@ -74,6 +74,7 @@ function triggerCommand(deps: PrCliDeps, io: Io, exit: { code: number }): Comman
         ...visualSources(deps, gh, flags.port),
         readWaiting: () => (deps.readWaiting ?? shepherdWaiting)(flags.port),
         visualPaths: flags.visualPath,
+        warn: (message) => io.err(`pr: ${message}\n`),
         start: briefRunStart(host, (repo) => flags.clone[repo], flags.through),
         dryRun: flags.dryRun ?? false,
       });

@@ -349,3 +349,15 @@ describe("review write effects over the fake", () => {
     expect((await port.listReviews(REPO, 1))[0]?.state).toBe("DISMISSED");
   });
 });
+
+describe("branch reads over the fake", () => {
+  it("rejects a protected-flag read for a branch that does not exist with a 404", async () => {
+    const fake = fakeGitHub();
+
+    const outcome = await fake.wire.getBranchProtected(REPO, "gone").catch((error: unknown) => error);
+
+    expect(outcome).toBeInstanceOf(FakeHttpError);
+    expect(outcome).toMatchObject({ status: 404, message: "HTTP 404: Branch not found" });
+    expect(fake.calls).toContain("getBranchProtected");
+  });
+});
