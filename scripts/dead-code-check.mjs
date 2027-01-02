@@ -11,7 +11,7 @@
 // database by rename, so it never reads a snapshot still being written. --paths=<dir,...> indexes only those package
 // dirs and judges only their findings and baseline entries, for verify:changed; it cannot be combined with --update.
 // Seeding: a bare or --paths run copies the machine seed (the graph dag:check keeps) into its work graph when one
-// exists, and only dag:check refreshes it. --db runs and runs with DAG_CHECK_NO_SEED set stay cold. A seeded run that
+// exists, a --paths run just those packages' rows of it, and only dag:check refreshes it. --db runs and runs with DAG_CHECK_NO_SEED set stay cold. A seeded run that
 // hits the heap cap retries once cold; with DEAD_CHECK_DEFER_COLD set it exits 76 instead, leaving the cold index to
 // CI, and so does a seed that cannot be opened or that does not exist for this schema version. --seed-db is not a flag of this script: it exits 2 as unknown.
 import { execFileSync } from "node:child_process";
@@ -21,7 +21,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { analyzeSource, identifierMentions } from "./dead-code-check-source.mjs";
-import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, DEFER_COLD_ENV, machineSeed, openSeededWorkGraph, runWithColdRetry, usesMachineSeed } from "./dag-check-seed.mjs";
+import { COLD_DEFERRED_EXIT_CODE, ColdFallbackDeferred, DEFER_COLD_ENV, machineSeed, openSeededWorkGraph, removeDb, runWithColdRetry, usesMachineSeed } from "./dag-check-seed.mjs";
+import { writeScopedSeed } from "./dead-check-seed.mjs";
 import { BUSY_EXIT_CODE, INDEXER_HEAP_CAP_MB, DEFAULT_LOCK_DIR, LockTimeoutError, acquire, lockSlots, lockWaitMs, cleanupOnSignal, release, runCappedWorker, runCleanups } from "./dag-check-lock.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -296,7 +297,7 @@ async function indexGraph(workDir, dirs = TIERS) {
     const paths = dirs.map((sub) => path.join(ROOT, sub)).filter((p) => existsSync(p));
     // Dead exports read nodes, edges and roles only; skipping metrics trims a scoped verify:changed run.
     const r = await graph.indexPaths(store, { paths, ref: "head", computeChurn: false, computeMetrics: false });
-    console.error(`indexed head: ${r.files} files, ${r.nodes} nodes, ${r.edges} edges`);
+    console.error(`indexed head: ${r.files} files, ${r.nodes} nodes, ${r.edges} edges (${r.reparsed} re-parsed, ${r.reused} reused)`);
     const nodes = graph.listNodes(store, r.snapshotId, { includeSymbols: true });
     return { nodes, edges: graph.listEdges(store, r.snapshotId, { includeReferences: true }) };
   } finally {
@@ -355,22 +356,36 @@ export function workGraphSeed({ argv, env, exists, seedPath = machineSeed() }) {
   return usesMachineSeed(argv, env) && seedPath && exists(seedPath) ? seedPath : null;
 }
 
-function seedWorkGraph(workDir, args, log) {
-  const seed = workGraphSeed({ argv: args, env: process.env, exists: existsSync });
-  if (seed) {
-    copyFileSync(seed, path.join(workDir, "graph.db"));
-    log(`seeded the graph from ${seed}`);
+async function writeScope({ seedPath, dbPath, dirs, log }) {
+  try {
+    if (writeScopedSeed({ graph: await import(ENTRY), seedPath, dbPath, root: ROOT, dirs })) return true;
+    log(`the seed holds no reusable snapshot of ${dirs.join(", ")}`);
+  } catch (err) {
+    log(`seed graph unusable: ${err instanceof Error ? err.message : String(err)}`);
+    removeDb(dbPath);
   }
+  return false;
+}
+
+/** The seed the work graph was started from, or null when there is none to reuse and the index would run cold. */
+async function seedWorkGraph(workDir, args, log) {
+  const seed = workGraphSeed({ argv: args, env: process.env, exists: existsSync });
+  if (!seed) return null;
+  const dbPath = path.join(workDir, "graph.db");
+  const { paths } = parseCliArgs(args);
+  if (paths === null) copyFileSync(seed, dbPath);
+  else if (!(await writeScope({ seedPath: seed, dbPath, dirs: paths, log }))) return null;
+  log(`seeded the graph from ${seed}`);
   return seed;
 }
 
 /** Runs the worker on a copy of the machine seed when there is one, and once more cold if that seeded run runs out of heap. */
-function runSeededWorker({ workDir, args, cleanups, log }) {
-  const seed = seedWorkGraph(workDir, args, log);
+async function runSeededWorker({ workDir, args, cleanups, log }) {
+  const seed = await seedWorkGraph(workDir, args, log);
   const deferCold = Boolean(process.env[DEFER_COLD_ENV]);
   // verify:changed plans before it builds, so a build can move the schema version onto one with no seed yet.
   if (!seed && deferCold && !args.some((a) => a.startsWith("--db"))) {
-    log("no seed for this schema version; cold index deferred to CI (run pnpm dag:check to build the seed)");
+    log("no usable seed for this schema version; cold index deferred to CI (run pnpm dag:check to build the seed)");
     return COLD_DEFERRED_EXIT_CODE;
   }
   const runWorker = async (argv) => {
