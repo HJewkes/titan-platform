@@ -38,6 +38,8 @@ interface BriefSessionsInput {
   initiative?: string;
   now: Date;
   dbPath?: string;
+  /** Injected by tests to make the task lookup fail. */
+  resolveFiles?: typeof taskFiles;
 }
 
 export interface BriefSessions {
@@ -105,7 +107,7 @@ const degradedBy = (reason: string, message: string): BriefSessions => ({
 });
 
 async function findSessions(input: BriefSessionsInput): Promise<BriefSessions> {
-  const named = await taskFiles({
+  const named = await (input.resolveFiles ?? taskFiles)({
     text: input.text,
     activeRoot: input.activeRoot,
     ...(input.initiative !== undefined ? { initiative: input.initiative } : {}),

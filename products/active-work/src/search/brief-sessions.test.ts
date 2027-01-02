@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { runBrief } from '../commands/context-brief.js';
 import { openGraph, type WorkspaceGraph } from '../session-index/graph.js';
@@ -9,12 +9,6 @@ import { writeCharter } from '../test-support/visibility.js';
 import { scaffold, writeFile } from '../test-support/workspace-index/fixture.js';
 import { utf8Bytes } from './brief-block.js';
 import { briefSessions, withSessions } from './brief-sessions.js';
-import { taskFiles } from './brief-task-files.js';
-
-vi.mock('./brief-task-files.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./brief-task-files.js')>();
-  return { ...actual, taskFiles: vi.fn(actual.taskFiles) };
-});
 
 /**
  * Sessions that touched the named file, seen through the agent view. `alpha` is agent-visible;
@@ -148,10 +142,6 @@ function writeTask(slug: string, id: string): void {
 const SHOWN_REFS = ['alpha-cwd-session', 'alpha-task-session'];
 
 describe('briefSessions for a named task', () => {
-  afterEach(() => {
-    vi.mocked(taskFiles).mockReset();
-  });
-
   it('lists the sessions on a file only the task done_when names', async () => {
     writeTask('alpha', 'AL-9');
 
@@ -169,9 +159,11 @@ describe('briefSessions for a named task', () => {
   });
 
   it('a task-file lookup that fails is a degraded source, not a rejection', async () => {
-    vi.mocked(taskFiles).mockRejectedValueOnce(new Error('unreadable tasks'));
+    const resolveFiles = async (): Promise<string[]> => {
+      throw new Error('unreadable tasks');
+    };
 
-    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath }).catch(
+    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath, resolveFiles }).catch(
       (err: unknown) => err,
     );
 
