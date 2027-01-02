@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTimeout as realDelay } from "node:timers/promises";
+import { promises as fs } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -54,6 +55,56 @@ async function settle(counter: { count: number }): Promise<void> {
     await sleep(DEBOUNCE_MS * 5);
   }
 }
+
+/** Hold every walk at its read of `root` until `release`, counting the walks that got that far. */
+function holdWalks(): { started: () => number; release: () => void } {
+  let started = 0;
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const readdir = fs.readdir.bind(fs);
+  vi.spyOn(fs, "readdir").mockImplementation((async (...args: Parameters<typeof readdir>) => {
+    if (args[0] === root) {
+      started += 1;
+      await held;
+    }
+    return readdir(...args);
+  }) as typeof fs.readdir);
+  return { started: () => started, release: () => release() };
+}
+
+// Native recursive watching (macOS, Windows) never walks the tree.
+describe.skipIf(process.platform === "darwin" || process.platform === "win32")("watchTree rescans", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("runs one walk at a time while changes keep landing (TP-7329)", { timeout: 15_000 }, async () => {
+    const walks = holdWalks();
+    watcher = watchTree(root, () => undefined, { debounceMs: DEBOUNCE_MS });
+
+    for (let i = 0; i < 10; i++) {
+      await writeFile(path.join(root, `note-${i}.md`), "hello");
+      await sleep(DEBOUNCE_MS * 2);
+    }
+    const startedWhileHeld = walks.started();
+    walks.release();
+
+    expect(startedWhileHeld).toBe(1);
+  });
+
+  it("walks again for a change that landed during a walk", { timeout: 15_000 }, async () => {
+    const walks = holdWalks();
+    watcher = watchTree(root, () => undefined, { debounceMs: DEBOUNCE_MS });
+    await writeFile(path.join(root, "first.md"), "hello");
+    await vi.waitFor(() => expect(walks.started()).toBe(1), 5_000);
+    await writeFile(path.join(root, "second.md"), "hello");
+    await sleep(DEBOUNCE_MS * 5);
+
+    walks.release();
+
+    await vi.waitFor(() => expect(walks.started()).toBe(2), 5_000);
+  });
+});
 
 describe("watchTree", () => {
   it("fires one debounced callback for a write inside a nested subdirectory", { timeout: 15_000 }, async () => {
