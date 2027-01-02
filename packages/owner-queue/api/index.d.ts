@@ -945,7 +945,7 @@ declare function relationKind(key: string): RelationKeyKind | null;
 
 /**
  * Collapses open items one asker filed with the same `alarm:` key into the newest of them, which
- * carries `repeats` when it stands for more than itself. Items with no alarm key pass through;
+ * carries `repeats` and every repeat's sources when it stands for more than itself. Items with no alarm key pass through;
  * the kept item holds its own place in the order.
  */
 declare function collapseRepeats(items: readonly OwnerItem[]): OwnerItem[];

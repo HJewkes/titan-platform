@@ -7,7 +7,16 @@
       "find": "Date.parse(item.openedAt) >= Date.parse(than.openedAt)",
       "replace": "Date.parse(item.openedAt) <= Date.parse(than.openedAt)",
       "kills": [
-        "collapseRepeats keeps only the newest open alarm from one source, with the count of every repeat"
+        "collapseRepeats keeps only the newest open alarm from one source, with the count and sources of every repeat"
+      ]
+    },
+    {
+      "name": "the older repeats' sources are dropped",
+      "file": "packages/owner-queue/src/repeats.ts",
+      "find": "[newest, ...all.filter((each) => each !== newest)]",
+      "replace": "[newest]",
+      "kills": [
+        "collapseRepeats keeps only the newest open alarm from one source, with the count and sources of every repeat"
       ]
     }
   ]

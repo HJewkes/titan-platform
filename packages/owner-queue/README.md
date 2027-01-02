@@ -64,7 +64,7 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   `inbox-step`). `withStepOutcomes(dir, item)` reads the outcomes onto the item's steps. A
   refusal throws `StepRefusedError` (`unknown` or `refused`).
 - `collapseRepeats(items)` folds open items one asker filed with the same `alarm:<source>` key
-  (`alarmKey`) into the newest, with `repeats` set to the count.
+  (`alarmKey`) into the newest, with `repeats` set to the count and `sources` listing every repeat, the newest first.
 - Code anchors: an item and each option may carry `anchors` (`head/<path>#L10-L20`,
   `base/…`, `diff/…#L84-R90`) resolved against the item's `pins { repo, head, base? }`
   (40-hex commits). The deposit schema refuses anchors with no pins or bad grammar.

@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { silentLogger } from "@titan-design/daemon";
+import { alarmKey, consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { writeDeposit } from "@titan-design/owner-queue/spool";
+import { partialFake } from "@titan-design/test-kit";
+import type { AgentsSource } from "../agents.js";
 import { inboxItems, type WatchRow } from "../inbox-view.js";
-import { pushItems } from "./items.js";
+import type { ShepherdSource } from "../shepherd.js";
+import { addressStore } from "./addresses.js";
+import { pushItems, readPushItems } from "./items.js";
+import { pushLog } from "./log.js";
 import { planSweep } from "./policy.js";
+import { createPushService } from "./service.js";
+import { pushCommands } from "./status.js";
 
 const MINUTE = 60_000;
 const OPENED = new Date(2031, 0, 6, 10, 0).getTime();
@@ -69,5 +81,114 @@ describe("an ask whose inbox row changes while it stays open", () => {
     const pinned = { ...gate, keys: [...gate.keys, `pr:${PR}@${HEAD}`] };
 
     expect(read([pinned], [deposit, roundAsk("r1", "q1", [`pr:${PR}@${HEAD}`]), roundAsk("r1", "q2")]).open).toEqual(new Set(["round:r1", `hitl:${GATE}`, "deposit:seat/d-1"]));
+  });
+});
+
+describe("a rounds dir holding more closed rounds than are read", () => {
+  let root: string;
+  let rounds: string;
+
+  const plant = async (id: string, file: string, text: string): Promise<void> => {
+    await mkdir(path.join(rounds, id), { recursive: true });
+    await writeFile(path.join(rounds, id, file), text);
+  };
+  const withdrawn = JSON.stringify({ schema: "titan-review/withdrawn@0.1", reason: "synthetic", at: new Date(OPENED).toISOString() });
+  const chatAsk: OwnerItem = {
+    id: "chat:m1", sources: [{ system: "agent-chat", ref: "m1" }], kind: "decide", door: "two-way", summary: "synthetic ask", context: "", keys: [],
+    personal: false, lens: "blocking-agent", unblocks: [], openedAt: new Date(OPENED).toISOString(), status: "open",
+  };
+  const readPush = () =>
+    readPushItems({
+      agents: partialFake<AgentsSource>({ broker: partialFake<AgentsSource["broker"]>({ queue: async () => [{ msgId: "m1", kind: "question", from: "seat", text: "", at: OPENED, meta: {} }] }) }),
+      factory: { list: async () => ({ items: [chatAsk], gaps: [], fyiCount: 0 }) },
+      inbox: { dir: path.join(root, "inbox") },
+      rounds: { dir: rounds },
+      shepherd: partialFake<ShepherdSource>({ list: async () => [] }),
+    });
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "console-push-cap-"));
+    rounds = path.join(root, "rounds");
+    await Promise.all(Array.from({ length: 501 }, (_, index) => plant(`closed-${index}-r1`, "withdrawn.json", withdrawn)));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("reads the cap line as more rounds existing, so the notice goes out and the card reports no unreadable source", async () => {
+    const sent: string[] = [];
+    const service = createPushService({
+      mode: "shadow", read: readPush, log: pushLog(path.join(root, "push.jsonl")), addresses: addressStore(path.join(root, "addresses.json")),
+      sender: { send: async ({ sentence }) => (sent.push(sentence), { gone: [] }) }, logger: silentLogger, now: () => NOW,
+    });
+
+    await service.sweep();
+    const status = await pushCommands(service.status)["push.status"].run({}, { warnings: [], format: "json" });
+
+    expect(sent).toEqual(["An agent has a question"]);
+    expect(status).toMatchObject({ gaps: 0, failed: false });
+  });
+
+  it("still counts a round it could not read beside the cap line", async () => {
+    await plant("broken-r1", "round.json", "not json");
+
+    expect((await readPush()).gaps).toBe(1);
+  });
+
+  it("still counts a rounds dir that cannot be listed", async () => {
+    await rm(rounds, { recursive: true });
+    await writeFile(rounds, "synthetic");
+
+    expect((await readPush()).gaps).toBe(1);
+  });
+});
+
+describe("a repeating alarm", () => {
+  let root: string;
+  let clock: number;
+
+  const raise = (depositId: string) =>
+    writeDeposit(path.join(root, "inbox"), {
+      depositId, asker: "example-watch", kind: "do", door: "two-way", summary: "synthetic deploys stalled", context: "synthetic",
+      command: "true", keys: [alarmKey("deploy-alarm:example")],
+    });
+  const readPush = () =>
+    readPushItems({
+      agents: partialFake<AgentsSource>({ broker: partialFake<AgentsSource["broker"]>({ queue: async () => [] }) }),
+      factory: { list: async () => ({ items: [], gaps: [], fyiCount: 0 }) },
+      inbox: { dir: path.join(root, "inbox") },
+      rounds: { dir: path.join(root, "rounds") },
+      shepherd: partialFake<ShepherdSource>({ list: async () => [] }),
+    });
+  /** The first 12:30 or 18:30 after the deposit, which is stamped with the real clock; both are past a gather hour. */
+  const after = (time: number, hour: number) => {
+    const at = new Date(time).setHours(hour, 30, 0, 0);
+    return at > time + MINUTE ? at : at + 24 * 60 * MINUTE;
+  };
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "console-push-alarm-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("sends one notice across two sweeps and does not call it answered", async () => {
+    const sent: string[] = [];
+    const service = createPushService({
+      mode: "shadow", read: readPush, log: pushLog(path.join(root, "push.jsonl")), addresses: addressStore(path.join(root, "addresses.json")),
+      sender: { send: async ({ sentence }) => (sent.push(sentence), { gone: [] }) }, logger: silentLogger, now: () => clock,
+    });
+
+    await raise("stall-1");
+    clock = after(Date.now(), 12);
+    await service.sweep();
+    await raise("stall-2");
+    clock = after(clock, 18);
+    await service.sweep();
+
+    expect(sent).toEqual(["Items are waiting in the inbox"]);
   });
 });
