@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a capitalised word that opens a sentence is never a name",
+      "file": "packages/prose/src/facts.ts",
+      "find": "return !opens || !lowercase.has(key);",
+      "replace": "return !opens;",
+      "kills": [
+        "extractFacts reads a capitalised word that opens a sentence as a name",
+        "extractFacts still reads an opening name when only a path repeats it in lower case"
+      ]
+    },
+    {
+      "name": "number words no longer meet digits",
+      "file": "packages/prose/src/facts.ts",
+      "find": "norm: numberNorm(sign, words[key] ?? \"\", unit)",
+      "replace": "norm: key",
+      "kills": [
+        "extractFacts gives equal numbers one norm, whatever their form"
+      ]
+    },
+    {
+      "name": "the sign of a number is dropped",
+      "file": "packages/prose/src/facts.ts",
+      "find": "return (sign ? \"-\" : \"\") + value",
+      "replace": "return value",
+      "kills": [
+        "extractFacts reads the sign and the attached unit as part of a number"
+      ]
+    }
+  ]
+}

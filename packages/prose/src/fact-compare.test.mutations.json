@@ -1,0 +1,51 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a number found anywhere in the rewrite stands in for the changed one",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "return fact.kind === \"number\" && kept !== undefined && timesStated",
+      "replace": "return false && kept !== undefined && timesStated",
+      "kills": [
+        "compareFacts on planted losses lists the lost number 12",
+        "compareFacts on planted losses lists the lost number 40"
+      ]
+    },
+    {
+      "name": "digits in a code span count as a stated number",
+      "file": "packages/prose/src/facts.ts",
+      "find": "rest: scanLiterals(text).rest };",
+      "replace": "rest: text };",
+      "kills": [
+        "compareFacts lists an added number that the original holds only inside an id or code span"
+      ]
+    },
+    {
+      "name": "a code span is matched as loosely as a name",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "case \"code\": return holdsToken(text, fact.norm);",
+      "replace": "case \"code\": return holdsName(text, fact);",
+      "kills": [
+        "a fact and its lookalike compareFacts lists a swap of commands that differ by case, either way"
+      ]
+    },
+    {
+      "name": "two ids with one number are the same id",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "numberA === numberB && (prefixA === \"\" || prefixB === \"\")",
+      "replace": "numberA === numberB",
+      "kills": [
+        "a fact and its lookalike strictSentence refuses to swap ids with different prefixes, either way"
+      ]
+    },
+    {
+      "name": "one negation stands in for another beside it",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "countNegations(kept) < countNegations(fact.sentence)",
+      "replace": "countNegations(kept) === 0",
+      "kills": [
+        "compareFacts on planted losses lists the lost negation The job did not stop and did not log."
+      ]
+    }
+  ]
+}
