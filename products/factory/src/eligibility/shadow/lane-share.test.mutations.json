@@ -7,7 +7,12 @@
       "find": "...shareSlots(judged)",
       "replace": "...judged.flatMap((lane) => lane.rows)",
       "kills": [
-        "the machine's slots shared over the wake's lanes two lanes never name more picks than the machine has free slots, and the rest are refused as machine-slots"
+        "the machine's slots shared over the wake's lanes two lanes never name more picks than the machine has free slots, and the rest are refused as machine-slots",
+        "the machine's slots shared over the wake's lanes a lane's open PRs give its slots to the lane with fewer",
+        "the machine's slots shared over the wake's lanes an even deficit goes to the lane whose first pick ranks higher",
+        "the machine's slots shared over the wake's lanes a heavier lane takes the larger share",
+        "the machine's slots shared over the wake's lanes two lanes on titan-platform together name no more than the repo cap in one wake",
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
       ]
     },
     {
