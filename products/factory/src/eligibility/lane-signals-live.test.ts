@@ -15,6 +15,7 @@ import { shepherdStoreRef } from "../shepherd/store.js";
 import { REPO } from "../test-support/land.js";
 import { factoryRoutesFor } from "../workflows.js";
 import { admitLane, DEFAULT_LIMITS } from "./back-pressure.js";
+import { laneComponents } from "./lane-components.js";
 import { liveLaneSignals } from "./lane-signals.js";
 import { calmPorts, githubAnswering } from "./resource-signals.test-helpers.js";
 import type { ResourcePorts } from "./resource-signals.js";
@@ -59,16 +60,20 @@ interface Seed {
   review?: object;
   model?: "landing" | "resources";
   ports?: Partial<ResourcePorts>;
+  /** The config's `shepherd.repos`. */
+  repos?: Record<string, { initiative?: string }>;
+  /** A task whose run merged 40 days ago, so its repo is idle. */
+  idleTask?: string;
 }
 
 let prs = 0;
 
 /** Runs a lane run to its end, or leaves it waiting, at the instant `minutes` before now, and registers it with Shepherd. */
-async function seedRun(host: FactoryHost, routes: FactoryRoutes, workflow: string, minutes: number): Promise<void> {
+async function seedRun(host: FactoryHost, routes: FactoryRoutes, workflow: string, minutes: number, task?: string): Promise<void> {
   vi.setSystemTime(minutesAgo(minutes));
   const runId = host.runtime.start(workflow);
   prs += 1;
-  routes.shepherd!.store.get().register({ repo: REPO, pr: prs, runId, task: `demo/${prs}`, implementer: "impl-a", policy: OWNER_GATE_POLICY });
+  routes.shepherd!.store.get().register({ repo: REPO, pr: prs, runId, task: task ?? `demo/${prs}`, implementer: "impl-a", policy: OWNER_GATE_POLICY });
   if (workflow === "lane-landing") await host.runtime.wait(runId);
   else await vi.waitFor(() => expect(host.runtime.status(runId)?.activeSteps["ci-wait"]).toBeDefined());
 }
@@ -76,11 +81,12 @@ async function seedRun(host: FactoryHost, routes: FactoryRoutes, workflow: strin
 /** serve answers `/health` with a deploy block that keeps no git reading, so the deploy check asks git, which holds `originCommits`. */
 async function seeded(seed: Seed) {
   const config = join(mkdtempSync(join(tmpdir(), "lane-signals-")), "config.json");
-  writeFileSync(config, JSON.stringify(seed.review || seed.model ? { shepherd: { agentChatBin: "/opt/agent-chat/bin", ...(seed.review && { review: { profile: "reviewer", ...seed.review } }), ...(seed.model && { backPressure: { model: seed.model } }) } } : {}));
+  writeFileSync(config, JSON.stringify(seed.review || seed.model ? { shepherd: { agentChatBin: "/opt/agent-chat/bin", ...(seed.review && { review: { profile: "reviewer", ...seed.review } }), ...(seed.model && { backPressure: { model: seed.model } }), ...(seed.repos && { repos: seed.repos }) } } : {}));
   const shepherd = factoryRoutesFor({ port: githubPort(fakeGitHub().wire), store: shepherdStoreRef() });
   const routes = routesOf(shepherd);
   const host = openFactoryHost({ dbPath: ":memory:", workflows: [landing, waiting], routes });
   cleanups.push(() => host.close());
+  if (seed.idleTask) await seedRun(host, routes, "lane-landing", 40 * 24 * 60, seed.idleTask);
   for (const minutes of seed.merged ?? []) await seedRun(host, routes, "lane-landing", minutes);
   for (let n = 0; n < (seed.open ?? 0); n += 1) await seedRun(host, routes, "lane-waiting", 1);
   vi.setSystemTime(NOW);
@@ -192,5 +198,52 @@ describe("liveLaneSignals back-pressure model", () => {
     const { read } = await seeded({ open: 1, model: "resources", ports: { github: githubAnswering(() => ({ status: 404, body: {} })) } });
 
     expect(admitLane(await read(), DEFAULT_LIMITS).holds.map((hold) => hold.code)).toEqual(["signal-unreadable"]);
+  });
+});
+
+describe("liveLaneSignals Actions queue of mapped repos", () => {
+  const repos = { "Octo/Idle": { initiative: "garden" } };
+  const gardenLane = laneComponents({ initiative: "garden" }, undefined, repos);
+  const calmQueue = { status: 200, body: { total_count: 0, workflow_runs: [] } };
+  const reposRead = (seen: readonly { url: string }[]) => seen.map(({ url }) => /\/repos\/([^/]+\/[^/]+)\/actions/.exec(url)?.[1]).filter(Boolean).sort();
+
+  it("a tagged repo with no registration is read and does not hold its lane", async () => {
+    const seen: { method: string; url: string }[] = [];
+    const { read } = await seeded({ merged: [1], model: "resources", repos, ports: { github: githubAnswering(() => calmQueue, seen) } });
+
+    const signals = await read();
+
+    expect(reposRead(seen)).toEqual([REPO, "octo/idle"]);
+    expect(admitLane(signals, DEFAULT_LIMITS, gardenLane)).toMatchObject({ decision: "admit", holds: [] });
+  });
+
+  it("an old registration's initiative has its checked-in repos read", async () => {
+    const { read } = await seeded({ idleTask: "titan-design/TD-1", model: "resources" });
+
+    const signals = await read();
+
+    expect(signals.resources?.actionsQueue?.map(({ repo }) => repo)).toEqual(["hjewkes/titan-design"]);
+    expect(admitLane(signals, DEFAULT_LIMITS, laneComponents({ initiative: "titan-design" })).decision).toBe("admit");
+  });
+
+  it("a mapped repo whose queue is refused holds its own lane and no unmapped one", async () => {
+    const seen: { method: string; url: string }[] = [];
+    const github = githubAnswering((url) => (url.includes("/octo/idle/") ? { status: 404, body: {} } : calmQueue), seen);
+    const { read } = await seeded({ merged: [1], model: "resources", repos, ports: { github } });
+
+    const signals = await read();
+
+    expect(reposRead(seen)).toContain("octo/idle");
+    expect(admitLane(signals, DEFAULT_LIMITS, gardenLane).holds.map((hold) => hold.code)).toEqual(["signal-unreadable"]);
+    expect(admitLane(signals, DEFAULT_LIMITS)).toMatchObject({ decision: "admit", holds: [] });
+  });
+
+  it("the landing model sends no read for a mapped repo", async () => {
+    const seen: { method: string; url: string }[] = [];
+    const { read } = await seeded({ merged: [1], model: "landing", repos, ports: { github: githubAnswering(() => calmQueue, seen) } });
+
+    await read();
+
+    expect(seen).toEqual([]);
   });
 });

@@ -21,6 +21,20 @@
       "find": "    const model = meta.model ?? null;",
       "replace": "    const model = null;",
       "kills": ["ticket-scorecard run the frozen week file carries the factory health group read from the stores"]
+    },
+    {
+      "name": "a partly missing initiative is not named",
+      "file": "products/session-miner/src/ticket-scorecard/load.ts",
+      "find": "  return [...absent, ...partial];",
+      "replace": "  return absent;",
+      "kills": ["ticket-scorecard run a partly missing initiative is named and its spawns are read once it is back"]
+    },
+    {
+      "name": "the events mark passes an unread initiative's spawns",
+      "file": "products/session-miner/src/ticket-scorecard/dirty.ts",
+      "find": "  const eventsId = s.tasks.missing.length > 0 ? before.eventsId : idx.maxEventId;",
+      "replace": "  const eventsId = idx.maxEventId;",
+      "kills": ["ticket-scorecard run a partly missing initiative is named and its spawns are read once it is back"]
     }
   ]
 }
