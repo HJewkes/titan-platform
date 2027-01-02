@@ -13,6 +13,10 @@
     "./timeline": {
       "types": "./dist/timeline-entry.d.ts",
       "import": "./dist/timeline-entry.js"
+    },
+    "./recall": {
+      "types": "./dist/recall-entry.d.ts",
+      "import": "./dist/recall-entry.js"
     }
   },
   "files": [

@@ -137,6 +137,18 @@ store-sqlite, session-read or `node:*` module, which `src/browser-safe.test.ts` 
 Every `*Ms` field is epoch milliseconds and the model holds no time zone. A session that
 crosses midnight is one unbroken run of buckets, and the renderer picks the zone.
 
+## Lineage
+
+`resolveLineage(ports, subject)`, from the `@titan-design/session-analytics/recall` subpath,
+returns the sessions that are one agent's past, oldest first. A link begins with a `spawn`,
+`resume`, `teleport` or `successor` launch and carries its transcript path, start, end and the byte
+offsets of its compactions. Use it to find what an agent knew before its context was replaced.
+
+The host supplies the event rows, transcript paths and compaction boundaries through
+`LineagePorts`; the package opens no database and no file. A link whose transcript is gone stays,
+with a null path. A reused name links nothing by itself. `formatCitation` and `parseCitation`
+write and read the two citation forms, `t:<session8>:L<line>` and `e:<event id>`.
+
 ## Operations reports
 
 Three reports read agent-chat's own records rather than the cost data. Each takes what the
