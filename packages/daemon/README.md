@@ -208,7 +208,8 @@ Exported on their own because they are the reusable pieces:
 - `watchTree(root, onChange, { debounceMs, onError, ignore })` — recursive watcher that debounces
   bursts into one callback. Directories listed in `ignore` are neither watched nor reported. On macOS and Windows it holds one native recursive `fs.watch`
   handle on `root`; elsewhere (Linux), where `recursive` is version-dependent, it walks
-  the tree and holds one handle per directory. `isWatching(dir)` is true for any existing
+  the tree and holds one handle per directory, re-walking after changes to attach to new
+  directories, one walk at a time. `isWatching(dir)` is true for any existing
   path under a recursive root even though it has no handle of its own. `whenWatching(dir)`
   resolves when a path is covered, so tests never sleep.
 - `EventHub` — subscribe/broadcast fan-out that drops throwing subscribers rather than
