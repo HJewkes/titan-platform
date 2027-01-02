@@ -1,5 +1,5 @@
 import { bandGap, type MeasureSummary, type TargetRowId } from "../rewrite-measure.js";
-import type { Band } from "../lint-register.js";
+import type { Band } from "@titan-design/prose";
 
 /** One sample's noise per target row, as an A/A floor measures it. */
 export type NoiseFloor = Partial<Record<TargetRowId, number>>;

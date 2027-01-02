@@ -1,6 +1,6 @@
 import type { L0Check } from "./eval-l0.js";
 import { frameRefrainRow, parallelRecapRow, type HallmarkSentence } from "./lint-hallmarks-frames.js";
-import { sentenceLengths, spokenText } from "./lint-register.js";
+import { sentenceLengths, spokenText } from "@titan-design/prose";
 import { termPosition } from "./lint-terms.js";
 import { cappedRow, gateL0Row, MAX_SPANS, spansOf, type GateRow } from "./writing-gate.js";
 import { writingGatePolicy, type GateSeverity, type WritingGatePolicy } from "./writing-gate-policy.js";

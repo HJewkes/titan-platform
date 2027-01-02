@@ -5,7 +5,7 @@ import { hallmarkCheck } from "./lint-hallmarks.js";
 import { rewriteScript } from "./rewrite-pass.js";
 import { planRegisterEdits, type BeatDirective, type RewriteRound } from "./rewrite-plan.js";
 import { fakeRewriter } from "./rewrite-fixtures.test-helpers.js";
-import { spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
 import { sonnet } from "./judge-fakes.test-helpers.js";
 import type { BeatSpec } from "./voice-flow-fixtures.test-helpers.js";
 

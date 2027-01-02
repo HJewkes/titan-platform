@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "adjacent-delta divides by the longest sentence, not the mean",
-      "file": "products/explainer/src/lint-writing.ts",
+      "file": "packages/prose/src/lint-writing.ts",
       "find": "/ (total / lengths.length);",
       "replace": "/ Math.max(...lengths);",
       "kills": [

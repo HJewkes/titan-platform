@@ -1,5 +1,5 @@
 import type { L0Check, L0Result } from "./eval-l0.js";
-import { sentenceLengths, spokenText, type SpokenText } from "./lint-register.js";
+import { sentenceLengths, spokenText, type SpokenText } from "@titan-design/prose";
 import { ruleRow } from "./lint-text.js";
 import { writingGatePolicy, type GateSeverity, type WritingGatePolicy } from "./writing-gate-policy.js";
 

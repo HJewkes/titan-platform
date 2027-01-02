@@ -158,6 +158,11 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
   private terms in a diff bound for a public repo. The `titan-egress-scan` bin backs this
   repo's pre-push hook and its CI job.
 
+## Writing
+
+- [`prose`](/reference/prose): coded measures of English prose, with the range human narration
+  falls in and the place of each match. It calls no model and gives no verdict.
+
 ## Messaging and the human queue
 
 - [`chat-protocol`](/reference/chat-protocol): one message document, the AI SDK `parts[]`

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadDoctrine } from "./doctrine-load.js";
 import { findPromptLeaks } from "./doctrine-slice.js";
-import { REGISTER_BANDS } from "./lint-register.js";
+import { REGISTER_BANDS } from "@titan-design/prose";
 import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import type { RefusalRule, RegisterEditPlan } from "./rewrite-plan.js";
 import { refusalNote, renderRewritePrompt } from "./rewrite-prompt.js";

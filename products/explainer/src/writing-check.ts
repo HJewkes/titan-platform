@@ -1,5 +1,4 @@
-import { MIN_REGISTER_WORDS, spokenText, type Band, type SpokenText } from "./lint-register.js";
-import { WRITING_BANDS, WRITING_MEASURES, type WritingMetric } from "./lint-writing.js";
+import { MIN_REGISTER_WORDS, spokenText, type Band, type SpokenText, WRITING_BANDS, WRITING_MEASURES, type WritingMetric } from "@titan-design/prose";
 import { WRITING_BUCKETS, type BucketName, type WritingCheck } from "./writing-calibrate.js";
 import { textHallmarkRows } from "./lint-hallmarks.js";
 import { writingGateRows, type GateRow } from "./writing-gate.js";

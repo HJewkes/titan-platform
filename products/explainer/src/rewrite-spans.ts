@@ -1,4 +1,4 @@
-import { numberSpans, type TextSpan } from "./lint-register.js";
+import { numberSpans, type TextSpan } from "@titan-design/prose";
 import { beatCues, type ScriptBeat } from "./script-schema.js";
 
 type CueVisual = Pick<ScriptBeat["visual"], "map_state" | "cues">;
