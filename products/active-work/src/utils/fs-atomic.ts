@@ -47,33 +47,37 @@ interface FileLockOptions {
 /**
  * proper-lockfile's default for a compromised lock is to throw from its refresh
  * timer, which kills the process. Instead the compromise rejects `guard`'s race,
- * so the holder's operation fails with an error it can report.
+ * so the holder's operation fails with an error it can report. The race cannot
+ * stop the work itself, so `signal` also tells it to quit.
  */
 interface CompromiseWatch {
   onCompromised: (err: Error) => void;
+  /** Aborts with the `LockCompromisedError` when the lock is lost. */
+  readonly signal: AbortSignal;
   /** Settles like `run`, or rejects with `LockCompromisedError` if the lock is lost first. */
   guard: <T>(run: Promise<T>) => Promise<T>;
   readonly compromised: boolean;
 }
 
 export function watchCompromise(lockTarget: string): CompromiseWatch {
-  let lost = false;
+  const lost = new AbortController();
   let fail!: (err: LockCompromisedError) => void;
   const failed = new Promise<never>((_, reject) => (fail = reject));
   failed.catch(() => {});
   return {
     onCompromised: (err) => {
-      lost = true;
-      fail(
-        new LockCompromisedError(
-          `Lost the lock on ${lockTarget} while holding it: ${err.message}. The operation was abandoned; retry it.`,
-          { cause: err },
-        ),
+      const error = new LockCompromisedError(
+        `Lost the lock on ${lockTarget} while holding it: ${err.message}. The operation was abandoned; retry it.`,
+        { cause: err },
       );
+      // Before the abort, so that work which rejects on abort cannot win the race with its own error.
+      fail(error);
+      lost.abort(error);
     },
+    signal: lost.signal,
     guard: (run) => Promise.race([run, failed]),
     get compromised() {
-      return lost;
+      return lost.signal.aborted;
     },
   };
 }
@@ -123,11 +127,12 @@ async function acquireLock(
  *
  * Uses `proper-lockfile` with `realpath: false` so the target need not exist.
  * Waits up to `timeoutMs` for a busy lock, then throws `LockTimeoutError`.
- * The lock is always released, even when `fn` rejects.
+ * The lock is always released, even when `fn` rejects. `fn`'s signal aborts if
+ * the lock is compromised: the call has already failed, so `fn` should stop writing.
  */
 export async function withFileLock<T>(
   lockTarget: string,
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   options: FileLockOptions = {},
 ): Promise<T> {
   await fs.mkdir(path.dirname(lockTarget), { recursive: true });
@@ -138,7 +143,7 @@ export async function withFileLock<T>(
     watch.onCompromised,
   );
   try {
-    return await watch.guard(fn());
+    return await watch.guard(fn(watch.signal));
   } finally {
     await releaseUnlessCompromised(release, watch);
   }

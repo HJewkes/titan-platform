@@ -438,7 +438,7 @@ describe('withRefreshLock', () => {
     return { release: () => (letGo(), done) };
   }
 
-  it('fails the holder with LockCompromisedError when the lock is compromised, without crashing', async () => {
+  it('aborts the signal, fails the holder and keeps the holder file when the lock is compromised', async () => {
     let compromise: ((err: Error) => void) | undefined;
     const lockSpy = vi.spyOn(lockfile, 'lock').mockImplementation(async (_file, options) => {
       compromise = options?.onCompromised;
@@ -450,8 +450,13 @@ describe('withRefreshLock', () => {
     process.on('uncaughtException', uncaught);
 
     try {
-      const held = withRefreshLock(() => new Promise<string>(() => {}));
-      await vi.waitFor(() => expect(compromise).toBeTypeOf('function'));
+      let signal: AbortSignal | undefined;
+      const fn = vi.fn((given: AbortSignal) => {
+        signal = given;
+        return new Promise<string>(() => {});
+      });
+      const held = withRefreshLock(fn);
+      await vi.waitFor(() => expect(fn).toHaveBeenCalled());
       const ecompromised = Object.assign(new Error('Unable to update lock within the stale threshold'), {
         code: 'ECOMPROMISED',
       });
@@ -459,6 +464,10 @@ describe('withRefreshLock', () => {
 
       await expect(held).rejects.toBeInstanceOf(LockCompromisedError);
       await expect(held).rejects.toMatchObject({ cause: ecompromised });
+      expect(signal?.aborted).toBe(true);
+      expect(signal?.reason).toBe(await held.catch((err: unknown) => err));
+      // A new holder may already have written its own file over ours.
+      expect(existsSync(refreshLockHolderPath())).toBe(true);
       expect(uncaught).not.toHaveBeenCalled();
     } finally {
       process.off('uncaughtException', uncaught);
