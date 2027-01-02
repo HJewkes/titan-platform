@@ -24,6 +24,7 @@ import {
   checkArtifactHashes,
   checkCharter,
   checkLeases,
+  checkLint,
   checkNoteTitles,
   checkReservedSlugs,
   checkSessions,
@@ -79,7 +80,7 @@ function checkInstall(deps: DoctorDeps): Promise<DoctorCheck[]> {
 
 /** Run all health checks and return a report. `ok` is false iff any check failed. */
 export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
-  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex, charter] =
+  const [installChecks, sessionChecks, noteTitles, reservedSlugs, artifactHashes, leases, workspaceIndex, charter, lint] =
     await Promise.all([
       checkInstall(deps),
       checkSessions(deps),
@@ -89,6 +90,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
       checkLeases(deps),
       checkWorkspaceIndexRefs(deps),
       checkCharter(deps),
+      checkLint(deps),
     ]);
   const checks = [
     ...installChecks,
@@ -99,6 +101,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorReport> {
     leases,
     workspaceIndex,
     charter,
+    lint,
   ];
   return { ok: checks.every((c) => c.status !== 'fail'), checks };
 }
