@@ -2,10 +2,10 @@
   "v": 1,
   "mutations": [
     {
-      "name": "a head whose checks are not all green thaws",
+      "name": "a head whose required checks are not all green thaws",
       "file": "products/factory/src/shepherd/freeze.ts",
-      "find": "requiredApps: [GITHUB_ACTIONS_APP_ID] }).length === 0;",
-      "replace": "requiredApps: [GITHUB_ACTIONS_APP_ID] }).length >= 0;",
+      "find": "rules).findings.length === 0;",
+      "replace": "rules).findings.length >= 0;",
       "kills": [
         "freeze sweep stays frozen on a newer head with a failed check",
         "freeze sweep stays frozen on a newer head with an unfinished check"
