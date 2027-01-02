@@ -104,9 +104,10 @@ function toolCalled(params: unknown, record: CheckRecord): CheckVerdict {
 
 function toolAbsent(params: unknown, record: CheckRecord): CheckVerdict {
   const { tools } = AbsentParams.parse(params);
-  const called = new Set(recordedCalls(record).map((call) => call.tool));
+  const called = new Set((record.calls ?? []).map((call) => call.tool));
   const used = tools.filter((tool) => called.has(tool));
   if (used.length > 0) return verdict(false, `called ${used.join(", ")}`);
+  recordedCalls(record);
   const undecided = tools.filter((tool) => called.has(tool.replace(/\(.*$/, "")));
   if (undecided.length > 0) throw new Error(`cannot tell whether ${undecided.join(", ")} was called: the record holds no call arguments`);
   return verdict(true, `none of ${tools.join(", ")} was called`);
@@ -114,6 +115,7 @@ function toolAbsent(params: unknown, record: CheckRecord): CheckVerdict {
 
 function recordedCalls(record: CheckRecord) {
   if (!record.calls) throw new Error("tool calls not recorded");
+  if (record.partial) throw new Error("tool calls from before the trial was resumed are not recorded");
   return record.calls;
 }
 
@@ -161,15 +163,24 @@ function assertEnforced(schema: unknown, at: string): void {
   if (typeof schema === "boolean") return;
   const node = z.record(z.string(), z.unknown()).parse(schema);
   const types = [node.type ?? []].flat().map(String);
-  const enforced = "enum" in node || "const" in node ? ["enum", "const"] : types.flatMap((type) => ENFORCED_BY_TYPE[type] ?? []);
+  const literal = ["enum", "const"].find((key) => key in node);
+  const enforced = literal ? [literal] : types.flatMap((type) => ENFORCED_BY_TYPE[type] ?? []);
   const ignored = Object.keys(node).filter((key) => key !== "type" && !ANNOTATIONS.includes(key) && !enforced.includes(key));
   if (ignored.length > 0) throw new Error(`${at} uses ${ignored.join(", ")}, which this check cannot enforce there`);
+  if (literal && "type" in node) assertLiteralsTyped([node[literal]].flat(), node.type, at);
   const properties = z.record(z.string(), z.unknown()).default({}).parse(node.properties);
   const undeclared = z.array(z.string()).default([]).parse(node.required).filter((key) => !Object.hasOwn(properties, key));
   if (undeclared.length > 0) throw new Error(`${at} requires ${undeclared.join(", ")} without declaring it under properties`);
   if (("minItems" in node || "maxItems" in node) && !("items" in node)) throw new Error(`${at} bounds an array without declaring items`);
   for (const [key, child] of Object.entries(properties)) assertEnforced(child, `${at}.${key}`);
   for (const key of ["items", "additionalProperties"]) if (key in node) assertEnforced(node[key], `${at}.${key}`);
+}
+
+/** `z.fromJSONSchema` ignores a `type` beside `enum` or `const`, which loses nothing only when every value is of that type. */
+function assertLiteralsTyped(values: readonly unknown[], type: unknown, at: string): void {
+  const typeOnly: Record<string, unknown> = { type };
+  const typed = z.fromJSONSchema(typeOnly);
+  if (!values.every((value) => typed.safeParse(value).success)) throw new Error(`${at} lists a value outside its own type, which this check cannot enforce there`);
 }
 
 function parseJson(text: string): unknown {

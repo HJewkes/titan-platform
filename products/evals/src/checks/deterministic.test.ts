@@ -70,9 +70,33 @@ describe("output.schema", () => {
     ["a constraint without a type", { minLength: 3 }, "a"],
     ["a keyword zod ignores", { type: "array", items: {}, uniqueItems: true }, [1, 1]],
     ["an array bound without items", { type: "array", minItems: 1 }, []],
+    ["an enum beside a const", { enum: ["a", "b"], const: "a" }, "b"],
+    ["an enum value outside the declared type", { type: "string", enum: ["a", 1] }, 1],
+    ["a const outside the declared type", { type: "string", const: 1 }, 1],
     ["an ignored keyword in a nested schema", { type: "object", properties: { a: { type: "string", format: "nope" } } }, { a: "b" }],
   ])("errors on %s rather than passing output the schema rejects", (_name, schema, output) => {
     expect(run("output.schema", { schema }, json(output))).toMatchObject({ status: "error" });
+  });
+});
+
+describe("the schema keywords output.schema accepts", () => {
+  const closed = { type: "object", properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false };
+  const list = { type: "array", items: { type: "number" }, minItems: 1, maxItems: 2 };
+  const text = { type: "string", minLength: 2, maxLength: 3, pattern: "^a" };
+  const number = { type: "number", minimum: 2, maximum: 8, multipleOf: 2 };
+  const open = { type: "integer", exclusiveMinimum: 2, exclusiveMaximum: 8 };
+
+  it.each<[Record<string, unknown>, unknown, unknown[]]>([
+    [closed, { a: "x" }, [{}, { a: 1 }, { a: "x", b: 1 }, []]],
+    [list, [1], [[], [1, 2, 3], ["x"], {}]],
+    [text, "ab", ["a", "abcd", "bb", 2]],
+    [number, 4, [0, 10, 3, "4"]],
+    [open, 3, [2, 8, 3.5, "3"]],
+    [{ type: "string", enum: ["a", "b"] }, "a", ["c", 1]],
+    [{ type: ["string", "null"], const: null }, null, ["a"]],
+  ])("are each enforced beside the others: %j", (schema, valid, invalid) => {
+    expect(run("output.schema", { schema }, json(valid))).toMatchObject({ status: "pass" });
+    for (const output of invalid) expect(run("output.schema", { schema }, json(output))).toMatchObject({ status: "fail" });
   });
 });
 

@@ -38,7 +38,8 @@ export interface TrialHost {
   run(trial: TrialStartInput): Promise<TrialRunRecord>;
   /**
    * Settles the run already in the trial's file, or starts one when the file has none. Only attempts made by this host
-   * are recorded: steps that finished before the crash replay from the file without a dispatch.
+   * are recorded, so a record of a run found in the file is marked `partial`: steps that finished before the crash
+   * replay from the file without a dispatch.
    */
   resume(trial: TrialStartInput): Promise<TrialRunRecord>;
   close(): void;
@@ -59,16 +60,17 @@ export function createTrialHost(options: TrialHostOptions): TrialHost {
     started = true;
   };
   const settle = (trial: TrialStartInput, runId: string) => settledRecord(runtime, observations, trial, runId);
+  const start = (trial: TrialStartInput) => settle(trial, runtime.start(variant.id, trial.params ?? {}));
   return {
     runtime,
     async run(trial) {
       claim();
-      return settle(trial, runtime.start(variant.id, trial.params ?? {}));
+      return start(trial);
     },
     async resume(trial) {
       claim();
       const runId = await resumableRun(runtime, variant.id);
-      return settle(trial, runId ?? runtime.start(variant.id, trial.params ?? {}));
+      return runId === undefined ? start(trial) : { ...(await settle(trial, runId)), partial: true };
     },
     close() {
       runtime.shutdown();

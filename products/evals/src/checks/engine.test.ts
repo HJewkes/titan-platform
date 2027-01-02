@@ -25,9 +25,9 @@ const record: CheckRecord = {
     { stepId: "build/edit", tool: "Edit", isError: true },
   ],
   attempts: [
-    { stepId: "plan", attempt: 1, ok: true, startedAt: "2027-01-01T00:00:00Z", endedAt: "2027-01-01T00:00:10Z", usage: usage(0.1) },
-    { stepId: "build/edit", attempt: 1, ok: false, startedAt: "2027-01-01T00:00:05Z", endedAt: "2027-01-01T00:00:20Z", usage: usage(0.2) },
-    { stepId: "build/edit", attempt: 2, ok: true, startedAt: "2027-01-01T00:00:20Z", endedAt: "2027-01-01T00:00:30Z", usage: usage(0.4) },
+    { stepId: "plan", attempt: 0, ok: true, startedAt: "2027-01-01T00:00:00Z", endedAt: "2027-01-01T00:00:10Z", usage: usage(0.1) },
+    { stepId: "build/edit", attempt: 0, ok: false, startedAt: "2027-01-01T00:00:05Z", endedAt: "2027-01-01T00:00:20Z", usage: usage(0.2) },
+    { stepId: "build/edit", attempt: 1, ok: true, startedAt: "2027-01-01T00:00:20Z", endedAt: "2027-01-01T00:00:30Z", usage: usage(0.4) },
   ],
   cost: { usd: 0.7, tokensIn: 300, tokensOut: 30, tokensCacheRead: 3000 },
 };
@@ -47,7 +47,7 @@ describe("evaluateChecks", () => {
   });
 
   it("accepts a trial host's record as it is", () => {
-    const attempt = { stepId: "plan", attempt: 1, ok: true, startedAt: "2027-01-01T00:00:00Z", endedAt: "2027-01-01T00:00:01Z" };
+    const attempt = { stepId: "plan", attempt: 0, ok: true, startedAt: "2027-01-01T00:00:00Z", endedAt: "2027-01-01T00:00:01Z" };
     const trial: TrialRunRecord = { trialId: "t", identity: unvalidated<TrialRecord>({}), attempts: [attempt], calls: [], cost: usage(0.1), outcome: "passed-run" };
 
     expect(statusOf(metric("wall_ms", { min: 1000, max: 1000 }), trial)).toBe("pass");
@@ -124,7 +124,7 @@ describe("metric checks", () => {
   });
 
   it("errors on wall time and failures when an attempt never settled", () => {
-    const unsettled = { ...record, attempts: [{ stepId: "plan", attempt: 1, startedAt: "2027-01-01T00:00:00Z" }] };
+    const unsettled = { ...record, attempts: [{ stepId: "plan", attempt: 0, startedAt: "2027-01-01T00:00:00Z" }] };
     expect(statusOf(metric("wall_ms", { max: 1e9 }), unsettled)).toBe("error");
     expect(statusOf(metric("step_failures", { max: 0 }), unsettled)).toBe("error");
   });

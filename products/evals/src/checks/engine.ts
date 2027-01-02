@@ -50,10 +50,10 @@ function scopedRecord(record: CheckRecord, scope: string): CheckRecord {
   const attempts = record.attempts?.filter(inScope);
   // A misspelled scope would otherwise satisfy every `tool_absent` and every `max`.
   if (!calls?.length && !attempts?.length) throw new Error(`no attempt or call is recorded for scope ${scope}`);
-  return { outcome: record.outcome, calls, attempts, cost: attemptCost(attempts ?? []) };
+  return { outcome: record.outcome, partial: record.partial, calls, attempts, cost: attemptCost(attempts ?? []) };
 }
 
-/** Code steps report no usage, so the total covers the attempts that do and is absent when none does. */
+/** Covers the attempts that report usage and is absent when none does; the metric refuses it if a launched one did not. */
 function attemptCost(attempts: NonNullable<CheckRecord["attempts"]>): TrialCost | undefined {
   const usages = attempts.flatMap(({ usage }) => usage ?? []);
   if (usages.length === 0) return undefined;

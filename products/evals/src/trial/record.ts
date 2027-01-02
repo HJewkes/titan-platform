@@ -18,6 +18,7 @@ export interface TrialCost {
 /** One dispatch of one step. */
 export interface TrialAttempt {
   stepId: string;
+  /** Counted from 0, so any higher number is a retry or a restart. */
   attempt: number;
   startedAt: string;
   endedAt?: string;
@@ -25,6 +26,8 @@ export interface TrialAttempt {
   /** An agent failure kind, or `model_mismatch` when the session ran a model other than the step's. */
   failure?: AgentFailureKind | "model_mismatch";
   error?: string;
+  /** The attempt asked the launch port for a model session, so a missing `usage` is unmeasured spend and not zero. */
+  launched?: true;
   usage?: TrialCost;
 }
 
@@ -42,6 +45,8 @@ export interface TrialRunRecord {
   calls: TrialCall[];
   cost: TrialCost;
   model?: string;
+  /** Resumed after a crash: `attempts`, `calls` and `cost` leave out everything from before the restart. */
+  partial?: true;
   outcome: TrialOutcome;
   output?: string;
   error?: string;
