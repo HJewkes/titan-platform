@@ -106,7 +106,7 @@ describe('withFileLock', () => {
     }
   });
 
-  it('fails the holder with LockCompromisedError when the lock is compromised, without crashing', async () => {
+  it('aborts the signal and fails the holder with LockCompromisedError when the lock is compromised, without crashing', async () => {
     const lockTarget = path.join(dir, 'compromised.lock');
     let compromise: ((err: Error) => void) | undefined;
     const lockSpy = vi.spyOn(lockfile, 'lock').mockImplementation(async (_file, options) => {
@@ -119,8 +119,17 @@ describe('withFileLock', () => {
     process.on('uncaughtException', uncaught);
 
     try {
-      const held = withFileLock(lockTarget, () => new Promise<string>(() => {}));
-      await vi.waitFor(() => expect(lockSpy).toHaveBeenCalled());
+      let signal: AbortSignal | undefined;
+      // Rejecting on abort, as a cancellable fn would, must not displace the compromise error.
+      const fn = vi.fn((given: AbortSignal) => {
+        signal = given;
+        return new Promise<string>((_, reject) =>
+          given?.addEventListener('abort', () => reject(new Error('fn stopped'))),
+        );
+      });
+      const held = withFileLock(lockTarget, fn);
+      await vi.waitFor(() => expect(fn).toHaveBeenCalled());
+      expect(signal?.aborted).toBe(false);
       const ecompromised = Object.assign(new Error('Unable to update lock within the stale threshold'), {
         code: 'ECOMPROMISED',
       });
@@ -129,6 +138,8 @@ describe('withFileLock', () => {
 
       await expect(held).rejects.toBeInstanceOf(LockCompromisedError);
       await expect(held).rejects.toMatchObject({ cause: ecompromised });
+      expect(signal?.aborted).toBe(true);
+      expect(signal?.reason).toBe(await held.catch((err: unknown) => err));
       expect(uncaught).not.toHaveBeenCalled();
     } finally {
       process.off('uncaughtException', uncaught);
