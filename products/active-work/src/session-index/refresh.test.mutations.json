@@ -18,6 +18,15 @@
       "kills": [
         "withRefreshLock stops waiting for a held lock once the signal aborts, without running fn"
       ]
+    },
+    {
+      "name": "a compromised holder removes the holder file that may be the new holder's",
+      "file": "products/active-work/src/session-index/refresh-lock.ts",
+      "find": "if (!watch.compromised) await fs.rm(",
+      "replace": "await fs.rm(",
+      "kills": [
+        "withRefreshLock aborts the signal, fails the holder and keeps the holder file when the lock is compromised"
+      ]
     }
   ]
 }

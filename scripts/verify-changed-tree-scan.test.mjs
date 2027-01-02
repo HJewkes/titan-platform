@@ -84,6 +84,7 @@ const EXCLUDED = {
   "scripts/test-timing.test.mjs": SCRATCH,
   "scripts/vitest-tmpdir.test.mjs": SCRATCH,
   "scripts/eslint-recommended.test.mjs": "reads only its own fixture directory",
+  "scripts/dead-check-seed.test.mjs": "lists scripts/ only to copy it into a fixture repo",
 };
 
 const filesLike = (pattern) => globSync(pattern, { cwd: ROOT }).map((path) => path.split("\\").join("/"));
