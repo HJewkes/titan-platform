@@ -88,7 +88,8 @@ const NO_PRESERVED = { restored: 0, merged: 0, skipped: 0 };
  * Index each transcript in turn. A throw mid-scan (a shutdown abort at the
  * yield point) still rolls up the sessions already committed: their offsets
  * have advanced, so no later delta pass would revisit them (TP-791). Not once
- * `signal` aborts: the lock is lost, and the next full pass rolls them up.
+ * `signal` aborts: the lock is lost. The next full pass rolls up turns left open;
+ * a closed turn that gained rows stays stale until its session is next touched.
  */
 async function scanTranscripts(
   graph: WorkspaceGraph,
