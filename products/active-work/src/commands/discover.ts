@@ -50,11 +50,14 @@ export default defineCommand({
       },
     },
   },
-  async run(args) {
-    return runDiscovery({
-      github_repos: args.github_repos,
-      local_repos: args.local_repos,
-      projects_root: args.projects_root,
-    });
+  async run(args, ctx) {
+    return runDiscovery(
+      {
+        github_repos: args.github_repos,
+        local_repos: args.local_repos,
+        projects_root: args.projects_root,
+      },
+      ctx
+    );
   },
 });
