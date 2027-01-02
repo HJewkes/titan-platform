@@ -221,7 +221,7 @@ const item = await withStepOutcomes(dir, filed); // each step carries its outcom
   deposit as closed treats a finished sitting the same way.
 
 `collapseRepeats(items)` in the root export folds open items that one asker filed with the same
-`alarm:<source>` key (`alarmKey(source)`) into the newest, which carries `repeats`, the count.
+`alarm:<source>` key (`alarmKey(source)`) into the newest, which carries `repeats`, the count, and every repeat's `sources`, the newest first.
 
 ## Stale rules
 
