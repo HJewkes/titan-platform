@@ -276,6 +276,9 @@ export function buildCodexExecArgs<T>(request: CodexRunRequest<T>, schemaPath?: 
   if (native.reasoningEffort) {
     args.push("--config", `model_reasoning_effort=${JSON.stringify(native.reasoningEffort)}`);
   }
+  if (native.developerInstructions) {
+    args.push("--config", `developer_instructions=${JSON.stringify(native.developerInstructions)}`);
+  }
   if (request.target.kind === "fresh") args.push("--cd", request.cwd);
   if (schemaPath) args.push("--output-schema", schemaPath);
   if (resumeId !== undefined) args.push(resumeId);

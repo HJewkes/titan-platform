@@ -31,19 +31,27 @@ export const judgeIdentity = ({ provider, model, reasoning_effort }: JudgeConfig
 export const judgeLabel = (config: JudgeConfig): string =>
   `${config.provider}:${config.model}${config.reasoning_effort ? `@${config.reasoning_effort}` : ""}`;
 
-export interface JudgeCall<T> {
+export interface JudgeCall<T = string> {
   prompt: string;
-  schema: ZodType<T>;
+  /**
+   * The caller's own instructions, kept apart from the text being judged. Trusted: it is sent as written, so untrusted
+   * text belongs in `prompt`. Claude gets it in place of the CLI's default prompt, Codex as developer instructions on top of its own.
+   */
+  system?: string;
+  /** Without one the reply is the model's plain text. A codex judge refuses a call that has none. */
+  schema?: ZodType<T>;
   /** Absolute paths to PNG or JPEG files the judge looks at; omitted for a text-only call. */
   images?: readonly string[];
+  /** Fails a call that read more input tokens, cached ones included, or did not report them. Checked after the spend. */
+  maxInputTokens?: number;
 }
 
 export type JudgeReply<T> =
   | { ok: true; output: T; usd: number; tokensIn: number; tokensOut: number }
   | { ok: false; reason: string; usd: number; tokensIn: number; tokensOut: number };
 
-/** One fresh, tool-less model call that returns schema-valid JSON. Tests pass a fake. */
-export type JudgeHarness = <T>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
+/** One fresh, tool-less model call that returns schema-valid JSON, or text when the call has no schema. Tests pass a fake. */
+export type JudgeHarness = <T = string>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
 
 export interface JudgeHarnessDeps {
   runAgent?: typeof runAgent;
@@ -83,8 +91,20 @@ function codexSchema<T>(schema: ZodType<T>) {
   return { jsonSchema, parse: (value: unknown) => schema.parse(value) };
 }
 
+/** Codex counts cached tokens inside its input count, so the one number is the whole read. */
+function codexInputFailure(result: HarnessRunResult<unknown, "codex">, limit: number | undefined): string | undefined {
+  if (limit === undefined) return undefined;
+  const { measurements } = foldUsage(result.usage);
+  if (measurements.length === 0 || measurements.some((m) => m.tokens.input === null)) {
+    return `runtime_error: codex input tokens could not be measured against maxInputTokens ${limit}`;
+  }
+  const { tokensIn } = codexSpend(result);
+  return tokensIn > limit ? `runtime_error: codex read ${tokensIn} input tokens, over maxInputTokens ${limit}` : undefined;
+}
+
 function codexHarness(config: JudgeConfig, adapter: HarnessAdapter<"codex">, cwd: string, namespace: string): JudgeHarness {
-  return async <T>({ prompt, schema, images }: JudgeCall<T>): Promise<JudgeReply<T>> => {
+  return async <T>({ prompt, system, schema, images, maxInputTokens }: JudgeCall<T>): Promise<JudgeReply<T>> => {
+    if (!schema) return { ok: false, reason: "invalid_request: a codex judge needs a schema", usd: 0, tokensIn: 0, tokensOut: 0 };
     const result = await adapter.run<T>({
       harness: "codex",
       prompt,
@@ -95,12 +115,15 @@ function codexHarness(config: JudgeConfig, adapter: HarnessAdapter<"codex">, cwd
         model: config.model,
         sandbox: "read-only",
         outputSchema: codexSchema(schema),
+        ...(system ? { developerInstructions: system } : {}),
         ...(images?.length ? { images } : {}),
         ...(config.reasoning_effort ? { reasoningEffort: config.reasoning_effort } : {}),
       },
     });
     const spend = codexSpend(result);
     if (!result.ok) return { ok: false, reason: `${result.failure.kind}: ${result.failure.reason}`, ...spend };
+    const overInput = codexInputFailure(result, maxInputTokens);
+    if (overInput) return { ok: false, reason: overInput, ...spend };
     try {
       return { ok: true, output: codexOutput(result, schema), ...spend };
     } catch (error) {
@@ -117,15 +140,17 @@ export function createJudgeHarness(config: JudgeConfig, deps: JudgeHarnessDeps =
     return codexHarness(config, adapter, cwd, deps.namespace ?? "judge");
   }
   const run = deps.runAgent ?? runAgent;
-  return async <T>({ prompt, schema, images }: JudgeCall<T>) =>
+  return async <T>({ prompt, system, schema, images, maxInputTokens }: JudgeCall<T>) =>
     claudePrintReply(
       await run<T>({
         harness: "claude-print",
         prompt,
+        ...(system !== undefined ? { systemPrompt: system } : {}),
         ...(images?.length ? { images } : {}),
         cwd,
         model: config.model,
-        outputSchema: schema,
+        ...(schema ? { outputSchema: schema } : {}),
+        ...(maxInputTokens !== undefined ? { maxInputTokens } : {}),
         maxTurns: 1,
         maxBudgetUsd: config.max_budget_usd,
         inactivityTimeoutMs: config.wall_time_s * 1000,

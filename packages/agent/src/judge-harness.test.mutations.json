@@ -2,6 +2,24 @@
   "v": 1,
   "mutations": [
     {
+      "name": "the claude-print judge drops the system prompt",
+      "file": "packages/agent/src/judge-harness.ts",
+      "find": "        ...(system !== undefined ? { systemPrompt: system } : {}),\n",
+      "replace": "",
+      "kills": [
+        "createJudgeHarness claude-print judge sends the system prompt and input limit apart from the prompt"
+      ]
+    },
+    {
+      "name": "the codex judge drops the system prompt",
+      "file": "packages/agent/src/judge-harness.ts",
+      "find": "        ...(system ? { developerInstructions: system } : {}),\n",
+      "replace": "",
+      "kills": [
+        "createJudgeHarness codex judge sends the system prompt as developer instructions, apart from the prompt"
+      ]
+    },
+    {
       "name": "the claude-print judge drops the call's images",
       "file": "packages/agent/src/judge-harness.ts",
       "find": "        ...(images?.length ? { images } : {}),\n        cwd,",

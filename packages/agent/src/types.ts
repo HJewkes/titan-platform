@@ -80,7 +80,7 @@ export interface AgentRunConfig<T = string> {
   inactivityTimeoutMs?: number;
   /**
    * Fails the call when its fresh, cache-read and cache-creation input tokens, over all turns, exceed this or were not
-   * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness reads it.
+   * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness accepts it.
    */
   maxInputTokens?: number;
   /** Keeps `ANTHROPIC_API_KEY` in the child env and bills the API account. */
