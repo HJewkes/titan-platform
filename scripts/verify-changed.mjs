@@ -84,9 +84,16 @@ export function locViolations(changed, rule, readContent, inScope) {
     });
 }
 
+// A test that loads a built file imports none of its sources, so `vitest related` cannot reach it from them (TP-7237).
+const BUILT_OUTPUT_TESTS = [
+  { prefix: "products/titan/src/sessions/panel/page/", test: "products/titan/src/sessions/panel/page/panel-bundle.test.ts" },
+];
+
 export function relatedTestArgs(changed) {
   const sources = changed.filter((path) => SOURCE_EXT.test(path));
-  return sources.length === 0 ? null : ["related", "--run", "--passWithNoTests", ...sources];
+  const built = BUILT_OUTPUT_TESTS.filter(({ prefix }) => changed.some((path) => path.startsWith(prefix))).map(({ test }) => test);
+  const files = [...new Set([...sources, ...built])];
+  return files.length === 0 ? null : ["related", "--run", "--passWithNoTests", ...files];
 }
 
 /**
@@ -121,7 +128,7 @@ function vitestCommand(changed, workspace, hasTimeout, spool) {
   const related = relatedTestArgs(changed);
   if (!related) return null;
   // Only the files handed to vitest can make it rerun everything; a lockfile or workflow change does not.
-  if (testScope(changed.filter((path) => SOURCE_EXT.test(path)), workspace).mode === "full") return { label: DEFERRED_LABEL, deferred: true };
+  if (testScope(related.slice(related.indexOf("--passWithNoTests") + 1), workspace).mode === "full") return { label: DEFERRED_LABEL, deferred: true };
   const vitest = ["pnpm", "exec", "vitest", ...related];
   // macOS ships without coreutils timeout; an unbounded run beats skipping the tests.
   const [cmd, ...args] = hasTimeout ? ["timeout", String(VITEST_TIMEOUT_SECONDS), ...vitest] : vitest;
