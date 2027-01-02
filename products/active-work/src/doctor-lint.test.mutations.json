@@ -1,0 +1,46 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a duplicate id names every home to any caller",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "const named = homes.filter((slug) => shown(slug));",
+      "replace": "const named = homes.filter((slug) => shown(slug) || slug !== '');",
+      "kills": [
+        "runDoctor lint check counts a withheld home of a duplicate id for an agent, without naming it",
+        "runDoctor lint check counts every home for an agent when all of them are withheld"
+      ]
+    },
+    {
+      "name": "doctor drops the lint findings",
+      "file": "products/active-work/src/doctor/checks-data.ts",
+      "find": "if (findings.length === 0) return",
+      "replace": "if (findings.length >= 0) return",
+      "kills": [
+        "runDoctor lint check warns with a lint finding",
+        "runDoctor lint check counts a withheld home of a duplicate id for an agent, without naming it",
+        "runDoctor lint check counts every home for an agent when all of them are withheld",
+        "runDoctor lint check names every home of a duplicate id for the owner",
+        "runDoctor lint check keeps the other findings when one initiative cannot be linted"
+      ]
+    },
+    {
+      "name": "one bad initiative stops the whole lint",
+      "file": "products/active-work/src/lint/index.ts",
+      "find": "findings.push(unlintable(slug, err));",
+      "replace": "throw err;",
+      "kills": [
+        "runDoctor lint check keeps the other findings when one initiative cannot be linted"
+      ]
+    },
+    {
+      "name": "the lint failure detail carries the error message",
+      "file": "products/active-work/src/doctor/checks-data.ts",
+      "find": "detail: `the lint could not run (${code})` };",
+      "replace": "detail: `the lint could not run (${code}) ${String(err)}` };",
+      "kills": [
+        "runDoctor lint check names no path when a withheld initiative stops the lint"
+      ]
+    }
+  ]
+}

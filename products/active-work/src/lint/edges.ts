@@ -7,6 +7,7 @@ import {
 } from '@titan-design/pm';
 import { readInitiativeTasks } from '@titan-design/pm/node';
 import { loadEdgeIndex, type EdgeIndex } from '../tasks/edge-index.js';
+import type { Shown } from '../sessions/visibility.js';
 import type { LintFinding } from './types.js';
 
 export type TaskIndex = EdgeIndex;
@@ -173,9 +174,18 @@ function errorsFor(
   return [...unknown, ...duplicated, ...(cycles.get(id) ?? [])];
 }
 
-function describe(id: string, error: Finding): string {
+/** Names the homes the caller may see; the rest are only counted (TP-5556). */
+function describeHomes(homes: readonly string[], shown: Shown): string {
+  const named = homes.filter((slug) => shown(slug));
+  const hidden = homes.length - named.length;
+  if (hidden === 0) return named.join(', ');
+  const counted = `${hidden} hidden ${hidden === 1 ? 'initiative' : 'initiatives'}`;
+  return named.length === 0 ? counted : `${named.join(', ')} and ${counted}`;
+}
+
+function describe(id: string, error: Finding, shown: Shown): string {
   if (error.kind === 'duplicate-id') {
-    const homes = error.homes.join(', ');
+    const homes = describeHomes(error.homes, shown);
     return `task ${id} ${error.field} ${error.ref} is filed in more than one initiative: ${homes}`;
   }
   if (error.kind === 'unknown-id') {
@@ -189,7 +199,7 @@ function describe(id: string, error: Finding): string {
  * `readEdges`, so tag-only edges count. A cycle is reported only by the slug that holds its
  * smallest id, so a cycle across initiatives appears once.
  */
-export function lintEdges(slug: string, index: TaskIndex): LintFinding[] {
+export function lintEdges(slug: string, index: TaskIndex, shown: Shown): LintFinding[] {
   const graph = graphOf(index);
   const findings: LintFinding[] = [];
   for (const entry of index.entries) {
@@ -197,7 +207,7 @@ export function lintEdges(slug: string, index: TaskIndex): LintFinding[] {
     const { task } = entry;
     for (const error of errorsFor(entry, graph, index.homes)) {
       if (error.kind === 'unknown-id' && index.archived.has(error.ref)) continue;
-      const message = describe(task.id, error);
+      const message = describe(task.id, error, shown);
       findings.push({ level: 'warn', slug, file: file(task.id), message });
     }
   }

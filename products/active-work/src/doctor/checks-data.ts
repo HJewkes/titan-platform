@@ -1,7 +1,7 @@
 import nodePath from 'node:path';
 import { ConfigError } from '../errors.js';
 import { getActiveRoot } from '../utils/paths.js';
-import { lintHashes } from '../lint/index.js';
+import { lintAll, lintHashes, type LintFinding } from '../lint/index.js';
 import { loadTasks } from '../bootstrap/load.js';
 import { loadNotesFromDir } from '../notes/note-file.js';
 import { NOTE_TITLE_MAX_LENGTH } from '../schemas/note.js';
@@ -302,4 +302,21 @@ export async function checkCharter(deps: DoctorDeps): Promise<DoctorCheck> {
     };
   }
   return { name: 'charter', status: 'ok', detail: 'the autonomy charter is readable' };
+}
+
+function lintCheck(findings: LintFinding[]): DoctorCheck {
+  if (findings.length === 0) return { name: 'lint', status: 'ok', detail: 'no lint findings' };
+  const lines = findings.map((f) => `${f.slug}/${f.file} ${f.message}`);
+  return { name: 'lint', status: 'warn', detail: lines.join('; ') };
+}
+
+/** An fs error message carries a path, possibly under a withheld initiative, so only its code is kept. */
+export async function checkLint(deps: DoctorDeps): Promise<DoctorCheck> {
+  const activeRoot = deps.activeRoot ?? getActiveRoot();
+  try {
+    return lintCheck(await lintAll({ activeRoot, shown: deps.shown }));
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? 'unknown error';
+    return { name: 'lint', status: 'warn', detail: `the lint could not run (${code})` };
+  }
 }
