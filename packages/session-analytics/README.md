@@ -87,6 +87,8 @@ priceRequest(
   a session view; see "Session timeline" below. A browser bundle imports `countAtOrBefore` and the
   timeline types from the `@titan-design/session-analytics/timeline` subpath, whose import graph
   holds no Node module.
+- `resolveLineage(ports, subject)`, `formatCitation`, `parseCitation` from the
+  `@titan-design/session-analytics/recall` subpath: an agent's past sessions; see "Lineage" below.
 
 ```ts
 import { openDatabase } from "@titan-design/store-sqlite";
@@ -146,6 +148,40 @@ reports it as one `CompactionMark`, at the boundary's time, with the summary.
 
 `result()` returns a fresh copy each time, so a result is safe to keep while more observations
 are added. `ToolFamily`, the type of a tool call's `family`, is re-exported from session-read.
+
+## Lineage
+
+```ts
+import { resolveLineage } from "@titan-design/session-analytics/recall";
+
+const links = await resolveLineage(ports, { agentName: "my-seat" }); // or { agentId } or { sessionId }
+```
+
+`resolveLineage` returns the sessions that are one agent's past, oldest first and ending with the
+subject. Each `LineageLink` has the agent name and id, session id, transcript path, start, end, how
+it `began`, and its `compactionCuts` as byte offsets in that transcript.
+
+| `began` | Evidence |
+|---|---|
+| `teleport` | a committed handoff that names this agent as successor, or the spawn row's `teleportFrom` when no handoff names it |
+| `successor` | the spawn row's `predecessor`, resolved to the newest holder of that name spawned before it |
+| `resume` | a resume row, or a new agent launched on an earlier agent's session |
+| `spawn` | none of these |
+
+A teleport that was aborted or is still in progress has no committed handoff, so a name still means
+the agent that kept the seat. The successor, looked up by its own id, is a `spawn` with nothing before it.
+
+A shared name alone links nothing, so an unrelated holder of a reused seat name stays out. What a
+predecessor did in a launch after the handover is left out too. A compaction is a cut inside a link,
+not a link. Gaps show as nulls: `transcriptPath` when the file is gone, and `start` and `began` when
+the log has no launch row for an agent that a later one names.
+
+The package opens no database and no file. The host implements `LineagePorts`: spawn, resume,
+handoff (`readHandoffs` rows) and exit rows, a transcript's path, and its compaction boundaries.
+
+A citation is `t:<first 8 of session id>:L<line>` for a transcript line or `e:<event id>` for an
+event row. `parseCitation` returns null for anything else, and `formatCitation` throws rather than
+write one that cannot be read back.
 
 ## Wake episodes
 
