@@ -1,0 +1,1 @@
+{ "stages": ["qa"], "why": "Skip late-fill, content-fill and stage-empty on plate beats when the render used a plate" }
