@@ -4,7 +4,7 @@ export interface ShellWord {
   readonly quoted: boolean;
 }
 
-/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes and heredocs. */
+/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes, comments and heredocs. */
 export function splitCommands(raw: string): ShellWord[][] {
   return splitPipelines(raw).flat();
 }
@@ -47,6 +47,7 @@ class Scanner {
     const c = this.src[this.i] ?? "";
     if (c === "'" || c === '"') return this.quote(c);
     if (c === "\\") return this.escape();
+    if (c === "#" && !this.started) return this.skipComment();
     if (c === "`") return this.consumeUntil(this.src.indexOf("`", this.i + 1) + 1);
     if (this.src.startsWith("$(", this.i)) return this.consumeUntil(this.closingParen());
     if (this.src.startsWith("<<", this.i) && !this.src.startsWith("<<<", this.i)) return this.heredoc();
@@ -56,6 +57,12 @@ class Scanner {
     if ((c === ">" || c === "<") && !/^(\d*|&)$/.test(this.text) && !/[<>]$/.test(this.text)) this.endWord();
     this.append(c);
     this.i++;
+  }
+
+  /** The newline stays, so it still ends the command and starts any heredoc body. */
+  private skipComment(): void {
+    const end = this.src.indexOf("\n", this.i);
+    this.i = end === -1 ? this.src.length : end;
   }
 
   private quote(q: string): void {
