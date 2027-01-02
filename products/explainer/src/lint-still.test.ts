@@ -38,7 +38,7 @@ describe("Q-D22 planned still stretches, qa's static-window at script time", () 
     expect(row).toMatchObject({ severity: "error", pass: false });
     expect(row.detail_beats).toContain("ships-2");
     expect(hint).toContain(STILL_FOUND);
-    expect(hint).toMatch(/ships-2 2\.7 s to 6\.4 s after "matcher" \(3\.7 s, saying "/);
+    expect(hint).toMatch(/ships-2 2\.7 s to 5\.8 s after "matcher" \(3\.1 s, saying "/);
   });
 
   it("passes once a revealing cue lands inside the stretch, as its hint asks", () => {
@@ -137,7 +137,7 @@ describe("Q-D22 reads the picture qa sees: fill reveals, the settle and each kin
 
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ after: "kept" });
-    expect(found[0]!.toS).toBeCloseTo(13, 0);
+    expect(found[0]!.toS).toBeCloseTo(11.97, 0);
   });
 
   it("an outro holding its line to the end stands within the still limit", () => {

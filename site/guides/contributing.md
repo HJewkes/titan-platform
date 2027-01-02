@@ -302,6 +302,7 @@ index's package discovery, then adds each unit's version, its key exports parsed
 `src/index.ts` (capped at twelve, runtime values before types), and the lines of its
 `CAPABILITY.md`. The runtime paths and known gaps come from `scripts/capabilities-data.json`,
 which is edited by hand.
+`pnpm gaps:check` lists each known gap whose task is done; run it by hand, since it needs the active-work CLI and CI has no workspace.
 
 The catalog is merge-stable: each output line comes from one input line, and it holds no
 counts, so two pull requests whose sources merge cleanly also merge cleanly in the catalog.

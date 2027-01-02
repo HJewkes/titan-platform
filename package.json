@@ -37,6 +37,7 @@
     "docs:reference": "node scripts/gen-docs-reference.mjs",
     "capabilities": "node scripts/gen-capabilities.mjs",
     "capabilities:check": "node scripts/gen-capabilities.mjs --check",
+    "gaps:check": "node scripts/known-gaps-check.mjs",
     "egress:scan": "node packages/egress-scan/dist/bin.js",
     "explainer": "node products/explainer/dist/bin.js",
     "sidecar:finds": "node scripts/mutation-kills-audit.mjs --finds",
