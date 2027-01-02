@@ -161,7 +161,9 @@ stays out of the repo.
   spawn, as the seat book is.
 - `initiative: "<slug>"` names the active-work initiative that lands through the repo. A red main
   there then holds that initiative's lanes in `dispatch eligible` and the shadow tick, on top of any
-  repos the checked-in lane map lists for it. It adds nothing to a lane the map lists by tag. An
+  repos the checked-in lane map lists for it. Under `backPressure.model: "resources"` the same repos also
+  feed the Actions queue and repo PR-cap checks: each repo's queue is read even with no recent Shepherd
+  registration, and a failed read of such a repo holds only the lanes mapped to it. It adds nothing to a lane the map lists by tag. An
   initiative with no repo in either place is held by any red main, and so is one whose checked-in
   list leaves repos unnamed until that many more distinct repos are tagged. Like any `shepherd.repos`
   key, a repo added only for this also becomes one where a console delete-branch answer may act,
