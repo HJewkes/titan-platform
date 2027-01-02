@@ -38,7 +38,6 @@ export {
 export type { Deliverable, DeliverableEntry, DeliverableStatus } from "./deliverable.js";
 export { checkEdges, readEdges } from "./edges.js";
 export type {
-  CrossInitiativeParentWarning,
   EdgeChange,
   EdgeCheck,
   EdgeError,

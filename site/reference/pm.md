@@ -39,7 +39,7 @@ import { TaskSchema, checkEdges, readEdges, type Task } from "@titan-design/pm";
 const task: Task = TaskSchema.parse(parsedYamlObject);
 const { parent, dep } = readEdges(task);
 
-const { errors, warnings } = checkEdges(allTasks, { id: task.id, dep: [...dep, "EC-7"] });
+const { errors } = checkEdges(allTasks, { id: task.id, dep: [...dep, "EC-7"] });
 if (errors.length > 0) throw new Error(JSON.stringify(errors));
 ```
 
@@ -63,7 +63,6 @@ task's current edges, and `parent: null` clears it) and returns:
 |---|---|---|
 | `unknown-id` | error | `parent` or a `dep` entry names an id not in the list |
 | `cycle` | error | a parent or dep cycle runs through the changed task; `ids` lists it in edge order, starting at the changed task |
-| `cross-initiative-parent` | warning | the parent sits in another initiative; allowed until the owner rules on it |
 
 A self-dep or self-parent is a one-task cycle. A cycle elsewhere in the graph that the
 change does not touch is not reported.
