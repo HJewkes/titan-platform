@@ -30,7 +30,7 @@ import { startDeployWatch, sweepFixers } from "./serve-sweeps.js";
 import { logAgentChatCalls } from "./serve-agent-chat-timing.js";
 import type { ServeReconciler } from "./reconciler/bot-ports.js";
 import { startServeReconciler, type ReconcilerHealth } from "./serve-reconciler.js";
-import { indexFinishedRuns, recordStartOrWarn, type ServeStart } from "./serve-starts.js";
+import { indexFinishedRuns, recordStartOrWarn, type ServeStart, type StartOptions } from "./serve-starts.js";
 import { serveHealth } from "./serve-health.js";
 import { markerGcSweep, markerShadowOptions } from "./serve-markers.js";
 import { seatCheckout } from "./shepherd/seat-checkout.js";
@@ -79,7 +79,8 @@ const CHECKOUT_SWEEP_MS = 3_600_000;
 const DEFAULT_SOURCES: SourcesReader = () => resolveSources({});
 const FACTORY_VERSION = String(readPath(createRequire(import.meta.url)("../package.json"), "version"));
 
-export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
+export interface FactoryServerOptions
+  extends StartOptions, FactoryHostOptions, HeadMovedSweepOptions, PackageSweepOptions, FramedHostOptions, ConsoleAnswersServeOptions, Pick<FactoryContext, "needsAllowed"> {
   /** Holds the daemon pid file, the one-server-per-directory lock; defaults to the database's directory. */
   stateDir?: string;
   /** Defaults to 7410; 0 binds an ephemeral port. */
@@ -105,8 +106,6 @@ export interface FactoryServerOptions extends FactoryHostOptions, HeadMovedSweep
   build?: { sha: string; behindMain?: BehindMain };
   /** Where health's `lastDeploy` reads deploy.json and the console's deploy-pause-clear finds the pause; defaults to the XDG state dir the deployer writes. */
   deployStateDir?: string;
-  /** Resync Shepherd's runs and gates with GitHub before the first adoption; defaults to true. */
-  resyncOnStart?: boolean;
   /** Behind health's `deploy` block and the hub seat's deploy alarm; absent means neither. */
   deployWatch?: DeployWatch;
   /** Spawns the deployer for Shepherd's queued merge sha once merges go quiet; absent means no sweep and no `deployPending` in health. */
@@ -169,7 +168,7 @@ export async function startFactoryServer(options: FactoryServerOptions): Promise
   const held = new Set<string>();
   let closing: Promise<void> | null = null;
   const thaws = watchThaws(services);
-  indexFinishedRuns(host, log);
+  await indexFinishedRuns(host, github, log, options);
   if (services && options.resyncOnStart !== false) await resync(host, services, log, held);
   const sweep = startSweep(() => adopt(host, services, held, log, () => closing !== null), options.leaseMs ?? DEFAULT_LEASE_MS, "adoption sweep", log);
   await sweep.tick();

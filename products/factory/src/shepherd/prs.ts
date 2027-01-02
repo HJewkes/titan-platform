@@ -197,7 +197,10 @@ async function finishedSince(host: FactoryHost, services: ShepherdServices, sinc
 export function hostPrsSources(host: FactoryHost, services: ShepherdServices, snapshot: PrsSources["snapshot"]): PrsSources {
   const shepherded = async (since: number): Promise<ShepherdedRun[]> => {
     const live = await rowsWithRuns(host, services, (_registration, status) => !runFinished(status));
-    return [...live, ...(await finishedSince(host, services, since))].map(({ row, run, registration }) => ({ registration, run, phase: row.phase, headSha: row.headSha }));
+    const finished = await finishedSince(host, services, since);
+    // Both reads yield, so a run that ends between them is in each; the later, finished read wins.
+    const byRun = new Map([...live, ...finished].map((found) => [found.run.id, found]));
+    return [...byRun.values()].map(({ row, run, registration }) => ({ registration, run, phase: row.phase, headSha: row.headSha }));
   };
   return { snapshot, shepherded, seatRepos: () => services.seats().seats.flatMap((seat) => seat.remotes), now: services.now ?? Date.now };
 }

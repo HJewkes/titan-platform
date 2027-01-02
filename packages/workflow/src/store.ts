@@ -258,13 +258,16 @@ export class WorkflowRunStore {
     ).pluck().all(JSON.stringify(statuses), since, after, limit);
   }
 
+  hasFinishedIndex(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(`${this.name}_finished`) !== undefined;
+  }
+
   /**
    * Builds the index `page` reads by completion time on a table created before it, and says whether it did. Not a
    * migration: the build reads every stored run, too long to hold up a host that must answer while it starts.
    */
   ensureFinishedIndex(): boolean {
-    const built = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(`${this.name}_finished`);
-    if (built !== undefined) return false;
+    if (this.hasFinishedIndex()) return false;
     this.db.exec(finishedIndexDdl(this.name));
     return true;
   }

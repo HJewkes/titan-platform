@@ -508,6 +508,7 @@ declare class WorkflowRunStore {
     private idsFrom;
     /** Answered from the finished index alone; without that index it is still right, but reads past every matching run's step results. */
     private idsFinishedSince;
+    hasFinishedIndex(): boolean;
     /**
      * Builds the index `page` reads by completion time on a table created before it, and says whether it did. Not a
      * migration: the build reads every stored run, too long to hold up a host that must answer while it starts.
