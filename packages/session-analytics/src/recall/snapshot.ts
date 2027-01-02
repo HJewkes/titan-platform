@@ -79,7 +79,7 @@ async function readLog(ports: SnapshotPorts, links: readonly LineageLink[], cut:
 }
 
 /** A name is the lineage's from its first link until a link with another name takes over. */
-function nameHolder(links: readonly LineageLink[]): SnapshotLog["mine"] {
+export function nameHolder(links: readonly LineageLink[]): SnapshotLog["mine"] {
   const spans: { name: string; from: number; to: number }[] = [];
   for (const { agentName, start } of links) {
     const last = spans.at(-1);

@@ -1,0 +1,33 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "only the newest generation is indexed",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "for (const session of sessions) if (",
+      "replace": "for (const session of sessions.slice(-1)) if (",
+      "kills": []
+    },
+    {
+      "name": "bus messages are not indexed",
+      "file": "packages/session-analytics/src/recall/index-documents.ts",
+      "find": "new Set([\"message\", \"broadcast\",",
+      "replace": "new Set([\"broadcast\",",
+      "kills": []
+    },
+    {
+      "name": "about does not narrow the hits",
+      "file": "packages/session-analytics/src/recall/query.ts",
+      "find": "if (keys.length) only(",
+      "replace": "if (keys.length && !terms) only(",
+      "kills": []
+    },
+    {
+      "name": "a line that changed since it was indexed is still quoted",
+      "file": "packages/session-analytics/src/recall/query.ts",
+      "find": " || contentHashOf(raw) !== row.hash) return",
+      "replace": ") return",
+      "kills": []
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an unchanged transcript is read again",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "if (!stat || (known.fileSize === stat.size && known.fileMtime === String(stat.mtimeMs))) return;",
+      "replace": "if (!stat) return;",
+      "kills": []
+    },
+    {
+      "name": "a transcript shorter than the watermark is taken as appended to",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "if (size < lastOffset) return false;",
+      "replace": "if (size < lastOffset) return true;",
+      "kills": []
+    }
+  ]
+}
