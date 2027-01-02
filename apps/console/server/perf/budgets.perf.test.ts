@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { silentLogger } from "@titan-design/daemon";
 import { inProcessCaller, type InProcessCall } from "@titan-design/registry";
 import type { ConsoleContext } from "../owner-guard.js";
+import { consolePush } from "../push/service.js";
 import { createConsoleRegistry } from "../registry.js";
 import { createSources } from "../upstreams.js";
 import { budgetFor, RPC_BUDGETS, type RpcBudget } from "./budgets.js";
@@ -29,14 +30,20 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** As the daemon builds it: the daemon wires the push service itself, so `createSources` alone serves no `push.status`. Shadow, so the read does its full work. */
+function perfRegistry(): ReturnType<typeof createConsoleRegistry> {
+  const sources = createSources(fixture.config, silentLogger);
+  const push = consolePush({ mode: "shadow", stateDir: path.join(dir, "push-state") }, sources, silentLogger);
+  return createConsoleRegistry({ ...sources, push: push.status });
+}
+
 /** A fresh registry per read, so its first call is cold: no cache a previous read warmed. */
 function freshCaller(): InProcessCall {
-  const registry = createConsoleRegistry(createSources(fixture.config, silentLogger));
-  return inProcessCaller(registry, (): ConsoleContext => ({ warnings: [], format: "json", surface: "in-process", auth: null, ownerWrites: false }));
+  return inProcessCaller(perfRegistry(), (): ConsoleContext => ({ warnings: [], format: "json", surface: "in-process", auth: null, ownerWrites: false }));
 }
 
 function readCommandNames(): string[] {
-  const commands = createConsoleRegistry(createSources(fixture.config, silentLogger)).list();
+  const commands = perfRegistry().list();
   return commands.filter((command) => "commandClass" in command && command.commandClass === "read").map((command) => command.name);
 }
 
