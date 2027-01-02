@@ -19,7 +19,7 @@ Engage whenever the user signals they want to inspect, mutate, or hand off persi
 - "record this session" / "update handoff" / "wrap up" / "I'm done" — session capture via `active-work wrap` (there is no handoff file; the phrase still means wrap)
 - "archive initiative" — move a slug to the archived state
 - "check active" / "audit my workstreams" — `active-work audit` health check
-- "find untracked work" — `active-work discover` across configured sources
+- "find untracked work" — ask the user to run `active-work discover` in their own terminal and paste the output; an agent is served only hits tied to initiatives it may read
 - "set up active-work" — first-time install / `active-work setup`
 
 ## Core rules

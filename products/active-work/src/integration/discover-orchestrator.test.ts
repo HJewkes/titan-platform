@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import '../commands/index.js';
 import { runDiscovery } from '../discover/index.js';
 
+const OWNER = { caller: 'owner' as const, warnings: [] };
+
 interface ShimRoot {
   dir: string;
   pathPrepend: string;
@@ -165,7 +167,7 @@ describe('integration: discover orchestrator with real subprocess shims', () => 
       github_repos: ['owner/repo'],
       local_repos: ['/tmp/fake-repo'],
       projects_root: projectsRoot,
-    });
+    }, OWNER);
 
     const sources = new Set(result.hits.map((h) => h.source));
     expect(sources.has('gh:owner/repo')).toBe(true);
@@ -182,7 +184,7 @@ describe('integration: discover orchestrator with real subprocess shims', () => 
       github_repos: ['owner/repo'],
       local_repos: ['/tmp/fake-repo'],
       projects_root: projectsRoot,
-    });
+    }, OWNER);
 
     // gh PR's headRefName is `feat/discover-target` — contains the slug.
     const ghHit = result.hits.find((h) => h.source === 'gh:owner/repo');
