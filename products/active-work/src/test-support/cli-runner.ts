@@ -74,12 +74,14 @@ function isErrorListener(value: unknown): value is ErrorListener {
 
 // main() adds an EPIPE listener per call; drop them so a long file stays under the listener cap.
 function keepErrorListeners(): () => void {
-  const streams = [process.stdout, process.stderr];
-  const before = streams.map((stream) => stream.listeners('error'));
+  const streams = [process.stdout, process.stderr].map((stream) => ({
+    stream,
+    before: stream.listeners('error'),
+  }));
   return () =>
-    streams.forEach((stream, i) => {
+    streams.forEach(({ stream, before }) => {
       for (const l of stream.listeners('error')) {
-        if (!before[i].includes(l) && isErrorListener(l)) stream.off('error', l);
+        if (!before.includes(l) && isErrorListener(l)) stream.off('error', l);
       }
     });
 }
