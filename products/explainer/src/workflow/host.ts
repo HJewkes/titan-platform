@@ -144,6 +144,12 @@ function allRecords(dataDir: string, run: WorkflowRun): StageRecord[] {
   return [...stageRecords(run), ...failed];
 }
 
+/** What the run starts with: its base's artifacts under its own inputs and pins, a plate it only inherits kept on its script beats. */
+function planArtifacts(request: RunRequest, inherited: Record<string, string>, base: WorkflowRun | undefined, from: StageName, store: ArtifactStore): Record<string, string> {
+  const given = { ...inherited, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
+  return base && !request.plate && !request.pins?.plate ? withInheritedPlate(base, from, given, store) : given;
+}
+
 function buildPlan(request: RunRequest, db: Db, store: ArtifactStore, dataDir: string): RunPlan {
   const from = request.from ?? "script";
   const to = request.to ?? "export";
@@ -168,8 +174,7 @@ function buildPlan(request: RunRequest, db: Db, store: ArtifactStore, dataDir: s
   if (from === "audition" && !profile) throw new Error("a run from audition needs --profile <type>");
   const fromBase = base ? reusedFromBase(base, from) : { reused: [], artifacts: {} };
   const fromEdit = request.edit ? editPins(dataDir, request.edit, base) : {};
-  const given = { ...fromBase.artifacts, ...fromEdit, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
-  const artifacts = base && !request.plate && !request.pins?.plate ? withInheritedPlate(base, from, given, store) : given;
+  const artifacts = planArtifacts(request, { ...fromBase.artifacts, ...fromEdit }, base, from, store);
   const missing = neededInputs(from, to, profile).filter((name) => artifacts[name] === undefined);
   if (missing.length > 0) throw new Error(`this run needs ${missing.map((m) => `--${m}`).join(" and ")}`);
   const videoId = request.video ?? (base ? videoIdOf(runs, base) : undefined);
