@@ -21,6 +21,23 @@
       "find": "if (tag === \"parked\") refusals.push",
       "replace": "if (tag === \"parked-never\") refusals.push",
       "kills": ["tag refusals a parked task is refused as parked"]
+    },
+    {
+      "name": "a dep tag naming no task id is dropped silently",
+      "file": "products/factory/src/eligibility/intake.ts",
+      "find": "const unread = unreadDepTags(task);",
+      "replace": "const unread: string[] = [];",
+      "kills": [
+        "dep tags that name no task id a task with no dep field tagged dep:xx#9 is refused as open-dep, naming the tag",
+        "dep tags that name no task id a task with no dep field tagged blocked-by:the-vendor is refused as open-dep, naming the tag"
+      ]
+    },
+    {
+      "name": "a stray dep tag refuses a task that has a dep field",
+      "file": "products/factory/src/eligibility/intake.ts",
+      "find": "if (task.dep !== undefined) return [];",
+      "replace": "",
+      "kills": ["dep tags that name no task id a task with a dep field is not refused for a stray tag"]
     }
   ]
 }
