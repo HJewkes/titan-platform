@@ -29,12 +29,12 @@
       ]
     },
     {
-      "name": "the vetted cap is a number in code, not doctrine data",
+      "name": "the vetted cap is a number in code, not shipped data",
       "file": "products/explainer/src/lint-voice.ts",
       "find": "export const MAX_VETTED_SENTENCE_WORDS = SENTENCE_CAP.vettedMax;",
       "replace": "export const MAX_VETTED_SENTENCE_WORDS = 32;",
       "kills": [
-        "Q-V9 vetted cap reads both caps from doctrine/writing-gate.json (round tp5721-qv9-sentence-length-r1)"
+        "Q-V9 vetted cap reads both caps from the shipped writing-gate.json (round tp5721-qv9-sentence-length-r1)"
       ]
     }
   ]

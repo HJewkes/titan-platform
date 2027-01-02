@@ -3,10 +3,13 @@ import { z } from "zod";
 import { ownerStatus } from "./writing-gate-policy.js";
 import type { WritingStatus } from "./writing-status.js";
 
+/** The shipped calibration table, written by `calibrateWriting`. */
+export const WRITING_CHECK_FILE = new URL("../genres/narration/writing-check.json", import.meta.url);
+
 const STATUS = z.enum(["drop", "gate", "warning", "report-only"]);
 
 // Only the statuses and bucket bounds, never the AUCs, so a consumer cannot steer on them (TP-4662 §6.1). The file
-// is read here rather than through writing-calibrate's parser so lint-register does not import its own calibrator.
+// is read here rather than through writing-calibrate's parser so a register check does not import its own calibrator.
 const StatusTableSchema = z.object({
   meta: z.object({ buckets: z.array(z.object({ name: z.string(), lo: z.number(), hi: z.number().nullable() })) }),
   statusByBucket: z.record(z.string(), z.record(z.string(), STATUS)),
@@ -18,7 +21,7 @@ const POOLED_BUCKET = "full";
 
 let table: StatusTable | undefined;
 
-/** The calibrated statuses with the owner's overrides from `doctrine/writing-gate.json` laid over them. */
+/** The calibrated statuses with the owner's overrides from `genres/narration/writing-gate.json` laid over them. */
 function withOwnerOverrides(calibrated: StatusTable): StatusTable {
   const statusByBucket = Object.fromEntries(Object.entries(calibrated.statusByBucket).map(([row, byBucket]) => [
     row, Object.fromEntries(Object.entries(byBucket).map(([bucket, status]) => [bucket, ownerStatus(row, status)])),
@@ -27,7 +30,7 @@ function withOwnerOverrides(calibrated: StatusTable): StatusTable {
 }
 
 const statusTable = (): StatusTable => {
-  table ??= withOwnerOverrides(StatusTableSchema.parse(JSON.parse(readFileSync(new URL("../doctrine/writing-check.json", import.meta.url), "utf8"))));
+  table ??= withOwnerOverrides(StatusTableSchema.parse(JSON.parse(readFileSync(WRITING_CHECK_FILE, "utf8"))));
   return table;
 };
 
@@ -46,7 +49,7 @@ function scriptBucket(words: number): string | undefined {
 }
 
 /**
- * Each row's status in `doctrine/writing-check.json` at a script's own bucket; empty under the shortest bucket, where
+ * Each row's status in `genres/narration/writing-check.json` at a script's own bucket; empty under the shortest bucket, where
  * no row is judged. Keys are register metric names, as the table writes them.
  */
 function rowStatusesAt(words: number): ReadonlyMap<string, WritingStatus> {

@@ -1,6 +1,4 @@
-import type { L0Check, L0Result } from "./eval-l0.js";
-import { sentenceLengths, spokenText, type SpokenText } from "@titan-design/prose";
-import { ruleRow } from "./lint-text.js";
+import { sentenceLengths, spokenText, type SpokenText } from "./measures.js";
 import { writingGatePolicy, type GateSeverity, type WritingGatePolicy } from "./writing-gate-policy.js";
 
 const FIRST_PERSON = /\b(?:i|i['’](?:m|ve|ll|d)|me|my|mine|we|we['’](?:re|ve|ll|d)|us|our|ours)\b/gi;
@@ -87,7 +85,7 @@ function reportedRows(beats: readonly GateBeat[], parsed: SpokenText, policy: Wr
   ];
 }
 
-/** The writing gate rows `eval writing` reports, thresholds and severities from `doctrine/writing-gate.json`. */
+/** The writing gate rows `eval writing` reports, thresholds and severities from `genres/narration/writing-gate.json`. */
 export function writingGateRows(beats: readonly GateBeat[], policy: WritingGatePolicy = writingGatePolicy()): GateRow[] {
   const parsed = spokenText(beats.map((beat) => beat.spoken));
   const shape = shapeOf(parsed, policy.longWords);
@@ -99,13 +97,3 @@ export function cappedRow(id: string, value: number, cap: { severity: GateSeveri
   const pass = cap.severity === "report-only" || value <= cap.max;
   return { id, value, threshold: cap.max, severity: cap.severity, pass, beats: pass ? [] : [...new Set(beats)], spans: pass ? [] : spans.slice(0, MAX_SPANS) };
 }
-
-/** A gate row as an L0 row: report-only becomes a passing warning, since L0 knows only errors and warnings. */
-export const gateL0Row = (row: GateRow): L0Result =>
-  ruleRow(row.id, { value: row.value ?? 0, threshold: row.threshold, pass: row.pass, beats: row.beats, mode: "heuristic", severity: row.severity === "error" ? "error" : "warning" });
-
-/** Q-V16: a script in the short register (short sentence mean and no long sentences) fails L0. */
-export const writingGateCheck: L0Check = ({ script }) => {
-  const parsed = spokenText(script.beats.map((beat) => beat.spoken));
-  return [gateL0Row(shortRegisterRow(shapeOf(parsed, writingGatePolicy().longWords), writingGatePolicy()))];
-};

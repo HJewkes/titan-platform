@@ -4,7 +4,7 @@ import { judgeLabel, type JudgeConfig, type JudgeHarness } from "./eval-harness.
 import { wordsOf } from "./lint-text.js";
 import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, type SpeechVerdict } from "./lint-voice.js";
 import { withSpeechVerdict } from "./speech-vet-gate.js";
-import { spokenText } from "@titan-design/prose";
+import { humanSignalRowsAt, spokenText } from "@titan-design/prose";
 import { guardBeat, rewrittenBeat, splitOverlong, type BeatGuardOptions, type BeatRejection } from "./rewrite-guard.js";
 import { MAX_REWRITE_ROUNDS, REWRITE_AIMED_ROWS, REWRITE_TARGET_ROWS, planRegisterEdits, idBeats, type RefusalRule, type RegisterEditPlan } from "./rewrite-plan.js";
 import { renderRewritePrompt } from "./rewrite-prompt.js";
@@ -14,7 +14,6 @@ import { draftFillRefusals, TEMPLATE_FILL_ID } from "./script-fill.js";
 import { ScriptSchema, type ScriptBeat, type ScriptChapter, type ScriptV1 } from "./script-schema.js";
 import { spellSpokenNumbers } from "./spoken-numbers.js";
 import { declareReadings } from "./heteronym-readings.js";
-import { humanSignalRowsAt } from "./writing-statuses.js";
 
 export interface RewriteDeps {
   harness: JudgeHarness;
@@ -124,8 +123,8 @@ export const bandDistance = (rows: readonly L0Result[]): number => targetRows(ro
 
 /**
  * The register rows outside the targets that a chapter must not turn red (TP-3817 D5): each row whose status in
- * `doctrine/writing-check.json` is gate or warning at a script of this many spoken words (TP-4662). A report-only or
- * dropped row says nothing about human-ness at that length, so the pass neither chases nor protects it.
+ * the prose package's `writing-check.json` is gate or warning at a script of this many spoken words (TP-4662). A
+ * report-only or dropped row says nothing about human-ness at that length, so the pass neither chases nor protects it.
  */
 export const protectedRows = (words: number): Set<string> =>
   new Set([...humanSignalRowsAt(words)].map((row) => `register:${row}`).filter((id) => !TARGETS.has(id)));

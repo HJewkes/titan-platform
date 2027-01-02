@@ -3,7 +3,7 @@ import type { JudgeHarness } from "./eval-harness.js";
 import { runWritingJudge } from "./writing-judge.js";
 import { beatsOf, CANARY_LINE, CONFIG, fakeHarness, judgedRow as row, mark, RUBRICS, term, termName, termQuotes } from "./writing-judge-fixtures.test-helpers.js";
 
-// Reads doctrine/writing-gate.json as shipped: these tests pin the calibrated lines, so moving one is a reviewed change.
+// Reads writing-gate.json as shipped: these tests pin the calibrated lines, so moving one is a reviewed change.
 const shipped = (beats: { id: string; spoken: string }[], harness: () => JudgeHarness) => runWritingJudge({ beats, config: CONFIG, harnessFor: harness, rubrics: RUBRICS });
 
 describe("the shipped judged policy", () => {

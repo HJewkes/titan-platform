@@ -2,9 +2,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { evalVersion, readRubric } from "./eval-evidence.js";
 import { JudgeConfigSchema, judgeLabel, type JudgeConfig, type JudgeHarness, type JudgeReply } from "./eval-harness.js";
-import { spokenText } from "@titan-design/prose";
-import type { GateRow } from "./writing-gate.js";
-import type { GateSeverity } from "./writing-gate-policy.js";
+import { spokenText, WRITING_GATE_FILE, type GateRow, type GateSeverity } from "@titan-design/prose";
 import { verifyMarks, verifyTerms, type PlacedMark, type PlacedTerm } from "./writing-judge-verify.js";
 
 const WRITING_JUDGE_EVAL_ID = "writing-judge";
@@ -33,7 +31,7 @@ export type JudgedPolicy = z.infer<typeof JudgedPolicySchema>;
 
 let shippedPolicy: JudgedPolicy | undefined;
 const judgedPolicy = (): JudgedPolicy =>
-  (shippedPolicy ??= JudgedPolicySchema.parse(JSON.parse(readFileSync(new URL("../doctrine/writing-gate.json", import.meta.url), "utf8"))));
+  (shippedPolicy ??= JudgedPolicySchema.parse(JSON.parse(readFileSync(WRITING_GATE_FILE, "utf8"))));
 
 export interface WritingRubrics {
   judge: string;

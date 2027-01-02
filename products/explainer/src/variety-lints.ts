@@ -2,7 +2,7 @@ import type { L0Check, L0Result } from "./eval-l0.js";
 import { isStillMotion } from "./resolve-beat.js";
 import type { VisualLayer } from "./resolve-tables.js";
 import type { ScriptBeat } from "./script-schema.js";
-import { reportOnlyL0Row } from "./writing-gate-policy.js";
+import { reportOnlyL0Row } from "@titan-design/prose";
 
 /** One variety lint's verdict on one video. `beats` are the beats a fix would change; `hint` names them. */
 export interface VarietyRow {
@@ -97,7 +97,7 @@ export function hookFormulaRow(beats: readonly ScriptVarietyBeat[]): VarietyRow 
 
 /**
  * The share of beats whose first spoken word is a stock connector. Report-only by the owner's override in
- * `doctrine/writing-gate.json`: repeated openers do not separate human from machine text (TP-5721).
+ * the prose package's `writing-gate.json`: repeated openers do not separate human from machine text (TP-5721).
  */
 export function connectorShareRow(beats: readonly ScriptVarietyBeat[]): VarietyRow {
   const max = VARIETY_LIMITS.connectorMaxShare;

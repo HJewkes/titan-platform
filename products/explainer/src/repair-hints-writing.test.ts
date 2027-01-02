@@ -3,7 +3,7 @@ import { FILLER, NAMING, tourOf } from "./hallmark-fixtures.test-helpers.js";
 import { repairHint } from "./l0-repair-hints.js";
 import { hallmarkCheck } from "./lint-hallmarks.js";
 import { lint, type BeatSpec } from "./voice-flow-fixtures.test-helpers.js";
-import { writingGateCheck } from "./writing-gate.js";
+import { writingGateCheck } from "./lint-writing-gate.js";
 
 const specsOf = (lines: readonly string[], extras: Record<string, Record<string, unknown>> = {}): BeatSpec[] =>
   lines.map((line, i): BeatSpec => [`b${i + 1}`, "ch1", "WHAT", line, extras[`b${i + 1}`]]);

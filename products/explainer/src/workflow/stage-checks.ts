@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
+import { parseWritingCheck, scoreWriting, WRITING_CHECK_FILE } from "@titan-design/prose";
 import { z } from "zod";
-import { parseWritingCheck } from "../writing-calibrate.js";
-import { scoreWriting } from "../writing-check.js";
 import { cuedTargets, loadBeatSpecs } from "../beat-load.js";
 import { claimFacts, withClaimFacts } from "../claim-facts.js";
 import { parseCoverage, withCoverage } from "../lint-coverage.js";
@@ -104,11 +103,9 @@ function rewriteTargetRows(input: CheckInput): Verdict {
   return { pass: red.length === 0, detail: `${red.length} of ${report.after.length} target rows red${red.length ? `: ${red.join(", ")}` : ""}` };
 }
 
-const SHIPPED_WRITING_TABLE = new URL("../../doctrine/writing-check.json", import.meta.url);
-
 /** The eval writing verdict on the script as it stands, reported so a run's final script carries it without anyone running `eval writing`. */
 function writingVerdict(input: CheckInput): Verdict {
-  const report = scoreWriting(script(input, "script").beats, parseWritingCheck(readFileSync(SHIPPED_WRITING_TABLE, "utf8")));
+  const report = scoreWriting(script(input, "script").beats, parseWritingCheck(readFileSync(WRITING_CHECK_FILE, "utf8")));
   const failing = [
     ...report.gate.filter((row) => !row.pass).map((row) => row.id),
     ...report.rows.filter((row) => row.verdict === "fail").map((row) => `writing:${row.metric}`),

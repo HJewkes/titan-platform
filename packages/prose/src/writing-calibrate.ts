@@ -1,7 +1,8 @@
 import { seededRandom } from "@titan-design/evidence";
 import { aucInterval, bootstrapCI, wilson } from "@titan-design/evidence/stats";
 import { z } from "zod";
-import { MIN_REGISTER_WORDS, spokenText, FLOOR_ONLY_METRICS, WRITING_BANDS, WRITING_MEASURES, WRITING_METRICS, type WritingMetric } from "@titan-design/prose";
+import { MIN_REGISTER_WORDS, spokenText } from "./measures.js";
+import { FLOOR_ONLY_METRICS, WRITING_BANDS, WRITING_MEASURES, WRITING_METRICS, type WritingMetric } from "./lint-writing.js";
 import { rowStatus, type AucContrast, type RowMetrics, type RowStatus, type SpanPrecision, type StatusThresholds, type WritingStatus } from "./writing-status.js";
 
 const WRITING_SCHEMA = "writing-check/v1";

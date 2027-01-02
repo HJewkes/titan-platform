@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "the hallmark error line moves back above 30",
-      "file": "products/explainer/doctrine/writing-gate.json",
+      "file": "packages/prose/genres/narration/writing-gate.json",
       "find": "\"errorAbove\": 28,",
       "replace": "\"errorAbove\": 32,",
       "kills": [
@@ -12,7 +12,7 @@
     },
     {
       "name": "the hallmark warning line drops to the lab human p90",
-      "file": "products/explainer/doctrine/writing-gate.json",
+      "file": "packages/prose/genres/narration/writing-gate.json",
       "find": "\"warnAbove\": 20,",
       "replace": "\"warnAbove\": 13.3,",
       "kills": [
@@ -21,7 +21,7 @@
     },
     {
       "name": "words per term is an error again",
-      "file": "products/explainer/doctrine/writing-gate.json",
+      "file": "packages/prose/genres/narration/writing-gate.json",
       "find": "\"severity\": \"warning\",\n      \"floor\": 60,",
       "replace": "\"severity\": \"error\",\n      \"floor\": 60,",
       "kills": [

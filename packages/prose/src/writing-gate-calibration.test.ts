@@ -6,7 +6,7 @@ import { writingGateRows } from "./writing-gate.js";
 // Synthetic stand-ins for the lab's two rejected scripts and two E4 pieces (the originals are
 // private). Each keeps the defect that matters: the rejected pair has a short sentence mean and no
 // sentence over 30 words; the E4 pair has a long mean and a real share of long sentences.
-const fixture = (name: string) => readFileSync(new URL(`../fixtures/writing-gate/${name}`, import.meta.url), "utf8");
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/writing-gate/${name}`, import.meta.url), "utf8");
 
 const beatsOf = (name: string) =>
   fixture(name)

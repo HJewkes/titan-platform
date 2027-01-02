@@ -18,6 +18,16 @@
       "kills": [
         "rewrite stage writing check reports a short-register script as failing, names the row, and fails no gate"
       ]
+    },
+    {
+      "name": "the writing check scores against an empty table",
+      "file": "products/explainer/src/workflow/stage-checks.ts",
+      "find": "parseWritingCheck(readFileSync(WRITING_CHECK_FILE, \"utf8\"))",
+      "replace": "parseWritingCheck('{\"statusByBucket\":{}}')",
+      "kills": [
+        "rewrite stage writing check reports a clean script as passing, with its word count and bucket",
+        "rewrite stage writing check scores against the prose package's shipped table, whose neg-synthetic row gates at 600 to 1,199 words"
+      ]
     }
   ]
 }

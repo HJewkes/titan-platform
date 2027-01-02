@@ -1,16 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runL0 } from "./eval-l0.js";
-import { spokenText } from "@titan-design/prose";
+import { parseWritingCheck, spokenText, WRITING_CHECK_FILE, type WritingStatus } from "@titan-design/prose";
 import { registerCheck } from "./lint-register.js";
 import { chapterRefusal, protectedRows } from "./rewrite-pass.js";
 import { lint, tour, type BeatSpec } from "./voice-flow-fixtures.test-helpers.js";
-import { parseWritingCheck } from "./writing-calibrate.js";
-import type { WritingStatus } from "./writing-status.js";
 import { usePreCalibrationStatuses } from "./writing-statuses-fixtures.test-helpers.js";
 
-// These tests read the shipped doctrine/writing-check.json: what the rewrite and Q-V11 do with each row's status.
-const SHIPPED = parseWritingCheck(readFileSync(new URL("../doctrine/writing-check.json", import.meta.url), "utf8"));
+// These tests read the prose package's shipped writing-check.json: what the rewrite and Q-V11 do with each row's status.
+const SHIPPED = parseWritingCheck(readFileSync(WRITING_CHECK_FILE, "utf8"));
 const rowsWithStatus = (bucket: "300-599", statuses: readonly WritingStatus[]): string[] =>
   Object.entries(SHIPPED.statusByBucket).filter(([, byBucket]) => statuses.includes(byBucket[bucket])).map(([row]) => row);
 
@@ -85,7 +83,7 @@ describe("chapterRefusal with the shipped protections", () => {
   });
 });
 
-// The owner made phrases report-only (doctrine/writing-gate.json), so a phrases row that fails needs the statuses
+// The owner made phrases report-only (writing-gate.json), so a phrases row that fails needs the statuses
 // Q-V11 used before TP-4662, where it warns.
 describe("chapterRefusal under the pre-calibration statuses", () => {
   usePreCalibrationStatuses();

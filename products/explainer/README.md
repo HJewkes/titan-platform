@@ -189,7 +189,7 @@ skipped without it), freezes the script and appends its rows and run record. `--
 durations-only extract, and the pace lints then read heard durations instead of `plannedS`. A rule that claims
 a check id no run check emits is a ghost: each prints one warning on stderr, and
 `--fail-on-ghosts` turns them into exit 1. Q-V9 fails a sentence over the vetted cap, the human 99th percentile
-(`sentence-cap` in `doctrine/writing-gate.json`, owner round tp5721-qv9-sentence-length-r1). `--speech-vet` runs
+(`sentence-cap` in `packages/prose/genres/narration/writing-gate.json`, owner round tp5721-qv9-sentence-length-r1). `--speech-vet` runs
 speech-vet's `vet` on each sentence between the plain cap and the vetted one before the checks, over local Kokoro
 and Whisper (no cost, but the first run downloads both models). Q-V9 then fails such a sentence unless the verdict
 is `accepted`; a vet error counts as not clean. It is off by default, and then, or when the models cannot load,
@@ -708,7 +708,7 @@ durations, ch2 shows 20 items over 39.1 s, 30.7 a minute. On the pipeline-explai
 the exit code.
 
 `explainer eval writing <script> [--format v1|spike|text] [--json] [--table <file>] [--bench <dir> --config <id>] [--judge <config>]`
-scores a script at $0 against `doctrine/writing-check.json`, reading each row's status at the script's own length
+scores a script at $0 against `packages/prose/genres/narration/writing-check.json`, reading each row's status at the script's own length
 bucket. `--format text` takes one beat per line. Rows print by dimension with value, band, human standing, status,
 verdict and up to 3 offending spans. Human standing is a percentile: the share of held-out human windows at that length
 at or below the script's value, read through the 5-point quantile curve in the table. `p62 n=17` adds the window count
@@ -718,7 +718,7 @@ Warning and report-only rows never change the exit code, and dropped rows print 
 `--bench` is given; then it freezes the script and appends one `writing:<row>` structure row per metric and a
 `writing-check` run record, with the table's sha in the `rules_sha` column.
 
-Below the calibrated rows it prints the writing gate, read from `doctrine/writing-gate.json` (TP-5721): the owner's
+Below the calibrated rows it prints the writing gate, read from `packages/prose/genres/narration/writing-gate.json` (TP-5721): the owner's
 policy file, where each row's threshold, severity (error, warning or report-only) and evidence live. `writing:short-register`
 errors when the sentence mean is under 12 words and under 3 % of sentences run past 30 words, both at once; each alone
 flags about a tenth of human scripts, so `writing:sentence-mean` and `writing:long-share` only warn, and long-share only
@@ -747,7 +747,7 @@ an error over 28 and a warning over 20, a margin of more than 5 from both the re
 in the S5 acceptance runs; `writing:words-per-term` is words over verified terms, a warning under 60 with one term
 always allowed, kept at warning level because a human control fell inside the rejected range, until a larger human
 calibration exists; `writing:terms-first-400` reports the terms in the first 400 words. The thresholds and their
-evidence are in the `judged` block of `doctrine/writing-gate.json`. A failed call or an untrusted run leaves both rows
+evidence are in the `judged` block of `packages/prose/genres/narration/writing-gate.json`. A failed call or an untrusted run leaves both rows
 unmeasured, and an unmeasured row fails at its severity, so an unmeasured hallmark row fails the verdict. The report carries `judged` (trust, canary marks, dropped counts, terms,
 spend and `eval_version`, which hashes the three rubrics, both models and the canary). `--bench` with `--judge` is
 refused for now. Expect a few tens of cents of subscription usage per script.

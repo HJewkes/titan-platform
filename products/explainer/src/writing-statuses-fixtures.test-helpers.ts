@@ -1,5 +1,5 @@
+import { overrideStatusTable, type StatusTable } from "@titan-design/prose";
 import { afterAll, beforeAll } from "vitest";
-import { overrideStatusTable, type StatusTable } from "./writing-statuses.js";
 
 const ROWS = [
   "numbers", "second-person", "we", "sentence-mean", "sentence-cv", "contractions",

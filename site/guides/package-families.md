@@ -161,7 +161,8 @@ merge. The [factory](/guides/factory) product composes `github`, `authority`, `h
 ## Writing
 
 - [`prose`](/reference/prose): coded measures of English prose, with the range human narration
-  falls in and the place of each match. It calls no model and gives no verdict.
+  falls in and the place of each match, plus a writing gate and score for narration. It calls
+  no model.
 
 ## Messaging and the human queue
 

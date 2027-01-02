@@ -1,4 +1,5 @@
-import { MIN_REGISTER_WORDS, spokenText, type Band, type SpokenText, WRITING_BANDS, WRITING_MEASURES, type WritingMetric } from "@titan-design/prose";
+import { MIN_REGISTER_WORDS, spokenText, type Band, type SpokenText } from "./measures.js";
+import { WRITING_BANDS, WRITING_MEASURES, type WritingMetric } from "./lint-writing.js";
 import { WRITING_BUCKETS, type BucketName, type WritingCheck } from "./writing-calibrate.js";
 import { textHallmarkRows } from "./lint-hallmarks.js";
 import { writingGateRows, type GateRow } from "./writing-gate.js";
@@ -74,7 +75,7 @@ export interface WritingReport {
   bucket: BucketName | null;
   humanReference: string;
   rows: WritingRow[];
-  /** The writing gate and hallmark rows of `doctrine/writing-gate.json` (TP-5721), apart from the calibrated rows. */
+  /** The writing gate and hallmark rows of `genres/narration/writing-gate.json` (TP-5721), apart from the calibrated rows. */
   gate: GateRow[];
   verdict: { pass: boolean; gateFails: number; warnings: number; reportOnly: number; gatesUnmeasured: number };
 }
