@@ -1250,11 +1250,13 @@ Tier 2, `@titan-design/prose@0.0.0`. Measures of English prose: a parsed text, s
 
 **Use this when:**
 
-You hold English prose and want coded, model-free measures of how it reads: `spokenText` parses it, `REGISTER_MEASURES` and `WRITING_MEASURES` give each feature's value (number mentions, pronouns, sentence mean and spread, contractions, lists of three, colon reveals, "Y, not X" tails, stock phrases, local burstiness), `REGISTER_BANDS` and `WRITING_BANDS` hold the human range for narration, and `numberSpans`, `triadSpans`, `phraseSpans` and `deviceSpans` return where each match sits. The bands come from spoken explainer scripts, so they do not describe reports or chat. Whether a line can be said aloud belongs to speech-vet; statistics over scores belong to evidence.
+You hold English prose and want coded, model-free measures of how it reads: `spokenText` parses it, `REGISTER_MEASURES` and `WRITING_MEASURES` give each feature's value (number mentions, pronouns, sentence mean and spread, contractions, lists of three, colon reveals, "Y, not X" tails, stock phrases, local burstiness), `REGISTER_BANDS` and `WRITING_BANDS` hold the human range for narration, and `numberSpans`, `triadSpans`, `phraseSpans` and `deviceSpans` return where each match sits. The bands come from spoken explainer scripts, so they do not describe reports or chat. When you have a rewrite of a text, `compareFacts` lists the numbers, ids, names, paths, code spans, flags and negations it may have lost or added, and `strictSentence` refuses a one-sentence edit that moves any of them. Whether a line can be said aloud belongs to speech-vet; statistics over scores belong to evidence.
 
 Key exports:
 
-- `measures`: `DEVICE_METRICS`, `MIN_REGISTER_WORDS`, `REGISTER_BANDS`, `REGISTER_MEASURES`, `REGISTER_METRICS`, `deviceSpans`, `numberSpans`, `phraseSpans`, `sentenceLengths`, `spokenText`, `triadSpans`
+- `measures`: `DEVICE_METRICS`, `MIN_REGISTER_WORDS`, `deviceSpans`, `numberSpans`, `phraseSpans`, `sentenceLengths`, `spokenText`, `triadSpans`
+- `fact-compare`: `compareFacts`, `strictSentence`
+- `facts`: `extractFacts`
 - `lint-writing`: `adjacentDelta`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/prose)
 

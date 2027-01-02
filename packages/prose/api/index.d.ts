@@ -50,6 +50,40 @@ interface Band {
  */
 declare const REGISTER_BANDS: Record<RegisterMetric, Band>;
 
+type FactKind = "number" | "id" | "name" | "path" | "code" | "flag" | "negation";
+interface Fact {
+    kind: FactKind;
+    /** The words as written; for a negation, its whole sentence. */
+    raw: string;
+    /** The form two texts are compared in, so "1,200" meets "1200" and "two" meets "2". */
+    norm: string;
+    /** The sentence or list line the fact sits in. */
+    sentence: string;
+}
+/** Every fact in a text, in sentence order. A fact repeated in one sentence is listed once; in two sentences, twice. */
+declare function extractFacts(text: string): Fact[];
+
+interface FactComparison {
+    /** Facts of the original the code could not find in the rewrite. A candidate loss, not a proven one. */
+    missing: Fact[];
+    /** Facts of the rewrite the original does not hold. */
+    added: {
+        fact: Fact;
+        inContext: boolean;
+    }[];
+}
+/**
+ * Lists what a rewrite may have lost and what it added. A number or a negation must also survive, as often as it was
+ * stated, in the passage that keeps its sentence: the same number elsewhere, or a second "not" beside it, does not stand
+ * in for it. That passage is a guess from shared words, so a number repeated across alike sentences can still slip by.
+ */
+declare function compareFacts(original: string, rewrite: string, context?: string): FactComparison;
+/**
+ * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means the code found no
+ * lost or added fact and the same count of negations. It cannot see two facts that traded places.
+ */
+declare function strictSentence(before: string, after: string): string[];
+
 /**
  * Local burstiness: the mean step between neighbouring sentence lengths, over the mean sentence length. Undefined on
  * unpunctuated text and under 3 sentences. Machine text runs flatter, so low is the tell (TP-4662 S0).
@@ -67,4 +101,4 @@ declare const FLOOR_ONLY_METRICS: ReadonlySet<WritingMetric>;
  */
 declare const WRITING_BANDS: Record<WritingMetric, Band>;
 
-export { type Band, DEVICE_METRICS, type DeviceMetric, FLOOR_ONLY_METRICS, MIN_REGISTER_WORDS, REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, type RegisterMetric, type SpokenText, type TextSpan, WRITING_BANDS, WRITING_MEASURES, WRITING_METRICS, type WritingMetric, adjacentDelta, deviceSpans, numberSpans, phraseSpans, sentenceLengths, spokenText, triadSpans };
+export { type Band, DEVICE_METRICS, type DeviceMetric, FLOOR_ONLY_METRICS, type Fact, type FactComparison, type FactKind, MIN_REGISTER_WORDS, REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, type RegisterMetric, type SpokenText, type TextSpan, WRITING_BANDS, WRITING_MEASURES, WRITING_METRICS, type WritingMetric, adjacentDelta, compareFacts, deviceSpans, extractFacts, numberSpans, phraseSpans, sentenceLengths, spokenText, strictSentence, triadSpans };
