@@ -124,11 +124,11 @@ describe('task.done reports what it unblocks', () => {
       const c = ctx(root);
 
       await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
-      const parsed = parse.mock.calls.map(([value]) => (value as { id: string }).id);
+      const parsed = parse.mock.calls.map(([value]) => JSON.stringify(value));
       parse.mockRestore();
 
       expect(c.warnings).toEqual(['completing SI-1 unblocks SI-3']);
-      expect(parsed.filter((id) => id.startsWith('OT-'))).toEqual([]);
+      expect(parsed.filter((value) => value.includes('"id":"OT-'))).toEqual([]);
     });
   });
 
@@ -165,8 +165,7 @@ describe('task.done reports what it unblocks', () => {
         .run({ slug: 'sample-initiative', id: 'SI-1' }, c)
         .catch((error: unknown) => error);
 
-      expect(result).not.toBeInstanceOf(Error);
-      expect(asTask(result)).toMatchObject({ id: 'SI-1', status: 'done' });
+      expect(result).toMatchObject({ id: 'SI-1', status: 'done' });
       expect(c.warnings).toEqual([expect.stringContaining('could not list what SI-1 unblocks')]);
     });
   });
