@@ -68,7 +68,7 @@ declare function classifyInbound(record: Json): Inbound;
  * Bumped whenever a classification rule below changes, so a consumer can tell
  * rows extracted under an older rule set apart and re-index them.
  */
-declare const EXTRACT_VERSION = 10;
+declare const EXTRACT_VERSION = 11;
 /** Where the characters in one context block came from. */
 type ContextSource = "tool_result" | "human" | "channel" | "assistant_text" | "assistant_thinking" | "assistant_tool_input" | "attachment" | "skill_listing" | "system_reminder" | "compaction_summary" | "image";
 /** A recognisable act read from a single `tool_use` block. */
@@ -724,7 +724,7 @@ interface ShellWord {
     readonly text: string;
     readonly quoted: boolean;
 }
-/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes and heredocs. */
+/** Splits a raw command into simple commands on `&&`, `||`, `;`, `|`, `&` and newlines, honouring quotes, comments and heredocs. */
 declare function splitCommands(raw: string): ShellWord[][];
 /** The same simple commands, grouped into pipelines: the stages a `|` joins stay together, in order. */
 declare function splitPipelines(raw: string): ShellWord[][][];

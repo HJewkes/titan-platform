@@ -119,7 +119,7 @@ function headOf(words: readonly ShellWord[]): string[] {
 /** The index of the word naming the program, past prefixes (`if`, `A=1`) and wrappers (`timeout 60`). */
 export function programStart(words: readonly ShellWord[]): number {
   let start = 0;
-  while (start < words.length && !words[start]!.quoted && isPrefix(words[start]!.text)) start++;
+  while (start < words.length && isPrefix(words[start]!)) start++;
   return skipLookThrough(words, start);
 }
 
@@ -209,7 +209,7 @@ function skipLookThrough(words: readonly ShellWord[], from: number): number {
 function skipWrapperArgs(words: readonly ShellWord[], from: number, operands: number): number {
   let i = from;
   let left = operands;
-  while (i < words.length && !words[i]!.quoted) {
+  while (i < words.length && (!words[i]!.quoted || ENV_ASSIGN.test(words[i]!.text))) {
     const text = words[i]!.text;
     if (WRAPPER_VALUE_FLAGS.has(text)) i += 2;
     else if (text.startsWith('-') || ENV_ASSIGN.test(text)) i++;
@@ -219,6 +219,7 @@ function skipWrapperArgs(words: readonly ShellWord[], from: number, operands: nu
   return i;
 }
 
-function isPrefix(text: string): boolean {
-  return PREFIX_WORDS.has(text) || ENV_ASSIGN.test(text);
+/** `A="x y"` is one quoted word and still an assignment; a quoted keyword is data. */
+function isPrefix(word: ShellWord): boolean {
+  return ENV_ASSIGN.test(word.text) || (!word.quoted && PREFIX_WORDS.has(word.text));
 }

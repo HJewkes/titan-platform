@@ -21,6 +21,18 @@ describe("splitPipelines", () => {
     ]);
   });
 
+  it("drops a comment up to its newline, apostrophes included", () => {
+    expect(texts(splitPipelines("# don't stop\npnpm test # then | lint\ngit status;# end"))).toEqual([["pnpm test"], ["git status"]]);
+  });
+
+  it("keeps a # inside a word", () => {
+    expect(texts(splitPipelines("echo a#b $# ${#x} url#frag ''#c \\#d"))).toEqual([["echo a#b $# ${#x} url#frag #c #d"]]);
+  });
+
+  it("still skips a heredoc body opened before or after a comment", () => {
+    expect(texts(splitPipelines("# note\ncat <<EOF # why\nbody\nEOF\n# after\nls"))).toEqual([["cat"], ["ls"]]);
+  });
+
   it("flattens to the same simple commands splitCommands returns", () => {
     const raw = "a | b && c; d | e | f &\ng";
 
@@ -33,6 +45,16 @@ describe("simpleCommandHead", () => {
     const [stage] = splitCommands("timeout 60 active-work task list demo > out.txt 2>&1");
 
     expect(simpleCommandHead(stage!)).toBe("active-work task list");
+  });
+
+  it("passes a quoted env assignment, before or after a wrapper", () => {
+    expect(simpleCommandHead(splitCommands('A="x y" pnpm test')[0]!)).toBe("pnpm test");
+    expect(simpleCommandHead(splitCommands("env A='x y' timeout 60 B=\"z\" pnpm test")[0]!)).toBe("pnpm test");
+  });
+
+  // The scanner marks the whole word quoted, so "A=1" reads the same as A="1".
+  it("treats a fully quoted assignment as an assignment", () => {
+    expect(simpleCommandHead(splitCommands('"A=1" pnpm test')[0]!)).toBe("pnpm test");
   });
 
   it("returns null for cd and for a command with no program", () => {

@@ -262,3 +262,17 @@ describe("commandHeads", () => {
     expect(commandHeads("nohup env -u X CI=1 pnpm test &")).toEqual(["pnpm test"]);
   });
 });
+
+describe("commandHeads past comments and quoted assignments", () => {
+  it("names the command after a comment line first", () => {
+    expect(commandHeads("# note\npnpm test")[0]).toBe("pnpm test");
+  });
+
+  it("names the command after a quoted env assignment first", () => {
+    expect(commandHeads('A="x y" pnpm test')[0]).toBe("pnpm test");
+  });
+
+  it("reads git behind a quoted env assignment", () => {
+    expect(gitCommands('A="x y" git push')).toEqual(["git push"]);
+  });
+});
