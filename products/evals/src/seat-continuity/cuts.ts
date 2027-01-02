@@ -241,10 +241,6 @@ export async function writeCutCopy(source: string, point: CutPoint, target: stri
 async function buildCut(build: Build, candidate: Candidate): Promise<CutRecord | undefined> {
   const { out, seed, minQuestions } = build.options;
   const { point, startEvent, ...facts } = candidate;
-  if (questionCeiling(build.events, { seat: candidate.seat, startEvent, at: point.at }) < minQuestions) {
-    build.skipped.add(`${candidate.set}-too-few-events`);
-    return undefined;
-  }
   const source = await archive(build, candidate.session);
   if (source === undefined) return undefined;
   const dir = join("cuts", candidate.id);
@@ -279,12 +275,19 @@ function writeQuestions(out: string, file: string, { questions }: AnswerKey): Cu
   return { file, sha256: createHash("sha256").update(text).digest("hex"), count: questions.length, yes };
 }
 
+/** Settled from the event log, so a seat that did nothing worth asking about is never copied. */
+function hasEvents(build: Build, { set, seat, startEvent, point }: Candidate): boolean {
+  const enough = questionCeiling(build.events, { seat, startEvent, at: point.at }) >= build.options.minQuestions;
+  if (!enough) build.skipped.add(`${set}-too-few-events`);
+  return enough;
+}
+
 async function fill(build: Build, candidates: readonly Candidate[], wanted: number, perSeat: Map<string, number>): Promise<CutRecord[]> {
   const cuts: CutRecord[] = [];
   for (const candidate of takeTurns(candidates)) {
     if (cuts.length >= wanted) break;
     const taken = perSeat.get(candidate.seat) ?? 0;
-    const cut = taken < build.options.perSeat ? await buildCut(build, candidate) : undefined;
+    const cut = taken < build.options.perSeat && hasEvents(build, candidate) ? await buildCut(build, candidate) : undefined;
     if (!cut) continue;
     perSeat.set(candidate.seat, taken + 1);
     cuts.push(cut);
