@@ -4,7 +4,7 @@ import { createRpcClient, liveSource, RpcError, type LiveSourceOptions, type Rpc
 import { z } from "zod";
 import type { LaneTask } from "./back-pressure.js";
 import type { SelectionPolicy } from "./intake.js";
-import { evaluateEligibility, type Eligibility, type PlanView, type RefusedTask } from "./rules.js";
+import { evaluateEligibility, type Eligibility, type PlanView, type RankedPolicy, type RefusedTask } from "./rules.js";
 
 type Rows = { tasks: unknown[] };
 
@@ -74,11 +74,11 @@ async function filePlanRecords(activeRoot: string, query: EligibilityQuery): Pro
   return { bets: bets.filter((bet) => bet.week === week && bet.state === "selected"), freezes, outOfScope, outcomes };
 }
 
-async function planView(client: Client, query: EligibilityQuery, records: PlanRecords): Promise<PlanView> {
+export async function planView(client: Client, query: EligibilityQuery, records: PlanRecords, basis?: PlanView["basis"]): Promise<PlanView> {
   const active = await Promise.all(records.freezes.map((freeze) => freezeActive(client, freeze, query.today)));
   const bets = [...records.bets].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
   const freezes = records.freezes.filter((_, at) => active[at]);
-  return { initiative: query.initiative, bets, freezes, outOfScope: records.outOfScope, ...(records.outcomes && { outcomes: records.outcomes }) };
+  return { initiative: query.initiative, bets, freezes, outOfScope: records.outOfScope, ...(records.outcomes && { outcomes: records.outcomes }), ...(basis && { basis }) };
 }
 
 const readPlan = async (client: Client, query: EligibilityQuery): Promise<PlanView> => planView(client, query, await rpcPlanRecords(client, query, false));
@@ -176,7 +176,7 @@ function readOpenTasks(client: Client, query: EligibilityQuery): Promise<Rows> {
 }
 
 /** A row that does not parse as a task is refused as unreadable, never dropped. */
-async function judge(rows: readonly unknown[], plan: PlanView, policyFor: (tasks: readonly Task[]) => Promise<SelectionPolicy | undefined>): Promise<Eligibility> {
+export async function judge(rows: readonly unknown[], plan: PlanView, policyFor: (tasks: readonly Task[]) => Promise<RankedPolicy | undefined>): Promise<Eligibility> {
   const { tasks, unreadable } = parseTasks(rows);
   const result = evaluateEligibility(tasks, plan, await policyFor(tasks));
   return { eligible: result.eligible, refused: [...result.refused, ...unreadable] };
