@@ -352,4 +352,5 @@ export const HAND_ANSWERS: readonly TwinCall[] = [
   answer("config.surfaces", {}, CONFIG_SURFACES),
   answer("config.drift", {}, CONFIG_DRIFT),
   answer("config.hosts", {}, CONFIG_HOSTS),
+  answer("push.status", {}, { mode: "off" }),
 ];
