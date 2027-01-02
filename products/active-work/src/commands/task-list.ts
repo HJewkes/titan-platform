@@ -247,6 +247,7 @@ export default defineCommand<Args, Result>({
       },
     },
   },
+  renderHuman: ({ tasks }) => renderTaskList(tasks),
   async run(args, ctx) {
     const keep = await buildFilter(args);
     const slugs: string[] = args.all_initiatives
@@ -268,10 +269,6 @@ export default defineCommand<Args, Result>({
     }
     const listed = args.unblocked ? await withoutOpenDeps(tasks) : tasks;
     listed.sort(args.sort === 'due' ? compareByDue : (a, b) => a.priority - b.priority);
-    // Result stays the object type so the ~30 in-process callers keep destructuring `{ tasks }`; only the
-    // CLI's human mode (never MCP or HTTP, which pass 'json') gets text, which program.ts prints raw.
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- text cannot satisfy the object-typed Result
-    if (ctx.format === 'human') return renderTaskList(listed) as never;
     return { tasks: listed };
   },
 });
