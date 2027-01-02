@@ -110,6 +110,13 @@ function computeTaskRows(store: Db, s: RowSources, idx: Indexes, options: Scorec
   return { dirtyTasks: dirty.keys.size, taskRowsChanged, marksAdvanced: writeMarks(store, before, dirty.marks), originLinks: idx.originLinks };
 }
 
+/** A rebuild cannot recompute an unread initiative's rows, so it keeps them as they are. */
+function clearForRebuild(store: Db, unread: readonly string[], computedAt: string): void {
+  const kept = readTaskRows(store).filter((row) => unread.includes(row.initiative));
+  clearDerivedRows(store);
+  upsertTaskRows(store, kept, computedAt);
+}
+
 const NO_FREEZE: FreezeResult = { frozen: [], drift: [], filesWritten: 0 };
 
 /** Weeks the dry run prints the group for. */
@@ -125,7 +132,7 @@ function computeAll(store: Db, s: RowSources, options: ScorecardRunOptions): Cha
   const now = options.now();
   const computedAt = now.toISOString();
   const week = isoWeek(computedAt);
-  if (options.rebuild) clearDerivedRows(store);
+  if (options.rebuild) clearForRebuild(store, s.tasks.missing, computedAt);
   const poolRowsWritten = snapshotPool(store, week, s.tasks, s.labels, options.paths.initiativesRoot);
   const idx = buildIndexes(s);
   const tasks = computeTaskRows(store, s, idx, options, computedAt);

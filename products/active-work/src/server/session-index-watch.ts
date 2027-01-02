@@ -213,9 +213,13 @@ export function passRunner(
     log.info(passLogLine(result, maxStallMs), 'session index pass');
     return result;
   };
-  const full = async (graph: WorkspaceGraph, drained: DrainedDirtySet): Promise<RefreshSummary> => {
+  const full = async (
+    graph: WorkspaceGraph,
+    drained: DrainedDirtySet,
+    lost: AbortSignal,
+  ): Promise<RefreshSummary> => {
     try {
-      const result = await measured({ graph, episodeSweep: sweep.next(), dirtyPaths: drained.paths });
+      const result = await measured({ graph, episodeSweep: sweep.next(), dirtyPaths: drained.paths, signal: lost });
       sweep.settle(result.episodeBacklog);
       return result;
     } catch (err) {
@@ -229,15 +233,15 @@ export function passRunner(
     onLockWait?: (waiting: boolean) => void,
   ): Promise<RefreshSummary> =>
     withRefreshLock(
-      async () => {
+      async (lost) => {
         onLockWait?.(false);
         const drained = dirty.drain();
         try {
           const graph = await currentGraph();
-          if (kind === 'full') return await full(graph, drained);
+          if (kind === 'full') return await full(graph, drained, lost);
           const roots = claudeTranscriptRoots();
           const transcripts = await transcriptsFromDirty(graph, drained, roots);
-          return await measured({ graph, mode: 'delta', transcripts, onIndexed });
+          return await measured({ graph, mode: 'delta', transcripts, onIndexed, signal: lost });
         } catch (err) {
           dirty.restore(drained);
           throw err;
