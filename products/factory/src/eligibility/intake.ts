@@ -103,7 +103,7 @@ const DEP_TAG = /^(dep|blocked-by):/;
 /** readEdges drops a dep tag whose value is not a task id, which would leave the task free to pick. It ignores these tags when the task has a dep field. */
 function unreadDepTags(task: Task): string[] {
   if (task.dep !== undefined) return [];
-  return (task.tags ?? []).filter((tag) => DEP_TAG.test(tag) && readEdges({ ...task, tags: [tag] }).dep.length === 0);
+  return (task.tags ?? []).filter((tag) => DEP_TAG.test(tag) && readEdges({ ...task, tags: [tag], dep: undefined }).dep.length === 0);
 }
 
 function depRefusals(task: Task, { depStates }: SelectionPolicy): PolicyRefusal[] {
