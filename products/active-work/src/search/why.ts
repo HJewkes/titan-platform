@@ -43,10 +43,11 @@ const FIELD_END = '\x00';
 
 export function parseWhyTarget(target: string): WhyTarget {
   const match = TARGET.exec(target);
+  const path = match?.[1];
   const start = Number(match?.[2]);
   const end = match?.[3] === undefined ? start : Number(match[3]);
-  if (!match || start < 1 || end < start) throw new UsageError(`expected <path>:<line> or <path>:<start>-<end>, got ${target}`);
-  return { path: match[1], start, end };
+  if (path === undefined || start < 1 || end < start) throw new UsageError(`expected <path>:<line> or <path>:<start>-<end>, got ${target}`);
+  return { path, start, end };
 }
 
 async function git(run: CommandRunner, cwd: string, args: string[]): Promise<string> {
@@ -60,8 +61,9 @@ function parseBlame(porcelain: string): Map<string, number[]> {
   const bySha = new Map<string, number[]>();
   for (const line of porcelain.split('\n')) {
     const header = PORCELAIN_HEADER.exec(line);
-    if (!header) continue;
-    const lines = bySha.get(header[1]) ?? bySha.set(header[1], []).get(header[1])!;
+    const sha = header?.at(1);
+    if (!header || sha === undefined) continue;
+    const lines = bySha.get(sha) ?? bySha.set(sha, []).get(sha)!;
     lines.push(Number(header[2]));
   }
   return bySha;
@@ -72,8 +74,8 @@ function runs(lines: readonly number[]): string[] {
   const out: string[] = [];
   let first = sorted[0];
   for (let i = 1; i <= sorted.length; i++) {
-    if (sorted[i] === sorted[i - 1] + 1) continue;
-    const last = sorted[i - 1];
+    const last = sorted.at(i - 1);
+    if (last === undefined || sorted[i] === last + 1) continue;
     out.push(first === last ? `${first}` : `${first}-${last}`);
     first = sorted[i];
   }
@@ -99,7 +101,7 @@ function linksOf(message: string, repoName: string | null): CommitLinks & { subj
     subject,
     prNumber: pr ? Number(pr[1]) : null,
     repoName,
-    trailerSessionIds: [...new Set(Array.from(message.matchAll(SESSION_TRAILER), (m) => m[1]))],
+    trailerSessionIds: [...new Set(Array.from(message.matchAll(SESSION_TRAILER)).flatMap((m) => m.at(1) ?? []))],
     refTaskIds: [...new Set(REFS_LINE.exec(message)?.[1]?.match(TASK_ID) ?? [])],
   };
 }

@@ -77,9 +77,12 @@ async function queryLoop(
   context: LoopContext,
 ): Promise<RelatedHit[]> {
   const retriever = input.retriever ?? relatedContext;
+  const text = input.labels.at(index);
+  const loop = input.loops.at(index);
+  if (text === undefined || loop === undefined) return [];
   try {
     const result = await retriever({
-      text: input.labels[index],
+      text,
       initiative: input.slug,
       classes: RELATED_DEFAULT_CLASSES,
       limit: RELATED_CONTEXT_CANDIDATES,
@@ -87,7 +90,7 @@ async function queryLoop(
       ...(input.visible ? { visible: input.visible } : {}),
       // The plan below is the only budget; a per-query cut would hide a loop's next hit.
       budget: Number.POSITIVE_INFINITY,
-      exclude: [...input.shown, ...ownRefs(input.loops[index])],
+      exclude: [...input.shown, ...ownRefs(loop)],
     });
     addDegraded(context, result.degraded);
     return result.hits;
@@ -132,7 +135,8 @@ function dealHits(loops: OpenLoop[], perLoop: RelatedHit[][]): DealtHit[] {
     before = dealt.size;
     perLoop.forEach((hits, i) => {
       const hit = hits.find((candidate) => !dealt.has(candidate.ref));
-      if (hit !== undefined) dealt.set(hit.ref, { loop: loops[i], hit });
+      const loop = loops.at(i);
+      if (hit !== undefined && loop !== undefined) dealt.set(hit.ref, { loop, hit });
     });
   } while (dealt.size > before);
   return [...dealt.values()];
@@ -181,7 +185,7 @@ function loopQuotas(candidates: ContextCandidate[], loopCount: number): Record<s
   for (const { category, tiers } of candidates) {
     if (quotas.has(category)) continue;
     // The half token absorbs float error in quota * budget; costs are whole tokens.
-    const firstLine = (estimateTokens(tiers[0]) + 0.5) / LOOP_CONTEXT_TOKENS;
+    const firstLine = (estimateTokens(tiers[0] ?? '') + 0.5) / LOOP_CONTEXT_TOKENS;
     quotas.set(category, Math.max(1 / loopCount, firstLine));
   }
   return Object.fromEntries(quotas);
