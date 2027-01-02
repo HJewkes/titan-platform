@@ -1,0 +1,10 @@
+# The real console address and team id
+Settings.xcconfig
+
+# Written by xcodegen and xcodebuild
+*.xcodeproj/
+App/Info.plist
+build/
+
+# Reports and screenshots a Mac session sends back
+mac/
