@@ -1,3 +1,4 @@
+import { EXIT } from "@titan-design/registry";
 import { describe, expect, it } from "vitest";
 import type { ActiveWork, ReadName, ReadResult } from "./active-work.js";
 import { cachedActiveWork } from "./active-work-cache.js";
@@ -12,6 +13,14 @@ interface Recorded {
   warned: string[];
 }
 
+/** A synthetic status registry: one open, two other live, one closed. */
+const STATUSES = [
+  { id: "open", closed: false },
+  { id: "in-progress", closed: false },
+  { id: "blocked", closed: false },
+  { id: "done", closed: true },
+];
+
 /** Records every upstream read the primer makes; `failing` names reads that reject. */
 function recorded(failing: readonly string[] = [], override?: (name: string) => Promise<unknown> | undefined): Recorded {
   const reads: Array<[string, unknown]> = [];
@@ -20,6 +29,7 @@ function recorded(failing: readonly string[] = [], override?: (name: string) => 
     if (failing.includes(name)) return Promise.reject(new Error(`${name} down`));
     const overridden = override?.(name);
     if (overridden !== undefined) return overridden;
+    if (name === "category.list") return Promise.resolve(STATUSES);
     return Promise.resolve(name === "list" ? { sections: [{ items: [{ slug: "alpha" }, { slug: "beta" }] }] } : {});
   };
   function read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
@@ -46,6 +56,9 @@ const WHOLE_TREE: Array<[string, unknown]> = [
   ["inventory", {}],
   ["task.list", { all_initiatives: true }],
   ["artifact.list", { all_initiatives: true }],
+  ["category.list", { axis: "status" }],
+  ["task.list", { all_initiatives: true, status: "in-progress" }],
+  ["task.list", { all_initiatives: true, status: "blocked" }],
 ];
 const BRIEFS: Array<[string, unknown]> = [
   ["source.read", { slug: "alpha", path: "brief.md" }],
@@ -68,7 +81,8 @@ function cachedWorld() {
   function read<K extends ReadName>(command: K, args?: Record<string, unknown>): Promise<ReadResult<K>>;
   function read(command: ReadName): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      held.push(() => (down ? reject(new Error("down")) : resolve(command === "list" ? { sections: [{ items: slugs }] } : { items: [] })));
+      const answer = command === "list" ? { sections: [{ items: slugs }] } : command === "category.list" ? STATUSES : { items: [], tasks: [] };
+      held.push(() => (down ? reject(new Error("down")) : resolve(answer)));
       peak = Math.max(peak, held.length);
     });
   }
@@ -208,6 +222,16 @@ describe("keepWarm", () => {
     expect(world.warned).toHaveLength(1);
   }, 2000);
 
+  it("a daemon with no status registry primes without a warning", async () => {
+    const usage = Object.assign(new Error("unknown command"), { code: EXIT.USAGE });
+    const sources = recorded([], (name) => (name === "category.list" ? Promise.reject(usage) : undefined));
+
+    await primer(sources).reconnected("active-work");
+
+    expect(sources.warned).toEqual([]);
+    expect(sources.reads.filter(([name]) => name === "task.list")).toEqual([["task.list", { all_initiatives: true }]]);
+  });
+
   it("a failed brief read is logged and never rejects the pass", async () => {
     const sources = recorded(["source.read"]);
 
@@ -239,7 +263,7 @@ describe("keepWarm", () => {
 
     await expect(primer(sources).prime()).resolves.toBeUndefined();
 
-    expect(sources.reads).toHaveLength(11);
+    expect(sources.reads).toHaveLength(14);
     expect(sources.warned).toHaveLength(1);
   });
 
