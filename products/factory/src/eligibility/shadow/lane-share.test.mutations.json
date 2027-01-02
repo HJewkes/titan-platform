@@ -27,6 +27,25 @@
       "kills": [
         "the machine's slots shared over the wake's lanes an even deficit goes to the lane whose first pick ranks higher"
       ]
+    },
+    {
+      "name": "each lane takes the whole repo cap",
+      "file": "products/factory/src/eligibility/shadow/lane-share.ts",
+      "find": "const numbers = pick && cap && take(cap);",
+      "replace": "const numbers = pick && cap && undefined;",
+      "kills": [
+        "the machine's slots shared over the wake's lanes two lanes on titan-platform together name no more than the repo cap in one wake",
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
+      ]
+    },
+    {
+      "name": "the repo cap needs a rank block",
+      "file": "products/factory/src/eligibility/shadow/lane-share.ts",
+      "find": "rows: lanes.map(({ rows }) => rows), order: unbounded",
+      "replace": "rows: lanes.map(({ rows }) => rows), order: []",
+      "kills": [
+        "the machine's slots shared over the wake's lanes the repo cap binds with no rank block, and unmapped lanes share it over every repo"
+      ]
     }
   ]
 }
