@@ -35,6 +35,13 @@
       "find": "import { listSlugsForCaller } from '../sessions/visibility.js';",
       "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';",
       "kills": ["the visibility boundary in active-work borrows the owner view for a scan only where the reason is named"]
+    },
+    {
+      "name": "an unnamed file reads the charter human-only list",
+      "file": "products/active-work/src/commands/artifact-list.ts",
+      "find": "import { listSlugsForCaller } from '../sessions/visibility.js';",
+      "replace": "import { listSlugsForCaller } from '../sessions/visibility.js';\nexport { loadHumanOnlyInitiatives } from '../sessions/charter.js';",
+      "kills": ["the visibility boundary in active-work reads the charter human-only list only where the reason is named"]
     }
   ]
 }
