@@ -25,7 +25,8 @@
       "find": "({ id, tier: moved, tierRank: tier_rank })",
       "replace": "({ id, tier: moved, tierRank: null })",
       "kills": [
-        "work.loop-tier passes the owner's move to active-work's loop.tier and answers the new tier and rank, read from the ledger's tier_rank"
+        "work.loop-tier passes the owner's move to active-work's loop.tier and answers the new tier and rank, read from the ledger's tier_rank",
+        "work.loop-tier reaches loop.tier through the cached active-work source the host builds"
       ]
     },
     {

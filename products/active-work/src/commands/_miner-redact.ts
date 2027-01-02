@@ -136,11 +136,12 @@ export async function minerKeys(ctx: Pick<CommandContext, 'activeRoot' | 'caller
 }
 
 /**
- * Case is ignored: a slug is lower case, but a seat or agent named after one need not be. A match that
- * lies inside one of the `shownSlugs` does not count, since a shown slug may extend a withheld one.
+ * Case is ignored: a slug is lower case, but a seat or agent named after one need not be. Underscores and
+ * whitespace read as hyphens, since free text spells a slug that way too. A match that lies inside one of
+ * the `shownSlugs` does not count, since a shown slug may extend a withheld one.
  */
 const hasSlugTokens = (name: string, slug: string, shownSlugs: readonly string[] = []): boolean =>
-  name.toLowerCase().split(/[^a-z0-9-]+/).some((word) =>
+  name.toLowerCase().replace(/[_\s]+/g, '-').split(/[^a-z0-9-]+/).some((word) =>
     shownSlugs
       .reduce((rest, shown) => rest.replaceAll(`-${shown.toLowerCase()}-`, '- -'), `-${word}-`)
       .includes(`-${slug.toLowerCase()}-`),
