@@ -31,6 +31,15 @@ export interface PushLog {
   append(entry: PushEntry): Promise<void>;
 }
 
+function parseLine(line: string): PushEntry {
+  try {
+    return pushEntry.parse(JSON.parse(line));
+  } catch {
+    // No cause: a JSON error quotes the line, which holds item keys, and the logger and callers would carry it.
+    throw new Error("the push log is malformed");
+  }
+}
+
 /** A last line with no newline was cut off mid-write, so its push was never sent: it is dropped, and the next line starts clean. */
 async function readEntries(file: string): Promise<PushEntry[]> {
   const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -39,7 +48,7 @@ async function readEntries(file: string): Promise<PushEntry[]> {
   });
   const complete = text.slice(0, text.lastIndexOf("\n") + 1);
   if (complete.length < text.length) await truncate(file, Buffer.byteLength(complete));
-  return complete.split("\n").slice(0, -1).map((line) => pushEntry.parse(JSON.parse(line)));
+  return complete.split("\n").slice(0, -1).map(parseLine);
 }
 
 async function writeLine(file: string, entry: PushEntry): Promise<void> {
