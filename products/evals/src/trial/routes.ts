@@ -79,6 +79,7 @@ function launchRunner(where: string, stepId: string, shape: LaunchShape, deps: M
   const { launch } = deps;
   if (!launch) throw new Error(`${where} launches a model and the trial host has no launch port`);
   return async (input, attempt) => {
+    attempt.launched = true;
     const result = await launch({ ...shape, stepId, prompt: input.prompt, signal: input.signal, onMessage: callObserver(stepId, deps.observations.calls) });
     if (result.usage) {
       attempt.usage = costOf(result.usage);

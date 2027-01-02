@@ -259,6 +259,7 @@ graph TD
   corpusQuery --> storeSqlite
   corpusQuery --> workflow
   evals --> agent
+  evals --> agentDispatch
   evals --> agentProtocol
   evals --> appPaths
   evals --> authority

@@ -66,7 +66,8 @@ run parked for recovery after a crash, mark it `infra`.
   by temp file and rename when the trial settles.
 - **Resume.** Run it again with the same `runDir` and `runId`. A trial with `record.json`
   is read back, not run. A trial with only a trial file is hydrated: finished steps replay
-  from the file and the active one follows its `onRestart`. Any other trial starts. Abort
+  from the file and the active one follows its `onRestart`. Its record is marked `partial`,
+  because it holds only what happened after the restart. Any other trial starts. Abort
   `signal` to stop a run the way a crash would.
 - **Infra.** An `infra` trial is recorded in `infra.json`, its sandbox is cleared, and it
   runs once more. The second result is the record, infra or not.
@@ -201,10 +202,11 @@ if (variant.schema === "titan.variant/v1") {
 
 ## What it deliberately does not do
 
-No check engine, judge runner or scorecard aggregation yet; those are slices E4 to E7. A
+No judge runner or scorecard aggregation yet; those are slices E5 to E7. A
 resumed trial records only the attempts made after the restart: steps that finished before
 the crash replay from the trial file without a dispatch, so their attempts and cost are not
-in the record. Skill trees and topology modules are hashed by their stored digests, not re-read.
+in the record. That record is `partial`, and a check that needs its calls, attempts or cost is
+an `error`. So is a cost check over a session that ended without reporting usage. Skill trees and topology modules are hashed by their stored digests, not re-read.
 
 ## Gotchas
 
