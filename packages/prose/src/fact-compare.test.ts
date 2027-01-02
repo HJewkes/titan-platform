@@ -82,11 +82,12 @@ describe("compareFacts", () => {
     expect(added.map(({ fact, inContext }) => [fact.raw, inContext])).toEqual([["farm/pump.ts", true], ["9", false]]);
   });
 
-  it("lists an added number that the original holds only inside an id", () => {
+  it("lists an added number that the original holds only inside an id or code span", () => {
     const addedTo = (original: string, rewrite: string): string[] => compareFacts(original, rewrite).added.map(({ fact }) => fact.raw);
 
     expect(addedTo("The gate AB-45 failed often.", "The gate AB-45 failed 45 times.")).toEqual(["45"]);
     expect(addedTo("The gate AB-45 failed often.", "The gate in ticket 45 failed often.")).toEqual([]);
+    expect(addedTo("It runs `retry 3` at dawn.", "It runs `retry 3` at dawn for 3 hours.")).toEqual(["3"]);
   });
 
   it.each(["fade-123", "cafe-4567", "AB-45", "#45", "barn-owl-2", "3f9c2ab71d", "1b4e28ba-2fa1-41d2-883f-0016d3cca427"])("finds %s unchanged in an unchanged text", (id) => {
@@ -105,13 +106,78 @@ describe("compareFacts", () => {
   });
 });
 
+/** Two sentences that differ only by a fact and the nearest thing that could pass for it. */
+const LOOKALIKES: [what: string, one: string, other: string][] = [
+  ["an id and a count", "The gate AB-45 failed often.", "The gate failed 45 times."],
+  ["an id and a count of the same noun", "We closed AB-45 tickets.", "We closed 45 tickets."],
+  ["a ticket reference and a count", "We closed ticket 45 today.", "We closed 45 today."],
+  ["ids with different prefixes", "The gate AB-45 failed.", "The gate QX-45 failed."],
+  ["hashes that part after seven characters", "It came with 3f9c2ab71d today.", "It came with 3f9c2ab99d today."],
+  ["an id cut by a digit", "The note on fade-123 is short.", "The note on fade-12 is short."],
+  ["two labels", "It broke in v2 again.", "It broke in v3 again."],
+  ["a label and a number", "It broke in v2 again.", "It broke in 2 again."],
+  ["a backticked flag and a word", "Run it with `--fast` today.", "Run it with fast today."],
+  ["a bare flag and a word", "Run it with --fast today.", "Run it with fast today."],
+  ["a short flag and its capital", "Run it with -d today.", "Run it with -D today."],
+  ["commands that differ by case", "Run `git branch -D old` now.", "Run `git branch -d old` now."],
+  ["code names in another style", "Set `FOO_BAR` here.", "Set `foo-bar` here."],
+  ["a code span and plain words", "Set `foo_bar` here.", "Set foo bar here."],
+  ["a number in code and a stated one", "It uses `retries 3` now.", "It uses 3 retries now."],
+  ["a signed and an unsigned value", "It changed -5% overall.", "It changed 5% overall."],
+  ["a spelled sign and none", "It reached minus 5 degrees.", "It reached 5 degrees."],
+  ["a true minus sign and none", "It changed (\u22125) overall.", "It changed (5) overall."],
+  ["a percentage and a count", "It changed 5% overall.", "It changed 5 overall."],
+  ["two attached units", "It took 10ms overall.", "It took 10s overall."],
+  ["a decimal point", "It was .5 wide.", "It was 5 wide."],
+  ["a time and a decimal", "It ended at 9:30 then.", "It ended at 9.30 then."],
+  ["a name and a pronoun", "The letter by Marlowe came.", "The letter by them came."],
+  ["a name and an ordinary word", "Then Rose left.", "Then rose left."],
+  ["paths in different folders", "See north/config.yaml now.", "See south/config.yaml now."],
+  ["files with close extensions", "See tools/mow.ts now.", "See tools/mow.tsx now."],
+  ["a negation and a flag holding one", "The run did not pass.", "The run did pass --no-log."],
+];
+
+describe("a fact and its lookalike", () => {
+  it.each(LOOKALIKES)("strictSentence refuses to swap %s, either way", (_what, one, other) => {
+    expect(strictSentence(one, other)).not.toEqual([]);
+    expect(strictSentence(other, one)).not.toEqual([]);
+  });
+
+  // compareFacts ignores the case of a name, since it also reads rewrites that reorder a sentence.
+  it.each(LOOKALIKES.filter(([what]) => what !== "a name and an ordinary word"))("compareFacts lists a swap of %s, either way", (_what, one, other) => {
+    for (const { missing, added } of [compareFacts(one, other), compareFacts(other, one)]) expect([...missing, ...added]).not.toEqual([]);
+  });
+
+  it("neither function lists anything when a text is unchanged", () => {
+    const texts = [...LOOKALIKES.flatMap(([, one, other]) => [one, other]), ...PLANTS.flatMap(([, , original, , planted]) => [original, planted])];
+    const whole = texts.join("\n");
+
+    expect(texts.filter((text) => strictSentence(text, text).length > 0)).toEqual([]);
+    expect(compareFacts(whole, whole)).toEqual({ missing: [], added: [] });
+  });
+});
+
 describe("strictSentence", () => {
+  it.each([
+    ["a number is spelled", "We saw 2 owls.", "We saw two owls."],
+    ["thousands lose their comma", "We saw 1,200 owls.", "We saw 1200 owls."],
+    ["percent is spelled", "It grew 5%.", "It grew 5 percent."],
+    ["a unit gains a space", "It took 10ms.", "It took 10 ms."],
+    ["an id loses its prefix", "The note on AB-45 is short.", "The note on #45 is short."],
+    ["a ticket is named in words", "The note on #45 is short.", "The note on ticket 45 is short."],
+    ["a hash is cut short", "It came with 3f9c2ab71d.", "It came with 3f9c2ab."],
+    ["a flag gains backticks", "Pass --fast today.", "Pass `--fast` today."],
+  ])("accepts an edit where %s", (_scenario, before, after) => {
+    expect(strictSentence(before, after)).toEqual([]);
+    expect(strictSentence(after, before)).toEqual([]);
+  });
+
   it.each([
     ["a name that opens the sentence becomes a pronoun", "Orwell wrote the preface.", "He wrote the preface.", ["name lost: Orwell"]],
     ["a number appears", "The pump failed.", "The pump failed 3 times.", ["number added: 3"]],
     ["a spelled number becomes an ordinal", "We saw two owls.", "We saw the second owl.", ["number lost: two"]],
     ["one of two negations goes", "The job did not stop and did not log.", "The job did stop and did not log.", ["negation count changed"]],
-    ["a path moves to another folder", "Edit north/config.yaml first.", "First edit south/config.yaml.", ["path lost: north/config.yaml", "path added: south/config.yaml"]],
+    ["a path moves to another folder", "Edit north/config.yaml first.", "Edit south/config.yaml first.", ["path lost: north/config.yaml", "path added: south/config.yaml"]],
   ])("refuses an edit where %s", (_scenario, before, after, reasons) => {
     expect(strictSentence(before, after)).toEqual(reasons);
   });

@@ -1,4 +1,4 @@
-import { STOP_WORDS, countNegations, extractFacts, numbersIn, sentencesOf, type Fact } from "./facts.js";
+import { STOP_WORDS, countNegations, extractFacts, factMentions, numbersIn, sentencesOf, type Fact } from "./facts.js";
 
 /** Share of a sentence's content words the rewrite must hold in one place for the sentence to count as kept. */
 const KEPT_SHARE = 0.34;
@@ -37,6 +37,7 @@ function passagesOf(rewrite: string): Passage[] {
 
 /** The passage of the rewrite that says what `sentence` said, or undefined when the rewrite seems to have left it out. */
 function keptAs(sentence: string, passages: readonly Passage[]): string | undefined {
+  if (passages.some((passage) => passage.text === sentence)) return sentence;
   const words = [...contentWords(sentence)];
   let best: { share: number; text: string } | undefined;
   for (const passage of passages) {
@@ -56,14 +57,19 @@ function holds(text: string, part: string): boolean {
   return new RegExp(start + escaped(part) + end, "u").test(text);
 }
 
-/** "TP-45" may become "45" or "#45", never "VW-45". A bare "#45" may gain any prefix. */
-function holdsId(text: string, norm: string): boolean {
-  const low = text.toLowerCase();
-  const numbered = /^([a-z]*)[-#](\d+[a-z]?)$/.exec(norm);
-  if (!numbered) return new RegExp(`(?<![a-z0-9])${escaped(norm)}`).test(low);
-  const [, prefix, number] = numbered;
-  const bare = prefix ? `(?<![\\w.#-])#?${number}` : `(?<![\\w.])${number}`;
-  return new RegExp(`(?<![\\w])${escaped(norm)}(?!\\w)|${bare}(?!\\w)`).test(low);
+/** Finds a literal exactly as written, and not as part of a longer one: "--fast" is not found in "--fast-start". */
+const holdsToken = (text: string, token: string): boolean => new RegExp(`(?<![\\w-])${escaped(token)}(?![\\w-])`).test(text);
+
+const NUMBERED_ID = /^([a-z]*)[-#](\d+[a-z]?)$/;
+const HASH_OR_UUID = /^(?:[0-9a-f]{7,40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** "ab-45" and "#45" are one id, "ab-45" and "cd-45" are two. A hash may be cut short, as people do. */
+function sameId(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [, prefixA, numberA] = NUMBERED_ID.exec(a) ?? [];
+  const [, prefixB, numberB] = NUMBERED_ID.exec(b) ?? [];
+  if (numberA !== undefined) return numberA === numberB && (prefixA === "" || prefixB === "");
+  return HASH_OR_UUID.test(a) && HASH_OR_UUID.test(b) && (a.startsWith(b) || b.startsWith(a));
 }
 
 /** A path may lose leading folders, down to its file name, but may not move to another folder. */
@@ -85,24 +91,27 @@ function holdsName(text: string, fact: Fact): boolean {
 
 type Finder = (fact: Fact) => boolean;
 
-/** Whether a text holds a fact in any form. Negations are compared by sentence, so here they always count as held. */
-function finderFor(text: string, looseNumbers: boolean): Finder {
-  const numbers = new Set(numbersIn(text, looseNumbers));
+/**
+ * Whether a text holds a fact in any form a reader would know it by. Negations are compared by sentence, so here they
+ * always count as held.
+ */
+function finderFor(text: string): Finder {
+  const numbers = new Set(numbersIn(text));
+  const ids = factMentions(text).filter((fact) => fact.kind === "id").map((fact) => fact.norm);
   return (fact) => {
     switch (fact.kind) {
       case "number": return numbers.has(fact.norm);
-      case "id": return holdsId(text, fact.norm);
+      case "id": return ids.some((id) => sameId(id, fact.norm)) || holdsToken(text.toLowerCase(), fact.norm);
       case "path": return holdsPath(text, fact.norm);
-      case "flag": return new RegExp(`(?<![\\w-])${escaped(fact.norm)}(?![\\w-])`).test(text);
-      case "code":
+      case "flag":
+      case "code": return holdsToken(text, fact.norm);
       case "name": return holdsName(text, fact);
       case "negation": return true;
     }
   };
 }
 
-const timesStated = (text: string, norm: string, loose: boolean): number =>
-  numbersIn(text, loose).filter((value) => value === norm).length;
+const timesStated = (text: string, norm: string): number => numbersIn(text).filter((value) => value === norm).length;
 
 /**
  * Lists what a rewrite may have lost and what it added. A number or a negation must also survive, as often as it was
@@ -112,52 +121,50 @@ const timesStated = (text: string, norm: string, loose: boolean): number =>
 export function compareFacts(original: string, rewrite: string, context = ""): FactComparison {
   const passages = passagesOf(rewrite);
   const keptPassages = new Map(sentencesOf(original).map((sentence) => [sentence, keptAs(sentence, passages)]));
-  const inRewrite = finderFor(rewrite, true);
+  const inRewrite = finderFor(rewrite);
   const isMissing = (fact: Fact): boolean => {
     const kept = keptPassages.get(fact.sentence);
     if (fact.kind === "negation") return kept === undefined || countNegations(kept) < countNegations(fact.sentence);
     if (!inRewrite(fact)) return true;
-    return fact.kind === "number" && kept !== undefined && timesStated(kept, fact.norm, true) < timesStated(fact.sentence, fact.norm, true);
+    return fact.kind === "number" && kept !== undefined && timesStated(kept, fact.norm) < timesStated(fact.sentence, fact.norm);
   };
-  const facts = extractFacts(original);
-  const inContext = finderFor(context, true);
+  const inOriginal = finderFor(original);
+  const inContext = finderFor(context);
   return {
-    missing: facts.filter(isMissing),
-    added: addedFacts(original, facts, rewrite).map((fact) => ({ fact, inContext: inContext(fact) })),
+    missing: extractFacts(original).filter(isMissing),
+    added: extractFacts(rewrite).filter((fact) => !inOriginal(fact)).map((fact) => ({ fact, inContext: inContext(fact) })),
   };
 }
 
-/**
- * A number the original holds only inside an id, path or code span is added once the rewrite states it more often: the
- * 45 of "AB-45" does not support "failed 45 times". One the original states by itself may be repeated, since an
- * explanation often does.
- */
-function addedFacts(original: string, originalFacts: readonly Fact[], rewrite: string): Fact[] {
-  const inOriginal = finderFor(original, true);
-  const stated = new Set(originalFacts.filter((fact) => fact.kind === "number").map((fact) => fact.norm));
-  return extractFacts(rewrite).filter((fact) => {
-    if (!inOriginal(fact)) return true;
-    if (fact.kind !== "number" || stated.has(fact.norm)) return false;
-    const times = timesStated(original, fact.norm, false);
-    return times > 0 && timesStated(rewrite, fact.norm, false) > times;
-  });
-}
+type Same = (a: Fact, b: Fact) => boolean;
 
-/** Facts of `from` that `to` does not hold, or for a number, states less often: "40 of 40" is not kept by one "40". */
-function strictlyAbsent(from: string, to: string): Fact[] {
-  const inTo = finderFor(to, false);
-  return extractFacts(from).filter((fact) =>
-    fact.kind === "number" ? timesStated(to, fact.norm, false) < timesStated(from, fact.norm, false) : !inTo(fact));
+const identical: Same = (a, b) => a.kind === b.kind && a.norm === b.norm;
+/** The only changes of form `strictSentence` allows beyond `norm`: an id's prefix or hash cut short, and backticks. */
+const equivalent: Same = (a, b) =>
+  a.kind === b.kind ? a.kind === "id" && sameId(a.norm, b.norm) : (a.kind === "code" || b.kind === "code") && a.raw === b.raw;
+
+/** Pairs facts off one for one, exact matches first, and returns what is left on each side. */
+function unpaired(before: readonly Fact[], after: readonly Fact[]): { lost: Fact[]; added: Fact[] } {
+  let lost = [...before];
+  const added = [...after];
+  for (const same of [identical, equivalent]) {
+    lost = lost.filter((fact) => {
+      const at = added.findIndex((other) => same(fact, other));
+      if (at !== -1) added.splice(at, 1);
+      return at === -1;
+    });
+  }
+  return { lost, added };
 }
 
 /**
- * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means the code found no
- * lost or added fact, each number stated as often as before, and the same count of negations. It cannot see two facts
- * that traded places, or anything `extractFacts` does not list.
+ * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means each fact
+ * `extractFacts` lists is there as often as before, in the same form or one `equivalent` names, and the count of
+ * negations is unchanged. It cannot see two facts that traded places, or anything `extractFacts` does not list.
  */
 export function strictSentence(before: string, after: string): string[] {
-  const lost = strictlyAbsent(before, after);
-  const added = strictlyAbsent(after, before);
+  const factsOf = (text: string): Fact[] => factMentions(text).filter((fact) => fact.kind !== "negation");
+  const { lost, added } = unpaired(factsOf(before), factsOf(after));
   const negationsMoved = countNegations(before) !== countNegations(after);
   return [
     ...lost.map((fact) => `${fact.kind} lost: ${fact.raw}`),

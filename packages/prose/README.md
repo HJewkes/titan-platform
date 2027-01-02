@@ -37,9 +37,11 @@ strictSentence("Orwell wrote the preface.", "He wrote the preface."); // ["name 
   fact is a candidate: it may have been reworded, so have a person or a model rule on it. An empty list is not proof that
   nothing changed, because code cannot see a swapped actor or a reversed comparison. `added` does not list another mention
   of a number the original already states by itself.
-- `strictSentence(before, after)` is for an edit to one sentence. It also refuses a number stated more or less often than
-  before, and it refuses more than it must. It cannot see two facts that traded places.
-- Short labels such as `v2` or `P1` are not read as facts, so neither function sees `v2` become `v3`.
+- `strictSentence(before, after)` is for an edit to one sentence. Each listed fact must be there as often as before and in
+  the same form. The only changes of form it accepts are "two" for 2, "1200" for "1,200", "percent" for "%", a space
+  before a common unit, `#45` or "ticket 45" for `AB-45`, a shortened hash, and added or removed backticks. So it refuses
+  more than it must: moving an ordinary word from the start of a sentence can read as losing a name.
+- `strictSentence` cannot see two facts that traded places, and `compareFacts` ignores the case of a name.
 
 The stock phrases are data, in `genres/narration/voice-phrases.json`. The bands and phrases were measured on spoken
 explainer scripts; another kind of writing needs its own.

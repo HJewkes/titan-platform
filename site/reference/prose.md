@@ -60,8 +60,10 @@ count of negations. It also refuses some edits that do none of these. The gotcha
 - A measure returns `undefined` when the text cannot carry it, which is not the same as `0`.
 - `not-x-tails` counts per text. The other device metrics are per 1,000 words.
 - An empty result from `compareFacts` or `strictSentence` does not prove a rewrite is faithful. Code cannot see a swapped
-  actor, a reversed comparison, two numbers that traded places, or a changed unit other than percent.
-- Short labels such as `v2` or `P1` are not read as facts, so `v2` becoming `v3` goes unseen.
+  actor, a reversed comparison, two numbers that traded places, or a unit written as a separate word ("5 days", "5 hours").
+- `strictSentence` accepts few changes of form, so it refuses some faithful edits. Moving an ordinary word from the start
+  of a sentence can read as losing a name.
+- `compareFacts` ignores the case of a name, so "Rose" and "rose" are one to it.
 - `added` does not list another mention of a number the original already states by itself.
 - `spokenText` reads `[word](target)` as speech markup, so a Markdown link loses its target.
 

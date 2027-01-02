@@ -17,20 +17,25 @@ const URL = /https?:\/\/[^\s)>\]]*[^\s)>\].,;:!?'"]/g;
 const PATH =
   /(?<![\w/])(?:~|\.{1,2})?\/?(?:[\w.@+-]+\/)+[\w.@+-]*[\w@+-]|(?<![\w/.-])[\w.-]*\w\.(?:md|json|jsonl|py|ts|tsx|js|cjs|mjs|sh|yaml|yml|toml|txt|log|html|css|lock|env|sql|csv|png|jpg|jpeg|svg|blend|pdf|plist|db|zip|gz|wav|mp4|usd|glb|obj|ply)\b/g;
 const CODE = /`([^`\n]{1,120})`/g;
-const FLAG = /(?<![\w-])--[a-z][\w-]+/g;
+const FLAG = /(?<![\w-])(?:--[A-Za-z][\w-]*|-[A-Za-z]{1,3}\b(?!-))/g;
+/** "ticket 45" and "pull request 45" name a thing, where "45 tickets" counts them. */
+const REFERENCE = /(?<=\b(?:ticket|issue|task|bug|change|pr|pull request)\s)\d+\b(?![.,:]\d|\s?%)/gi;
 const ID_PATTERNS = [
   // A lower-case one must start the word, or "barn-owl-2" would read as the id "owl-2".
   /\b(?:[A-Z][A-Za-z]{0,9}|(?<!-)[a-z][A-Za-z]{0,9})-\d+[a-z]?\b/g,
   /\b[A-Za-z]{0,10}#\d+\b|#\d+\b/g,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g,
   /\b(?=[a-f0-9]*\d)(?=[a-f0-9]*[a-f])[a-f0-9]{7,40}\b/g,
+  /(?<![\w-])[A-Za-z]{1,3}\d+(?:\.\d+)*(?![\w-])/g,
 ];
-const DIGITS = String.raw`(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:[.:]\d+)*`;
-const PERCENT = String.raw`(?:\s?%|\s+percent\b)?`;
-// Both ends of a range count ("3-5"), but the digit inside a hyphenated name ("step-3") does not.
-const NUMBER = new RegExp(String.raw`(?<![\w#])(?<![A-Za-z]-)${DIGITS}${PERCENT}`, "g");
-const NUMBER_ANYWHERE = new RegExp(DIGITS + PERCENT, "g");
-const NUMBER_WORD = new RegExp(String.raw`\b([A-Za-z]+)\b(${PERCENT})`, "g");
+const SIGN_WORD = String.raw`\b(?:[Mm]inus|[Nn]egative)\s+`;
+// A hyphen is a minus only where a word could start, so "3-5" stays a range and "step-3" a name.
+const SIGN = String.raw`((?<=^|[\s("'“‘*=<>~≈,:/$€£[])[-−–][$€£]?|${SIGN_WORD})?`;
+const DIGITS = String.raw`((?<![\w#])(?<![A-Za-z]-)(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:[.:]\d+)*|(?<![\w.])\.\d+)`;
+const PERCENT = String.raw`\s?%|\s+percent\b`;
+const UNIT = String.raw`(${PERCENT}|\s?(?:ms|[kKMGT]B|kg|km|cm|mm|lb)\b|[A-Za-z]{1,3}\b)?`;
+const NUMBER = new RegExp(SIGN + DIGITS + UNIT, "g");
+const NUMBER_WORD = new RegExp(String.raw`(${SIGN_WORD})?\b([A-Za-z]+)\b(${PERCENT})?`, "g");
 const CAMEL_OR_SNAKE = /\b[A-Za-z]+[a-z][A-Z][A-Za-z0-9]*\b|\b[a-z]+(?:_[a-z0-9]+)+\b/g;
 const KEBAB = /(?<![\w/.-])[a-z][a-z0-9]*(?:-[a-z0-9]+){1,5}(?![\w/-])/g;
 const CAPITALISED = /(?<![\p{L}\p{N}_])\p{Lu}[\p{L}\p{N}]*\p{Ll}[\p{L}\p{N}]*(?![\p{L}\p{N}_])/gu;
@@ -80,62 +85,69 @@ export function sentencesOf(text: string): string[] {
     .map((part) => part.trim());
 }
 
-export const countNegations = (text: string): number => text.match(NEGATION)?.length ?? 0;
+type Found = Pick<Fact, "kind" | "raw" | "norm">;
 
-const numberNorm = (digits: string, unit: string): string => digits.replaceAll(",", "").replaceAll(":", ".") + (unit ? "%" : "");
-
-function digitNorm(raw: string): string {
-  const digits = raw.replace(/\s*(?:%|percent)$/, "");
-  return numberNorm(digits, raw.slice(digits.length));
-}
-
-/**
- * Every value a text states, repeats included, in digits or words and wherever the digits sit. `loose` also reads "both",
- * "a" and "no" as numbers, for a reader that will look again at what is left.
- */
-export function numbersIn(text: string, loose: boolean): string[] {
-  const words: Readonly<Record<string, string>> = loose ? { ...SPELLED, ...LOOSELY_SPELLED } : { ...SPELLED, one: "1" };
-  const found = [...text.matchAll(NUMBER_ANYWHERE)].map((match) => digitNorm(match[0]));
-  for (const [, word = "", unit = ""] of text.matchAll(NUMBER_WORD)) {
-    const key = word.toLowerCase();
-    if (Object.hasOwn(words, key)) found.push(numberNorm(words[key] ?? "", unit));
-  }
-  return found;
-}
-
-/** An id such as "fade-123" compares whole; a commit hash or uuid by its first seven characters, as people shorten them. */
-const HASH_OR_UUID = /^(?:[0-9a-f]{7,40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
-const idNorm = (raw: string): string => (HASH_OR_UUID.test(raw) ? raw.slice(0, 7) : raw.toLowerCase());
-
-interface SentenceScan {
-  facts: Fact[];
-  /** The sentence with every literal blanked, at unchanged offsets. */
+interface Scan {
+  found: Found[];
+  /** The text with everything found blanked, at unchanged offsets, so nothing is read twice under two kinds. */
   rest: string;
 }
 
-function scanLiterals(sentence: string): SentenceScan {
-  const facts: Fact[] = [];
-  let rest = sentence;
-  const take = (kind: FactKind, pattern: RegExp, norm: (raw: string) => string = (raw) => raw): void => {
-    rest = rest.replace(pattern, (whole: string, group: unknown) => {
-      const raw = (typeof group === "string" ? group : whole).trim();
-      facts.push({ kind, raw, norm: norm(raw), sentence });
-      return " ".repeat(whole.length);
-    });
-  };
-  take("path", URL);
-  take("code", CODE);
-  take("path", PATH);
-  take("flag", FLAG);
-  for (const pattern of ID_PATTERNS) take("id", pattern, idNorm);
-  take("number", NUMBER, digitNorm);
-  for (const [raw, word = "", unit = ""] of rest.matchAll(NUMBER_WORD)) {
-    const value = SPELLED[word.toLowerCase()];
-    if (value !== undefined) facts.push({ kind: "number", raw, norm: numberNorm(value, unit), sentence });
-  }
-  take("name", CAMEL_OR_SNAKE);
-  return { facts, rest };
+function take(scan: Scan, kind: FactKind, pattern: RegExp, norm: (raw: string) => string = (raw) => raw): void {
+  scan.rest = scan.rest.replace(pattern, (whole: string, group: unknown) => {
+    const raw = (kind === "code" && typeof group === "string" ? group : whole).trim();
+    scan.found.push({ kind, raw, norm: norm(raw) });
+    return " ".repeat(whole.length);
+  });
 }
+
+const lower = (raw: string): string => raw.toLowerCase();
+
+/** What is written to be read as one token: addresses, code, paths, flags and ids. */
+function scanLiterals(text: string): Scan {
+  const scan: Scan = { found: [], rest: text };
+  take(scan, "path", URL);
+  take(scan, "code", CODE);
+  take(scan, "path", PATH);
+  take(scan, "flag", FLAG);
+  for (const pattern of ID_PATTERNS) take(scan, "id", pattern, lower);
+  take(scan, "id", REFERENCE, (raw) => `#${raw}`);
+  return scan;
+}
+
+/** The sign and the unit are part of the value: "-5%" is neither "5%" nor "-5". */
+function numberNorm(sign: string, digits: string, unit: string): string {
+  const value = digits.replaceAll(",", "").replace(/^\./, "0.");
+  return (sign ? "-" : "") + value + unit.trim().replace("percent", "%");
+}
+
+function digitNorm(raw: string): string {
+  const [, sign = "", digits = "", unit = ""] = new RegExp(`^${SIGN}${DIGITS}${UNIT}$`).exec(raw) ?? [];
+  return numberNorm(sign, digits, unit);
+}
+
+function takeNumbers(scan: Scan, words: Readonly<Record<string, string>>): void {
+  take(scan, "number", NUMBER, digitNorm);
+  for (const [raw, sign = "", word = "", unit = ""] of scan.rest.matchAll(NUMBER_WORD)) {
+    const key = word.toLowerCase();
+    if (Object.hasOwn(words, key)) scan.found.push({ kind: "number", raw, norm: numberNorm(sign, words[key] ?? "", unit) });
+  }
+}
+
+/**
+ * Every value a text states by itself, repeats included: the digits of an id, a path or a code span are not numbers.
+ * "Both", "a" and "no" are read as numbers too, so a rewrite may use them for a value the original gave in digits.
+ */
+export function numbersIn(text: string): string[] {
+  const scan: Scan = { found: [], rest: scanLiterals(text).rest };
+  takeNumbers(scan, { ...SPELLED, ...LOOSELY_SPELLED });
+  return scan.found.map(({ norm }) => norm);
+}
+
+const negationsOf = (rest: string): number => rest.match(NEGATION)?.length ?? 0;
+
+/** Negations in the prose itself, so the "no" of "--no-log" does not stand in for a lost "not". */
+export const countNegations = (text: string): number => negationsOf(scanLiterals(text).rest);
 
 function isKebabName(word: string): boolean {
   const parts = word.split("-");
@@ -159,14 +171,25 @@ function namesIn(rest: string, lowercase: ReadonlySet<string>): string[] {
   return [...kebab, ...capitals, ...acronyms];
 }
 
+function scanSentence(sentence: string): Scan & { sentence: string } {
+  const scan = scanLiterals(sentence);
+  takeNumbers(scan, SPELLED);
+  take(scan, "name", CAMEL_OR_SNAKE);
+  return { ...scan, sentence };
+}
+
+/** Every mention of a fact, in sentence order, repeats included. A sentence with negations has one negation fact. */
+export function factMentions(text: string): Fact[] {
+  const scans = sentencesOf(text).map(scanSentence);
+  const lowercase = new Set(scans.flatMap(({ rest }) => rest.match(LOWERCASE_WORD) ?? []));
+  return scans.flatMap(({ sentence, found, rest }) => {
+    const names = namesIn(rest, lowercase).map((raw): Found => ({ kind: "name", raw, norm: lower(raw) }));
+    const negated: Found[] = negationsOf(rest) > 0 ? [{ kind: "negation", raw: sentence, norm: sentence }] : [];
+    return [...found, ...names, ...negated].map((fact): Fact => ({ ...fact, sentence }));
+  });
+}
+
 /** Every fact in a text, in sentence order. A fact repeated in one sentence is listed once; in two sentences, twice. */
 export function extractFacts(text: string): Fact[] {
-  const scans = sentencesOf(text).map((sentence) => ({ sentence, ...scanLiterals(sentence) }));
-  const lowercase = new Set(scans.flatMap(({ rest }) => rest.match(LOWERCASE_WORD) ?? []));
-  const facts = scans.flatMap(({ sentence, facts: literals, rest }) => [
-    ...literals,
-    ...namesIn(rest, lowercase).map((raw): Fact => ({ kind: "name", raw, norm: raw.toLowerCase(), sentence })),
-    ...(countNegations(rest) > 0 ? [{ kind: "negation", raw: sentence, norm: sentence, sentence } as const] : []),
-  ]);
-  return [...new Map(facts.map((fact) => [JSON.stringify([fact.kind, fact.norm, fact.sentence]), fact])).values()];
+  return [...new Map(factMentions(text).map((fact) => [JSON.stringify([fact.kind, fact.norm, fact.sentence]), fact])).values()];
 }
