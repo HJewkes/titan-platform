@@ -195,8 +195,8 @@ function mayNameFor(
   homes: EdgeIndex['homes'],
   shown: Shown,
 ): MayName {
-  const { parent, dep } = own.get(entry)!;
-  const referenced = new Set([entry.task.id, parent, ...dep]);
+  const edges = own.get(entry)!;
+  const referenced = new Set([entry.task.id, edges.parent, ...edges.dep]);
   return (id) => referenced.has(id) || (homes.get(id)?.every((slug) => shown(slug)) ?? false);
 }
 
