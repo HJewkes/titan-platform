@@ -54,7 +54,8 @@ const BRANCH_PREFIX = "ar/";
 /** Peer names are capped at 64 lowercase characters, so the run id is folded to a fixed tag. */
 const runTag = (runId: string): string => createHash("sha256").update(runId).digest("hex").slice(0, 8);
 export const plannerName = (runId: string): string => `ar-${runTag(runId)}-planner`;
-const treeName = (runId: string, ideaId: string): string => `ar-${runTag(runId)}-${ideaId}`;
+/** Names its base too: an idea tried again after the ratchet moved gets a new tree, since the allocator would adopt its old branch at the old head. */
+const treeName = (runId: string, ideaId: string, base: string): string => `ar-${runTag(runId)}-${ideaId}-${base.slice(0, 12)}`;
 const implementerName = (tag: string, round: number, ideaId: string): string => `ar-${tag}-r${round}-${ideaId}`.toLowerCase();
 const inside = (path: string, tree: string): boolean => path === tree || path.startsWith(tree + sep);
 
@@ -194,7 +195,7 @@ function answerOf(name: string, text: string | undefined): { ops: unknown } | { 
 }
 
 async function allocTree(host: Host, input: Parameters<ArPorts["allocTree"]>[0]) {
-  const allocation = await host.allocator.allocate({ agentName: treeName(input.runId, input.ideaId), baseCwd: host.options.clone });
+  const allocation = await host.allocator.allocate({ agentName: treeName(input.runId, input.ideaId, input.base), baseCwd: host.options.clone });
   const { worktree, branch } = allocation.ref;
   if (!worktree || !branch) throw new Error(`[alloc] the allocator returned no tree for ${input.ideaId}`);
   if (!allocation.ref.reused) await execGit(["reset", "--quiet", "--hard", input.base], worktree);

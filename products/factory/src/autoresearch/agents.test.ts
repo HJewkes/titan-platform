@@ -7,7 +7,7 @@ import type { Digest, Idea, ImplementRequest } from "@titan-design/autoresearch"
 import { parseLimits } from "@titan-design/agent-dispatch/limits";
 import { priceRequest } from "@titan-design/session-analytics";
 import { partialFake } from "@titan-design/test-kit";
-import { seedRepo, withHistory } from "@titan-design/test-kit/git";
+import { seedRepo, seedRepoWithOrigin, withHistory } from "@titan-design/test-kit/git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arAgentPorts, plannerName, type ArAgentsOptions } from "./agents.js";
 import { installAgentChatFake, writeFakeRoster } from "../test-support/agent-chat-fake.js";
@@ -59,7 +59,7 @@ function ports(overrides: Partial<ArAgentsOptions> = {}) {
 const idea = (id: string): Idea => partialFake<Idea>({ id, class: "accept-gate", targets: [], mechanism: "m" });
 const request = (tree: string, id: string, extra: Partial<ImplementRequest> = {}): ImplementRequest =>
   ({ runId: "run-1", idea: idea(id), tree, base: bases[0]!, brief: "make it faster", round: 1, lane: 1, fork: "explore", ...extra });
-const nameFor = (tree: string, round: number, id: string) => basename(tree).replace(`-${id}`, `-r${round}-${id}`);
+const nameFor = (tree: string, round: number, id: string) => basename(tree).replace(new RegExp(`-${id}-[0-9a-f]{12}$`), `-r${round}-${id}`);
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ar-agents-"));
@@ -158,6 +158,40 @@ describe("idea trees", () => {
 
     expect(existsSync(tree)).toBe(false);
     expect(git(clone, "rev-parse", "--verify", branch)).toBe(bases[1]);
+  });
+});
+
+describe("an idea tried again after the ratchet moved past main", () => {
+  let heads: string[];
+  const alloc = (base: string) => ports().allocTree({ runId: "run-1", ideaId: "i-aaa", base, lane: 1 }, signal);
+
+  beforeEach(() => {
+    clone = join(dir, "clone-with-origin");
+    seedRepoWithOrigin(clone, join(dir, "origin.git"));
+    heads = withHistory(clone, ["one", "two"].map((text) => ({ branch: "ratchet", from: text === "one" ? "main" : undefined, files: { "file.txt": text }, message: text })));
+    // The allocator counts work on the checked-out branch as landed, so the clone sits on main, as a target clone does.
+    git(clone, "checkout", "--quiet", "main");
+  });
+
+  it("starts at the new head when its first spawn was refused", async () => {
+    const first = await alloc(heads[0]!);
+    await ports().releaseTree({ tree: first.tree }, signal);
+
+    const second = await alloc(heads[1]!);
+
+    expect(git(second.tree, "rev-parse", "HEAD")).toBe(heads[1]);
+  });
+
+  it("starts at the new head when it was superseded, and its earlier commit stays on its branch", async () => {
+    const first = await alloc(heads[0]!);
+    git(first.tree, "commit", "--quiet", "--allow-empty", "-m", "winner");
+    const winner = git(first.tree, "rev-parse", "HEAD");
+    await ports().releaseTree({ tree: first.tree }, signal);
+
+    const second = await alloc(heads[1]!);
+
+    expect(git(second.tree, "rev-parse", "HEAD")).toBe(heads[1]);
+    expect(git(clone, "rev-parse", first.branch)).toBe(winner);
   });
 });
 
