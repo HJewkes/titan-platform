@@ -74,7 +74,7 @@ function runs(lines: readonly number[]): string[] {
   const out: string[] = [];
   let first = sorted[0];
   for (let i = 1; i <= sorted.length; i++) {
-    const last = sorted[i - 1];
+    const last = sorted.at(i - 1);
     if (last === undefined || sorted[i] === last + 1) continue;
     out.push(first === last ? `${first}` : `${first}-${last}`);
     first = sorted[i];
