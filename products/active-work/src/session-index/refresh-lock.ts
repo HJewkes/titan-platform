@@ -120,10 +120,11 @@ async function acquireRefreshLock(
  * Run `fn` holding the refresh lock, *blocking* until the current holder
  * releases rather than failing fast: a user typing `miner refresh` while the
  * daemon happens to be mid-pass wants their refresh to happen, not an error.
- * A crashed holder's lock goes stale after `LOCK_STALE_MS`.
+ * A crashed holder's lock goes stale after `LOCK_STALE_MS`. `fn`'s signal aborts
+ * if the lock is compromised; `options.signal` only ends the wait for it.
  */
 export async function withRefreshLock<T>(
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   options: RefreshLockOptions = {},
 ): Promise<T> {
   const target = refreshLockPath();
@@ -138,9 +139,10 @@ export async function withRefreshLock<T>(
       startedAt: new Date().toISOString(),
     };
     await atomicWrite(refreshLockHolderPath(), JSON.stringify(holder));
-    return await watch.guard(fn());
+    return await watch.guard(fn(watch.signal));
   } finally {
-    await fs.rm(refreshLockHolderPath(), { force: true });
+    // After a compromise the holder file may already be the new holder's.
+    if (!watch.compromised) await fs.rm(refreshLockHolderPath(), { force: true });
     await releaseUnlessCompromised(release, watch);
   }
 }
