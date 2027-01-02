@@ -1,4 +1,4 @@
-import { existsSync, globSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,15 +9,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGE = "products/titan/src/sessions/panel/page";
 const BUNDLE_TEST = `${PAGE}/panel-bundle.test.ts`;
 const workspace = readWorkspace(ROOT);
-const pageSources = globSync(`${PAGE}/*`, { cwd: ROOT }).filter((path) => !path.includes(".test."));
+const pageSources = ["draw.ts", "index.html", "main.ts", "panel-page.ts", "panel.css", "zod-jitless.ts"].map((name) => `${PAGE}/${name}`);
 
 const vitestStep = (changed) =>
   planCommands({ base: "origin/main", changed, workspace, hasTimeout: true }).find((step) => step.label.startsWith("vitest related"));
 
 describe("a diff of only the sessions panel page sources", () => {
-  it("has page sources and the bundle test on disk", () => {
-    expect(existsSync(join(ROOT, BUNDLE_TEST))).toBe(true);
-    expect(pageSources.length).toBeGreaterThan(0);
+  it("names files that exist", () => {
+    expect([BUNDLE_TEST, ...pageSources].filter((path) => !existsSync(join(ROOT, path)))).toEqual([]);
   });
 
   it.each(pageSources)("hands the built bundle's test to vitest related for %s", (source) => {
