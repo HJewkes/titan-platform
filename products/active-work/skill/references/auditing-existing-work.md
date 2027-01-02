@@ -24,7 +24,7 @@ If the user has a pile of in-flight work but nothing tracked in `active-work` (o
 }
 ```
 
-Run:
+Only the owner is served every hit. An agent session, through the CLI or MCP, gets only hits tied to initiatives it may read, so it never sees untracked work. Ask the user to run this in their own terminal and paste the output:
 
 ```bash
 active-work discover

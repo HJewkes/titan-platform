@@ -262,6 +262,32 @@ describe('list', () => {
     });
   });
 
+  it('returns the task_prefix of a focused and a paused initiative', async () => {
+    await withEmptyActiveRoot(async (activeRoot) => {
+      await scaffoldInitiative(activeRoot, 'focus-a', {
+        title: 'Focus A',
+        state: 'focused',
+        rank: 1,
+        task_prefix: 'FA',
+      });
+      await scaffoldInitiative(activeRoot, 'paused-one', {
+        title: 'Paused One',
+        state: 'paused',
+        paused_since: '2026-03-01',
+        restart_trigger: 'when blocker clears',
+        task_prefix: 'PO',
+      });
+
+      const result = await run(list, {}, makeCtx(activeRoot));
+
+      const prefixes = result.sections.flatMap((s) => s.items.map((i) => [i.slug, i.task_prefix]));
+      expect(prefixes).toEqual([
+        ['focus-a', 'FA'],
+        ['paused-one', 'PO'],
+      ]);
+    });
+  });
+
   it('exposes parse errors alongside sections', async () => {
     await withEmptyActiveRoot(async (activeRoot) => {
       const badDir = path.join(activeRoot, 'broken');
