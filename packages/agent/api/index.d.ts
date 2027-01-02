@@ -1,5 +1,5 @@
 import { PermissionMode, AgentDefinition, McpServerConfig, HookEvent, HookCallbackMatcher, SettingSource, SDKMessage, ModelUsage, query, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
-import { ZodType, ZodError } from 'zod';
+import { ZodType, ZodError, z } from 'zod';
 import * as Protocol from '@titan-design/agent-protocol/harness';
 import { HarnessRunFailure, HarnessPricingPort, HarnessRunOutput, TranscriptSourceHint } from '@titan-design/agent-protocol/harness';
 export { CapabilityAssessment, EXECUTION_CAPABILITIES, ExecutionCapability, ExecutionLimit, HarnessRunFailure, HarnessRunOutput, LimitCapability, LimitEnforcement, LimitScope, LimitUnit, OptionalLimitUnit, RunTarget, TranscriptSourceHint } from '@titan-design/agent-protocol/harness';
@@ -567,6 +567,61 @@ interface ClaudeCodeAdapterOptions {
 declare function createClaudeCodeAdapter(options: ClaudeCodeAdapterOptions): HarnessAdapter<"claude-code">;
 declare function claudeCodeCapabilities(): HarnessCapabilityDescriptor<"claude-code">;
 
+declare const JUDGE_PROVIDERS: readonly ["claude-print", "codex"];
+/**
+ * Which model judges, and through which runtime. It comes from a config file, never a constant,
+ * so a held-out judge is a config swap; its identity is part of every eval_version.
+ */
+declare const JudgeConfigSchema: z.ZodObject<{
+    provider: z.ZodEnum<{
+        "claude-print": "claude-print";
+        codex: "codex";
+    }>;
+    model: z.ZodString;
+    reasoning_effort: z.ZodOptional<z.ZodString>;
+    max_budget_usd: z.ZodDefault<z.ZodNumber>;
+    wall_time_s: z.ZodDefault<z.ZodNumber>;
+    executable_path: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+type JudgeConfig = z.infer<typeof JudgeConfigSchema>;
+/** The parts of a config that can change a verdict; budget, deadline and binary path only run it. */
+declare const judgeIdentity: ({ provider, model, reasoning_effort }: JudgeConfig) => {
+    reasoning_effort?: string | undefined;
+    provider: "codex" | "claude-print";
+    model: string;
+};
+declare const judgeLabel: (config: JudgeConfig) => string;
+interface JudgeCall<T> {
+    prompt: string;
+    schema: ZodType<T>;
+    /** Absolute paths to PNG or JPEG files the judge looks at; omitted for a text-only call. */
+    images?: readonly string[];
+}
+type JudgeReply<T> = {
+    ok: true;
+    output: T;
+    usd: number;
+    tokensIn: number;
+    tokensOut: number;
+} | {
+    ok: false;
+    reason: string;
+    usd: number;
+    tokensIn: number;
+    tokensOut: number;
+};
+/** One fresh, tool-less model call that returns schema-valid JSON. Tests pass a fake. */
+type JudgeHarness = <T>(call: JudgeCall<T>) => Promise<JudgeReply<T>>;
+interface JudgeHarnessDeps {
+    runAgent?: typeof runAgent;
+    codexAdapter?: () => HarnessAdapter<"codex">;
+    cwd?: string;
+    /** Namespace a codex judge's conversations are recorded under; defaults to "judge". */
+    namespace?: string;
+}
+/** Builds the harness the config names. Codex bills nothing per call here, so its budget is a deadline only. */
+declare function createJudgeHarness(config: JudgeConfig, deps?: JudgeHarnessDeps): JudgeHarness;
+
 /**
  * CC-898: the variables that say which agent launch a process descends from.
  *
@@ -800,4 +855,4 @@ declare function passSnapshot(table: TmpProcessTable): TmpProcessTable;
 /** One pass: removes the dirs of agents whose rows are finished, for launches that left one behind. */
 declare function sweepAgentTmpDirs(deps: TmpSweepDeps): void;
 
-export { AGENT_ID_ENV, AGENT_NAME_PATTERN, ANTI_NESTING_VARS, type AgentFailure, type AgentFailureKind, type AgentInit, type AgentRunConfig, type AgentRunDeps, type AgentRunHarness, type AgentRunResult, type AgentTmpRequest, type AgentUsage, type AuthEnvCheckOptions, AuthMisconfiguredError, type BoundedRunBase, CLAUDE_CODE_PASSTHROUGH_VARS, CLAUDE_PRINT_KILL_GRACE_MS, CLAUDE_PRINT_UNSUPPORTED_OPTIONS, CODEX_APPROVAL_POLICIES, CODEX_RUNTIME_CAPABILITIES, CODEX_SANDBOXES, type ClassifyOptions, type ClaudeCodeAdapterOptions, type ClaudeCodeNativeOptions, type ClaudeCodeRunRequest, type CodexAppServer, type CodexAppServerEvent, CodexAppServerExitedError, type CodexAppServerOptions, CodexAppServerRpcError, type CodexApprovalPolicy, type CodexAvailability, type CodexAvailabilityDeps, type CodexAvailabilityOptions, type CodexCapabilityInspectionOptions, type CodexExecAdapterOptions, type CodexExecDeps, type CodexInitializeResult, type CodexNativeOptions, type CodexOutputSchema, type CodexProcessExit, type CodexProcessInput, type CodexRunRequest, type CodexRuntimeCapability, type CodexRuntimeInspection, type CodexSandbox, type CodexSchemaFile, CodexSteerPreconditionError, type CodexThreadOptions, type CodexThreadResult, type CodexThreadStatus, type CodexTurnStartParams, type CodexTurnStatus, type CodexTurnSteerParams, type CodexUserInput, type CodexVersionInspectionOptions, DEFAULT_CODEX_EXECUTABLE, DEFAULT_CODEX_KILL_GRACE_MS, DEFAULT_INACTIVITY_MS, DEFAULT_MAX_RETRIES, DISK_TMP_ROOT_SUFFIX, type DurableCancelResult, type DurableDispatchAck, type DurableDispatchInput, type DurableHarnessDispatcher, type DurableHarnessDispatcherDeps, type DurableHarnessDispatcherOptions, type DurableHarnessRecord, type DurableHarnessSuccess, type DurableLiveHandle, type DurableReconcileOutcome, type DurableSettlement, type ExitReapDeps, type ExitTmpDeps, FORBIDDEN_API_KEY_SOURCES, HARNESS_ROOT_SUFFIX, type Harness, type HarnessAdapter, type HarnessCapabilityDescriptor, type HarnessRunProgress, type HarnessRunRequest, type HarnessRunRequestFor, type HarnessRunResult, KILL_GRACE_MS, LAUNCHER_PID_ENV, LAUNCH_IDENTITY_ENV, type LaunchMatch, type LaunchRow, MIN_CODEX_EXEC_VERSION, type PrepareEnvOptions, type ProcessTable, RESTART_GAP_ENV, RESTART_TOKEN_ENV, type ReapReport, type RemovalDeps, type RemovalTarget, STRIPPED_AUTH_VARS, STRIPPED_CODEX_AUTH_VARS, STRIPPED_PROXY_VARS, SUPPORTED_CODEX_EXEC_VERSION, SWEEP_GRACE_MS, type SupervisedCodexProcess, TMP_ROOT, type Target, type TmpFs, type TmpProcessTable, type TmpRemoval, type TmpStat, type TmpSweepDeps, agentTmpPath, agentTmpSweepRoots, assertApiKeySourceAllowed, assertAuthEnvOk, buildClaudePrintArgs, buildCodexExecArgs, checkCodexAvailable, classifyResult, claudeCodeCapabilities, claudePrintCapabilities, clearLaunchIdentity, clearLaunchTmpDirs, codexExecCapabilities, createClaudeCodeAdapter, createCodexExecAdapter, createDurableHarnessDispatcher, diskHarnessRoot, diskTmpRoot, dispatchHarnessRun, ensureAgentTmpDir, findTargets, finishReap, finishedIds, inspectCodexCapabilities, isKnownDaemon, isLaunchTmpDir, isLauncherOf, isTmpRoot, matchFinished, matchLaunch, passSnapshot, preflightHarnessRun, prepareCodexEnv, prepareEnv, procTable, realExitDeps, realExitTmpDeps, realTmpFs, realTmpProcessTable, reapOwnLaunch, removeAgentTmpDir, removeOwnTmpDir, reportOf, resolveClaudeBin, runAgent, startCodexAppServer, startReap, sumModelCost, sweepAgentTmpDirs, usageFromResult, withoutLaunchIdentity };
+export { AGENT_ID_ENV, AGENT_NAME_PATTERN, ANTI_NESTING_VARS, type AgentFailure, type AgentFailureKind, type AgentInit, type AgentRunConfig, type AgentRunDeps, type AgentRunHarness, type AgentRunResult, type AgentTmpRequest, type AgentUsage, type AuthEnvCheckOptions, AuthMisconfiguredError, type BoundedRunBase, CLAUDE_CODE_PASSTHROUGH_VARS, CLAUDE_PRINT_KILL_GRACE_MS, CLAUDE_PRINT_UNSUPPORTED_OPTIONS, CODEX_APPROVAL_POLICIES, CODEX_RUNTIME_CAPABILITIES, CODEX_SANDBOXES, type ClassifyOptions, type ClaudeCodeAdapterOptions, type ClaudeCodeNativeOptions, type ClaudeCodeRunRequest, type CodexAppServer, type CodexAppServerEvent, CodexAppServerExitedError, type CodexAppServerOptions, CodexAppServerRpcError, type CodexApprovalPolicy, type CodexAvailability, type CodexAvailabilityDeps, type CodexAvailabilityOptions, type CodexCapabilityInspectionOptions, type CodexExecAdapterOptions, type CodexExecDeps, type CodexInitializeResult, type CodexNativeOptions, type CodexOutputSchema, type CodexProcessExit, type CodexProcessInput, type CodexRunRequest, type CodexRuntimeCapability, type CodexRuntimeInspection, type CodexSandbox, type CodexSchemaFile, CodexSteerPreconditionError, type CodexThreadOptions, type CodexThreadResult, type CodexThreadStatus, type CodexTurnStartParams, type CodexTurnStatus, type CodexTurnSteerParams, type CodexUserInput, type CodexVersionInspectionOptions, DEFAULT_CODEX_EXECUTABLE, DEFAULT_CODEX_KILL_GRACE_MS, DEFAULT_INACTIVITY_MS, DEFAULT_MAX_RETRIES, DISK_TMP_ROOT_SUFFIX, type DurableCancelResult, type DurableDispatchAck, type DurableDispatchInput, type DurableHarnessDispatcher, type DurableHarnessDispatcherDeps, type DurableHarnessDispatcherOptions, type DurableHarnessRecord, type DurableHarnessSuccess, type DurableLiveHandle, type DurableReconcileOutcome, type DurableSettlement, type ExitReapDeps, type ExitTmpDeps, FORBIDDEN_API_KEY_SOURCES, HARNESS_ROOT_SUFFIX, type Harness, type HarnessAdapter, type HarnessCapabilityDescriptor, type HarnessRunProgress, type HarnessRunRequest, type HarnessRunRequestFor, type HarnessRunResult, JUDGE_PROVIDERS, type JudgeCall, type JudgeConfig, JudgeConfigSchema, type JudgeHarness, type JudgeHarnessDeps, type JudgeReply, KILL_GRACE_MS, LAUNCHER_PID_ENV, LAUNCH_IDENTITY_ENV, type LaunchMatch, type LaunchRow, MIN_CODEX_EXEC_VERSION, type PrepareEnvOptions, type ProcessTable, RESTART_GAP_ENV, RESTART_TOKEN_ENV, type ReapReport, type RemovalDeps, type RemovalTarget, STRIPPED_AUTH_VARS, STRIPPED_CODEX_AUTH_VARS, STRIPPED_PROXY_VARS, SUPPORTED_CODEX_EXEC_VERSION, SWEEP_GRACE_MS, type SupervisedCodexProcess, TMP_ROOT, type Target, type TmpFs, type TmpProcessTable, type TmpRemoval, type TmpStat, type TmpSweepDeps, agentTmpPath, agentTmpSweepRoots, assertApiKeySourceAllowed, assertAuthEnvOk, buildClaudePrintArgs, buildCodexExecArgs, checkCodexAvailable, classifyResult, claudeCodeCapabilities, claudePrintCapabilities, clearLaunchIdentity, clearLaunchTmpDirs, codexExecCapabilities, createClaudeCodeAdapter, createCodexExecAdapter, createDurableHarnessDispatcher, createJudgeHarness, diskHarnessRoot, diskTmpRoot, dispatchHarnessRun, ensureAgentTmpDir, findTargets, finishReap, finishedIds, inspectCodexCapabilities, isKnownDaemon, isLaunchTmpDir, isLauncherOf, isTmpRoot, judgeIdentity, judgeLabel, matchFinished, matchLaunch, passSnapshot, preflightHarnessRun, prepareCodexEnv, prepareEnv, procTable, realExitDeps, realExitTmpDeps, realTmpFs, realTmpProcessTable, reapOwnLaunch, removeAgentTmpDir, removeOwnTmpDir, reportOf, resolveClaudeBin, runAgent, startCodexAppServer, startReap, sumModelCost, sweepAgentTmpDirs, usageFromResult, withoutLaunchIdentity };
