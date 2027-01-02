@@ -1,5 +1,5 @@
 import type { BudgetResource, RateBudget } from "./budget.js";
-import { GhError, type GhExec, type GhResult } from "./exec.js";
+import { GhError, GhTimeoutError, type GhExec, type GhResult } from "./exec.js";
 import { rateLimitMarker } from "./rate-limit-marker.js";
 import { redact, redactStreams } from "./redact.js";
 import { transportOfGhOutput, transportOfStatus } from "./transport.js";
@@ -110,7 +110,7 @@ const CONNECTION_FAILURE = /error connecting|connection (reset|refused)|timed? ?
 
 export function isTransient(error: unknown): boolean {
   if (error instanceof SyntaxError) return true;
-  if (!(error instanceof GhError)) return false;
+  if (!(error instanceof GhError) || error instanceof GhTimeoutError) return false;
   if (error.status !== undefined) return error.status >= 500;
   return CONNECTION_FAILURE.test(error.result.stderr);
 }
