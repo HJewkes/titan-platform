@@ -96,6 +96,7 @@ describe("scope", () => {
 describe("metric checks", () => {
   it.each<[Metric, number]>([
     ["wall_ms", 30_000],
+    ["human_wait_ms", 500],
     ["cost_usd", 0.7],
     ["tokens_in", 300],
     ["tokens_out", 30],
@@ -107,7 +108,7 @@ describe("metric checks", () => {
     ["retries", 1],
     ["step_failures", 1],
   ])("reads %s and passes only inside its bounds", (name, value) => {
-    const withTurns = { ...record, turns: 4 };
+    const withTurns = { ...record, turns: 4, humanWaitMs: 500 };
     expect(statusOf(metric(name, { min: value, max: value }), withTurns)).toBe("pass");
     expect(statusOf(metric(name, { max: value - 0.01 }), withTurns)).toBe("fail");
     expect(statusOf(metric(name, { min: value + 0.01 }), withTurns)).toBe("fail");

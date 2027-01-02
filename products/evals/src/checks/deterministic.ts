@@ -1,38 +1,27 @@
+import { isAbsolute, join, normalize } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { execSafe, minimalEnv } from "@titan-design/agent-dispatch";
 import { citationHolds, citationsIn, verifyCitation, type LineSource } from "@titan-design/evidence";
+import { visibleLines } from "@titan-design/session-read";
 import { z } from "zod";
 import type { CheckSpec } from "../spec/index.js";
+import { command, type CommandRuns } from "./command.js";
+import { clip, parseJson, valueAt, verdict, type CheckContext } from "./context.js";
 import type { CheckRecord, CheckVerdict } from "./metric.js";
 
-/** What a check may read besides the record; a check whose input is missing here errors. */
-export interface CheckContext {
-  /** The unit's `output` JSON Schema. */
-  outputSchema?: Record<string, unknown>;
-  /** The case's gold labels. */
-  expected?: unknown;
-  /** The trial's working directory, where `command` runs. */
-  workspace?: string;
-  /** File text that citations are checked against, keyed by the name a check gives in `at`. */
-  sources?: Readonly<Record<string, LineSource>>;
-}
-
 type DeterministicCheck = Extract<CheckSpec, { family: "deterministic" }>;
-type Evaluator = (params: unknown, record: CheckRecord, context: CheckContext) => CheckVerdict;
-
-const COMMAND_TIMEOUT_MS = 300_000;
-const DETAIL_CHARS = 300;
+type Evaluator = (params: unknown, record: CheckRecord, context: CheckContext, runs: CommandRuns) => CheckVerdict;
 
 /** Strict, so a param this engine does not implement is an error and never silently ignored. */
 const SchemaParams = z.union([z.strictObject({ from: z.literal("unit.output") }), z.strictObject({ schema: z.record(z.string(), z.unknown()) })]);
 const RegexParams = z.strictObject({ pattern: z.string().min(1), flags: z.string().optional() });
+const ClosingLineParams = z.strictObject({ closingLine: z.string().regex(/^[\w-]+$/), equals: z.string().min(1) });
 const LabelParams = z.strictObject({ output: z.string().min(1), expected: z.string().min(1) });
-const CommandParams = z.strictObject({ argv: z.tuple([z.string().min(1)], z.string()), timeoutMs: z.number().int().positive().optional() });
 const CitationParams = z.strictObject({ at: z.string().min(1), findings: z.string().min(1).optional(), min: z.number().int().nonnegative().default(0) });
 const TOOL_NAME = z.string().regex(/^[\w-]+$/, "a tool must be an exact name; the record holds no call arguments to match");
 const TOOL_RULE = z.string().regex(/^[\w-]+(?:\(.+\))?$/, "a tool must be an exact name or Name(pattern)");
 const CalledParams = z.strictObject({ tool: TOOL_NAME, min: z.number().int().nonnegative().default(1), max: z.number().int().nonnegative().optional() });
 const AbsentParams = z.strictObject({ tools: z.array(TOOL_RULE).min(1) });
+const FileReadParams = z.strictObject({ anyOf: z.string().min(1), min: z.number().int().positive().default(1) });
 const FindingSchema = z.object({
   path: z.string().min(1),
   line: z.number().optional(),
@@ -47,29 +36,41 @@ const EVALUATORS: Partial<Record<DeterministicCheck["type"], Evaluator>> = {
   "label.equals": labelEquals,
   "trace.tool_called": toolCalled,
   "trace.tool_absent": toolAbsent,
+  "trace.file_read": fileRead,
   "citation.verified": citationVerified,
   command,
 };
 
 const READS_OUTPUT: ReadonlySet<DeterministicCheck["type"]> = new Set(["output.regex", "output.schema", "label.equals", "citation.verified"]);
 
-export function evaluateDeterministic(check: DeterministicCheck, record: CheckRecord, context: CheckContext): CheckVerdict {
+export function evaluateDeterministic(check: DeterministicCheck, record: CheckRecord, context: CheckContext, runs: CommandRuns): CheckVerdict {
   const evaluate = EVALUATORS[check.type];
   if (!evaluate) throw new Error(`${check.type} is not implemented in E4`);
   if (READS_OUTPUT.has(check.type) && check.scope !== "trial") throw new Error(`the record holds only the trial's output, not the output of ${check.scope}`);
-  return evaluate(check.params, record, context);
+  return evaluate(check.params, record, context, runs);
 }
 
-const verdict = (passed: boolean, detail: string): CheckVerdict => ({ status: passed ? "pass" : "fail", detail });
 const NO_OUTPUT = verdict(false, "the trial produced no output");
 const NOT_JSON = verdict(false, "the output is not JSON");
 
-function outputRegex(params: unknown, record: CheckRecord): CheckVerdict {
+function outputRegex(params: unknown, record: CheckRecord, context: CheckContext): CheckVerdict {
+  const closing = ClosingLineParams.safeParse(params);
+  if (closing.success) return closingLine(closing.data, record, context);
   const { pattern, flags } = RegexParams.parse(params);
   const regex = new RegExp(pattern, flags);
   if (record.output === undefined) return NO_OUTPUT;
   const found = regex.test(record.output);
   return verdict(found, `output ${found ? "matches" : "does not match"} ${String(regex)}`);
+}
+
+/** Compares the last visible `Name: value` line, read as the live verdict parser reads it: fenced and quoted lines do not count. */
+function closingLine({ closingLine: name, equals }: z.infer<typeof ClosingLineParams>, record: CheckRecord, context: CheckContext): CheckVerdict {
+  const expected = valueAt({ input: context.input }, equals);
+  if (typeof expected !== "string" || expected === "") throw new Error(`the case has no text at ${equals}`);
+  if (record.output === undefined) return NO_OUTPUT;
+  const line = visibleLines(record.output).filter((text) => text?.startsWith(`${name}:`)).at(-1);
+  if (line == null) return verdict(false, `the output has no closing ${name} line`);
+  return verdict(line === `${name}: ${expected}`, clip(`the closing line is "${line}", expected "${name}: ${expected}"`));
 }
 
 function outputSchema(params: unknown, record: CheckRecord, context: CheckContext): CheckVerdict {
@@ -112,6 +113,27 @@ function toolAbsent(params: unknown, record: CheckRecord): CheckVerdict {
   return verdict(true, `none of ${tools.join(", ")} was called`);
 }
 
+/** Counts distinct files of the set that a `Read` call opened without an error. */
+function fileRead(params: unknown, record: CheckRecord, context: CheckContext): CheckVerdict {
+  const { anyOf, min } = FileReadParams.parse(params);
+  const files = context.fileSets && Object.hasOwn(context.fileSets, anyOf) ? context.fileSets[anyOf] : undefined;
+  if (!files) throw new Error(`no file set named ${anyOf} was given`);
+  if (files.paths.length < min) throw new Error(`${anyOf} names ${files.paths.length} files, fewer than the ${min} to read`);
+  const calls = recordedCalls(record).filter((call) => !call.isError);
+  const opened = new Set(calls.flatMap((call) => (call.tool === "Read" && call.path !== undefined ? absolute(call.path, context) : [])));
+  const read = files.paths.filter((path) => files.roots.some((root) => opened.has(join(root, path))));
+  if (read.length >= min) return verdict(true, clip(`read ${read.join(", ")}`));
+  if (calls.some((call) => call.tool === "Bash" || (call.tool === "Read" && call.path === undefined))) {
+    throw new Error(`cannot tell whether ${anyOf} was read: the record does not hold what every Read and Bash call opened`);
+  }
+  return verdict(false, `read ${read.length} files of ${anyOf}, expected at least ${min}`);
+}
+
+function absolute(path: string, { workspace }: CheckContext): string[] {
+  if (isAbsolute(path)) return [normalize(path)];
+  return workspace === undefined ? [] : [join(workspace, path)];
+}
+
 function recordedCalls(record: CheckRecord) {
   if (!record.calls) throw new Error("tool calls not recorded");
   return record.calls;
@@ -139,14 +161,6 @@ function citationProblem(source: LineSource, finding: z.infer<typeof FindingSche
   return check.ok ? undefined : check.detail;
 }
 
-function command(params: unknown, _record: CheckRecord, context: CheckContext): CheckVerdict {
-  const { argv, timeoutMs = COMMAND_TIMEOUT_MS } = CommandParams.parse(params);
-  if (context.workspace === undefined) throw new Error("no trial workspace was given to run the command in");
-  const [bin, ...args] = argv;
-  const { status, stdout, stderr } = execSafe(bin, args, minimalEnv(), timeoutMs, context.workspace);
-  return verdict(status === 0, `${bin} exited ${status}: ${(stderr || stdout).trim().slice(-DETAIL_CHARS)}`);
-}
-
 const ANNOTATIONS = ["$schema", "$comment", "title", "description", "examples"];
 const ENFORCED_BY_TYPE: Readonly<Record<string, readonly string[]>> = {
   object: ["properties", "required", "additionalProperties"],
@@ -171,21 +185,3 @@ function assertEnforced(schema: unknown, at: string): void {
   for (const [key, child] of Object.entries(properties)) assertEnforced(child, `${at}.${key}`);
   for (const key of ["items", "additionalProperties"]) if (key in node) assertEnforced(node[key], `${at}.${key}`);
 }
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The value at a dotted path such as `verdict` or `review.verdict`. */
-function valueAt(root: unknown, path: string): unknown {
-  return path.split(".").reduce<unknown>((value, key) => {
-    if (typeof value !== "object" || value === null || !Object.hasOwn(value, key)) return undefined;
-    return Reflect.get(value, key);
-  }, root);
-}
-
-const clip = (text: string): string => text.slice(0, DETAIL_CHARS);
