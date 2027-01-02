@@ -169,6 +169,7 @@ export async function startFactoryServer(options: FactoryServerOptions): Promise
   const held = new Set<string>();
   let closing: Promise<void> | null = null;
   const thaws = watchThaws(services);
+  indexFinishedRuns(host, log);
   if (services && options.resyncOnStart !== false) await resync(host, services, log, held);
   const sweep = startSweep(() => adopt(host, services, held, log, () => closing !== null), options.leaseMs ?? DEFAULT_LEASE_MS, "adoption sweep", log);
   await sweep.tick();
@@ -348,6 +349,16 @@ async function sweepThawed(host: FactoryHost, services: ShepherdServices, log: L
   const reverts = await markRevertedRuns(host, services);
   for (const reverted of reverts.reverted) log.info({ ...reverted }, "marked a merged run reverted");
   for (const failed of reverts.errors) log.warn({ ...failed }, "could not read main for reverts");
+}
+
+/** Runs once the daemon listens: on a large database the build outlasts the deployer's wait for /health. Reads stay right without the index, so a failure is logged and startup goes on. */
+function indexFinishedRuns(host: FactoryHost, log: Logger): void {
+  const startedAt = performance.now();
+  try {
+    if (host.runs.ensureFinishedIndex()) log.info({ ms: Math.round(performance.now() - startedAt) }, "indexed finished runs by completion time");
+  } catch (err) {
+    log.warn({ err }, "could not index finished runs; reads of recent history stay slow until the next start");
+  }
 }
 
 /** Runs before the first adoption, so no run whose PR left Shepherd is driven again; a failure is logged and startup goes on. */

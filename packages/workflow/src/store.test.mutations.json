@@ -14,8 +14,8 @@
     {
       "name": "a new table is created without the workflow-and-status index",
       "file": "packages/workflow/src/store.ts",
-      "find": "    ${workflowNameIndexDdl(name)}\n  `;",
-      "replace": "  `;",
+      "find": "    ${workflowNameIndexDdl(name)}\n    ${finishedIndexDdl(name)}\n",
+      "replace": "    ${finishedIndexDdl(name)}\n",
       "kills": [
         "WorkflowRunStore listByWorkflow is answered through the workflow-and-status index",
         "WorkflowRunStore listByWorkflow adds the index to an existing table, and a second run is a no-op"
@@ -27,6 +27,20 @@
       "find": "up: (db) => db.exec(workflowNameIndexDdl(name)) };",
       "replace": "up: () => undefined };",
       "kills": ["WorkflowRunStore listByWorkflow adds the index to an existing table, and a second run is a no-op"]
+    },
+    {
+      "name": "a page by completion time reads past every run's step results",
+      "file": "packages/workflow/src/store.ts",
+      "find": "WHERE status IN (SELECT value FROM json_each(?)) AND completed_at >= ?",
+      "replace": "WHERE +status IN (SELECT value FROM json_each(?)) AND completed_at >= ?",
+      "kills": ["WorkflowRunStore narrow reads answers a page by completion time from the finished index alone, never from the rows that hold step results"]
+    },
+    {
+      "name": "an existing table never gets the finished index",
+      "file": "packages/workflow/src/store.ts",
+      "find": "    this.db.exec(finishedIndexDdl(this.name));\n",
+      "replace": "",
+      "kills": ["WorkflowRunStore narrow reads builds the finished index once on a table created before it"]
     }
   ]
 }

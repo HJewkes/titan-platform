@@ -77,6 +77,17 @@ describe("titan-factory serve", () => {
     expect(scenario.fake.effects.merge).toBe(1);
   });
 
+  it("a start on a database made before the finished index builds it", async () => {
+    const dbPath = dbFile();
+    const first = await serve(dbPath, landScenario());
+    first.host.db.exec("DROP INDEX workflow_run_finished");
+    await first.close();
+
+    const second = await serve(dbPath, landScenario());
+
+    expect(second.host.runs.ensureFinishedIndex()).toBe(false);
+  });
+
   it("the sweep adopts a run whose owner died once its lease lapses, after the start-up adoption missed it", async () => {
     const dbPath = dbFile();
     const scenario = landScenario();

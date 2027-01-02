@@ -3,6 +3,7 @@ import type { StepResult, WorkflowRun } from "@titan-design/workflow";
 import { z } from "zod";
 import { stepIdMatches } from "../definition.js";
 import type { FactoryHost } from "../host.js";
+import { sliceClock } from "../loop-slice.js";
 import type { CachedRuns, PrSnapshot } from "../workflows/pr-snapshot.js";
 import type { Phase } from "./step-phase.js";
 import type { Registration } from "./store.js";
@@ -172,10 +173,12 @@ function mergedRow({ registration, run, phase, headSha }: ShepherdedRun, since: 
   return { ...fields, mergeSha: merge.data.result.mergeSha, title: null, body: null, draft: false, registered: true, runId: run.id, phase, source: "merge-step", at: merge.step.completedAt };
 }
 
-const FINISHED_PAGE = 200;
+/** Small enough that one page of runs parses well inside a slice of the event loop. */
+const FINISHED_PAGE = 20;
 
-/** The shepherd runs that finished inside the window, a page at a time; other workflows' runs are skipped. */
-function finishedSince(host: FactoryHost, services: ShepherdServices, since: number): RowWithRun[] {
+/** The shepherd runs that finished inside the window, a page at a time, yielding between pages; other workflows' runs are skipped. */
+async function finishedSince(host: FactoryHost, services: ShepherdServices, since: number): Promise<RowWithRun[]> {
+  const pause = sliceClock();
   const found: RowWithRun[] = [];
   const pendingGates = host.pendingGates();
   for (let after = ""; ; ) {
@@ -186,6 +189,7 @@ function finishedSince(host: FactoryHost, services: ShepherdServices, since: num
     }
     if (page.length < FINISHED_PAGE) return found;
     after = page.at(-1)!.id;
+    await pause();
   }
 }
 
@@ -193,7 +197,7 @@ function finishedSince(host: FactoryHost, services: ShepherdServices, since: num
 export function hostPrsSources(host: FactoryHost, services: ShepherdServices, snapshot: PrsSources["snapshot"]): PrsSources {
   const shepherded = async (since: number): Promise<ShepherdedRun[]> => {
     const live = await rowsWithRuns(host, services, (_registration, status) => !runFinished(status));
-    return [...live, ...finishedSince(host, services, since)].map(({ row, run, registration }) => ({ registration, run, phase: row.phase, headSha: row.headSha }));
+    return [...live, ...(await finishedSince(host, services, since))].map(({ row, run, registration }) => ({ registration, run, phase: row.phase, headSha: row.headSha }));
   };
   return { snapshot, shepherded, seatRepos: () => services.seats().seats.flatMap((seat) => seat.remotes), now: services.now ?? Date.now };
 }
