@@ -98,12 +98,25 @@ function tagRefusals(task: Task): PolicyRefusal[] {
   return refusals;
 }
 
+const DEP_TAG = /^(dep|blocked-by):/;
+
+/** readEdges drops a dep tag whose value is not a task id, which would leave the task free to pick. It ignores these tags when the task has a dep field. */
+function unreadDepTags(task: Task): string[] {
+  if (task.dep !== undefined) return [];
+  return (task.tags ?? []).filter((tag) => DEP_TAG.test(tag) && readEdges({ ...task, tags: [tag] }).dep.length === 0);
+}
+
 function depRefusals(task: Task, { depStates }: SelectionPolicy): PolicyRefusal[] {
   if (depStates === undefined) return [];
   const { dep } = readEdges(task);
   const open = dep.filter((id) => depStates.get(id) === "open");
   const unknown = dep.filter((id) => !depStates.has(id));
-  const details = [...(open.length > 0 ? [`waits on open ${open.join(", ")}`] : []), ...(unknown.length > 0 ? [`waits on ${unknown.join(", ")}, not shown to be closed`] : [])];
+  const unread = unreadDepTags(task);
+  const details = [
+    ...(open.length > 0 ? [`waits on open ${open.join(", ")}`] : []),
+    ...(unknown.length > 0 ? [`waits on ${unknown.join(", ")}, not shown to be closed`] : []),
+    ...(unread.length > 0 ? [`tagged ${unread.join(", ")}, which names no task id`] : []),
+  ];
   return details.length > 0 ? [{ code: "open-dep", detail: details.join("; ") }] : [];
 }
 
