@@ -15,7 +15,7 @@ const machineWith = (free: number): ResourceSignals => ({
   memory: { freePct: 60, pressureLevel: 1 },
   headless: 8 - free,
   accounts: [{ account: "alpha", usedPct: 20 }],
-  actionsQueue: [],
+  actionsQueue: [{ repo: "hjewkes/titan-platform", queue: { queued: 0, oldestMinutes: 0 } }],
   repoOpenPrs: {},
 });
 
@@ -32,18 +32,21 @@ interface Wake {
   weightB?: number;
   rules?: Row;
   landing?: true;
+  initiative?: string;
+  repoOpenPrs?: Record<string, number>;
 }
 
-async function wake({ tasks = sixTasks(), free, aOpen = 0, weightB, rules = { rank: {} }, landing }: Wake): Promise<Row[]> {
+async function wake({ tasks = sixTasks(), free, aOpen = 0, weightB, rules = { rank: {} }, landing, initiative = "alpha", repoOpenPrs = {} }: Wake): Promise<Row[]> {
   const home = shadowHome();
-  const lanes = [{ initiative: "alpha", tag: "lane-a" }, { initiative: "alpha", tag: "lane-b", ...(weightB && { weight: weightB }) }];
+  const lanes = [{ initiative, tag: "lane-a" }, { initiative, tag: "lane-b", ...(weightB && { weight: weightB }) }];
   writeFileSync(join(home.dir, "dispatcher.json"), JSON.stringify(enabledRules(home, { lanes, bets: { source: "backlog" }, ...rules })));
-  const laneSignals = async (scope: LaneScope) => ({ ...calm, openPrs: scope.inLane("alpha/AL-1") ? aOpen : 0, ...(!landing && { resources: machineWith(free) }) });
-  await shadowTickCli(home, fakeRpc({ tasks, bets: [] }).fetch, {}, [], { laneSignals });
+  const laneSignals = async (scope: LaneScope) => ({ ...calm, openPrs: scope.inLane(`${initiative}/AL-1`) ? aOpen : 0, ...(!landing && { resources: { ...machineWith(free), repoOpenPrs } }) });
+  const rpc = fakeRpc({ tasks: tasks.map((row) => ({ ...row, slug: initiative })), bets: [], inventory: [{ slug: initiative, withheld_from_agents: false }] });
+  await shadowTickCli(home, rpc.fetch, {}, [], { laneSignals });
   return readRows(home.shadowDir)[0]!.rows.filter((row) => row.kind !== "wake");
 }
 
-const taken = (rows: readonly Row[]): unknown[] => rows.filter((row) => row.kind === "would-dispatch").map((row) => z.string().parse(row.task).slice("alpha/".length));
+const taken = (rows: readonly Row[]): unknown[] => rows.filter((row) => row.kind === "would-dispatch").map((row) => z.string().parse(row.task).replace(/^.*\//, ""));
 
 describe("the machine's slots shared over the wake's lanes", () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) }));
@@ -76,6 +79,19 @@ describe("the machine's slots shared over the wake's lanes", () => {
   it("slots to spare refuse nothing, and a lane with no pick takes none", async () => {
     expect(taken(await wake({ free: 6 }))).toHaveLength(6);
     expect(taken(await wake({ free: 3, tasks: sixTasks().slice(0, 3) }))).toEqual(["AL-1", "AL-2", "AL-3"]);
+  });
+
+  it("two lanes on titan-platform together name no more than the repo cap in one wake", async () => {
+    const rows = await wake({ free: 8, initiative: "titan-platform", repoOpenPrs: { "hjewkes/titan-platform": 5 } });
+
+    expect(taken(rows)).toEqual(["AL-1", "AL-2", "AL-4"]);
+    const refused = rows.find((row) => row.task === "titan-platform/AL-5");
+    expect(refused).toMatchObject({ kind: "refused", stage: "admission", rank: 2, codes: ["repo-open-prs"], numbers: { repoOpenPrs: 5, repoOpenPrsLimit: 8, granted: 3 } });
+    expect(refused).not.toHaveProperty("slot");
+  });
+
+  it("the repo cap binds with no rank block, and unmapped lanes share it over every repo", async () => {
+    expect(taken(await wake({ free: 8, rules: {}, repoOpenPrs: { "octo/app": 4 } }))).toEqual(["AL-1", "AL-2", "AL-3", "AL-4"]);
   });
 
   it("the landing model and a rule file without a rank block keep each lane's own slots", async () => {

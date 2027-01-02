@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a scoped run starts from the whole-repo seed",
+      "file": "scripts/dead-code-check.mjs",
+      "find": "  if (paths === null) copyFileSync(seed, dbPath);\n",
+      "replace": "  if (seed) copyFileSync(seed, dbPath);\n",
+      "kills": [
+        "a --paths dead:check seeded from a whole-repo graph (needs pnpm build for code-graph's dist) re-parses only the changed file, not every file that imports a package outside the scope",
+        "a --paths dead:check seeded from a whole-repo graph (needs pnpm build for code-graph's dist) reuses the snapshot closest to the tree, not the newest",
+        "a --paths dead:check seeded from a whole-repo graph (needs pnpm build for code-graph's dist) indexes cold when another index version wrote every snapshot, or defers when that is forbidden"
+      ]
+    },
+    {
+      "name": "the scoped seed takes the newest snapshot sharing any file",
+      "file": "scripts/dead-check-seed.mjs",
+      "find": "    if (shared > best.shared) best = { id, shared };\n",
+      "replace": "    if (best.id === null && shared > 0) best = { id, shared };\n",
+      "kills": [
+        "a --paths dead:check seeded from a whole-repo graph (needs pnpm build for code-graph's dist) reuses the snapshot closest to the tree, not the newest"
+      ]
+    },
+    {
+      "name": "the scoped seed reuses a snapshot another index version wrote",
+      "file": "scripts/dead-check-seed.mjs",
+      "find": "WHERE index_version = ? ORDER BY",
+      "replace": "WHERE index_version <> ? || '-none' ORDER BY",
+      "kills": [
+        "a --paths dead:check seeded from a whole-repo graph (needs pnpm build for code-graph's dist) indexes cold when another index version wrote every snapshot, or defers when that is forbidden"
+      ]
+    }
+  ]
+}

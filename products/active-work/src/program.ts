@@ -41,16 +41,14 @@ async function emitSuccess(cmd: AnyCommand, result: unknown, ctx: CommandContext
     process.stdout.write(JSON.stringify(successEnvelope(result, ctx.warnings)) + '\n');
     return;
   }
-  // Human mode: a bare string result is printed raw (e.g. `prompt` dumps the
-  // bootstrap text); everything else is pretty-printed JSON for now. Commands
-  // can layer richer output later by checking ctx.format themselves.
-  if (typeof result === 'string') {
-    process.stdout.write(result.endsWith('\n') ? result : result + '\n');
-  } else if (result !== undefined && result !== null) {
-    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  // Human mode: a command's rendered text or a bare string result is printed raw (e.g.
+  // `prompt` dumps the bootstrap text); everything else is pretty-printed JSON.
+  const output = cmd.renderHuman ? cmd.renderHuman(result) : result;
+  if (typeof output === 'string') {
+    process.stdout.write(output.endsWith('\n') ? output : output + '\n');
+  } else if (output !== undefined && output !== null) {
+    process.stdout.write(JSON.stringify(output, null, 2) + '\n');
   }
-  // Touch cmd to avoid an unused-parameter warning when extending later.
-  void cmd;
 }
 
 export function emitError(message: string, code: number, format: 'human' | 'json'): void {

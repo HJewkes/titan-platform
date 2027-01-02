@@ -18,6 +18,10 @@ export type ParkLocalBackingReader = (
   observation: Readonly<ParkLocalBackingObservation>
 ) => Promise<readonly ParkLocalBackingCandidate[]>;
 
+function isFullObjectId(oid: string): boolean {
+  return (oid.length === 40 || oid.length === 64) && !/[^0-9a-f]/iu.test(oid);
+}
+
 function copyCandidates(
   value: unknown
 ): readonly ParkLocalBackingCandidate[] | undefined {
@@ -30,13 +34,9 @@ function copyCandidates(
       return undefined;
     const oid: unknown = Reflect.get(entry, "oid");
     const ref: unknown = Reflect.get(entry, "ref");
-    if (
-      typeof oid !== "string" ||
-      (oid.length !== 40 && oid.length !== 64) ||
-      /[^0-9a-f]/iu.test(oid) ||
-      typeof ref !== "string"
-    )
-      return undefined;
+    if (typeof oid !== "string" || typeof ref !== "string") return undefined;
+    // One bad id from a provider must not discard the proof its other entries give.
+    if (!isFullObjectId(oid)) continue;
     copied.push(Object.freeze({ oid, ref }));
   }
   return Object.freeze(copied);

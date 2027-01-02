@@ -9,6 +9,7 @@ const argsSchema = z.object({}).strict();
 const itemSchema = z.object({
   slug: z.string(),
   title: z.string(),
+  task_prefix: z.string(),
   state: z.enum(['focused', 'backburner', 'paused', 'done']),
   rank: z.number().int().positive().optional(),
   ship_target: z.string().optional(),
@@ -34,6 +35,7 @@ const resultSchema = z.object({
 interface Item {
   slug: string;
   title: string;
+  task_prefix: string;
   state: BriefFrontmatter['state'];
   rank?: number;
   ship_target?: string;
@@ -45,6 +47,7 @@ function toItem(slug: string, fm: BriefFrontmatter): Item {
   return {
     slug,
     title: fm.title,
+    task_prefix: fm.task_prefix,
     state: fm.state,
     ...(fm.rank !== undefined ? { rank: fm.rank } : {}),
     ...(fm.ship_target !== undefined ? { ship_target: fm.ship_target } : {}),

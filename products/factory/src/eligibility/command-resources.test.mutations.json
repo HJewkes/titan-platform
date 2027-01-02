@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the resource readings are left out of the report",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "    ...(signals.resources && resourceCounts(signals.resources)),\n",
+      "replace": "",
+      "kills": [
+        "dispatch eligible on the resources model gives every resource reading as a count for an admitted lane",
+        "dispatch eligible on the resources model prints the readings on the text signals line without a repo or account name",
+        "dispatch eligible on the resources model gives null for each reading that was not read",
+        "dispatch eligible on the resources model gives no longest queue when no repo's queue was read, and zero open PRs when none is registered",
+        "dispatch eligible on the resources model counts the repos with no queue reading and takes the longest queue from the rest"
+      ]
+    },
+    {
+      "name": "the shortest queue is reported as the longest",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "b.queued - a.queued",
+      "replace": "a.queued - b.queued",
+      "kills": [
+        "dispatch eligible on the resources model gives every resource reading as a count for an admitted lane",
+        "dispatch eligible on the resources model prints the readings on the text signals line without a repo or account name",
+        "dispatch eligible on the resources model counts the repos with no queue reading and takes the longest queue from the rest"
+      ]
+    },
+    {
+      "name": "every account counts as unread",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "accounts?.filter((account) => account.usedPct === undefined).length",
+      "replace": "accounts?.length",
+      "kills": [
+        "dispatch eligible on the resources model gives every resource reading as a count for an admitted lane",
+        "dispatch eligible on the resources model prints the readings on the text signals line without a repo or account name"
+      ]
+    },
+    {
+      "name": "the read queues are counted as unread",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "actionsQueue.length - queues.length",
+      "replace": "queues.length",
+      "kills": [
+        "dispatch eligible on the resources model gives every resource reading as a count for an admitted lane",
+        "dispatch eligible on the resources model prints the readings on the text signals line without a repo or account name",
+        "dispatch eligible on the resources model gives no longest queue when no repo's queue was read, and zero open PRs when none is registered",
+        "dispatch eligible on the resources model counts the repos with no queue reading and takes the longest queue from the rest"
+      ]
+    },
+    {
+      "name": "the repos are counted in place of the fullest repo's PRs",
+      "file": "products/factory/src/eligibility/command.ts",
+      "find": "Math.max(0, ...Object.values(repoOpenPrs))",
+      "replace": "Object.values(repoOpenPrs).length",
+      "kills": [
+        "dispatch eligible on the resources model gives every resource reading as a count for an admitted lane",
+        "dispatch eligible on the resources model prints the readings on the text signals line without a repo or account name"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import path from "node:path";
 import { appDirs, consoleInboxDir } from "@titan-design/app-paths";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import { JudgeConfigSchema } from "../eval-harness.js";
+import { plateFromFlags, type PlateFlags } from "../render/plate-option.js";
 import { MAX_REWRITE_ROUNDS } from "../rewrite-plan.js";
 import { DEFAULT_BUDGET_USD, DEFAULT_SCRIPT_MODEL, resumeVideo, runVideo, writeReport, type RunHost, type RunOutcome } from "./host.js";
 import { REFLECTION_MODES, type ReflectionConfig, type ReflectionMode } from "../reflection-export.js";
@@ -14,7 +15,7 @@ import { CLI_FACT_ADAPTERS, gatherFacts, gatherRequest, type GatherDeps, type Ga
 
 const EXIT = { OK: 0, FAILED: 1, USAGE: 2 } as const;
 
-interface RunFlags {
+interface RunFlags extends PlateFlags {
   dataDir?: string;
   spine?: string;
   facts?: string;
@@ -181,12 +182,13 @@ async function runAction(flags: RunFlags, deps: RunCliDeps, io: Io): Promise<num
     return EXIT.OK;
   }
   const judge = flags.judge ? JudgeConfigSchema.parse(JSON.parse(readFileSync(flags.judge, "utf8"))) : undefined;
+  const plate = plateFromFlags(flags);
   const result = await runVideo({
     ...(flags.spine ? { spine: flags.spine } : {}), ...(facts ? { facts } : {}), ...(flags.base ? { base: flags.base } : {}),
     ...(flags.video ? { video: flags.video } : {}), pins: flags.pin, variants: flags.variant, samples: flags.sample,
     from: flags.from, to: flags.to, budgetUsd: flags.budgetUsd, scriptModel: flags.scriptModel, ...(judge ? { judge } : {}), rounds: flags.rounds,
     ...(flags.profile ? { profile: flags.profile } : {}), ...(gather ? { gather } : {}), ...(flags.theater ? { theater: path.resolve(flags.theater) } : {}),
-    ...(flags.edit ? { edit: flags.edit } : {}),
+    ...(flags.edit ? { edit: flags.edit } : {}), ...(plate ? { plate } : {}),
   }, withListener({ ...hostFor(flags, deps), ...(deps.gather ? { gather: deps.gather } : {}), reflection: deps.host?.reflection ?? reflectionFor(flags) }, flags));
   return summary(result, io, deps);
 }
@@ -214,6 +216,8 @@ function runCommand(deps: RunCliDeps, io: Io, onResult: (code: number) => void):
     .option("--facts <file>", "facts pack, markdown or JSON lines; required from audition or script unless --base supplies it")
     .option("--profile <type>", "the video type whose profile the audition reads, and whose named bridge renders; required from audition")
     .option("--theater <dir>", "the folder export links the video into, in place of the bridge's theater.dir")
+    .option("--plate <video>", "a background plate under the whole render; a run with a base keeps the base run's plate unless given one")
+    .option("--plate-beats <map.json>", "a JSON map of beat id to plate video, paths relative to the map; other beats sit on black")
     .addOption(new Option("--reflection <mode>", "where the script's reflection chapter lands after export: one owner-queue deposit a day, a dated retro file, or nowhere").choices(REFLECTION_MODES).default("off"))
     .option("--asker <seat>", "the seat running the pipeline, the asker of the reflection deposit", "explainer")
     .option("--retro-dir <dir>", "where --reflection retro-file writes <day>-daily.md")
