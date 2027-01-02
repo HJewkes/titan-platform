@@ -160,6 +160,7 @@ graph TD
   hitl --> evidence
   hitl --> storeSqlite
   matrixBus --> rpcProtocol
+  mediaReplay --> evidence
   mediaReplay --> speechStt
   memory --> embed
   memory --> retrieval

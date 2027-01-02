@@ -136,7 +136,7 @@ async function resolveImport(repoRoot: string, from: string, specifier: string):
 async function fromSource(named: string, repoRoot: string): Promise<Neighbour[]> {
   const real = await realFileIn(repoRoot, named);
   const source = real === null ? '' : await fs.readFile(real, 'utf8').catch(() => '');
-  const specifiers = [...new Set(Array.from(source.matchAll(RELATIVE_IMPORT), (match) => match[1]))];
+  const specifiers = [...new Set(Array.from(source.matchAll(RELATIVE_IMPORT)).flatMap((match) => match.at(1) ?? []))];
   const resolved = await Promise.all(specifiers.map((specifier) => resolveImport(repoRoot, named, specifier)));
   return resolved.flatMap((found) => (found === null ? [] : [{ path: found, direction: 'imported by' as const, named }]));
 }
