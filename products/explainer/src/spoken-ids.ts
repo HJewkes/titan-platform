@@ -1,5 +1,5 @@
 import type { L0Check, L0Result } from "./eval-l0.js";
-import { spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
 import { countRow } from "./lint-text.js";
 import { namedBeats } from "./repair-hint.js";
 import type { ScriptBeat, ScriptV1 } from "./script-schema.js";

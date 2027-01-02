@@ -4,7 +4,7 @@ import { judgeLabel, type JudgeConfig, type JudgeHarness } from "./eval-harness.
 import { wordsOf } from "./lint-text.js";
 import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, type SpeechVerdict } from "./lint-voice.js";
 import { withSpeechVerdict } from "./speech-vet-gate.js";
-import { spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
 import { guardBeat, rewrittenBeat, splitOverlong, type BeatGuardOptions, type BeatRejection } from "./rewrite-guard.js";
 import { MAX_REWRITE_ROUNDS, REWRITE_AIMED_ROWS, REWRITE_TARGET_ROWS, planRegisterEdits, idBeats, type RefusalRule, type RegisterEditPlan } from "./rewrite-plan.js";
 import { renderRewritePrompt } from "./rewrite-prompt.js";

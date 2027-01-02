@@ -1,4 +1,4 @@
-import { REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, sentenceLengths, type Band, type SpokenText } from "./lint-register.js";
+import { REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, sentenceLengths, type Band, type SpokenText } from "./measures.js";
 
 const MIN_SENTENCES = 3;
 

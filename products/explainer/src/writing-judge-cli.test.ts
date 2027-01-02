@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runEvalCli } from "./eval-cli.js";
 import type { JudgeCall, JudgeHarness, JudgeReply } from "./eval-harness.js";
-import { WRITING_METRICS } from "./lint-writing.js";
+import { WRITING_METRICS } from "@titan-design/prose";
 import { parseWritingCheck, WRITING_BUCKETS } from "./writing-calibrate.js";
 import { useReportOnlyGate } from "./writing-gate-fixtures.test-helpers.js";
 

@@ -1,5 +1,5 @@
 import { MIN_QUOTE_WORDS } from "./eval-evidence.js";
-import { spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
 
 /** A judge mark or extracted term, as the model gave it. */
 interface RawMark {

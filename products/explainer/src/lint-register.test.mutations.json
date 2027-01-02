@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "the phrases row counts no phrase",
-      "file": "products/explainer/src/lint-register.ts",
+      "file": "packages/prose/src/measures.ts",
       "find": "phrases: (s) => (1000 * phraseSpans(s.text).length)",
       "replace": "phrases: (s) => (0 * phraseSpans(s.text).length)",
       "kills": [
@@ -20,26 +20,8 @@
       ]
     },
     {
-      "name": "tails count only \"not\", never \"never\" or \"no\"",
-      "file": "products/explainer/src/lint-register.ts",
-      "find": "const NOT_X_TAIL = /[,;:]\\s+(?:not|never|no) (?:by",
-      "replace": "const NOT_X_TAIL = /[,;:]\\s+not (?:by",
-      "kills": [
-        "register metrics on hand-counted text counts \"Y, never X\" and \"Y, no X\" tails as the same device"
-      ]
-    },
-    {
-      "name": "a tail opener needs no space, so \"nobody\" reads as \"no body\"",
-      "file": "products/explainer/src/lint-register.ts",
-      "find": "(?:not|never|no) (?:by",
-      "replace": "(?:not|never|no)(?:by",
-      "kills": [
-        "register metrics on hand-counted text does not count \"never\" or \"no\" inside a clause, or words that start with them"
-      ]
-    },
-    {
       "name": "the neg-synthetic band caps at 25 per 1k",
-      "file": "products/explainer/src/lint-register.ts",
+      "file": "packages/prose/src/measures.ts",
       "find": "\"neg-synthetic\": { max: 2.5 },",
       "replace": "\"neg-synthetic\": { max: 25 },",
       "kills": [

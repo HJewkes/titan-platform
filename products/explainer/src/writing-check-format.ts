@@ -1,5 +1,4 @@
-import type { Band } from "./lint-register.js";
-import type { WritingMetric } from "./lint-writing.js";
+import type { Band, WritingMetric } from "@titan-design/prose";
 import type { HumanStanding, WritingDimension, WritingReport, WritingRow } from "./writing-check.js";
 import type { GateRow } from "./writing-gate.js";
 import type { GateSeverity } from "./writing-gate-policy.js";

@@ -852,6 +852,8 @@ importers:
         specifier: 7.0.0
         version: 7.0.0
 
+  packages/prose: {}
+
   packages/queue-mirror:
     dependencies:
       '@titan-design/hitl':
@@ -1661,6 +1663,9 @@ importers:
       '@titan-design/pm':
         specifier: workspace:^
         version: link:../../packages/pm
+      '@titan-design/prose':
+        specifier: workspace:^
+        version: link:../../packages/prose
       '@titan-design/react-ui':
         specifier: ^0.24.0
         version: 0.24.0(tcpsdurwh2bjt32gdxfhihdeqe)

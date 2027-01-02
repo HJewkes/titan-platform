@@ -224,6 +224,10 @@
         "link": "/reference/pm"
       },
       {
+        "text": "prose",
+        "link": "/reference/prose"
+      },
+      {
         "text": "queue-mirror",
         "link": "/reference/queue-mirror"
       },

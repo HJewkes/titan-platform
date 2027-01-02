@@ -1,6 +1,7 @@
 import { guardRewrite, type GuardOptions } from "@titan-design/speech-vet";
 import { contentTerms, sentencesOf } from "./lint-text.js";
-import { DEVICE_METRICS, deviceSpans, endsOnShortest, numberSpans, spokenText, type TextSpan } from "./lint-register.js";
+import { DEVICE_METRICS, deviceSpans, numberSpans, spokenText, type TextSpan } from "@titan-design/prose";
+import { endsOnShortest } from "./lint-register.js";
 import { hallmarkRejections } from "./rewrite-guard-hallmarks.js";
 import { unspokenFieldNumbers } from "./lint-screen.js";
 import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS, overlongSentence, type SpeechVerdict } from "./lint-voice.js";
