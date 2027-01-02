@@ -3,7 +3,7 @@ import { drawnBeats, isSlots, screenTokens, type DrawnBeat } from "./drawn-beats
 import { revealMotionS } from "./drawn-motion.js";
 import { drawnTexts, isHeading, type DrawnText } from "./drawn-texts.js";
 import type { L0Check } from "./eval-l0.js";
-import { heldBeats, plannedCues, scriptPacing, stretches } from "./lint-cadence.js";
+import { heldBeats, plannedCues, scriptPacing, scriptVoiceRate, stretches } from "./lint-cadence.js";
 import { countRow } from "./lint-text.js";
 import type { TimingProfile } from "./qa/timing-gates.js";
 import type { ScriptBeat, ScriptV1 } from "./script-schema.js";
@@ -126,8 +126,8 @@ function settledSpeech(moved: readonly Moved[], clock: Clock, endS: number): Set
  * The beat's still runs past staticMaxS: between moves, to its trued end, outside each move and reading hold,
  * and not a settled frame under speech.
  */
-function stillOver(beat: ScriptBeat, drawn: DrawnBeat | undefined, pacing: Pacing): StillStretch[] {
-  const clock = plannedCues(beat);
+function stillOver(beat: ScriptBeat, drawn: DrawnBeat | undefined, pacing: Pacing, voiceRate: number): StillStretch[] {
+  const clock = plannedCues(beat, voiceRate);
   if (!clock) return [];
   const moved = moves(drawn, clock);
   const endS = trueDuration(beat.plannedS, clock.speechS);
@@ -151,8 +151,9 @@ export function stillBeats(script: ScriptV1, pacing: Pacing): StillBeat[] {
   const held = new Set(heldBeats(script.beats));
   // A beat the fill does not draw at script time (a custom layer) counts every cue and no reading hold.
   const drawn = new Map(drawnBeats(script).map((beat) => [beat.filled.id, beat]));
+  const voiceRate = scriptVoiceRate(script);
   return script.beats.filter((beat) => !held.has(beat.id)).flatMap((beat) => {
-    const found = stillOver(beat, drawn.get(beat.id), pacing);
+    const found = stillOver(beat, drawn.get(beat.id), pacing, voiceRate);
     return found.length > 0 ? [{ beat, stretches: found }] : [];
   });
 }
