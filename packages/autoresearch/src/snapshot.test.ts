@@ -264,6 +264,27 @@ describe("ar-sync", () => {
     expect(ports.calls.sync.map((input) => [input.resolved, input.allowedFrozen])).toEqual([[undefined, undefined], [resolved, ["src/gate/measure.py"]]]);
     expect(summaryOf(run, 2).against.head).toBe(resolved);
   });
+
+  it("keeps the frozen paths allowed at the first gate when the resolved sync reports a different one", async () => {
+    const [first, second] = ["src/gate/measure.py", "tests/test_ar_gate.py"];
+    const sync = async (input: SyncRequest, call: number) => {
+      if (call <= 2) return { state: "merged" as const, frozen: [call === 1 ? first : second] };
+      return { state: "merged" as const, merged: { from: input.head, to: input.resolved!, main: input.resolved! }, treeChanged: false };
+    };
+    const { repo, ports } = await world([["a"]], { sync });
+    const host = openHost(ports);
+    const runId = start(host, repo, { rounds: 2, snapshot: { keptIdeas: 1 } });
+    const owner = { class: "owner-terminal" as const, id: "owner-fixture", channel: "test-cli" };
+    await until(() => host.runtime.status(runId)?.status === "paused", "the first sync gate");
+    const resolved = await mainMergedOnto(repo, ports.calls.sync[0]!, "docs/resolved.md");
+    host.runtime.signal(runId, "ar-sync-gate:2", { resolved }, owner);
+    await until(() => ports.calls.sync.length === 2 && host.runtime.status(runId)?.status === "paused", "the second sync gate");
+    host.runtime.signal(runId, "ar-sync-gate:2", { resolved }, owner);
+    const run = await host.runtime.wait(runId);
+
+    expect(run.status).toBe("completed");
+    expect(ports.calls.sync.slice(0, 3).map((input) => input.allowedFrozen)).toEqual([undefined, [first], [first, second]]);
+  });
 });
 
 describe("a failed ar-sync", () => {
