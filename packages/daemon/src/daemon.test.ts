@@ -145,6 +145,33 @@ describe("startDaemon", () => {
     await client.close();
   });
 
+  async function greetSchemaOverMcp(overrides: Partial<StartDaemonOptions<TestContext>>): Promise<unknown> {
+    handle = await startDaemon(options({ toolPrefix: "test__", ...overrides }));
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${handle.port}/mcp`), { requestInit: { headers: { "x-titan-client": "test" } } }));
+    const { tools } = await client.listTools();
+    await client.close();
+    return tools.find((t) => t.name === "test__greet")?.inputSchema;
+  }
+
+  it("applies a schema override to the inputSchema listed over /mcp", async () => {
+    const toolSchema: StartDaemonOptions<TestContext>["toolSchema"] = {
+      override: ({ jsonSchema }) => {
+        if (jsonSchema.type === "string") jsonSchema.description = "overridden";
+      },
+    };
+
+    const schema = await greetSchemaOverMcp({ toolSchema });
+
+    expect(schema).toMatchObject({ properties: { name: { type: "string", description: "overridden" } } });
+  });
+
+  it("lists the default inputSchema over /mcp when no schema options are given", async () => {
+    const schema = await greetSchemaOverMcp({});
+
+    expect(schema).toStrictEqual({ type: "object", properties: { name: { type: "string" } }, required: ["name"], additionalProperties: false });
+  });
+
   it("broadcasts a change event when the watched tree changes", { timeout: 15_000 }, async () => {
     handle = await startDaemon(options({ watchRoot: stateDir }));
     const events: string[] = [];
