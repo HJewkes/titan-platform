@@ -7,7 +7,7 @@
  * regressions in the hono routing, JSON envelope, MCP-over-HTTP transport,
  * and the dashboard route that the unit suite can't see.
  */
-import { describe, it, expect } from 'vitest';
+import { assert, describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -159,9 +159,11 @@ describe('integration: live daemon roundtrip on a random port', () => {
       const callParsed = parseMcpResponse(await callRes.text());
       const content = callParsed.result?.content;
       expect(Array.isArray(content)).toBe(true);
+      const first = content?.[0];
+      assert.isDefined(first);
       const inner = z
         .object({ ok: z.boolean(), data: z.object({ sections: z.unknown() }) })
-        .parse(JSON.parse(content![0].text));
+        .parse(JSON.parse(first.text));
       expect(inner.ok).toBe(true);
       expect(inner.data.sections).toBeDefined();
 

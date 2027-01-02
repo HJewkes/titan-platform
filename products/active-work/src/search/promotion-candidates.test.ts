@@ -65,7 +65,7 @@ describe('promotionCandidates', () => {
   });
 
   it('sorts by render count, then ref', async () => {
-    const rows = [
+    const renders: [string, string, string][] = [
       ['note:b', 'alpha', '1'],
       ['note:b', 'beta', '2'],
       ['note:b', 'beta', '3'],
@@ -76,7 +76,8 @@ describe('promotionCandidates', () => {
       ['note:c', 'beta', '2'],
       ['note:c', 'beta', '3'],
       ['note:c', 'beta', '4'],
-    ].map(([ref, slug, n]) => line(ref, slug, `2026-11-0${n}T00:00:00Z`) + '\n');
+    ];
+    const rows = renders.map(([ref, slug, n]) => line(ref, slug, `2026-11-0${n}T00:00:00Z`) + '\n');
     await fs.writeFile(file, rows.join(''));
 
     const refs = (await promotionCandidates(file)).map((c) => c.ref);

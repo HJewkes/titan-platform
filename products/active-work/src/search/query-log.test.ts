@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import searchCommand from '../commands/search.js';
@@ -25,6 +25,7 @@ const LineSchema = z.object({
 
 function readLine(dir: string): z.infer<typeof LineSchema> {
   const first = readFileSync(path.join(dir, LOG), 'utf8').trim().split('\n')[0];
+  assert.isDefined(first);
   return LineSchema.parse(JSON.parse(first));
 }
 

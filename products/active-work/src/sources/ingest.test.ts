@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CacheBlobTable } from '@titan-design/store-sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { assert, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ValidationError } from '../errors.js';
 import { openGraph } from '../session-index/graph.js';
@@ -113,8 +113,10 @@ describe('ingestSource', () => {
     const paths = results.map((result) => result.extractedPath);
     expect(new Set(paths).size).toBe(names.length);
     for (const [index, name] of names.entries()) {
-      expect(path.dirname(paths[index])).toBe(path.join(initiativeDir(), 'sources', 'extracted'));
-      const written = await fs.readFile(paths[index], 'utf8');
+      const extracted = paths[index];
+      assert.isDefined(extracted);
+      expect(path.dirname(extracted)).toBe(path.join(initiativeDir(), 'sources', 'extracted'));
+      const written = await fs.readFile(extracted, 'utf8');
       expect(written).toContain(`source_file: ${name}\n`);
       expect(written.endsWith(`body of ${name}\n`)).toBe(true);
       expect(await ingest(name)).toEqual({ ...results[index], noop: true });

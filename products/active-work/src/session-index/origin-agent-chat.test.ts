@@ -730,20 +730,20 @@ describe('execution phase from the agent_execution ledger (TP-6308)', () => {
     writeEvents(spawned());
     writeLedger([{ id: 'e1', phase, session: WORKER_SESSION }]);
 
-    expect(resolve().origins[WORKER_SESSION].executionPhase).toBe(phase);
+    expect(resolve().origins[WORKER_SESSION]?.executionPhase).toBe(phase);
   });
 
   it('leaves a session with no execution row null', () => {
     writeEvents(spawned());
     writeLedger([{ id: 'e1', phase: 'succeeded', session: 'other-session' }]);
 
-    expect(resolve().origins[WORKER_SESSION].executionPhase).toBeNull();
+    expect(resolve().origins[WORKER_SESSION]?.executionPhase).toBeNull();
   });
 
   it('leaves the phase null when the events file has no ledger table', () => {
     writeEvents(spawned());
 
-    expect(resolve().origins[WORKER_SESSION].executionPhase).toBeNull();
+    expect(resolve().origins[WORKER_SESSION]?.executionPhase).toBeNull();
   });
 
   it('leaves the phase null when there is no events file at all', () => {

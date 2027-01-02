@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Bet, Outcome } from '@titan-design/pm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assert, afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommandContext } from '../registry/index.js';
 import { buildWeeklySheet } from '../plan/sheet.js';
 import { scorecardReadings } from '../plan/sheet-scorecard.js';
@@ -114,11 +114,12 @@ describe('weekly sheet', () => {
 
       const sheet = await generate(root);
 
-      const notMoved = sheet.markdown.split('## Not moved')[1].split('## Proposed bets')[0];
+      const notMoved = sheet.markdown.split('## Not moved')[1]?.split('## Proposed bets')[0];
+      assert.isDefined(notMoved);
       expect(notMoved).toContain('- console/B1 ·');
       expect(notMoved).toContain('- console/B2 ·');
       expect(notMoved.match(/· unread$/gm)).toHaveLength(2);
-      expect(sheet.markdown.split('## Moved')[1].split('## Not moved')[0]).toBe('\n- none\n\n');
+      expect(sheet.markdown.split('## Moved')[1]?.split('## Not moved')[0]).toBe('\n- none\n\n');
     });
   });
 
@@ -185,7 +186,8 @@ describe('weekly sheet', () => {
       scorecard: scorecardReadings(rows, 'console', '2026-W47'),
     });
 
-    const [moved, notMoved] = [sheet.markdown.split('## Moved')[1].split('## Not moved')[0], sheet.markdown.split('## Not moved')[1]];
+    const [moved, notMoved] = [sheet.markdown.split('## Moved')[1]?.split('## Not moved')[0], sheet.markdown.split('## Not moved')[1]];
+    assert.isDefined(notMoved);
     expect(moved).toContain('- console/B2 ·');
     expect(moved).toContain('- scorecard merged: 2 → 5');
     expect(notMoved.split('## Proposed bets')[0]).toContain('- scorecard usd: 10 → 10');

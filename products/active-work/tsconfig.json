@@ -6,9 +6,7 @@
     "lib": ["ES2022"],
     "outDir": "dist",
     "rootDir": "src",
-    // Adopted code predates noUncheckedIndexedAccess; the TP-624 S5 tsconfig ratchet turns it on.
-    "verbatimModuleSyntax": true,
-    "noUncheckedIndexedAccess": false
+    "verbatimModuleSyntax": true
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist", "src/dashboard"]

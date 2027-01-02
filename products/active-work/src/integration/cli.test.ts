@@ -2,7 +2,7 @@ import { promises as fs, mkdtempSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
-import { describe, expect, it, beforeAll, beforeEach, afterEach } from 'vitest';
+import { assert, describe, expect, it, beforeAll, beforeEach, afterEach } from 'vitest';
 import envPaths from 'env-paths';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -140,8 +140,10 @@ describe('cli integration', () => {
     const raw = await fs.readFile(logPath, 'utf8');
     const lines = raw.trim().split('\n');
     expect(lines.length).toBeGreaterThanOrEqual(1);
+    const lastLine = lines.at(-1);
+    assert.isDefined(lastLine);
     const last = parseJson(
-      lines[lines.length - 1],
+      lastLine,
       z.object({
         command: z.string(),
         success: z.boolean(),

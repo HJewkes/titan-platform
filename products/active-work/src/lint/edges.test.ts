@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Task } from '@titan-design/pm';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { buildEdgeIndex } from '../tasks/edge-index.js';
 import { withEmptyActiveRoot } from '../test-support/test-helpers.js';
 import { lintEdges, loadTaskIndex, type TaskIndex } from './edges.js';
@@ -85,7 +85,7 @@ describe('lintEdges', () => {
     await withEmptyActiveRoot(async (root) => {
       const out = await lintBoth(root, { alpha: [{ id: 'AA-1', fields: ['dep: [ZZ-9]'] }] });
       expect(out.alpha).toHaveLength(1);
-      expect(out.alpha[0]).toContain('ZZ-9');
+      expect(out.alpha?.[0]).toContain('ZZ-9');
     });
   });
 
@@ -95,14 +95,14 @@ describe('lintEdges', () => {
         alpha: [{ id: 'AA-1', fields: ['tags: ["dep:ZZ-9"]'] }],
       });
       expect(out.alpha).toHaveLength(1);
-      expect(out.alpha[0]).toContain('ZZ-9');
+      expect(out.alpha?.[0]).toContain('ZZ-9');
     });
   });
 
   it('reports an unknown parent id', async () => {
     await withEmptyActiveRoot(async (root) => {
       const out = await lintBoth(root, { alpha: [{ id: 'AA-1', fields: ['parent: ZZ-9'] }] });
-      expect(out.alpha[0]).toContain('parent ZZ-9');
+      expect(out.alpha?.[0]).toContain('parent ZZ-9');
     });
   });
 
@@ -219,12 +219,14 @@ describe('lintEdges', () => {
 
   it('reports one cycle for a 5000-task dep ring', () => {
     const index = memoryIndex(1, 5000);
-    index.entries[0].task.dep = ['AA-4999'];
+    const [first] = index.entries;
+    assert.isDefined(first);
+    first.task.dep = ['AA-4999'];
 
     const findings = lintEdges('s0', index);
 
     expect(findings).toHaveLength(1);
-    expect(findings[0].message).toContain('AA-0 -> AA-4999 -> AA-4998');
+    expect(findings[0]?.message).toContain('AA-0 -> AA-4999 -> AA-4998');
   });
 
   // Counted reads, not a clock: one graph build per index reads each task's `dep` field once.

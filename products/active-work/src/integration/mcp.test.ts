@@ -5,7 +5,7 @@
  * hands it stdio, drives a `tools/list` request through an MCP `Client`, and
  * asserts a sensible response.
  */
-import { describe, it, expect } from 'vitest';
+import { assert, describe, it, expect } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -55,7 +55,9 @@ describe('integration: stdio MCP server', () => {
       const content = z
         .array(z.object({ type: z.string(), text: z.string() }))
         .parse(result.content);
-      const envelope = z.object({ ok: z.boolean() }).parse(JSON.parse(content[0].text));
+      const [first] = content;
+      assert.isDefined(first);
+      const envelope = z.object({ ok: z.boolean() }).parse(JSON.parse(first.text));
       expect(envelope.ok).toBe(true);
 
       await client.close();
