@@ -38,6 +38,15 @@
       ]
     },
     {
+      "name": "a Swift app change is a path the scope does not know",
+      "file": "scripts/test-scope.mjs",
+      "find": "{ prefix: \"apps/phone/\", dirs: [ROOT_TESTS] },",
+      "replace": "",
+      "kills": [
+        "testScope runs only the root script tests for the Swift app, which is no workspace member"
+      ]
+    },
+    {
       "name": "a golden video sidecar change no longer reaches console",
       "file": "scripts/test-scope.mjs",
       "find": "dirs: [\"apps/console/\"] },",

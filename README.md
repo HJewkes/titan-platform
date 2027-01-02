@@ -21,6 +21,8 @@ keeps running on the published packages until its capability is rebuilt here.
   file or symbol. Guide: [Code report](https://hjewkes.github.io/titan-platform/guides/codewatch).
 - **Console** (`apps/console`): one read-only console over the local agent and work sources.
   See [apps/console/README.md](apps/console/README.md).
+- **Phone app** (`apps/phone`): a small iPhone app that shows the console. It is Swift, built on a Mac, and no
+  workspace member. See [apps/phone/README.md](apps/phone/README.md).
 - **Retrieval eval** (`products/retrieval-eval`): the harness retrieval decisions are judged
   against. Guide: [Retrieval eval](https://hjewkes.github.io/titan-platform/guides/retrieval-eval).
 - **Hub** (`deploy/hub`): the shared Matrix homeserver every area uses to reach the owner's
