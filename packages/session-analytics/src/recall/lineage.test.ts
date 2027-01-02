@@ -171,6 +171,6 @@ describe("resolveLineage", () => {
   it("ends when teleport rows point at each other", async () => {
     const ports = portsOver({ spawns: [spawn(1, "seat", "x", { teleportFrom: "y" }), spawn(2, "seat", "y", { teleportFrom: "x" })] });
 
-    expect((await resolveLineage(ports, { agentId: "y" })).at(-1)?.agentId).toBe("y");
+    expect(chain(await resolveLineage(ports, { agentId: "y" }))).toEqual([["x", "teleport"], ["y", "teleport"]]);
   });
 });
