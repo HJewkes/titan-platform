@@ -32,6 +32,13 @@ describe("extractFacts", () => {
     expect(norms("It grew 12 percent.")).toEqual(["12%"]);
   });
 
+  it("reads the sign and the attached unit as part of a number", () => {
+    const norms = (text: string): string[] => extractFacts(text).map((fact) => fact.norm);
+
+    expect(norms("It moved -5% in 10ms.")).toEqual(["-5%", "10ms"]);
+    expect(norms("It fell to minus five.")).toEqual(["-5"]);
+  });
+
   it("reads both ends of a range and every part of a date", () => {
     expect(factsIn("It takes 3-5 days from 2031-04-09.")).toEqual(["number: 3", "number: 5", "number: 2031", "number: 04", "number: 09"]);
   });

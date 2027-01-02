@@ -2,16 +2,6 @@
   "v": 1,
   "mutations": [
     {
-      "name": "number words no longer meet digits",
-      "file": "packages/prose/src/facts.ts",
-      "find": "norm: numberNorm(sign, words[key] ?? \"\", unit)",
-      "replace": "norm: key",
-      "kills": [
-        "compareFacts on planted losses lists nothing when the rewrite keeps the number 3",
-        "strictSentence accepts an edit where a number is spelled"
-      ]
-    },
-    {
       "name": "a number found anywhere in the rewrite stands in for the changed one",
       "file": "packages/prose/src/fact-compare.ts",
       "find": "return fact.kind === \"number\" && kept !== undefined && timesStated",
@@ -28,16 +18,6 @@
       "replace": "rest: text };",
       "kills": [
         "compareFacts lists an added number that the original holds only inside an id or code span"
-      ]
-    },
-    {
-      "name": "the sign of a number is dropped",
-      "file": "packages/prose/src/facts.ts",
-      "find": "return (sign ? \"-\" : \"\") + value",
-      "replace": "return value",
-      "kills": [
-        "a fact and its lookalike strictSentence refuses to swap a signed and an unsigned value, either way",
-        "a fact and its lookalike compareFacts lists a swap of a signed and an unsigned value, either way"
       ]
     },
     {
