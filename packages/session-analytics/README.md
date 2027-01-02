@@ -89,6 +89,8 @@ priceRequest(
   holds no Node module.
 - `resolveLineage(ports, subject)`, `formatCitation`, `parseCitation` from the
   `@titan-design/session-analytics/recall` subpath: an agent's past sessions; see "Lineage" below.
+- `openLineageIndex(file)`, `refreshLineageIndex(index, lineage, ports)`, `recall(index, request)` and
+  `neighbours(index, hit, k)` from the same subpath: search over those sessions; see "Recall" below.
 
 ```ts
 import { openDatabase } from "@titan-design/store-sqlite";
@@ -173,12 +175,47 @@ predecessor did in a launch after the handover is left out too. A compaction is 
 not a link. Gaps show as nulls: `transcriptPath` when the file is gone, and `start` and `began` when
 the log has no launch row for an agent that a later one names.
 
-The package opens no database and no file. The host implements `LineagePorts`: spawn, resume,
+`resolveLineage` opens no database and no file. The host implements `LineagePorts`: spawn, resume,
 handoff (`readHandoffs` rows) and exit rows, a transcript's path, and its compaction boundaries.
 
 A citation is `t:<first 8 of session id>:L<line>` for a transcript line or `e:<event id>` for an
 event row. `parseCitation` returns null for anything else, and `formatCitation` throws rather than
 write one that cannot be read back.
+
+## Recall
+
+```ts
+import { neighbours, openLineageIndex, recall, refreshLineageIndex } from "@titan-design/session-analytics/recall";
+
+const index = openLineageIndex("/path/to/my-seat.sqlite3"); // one file per lineage
+await refreshLineageIndex(index, links, ports); // links from resolveLineage
+const hits = await recall(index, { query: "why the walnut queue", about: "acme/demo#123", limit: 5 });
+const around = await neighbours(index, hits[0]!, 3);
+```
+
+The index covers assistant text, what the owner typed, compaction summaries, the inputs of message,
+spawn, handoff, task and git tool calls (the first 16 KB of each), and every bus message to or from
+the lineage while it held the name. Tool results, injected blocks, subagent lines and the brief an
+agent was launched with are left out. The file holds search terms and positions, not text, so every
+quote is read back from its source through `RecallPorts`.
+
+- **Refresh before reading, in the same process.** `recall` and `neighbours` use the ports of the
+  last refresh and throw without one. A refresh over unchanged sources (same size and modified time,
+  no later event) reads no bytes.
+- **Transcripts are taken as append-only, and checked.** Before reading on, a refresh compares the
+  last 1 KB it had read. A transcript that is shorter than that point, or differs there, is
+  indexed again from its first line. One that is gone keeps its entries.
+- **`pruned`** is true, and `quote` null, when the transcript or event is gone or the line no longer
+  holds what was indexed. `quote` is also null for a line under three characters, which no citation
+  check can confirm.
+- **`about`** matches whole and as written: `#123` is never `#1234`, and a short sha does not find the
+  full one. A number or `#123` means that pull request in any repository; `acme/demo#123` or its URL
+  only that one. An agent name that is a plain word matches senders and recipients, not prose.
+- **`generation`** counts from 1, the oldest. A resume carries on the generation before it.
+- **Checking a quote again**: each one passes `verifyCitation` from `@titan-design/evidence` against
+  the text of the cited line. For a transcript that is the decoded text, not the JSON around it.
+
+`neighbours` returns the nearest indexed lines on each side, so it skips tool output.
 
 ## Wake episodes
 

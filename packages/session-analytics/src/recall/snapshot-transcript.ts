@@ -19,7 +19,7 @@ interface TranscriptLine extends SnapshotItem {
   raw: string;
   record: Json;
 }
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 type ToolCall = Extract<ClaudeToolLine, { kind: "tool_call" }>;
 
 const PULL_REQUEST = /([\w.-]+\/[\w.-]+)(?:#|\/pull\/)(\d+)/;
@@ -68,9 +68,9 @@ async function* linesBefore(ports: SnapshotPorts, link: LineageLink, cut: Snapsh
 }
 
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
-const asJson = (value: unknown): Json | null => (isJson(value) ? value : null);
+export const asJson = (value: unknown): Json | null => (isJson(value) ? value : null);
 
-function parseRecord(raw: string): Json | null {
+export function parseRecord(raw: string): Json | null {
   try {
     return asJson(JSON.parse(raw));
   } catch {
@@ -84,9 +84,9 @@ function textOf(content: unknown): string {
 }
 
 /** A prompt sent while the agent was working arrives as a `queued_command` attachment. */
-const promptText = (record: Json): string => textOf(record.type === "attachment" ? asJson(record.attachment)?.prompt : asJson(record.message)?.content);
+export const promptText = (record: Json): string => textOf(record.type === "attachment" ? asJson(record.attachment)?.prompt : asJson(record.message)?.content);
 
-function isPrompt(record: Json): boolean {
+export function isPrompt(record: Json): boolean {
   const arrival = record.type === "user" || asJson(record.attachment)?.type === "queued_command";
   return arrival && record.isSidechain !== true && classifyInbound(record).cause === "human_typed";
 }

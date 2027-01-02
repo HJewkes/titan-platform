@@ -1,3 +1,5 @@
+import { Db, WatermarkTable } from '@titan-design/store-sqlite';
+
 /** A pointer to one transcript line or one event-log row. */
 type RecallCitation = {
     kind: "transcript";
@@ -227,4 +229,98 @@ declare function renderSnapshot(snapshot: StateSnapshot, { maxChars }?: {
     maxChars?: number;
 }): string;
 
-export { type CompactionBoundary, type EventRow, type ExitRow, type HandoffRow, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type PullRequestStateRow, type RecallCitation, type ResumeRow, type SnapshotCut, type SnapshotPorts, type SnapshotSections, type SpawnRow, type StateSnapshot, buildSnapshot, formatCitation, parseCitation, renderSnapshot, resolveLineage };
+/** What one source line says, in the one form it is both indexed and quoted in. */
+interface RecallDocument {
+    field: "assistant" | "prompt" | "summary" | "message";
+    /** Null for the agent whose transcript it is. */
+    speaker: string | null;
+    text: string;
+    /** Names and message ids the source states in a field of its own. */
+    names: string[];
+    at: string | null;
+}
+
+/** A file's state without reading it; a transcript with the same two values is taken as unchanged. */
+interface TranscriptStat {
+    size: number;
+    mtimeMs: number;
+}
+/** What the index is filled from, and what quotes are read back from. Only `transcriptBytes` and the event reads touch content. */
+interface RecallPorts {
+    /** Null when the file is gone. */
+    transcriptStat(transcriptPath: string): TranscriptStat | null | Promise<TranscriptStat | null>;
+    /** The bytes from `start` up to but not including `end`, fewer when the file is shorter; null when it is gone. */
+    transcriptBytes(transcriptPath: string, start: number, end: number): Uint8Array | null | Promise<Uint8Array | null>;
+    /** Every row after event `afterEventId` whose actor or target is one of `names`. */
+    eventsNaming(names: readonly string[], afterEventId: number): readonly EventRow[] | Promise<readonly EventRow[]>;
+    eventsById(eventIds: readonly number[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+}
+/** Where a document sits in its source, and the raw content its hash pins. */
+interface Placement {
+    sourceId: number;
+    ownerRef: string;
+    /** A transcript byte offset, or an event id. */
+    offset: number;
+    length: number;
+    line: number | null;
+    raw: string;
+}
+/** One lineage's index. It holds no text: every quote is read back through the ports of the last refresh. */
+declare class LineageIndex {
+    /** @internal */
+    readonly db: Db;
+    /** @internal */
+    readonly watermarks: WatermarkTable;
+    /** @internal */
+    ports: RecallPorts | null;
+    private readonly spans;
+    private readonly insertDoc;
+    private readonly insertEntity;
+    /** @internal */
+    constructor(db: Db);
+    close(): void;
+    /** @internal */
+    add({ sourceId, ownerRef, offset, length, line, raw }: Placement, { field, speaker, text, names, at }: RecallDocument & {
+        speaker: string;
+    }): void;
+    /** @internal Forgets what a source said and starts it again from its first byte. */
+    restart(key: string): void;
+    /** @internal Runs `work` as one write, so a crash or a second process sees all of it or none. */
+    write<T>(work: () => T): T;
+}
+/** Opens the index file, creating it when absent. `:memory:` works for tests. */
+declare function openLineageIndex(file: string): LineageIndex;
+
+/**
+ * Brings the index up to date with the lineage, reading only what was added since the last refresh. A transcript that
+ * shrank or was replaced is indexed again from its start; one that is gone keeps its entries, which then come back
+ * pruned. Throws on an empty lineage, which would otherwise empty the index.
+ */
+declare function refreshLineageIndex(index: LineageIndex, lineage: readonly LineageLink[], ports: RecallPorts): Promise<void>;
+
+interface RecallRequest {
+    /** Free text; the lines that hold most of its rarer words come first. */
+    query?: string;
+    /** One pull request, task id, agent name, message id, commit sha or file path, matched whole. Alone, newest first. */
+    about?: string;
+    /** 1 for the oldest. A resume does not start a new one. */
+    generation?: number;
+    /** 8 when left out, and never more than 20. */
+    limit?: number;
+}
+interface RecallHit {
+    citation: RecallCitation;
+    at: string | null;
+    /** An agent's name, `human` for the owner, or `compaction` for the summary written at one. */
+    speaker: string;
+    /** Read back from the source; null when it is pruned or too short for a citation check. */
+    quote: string | null;
+    /** The source no longer holds the line that was indexed. */
+    pruned: boolean;
+}
+/** The lines of the lineage that best match, each with a citation and a checked quote. Refresh the index first. */
+declare function recall(index: LineageIndex, { query, about, generation, limit }: RecallRequest): Promise<RecallHit[]>;
+/** The hit's own line with up to `k` indexed lines on each side of it in the same source, oldest first. */
+declare function neighbours(index: LineageIndex, { citation }: Pick<RecallHit, "citation">, k?: number): Promise<RecallHit[]>;
+
+export { type CompactionBoundary, type EventRow, type ExitRow, type HandoffRow, LineageIndex, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type PullRequestStateRow, type RecallCitation, type RecallHit, type RecallPorts, type RecallRequest, type ResumeRow, type SnapshotCut, type SnapshotPorts, type SnapshotSections, type SpawnRow, type StateSnapshot, type TranscriptStat, buildSnapshot, formatCitation, neighbours, openLineageIndex, parseCitation, recall, refreshLineageIndex, renderSnapshot, resolveLineage };

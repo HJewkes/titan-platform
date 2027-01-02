@@ -86,7 +86,7 @@ Modules that know about a subject: transcripts, code, rules.
 | `render-qa` | Render QA gate: in-page geometry inspection, cue moments and the persistence rule over any __titanMotion page | `frame-capture` |
 | [`review-panel`](/reference/review-panel) | Review-panel types and the reviewer ports a caller satisfies | `evidence`, `fix-proof`, `session-read` |
 | [`review-workflow`](/reference/review-workflow) | PR review as a resumable workflow over ports: preflight, heals, a failure taxonomy with a retry policy, and a typed outcome | `agent-dispatch`, `evidence`, `fix-proof`, `github`, `review-panel`, `workflow` |
-| [`session-analytics`](/reference/session-analytics) | Pricing, session classification, banding, the cost report and the session timeline over mined session data | `agent-protocol`, `review-panel`, `rpc-protocol`, `session-graph`, `session-read`, `store-sqlite` |
+| [`session-analytics`](/reference/session-analytics) | Pricing, session classification, banding, the cost report and the session timeline over mined session data | `agent-protocol`, `evidence`, `retrieval`, `review-panel`, `rpc-protocol`, `session-graph`, `session-read`, `store-sqlite` |
 | [`session-graph`](/reference/session-graph) | Fold session events into the activity graph on store-sqlite | `cluster`, `locator`, `session-read`, `store-sqlite`, `agent-protocol` |
 | `session-layout` | iTerm2 session layout save files: the titan-session-layout/v1 schema, the save builder, the restore planner and the marks store | `agent-surface`, `session-read`, `store-sqlite` |
 | [`session-read`](/reference/session-read) | Claude Code and Codex transcript parse: JSONL lines to typed session events with byte-offset locators | `agent-protocol`, `anthropic-account`, `locator`, `rpc-protocol` |
