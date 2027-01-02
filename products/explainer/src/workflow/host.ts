@@ -16,7 +16,7 @@ import { linkEditRun } from "./edit-ledger.js";
 import { editOf, editPins } from "./edit-run.js";
 import { runBridgeFile, type BridgeFile } from "./bridge.js";
 import type { HarnessFor, RunnerFor } from "./model-stages.js";
-import { checkPins, findBase, inputArtifacts, neededInputs, reusedFromBase, startsFresh } from "./host-plan.js";
+import { checkPins, findBase, inputArtifacts, neededInputs, reusedFromBase, startsFresh, withInheritedPlate } from "./host-plan.js";
 import { stageRoute, VIDEO_WORKFLOW, VIDEO_WORKFLOW_VERSION, videoWorkflow, type RunPlan, type StageDeps } from "./pipeline.js";
 import { CACHED_STAGES, type CachedStage, STAGES, StageRecordSchema, StopSchema, type StageName, type StageRecord } from "./records.js";
 import { buildReport, ownUsd, renderReport, stageRecords, type LinkedRun, type RunReport } from "./report.js";
@@ -168,7 +168,8 @@ function buildPlan(request: RunRequest, db: Db, store: ArtifactStore, dataDir: s
   if (from === "audition" && !profile) throw new Error("a run from audition needs --profile <type>");
   const fromBase = base ? reusedFromBase(base, from) : { reused: [], artifacts: {} };
   const fromEdit = request.edit ? editPins(dataDir, request.edit, base) : {};
-  const artifacts = { ...fromBase.artifacts, ...fromEdit, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
+  const given = { ...fromBase.artifacts, ...fromEdit, ...inputArtifacts(request, store), ...checkPins(request.pins ?? {}, store) };
+  const artifacts = base && !request.plate && !request.pins?.plate ? withInheritedPlate(base, from, given, store) : given;
   const missing = neededInputs(from, to, profile).filter((name) => artifacts[name] === undefined);
   if (missing.length > 0) throw new Error(`this run needs ${missing.map((m) => `--${m}`).join(" and ")}`);
   const videoId = request.video ?? (base ? videoIdOf(runs, base) : undefined);
