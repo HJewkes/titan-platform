@@ -30,7 +30,7 @@
       ]
     },
     {
-      "name": "the headline style goes to the build prompt only, not to the stage that writes headlines",
+      "name": "the headline style skips the script stage, which writes headlines",
       "file": "products/explainer/doctrine/craft/talks-and-slides.yaml",
       "find": "break a wrapped one at a natural phrase.\"\n    evidence: []\n    scope: { layer: U }\n    enforcement: [base]\n    stages: [script, build]",
       "replace": "break a wrapped one at a natural phrase.\"\n    evidence: []\n    scope: { layer: U }\n    enforcement: [base]\n    stages: [build]",
