@@ -179,11 +179,13 @@ export function sessionsNeedingOrigin(graph: SessionGraph): string[] {
  * stored origin into `spawned` edges and `subagent` rows. Projecting from the
  * table, not from this pass's answer, restores rows a parent transcript's purge
  * removed. A resolver that throws costs this pass its origins and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-export async function resolveOrigins(graph: SessionGraph, resolver: OriginResolver | undefined): Promise<OriginEnrichment> {
+export async function resolveOrigins(graph: SessionGraph, resolver: OriginResolver | undefined, signal?: AbortSignal): Promise<OriginEnrichment> {
   if (!resolver) return NO_ORIGINS;
   const sessionIds = sessionsNeedingOrigin(graph);
   const outcome = await callResolver(sessionIds.length, () => resolver(sessionIds));
+  signal?.throwIfAborted();
   if (!outcome.ok) {
     projectOrigins(graph, []);
     return { ...outcome.failure, events: 0 };
