@@ -40,12 +40,13 @@
       ]
     },
     {
-      "name": "withdrawMatching records the asker as actor",
+      "name": "restore deletes the marker before the log is written",
       "file": "packages/owner-queue/src/withdraw.ts",
-      "find": "{ reason, as: asker, actor, now }",
-      "replace": "{ reason, as: asker, actor: asker, now }",
+      "find": "await appendLog(dir, { op: \"restore\"",
+      "replace": "await unlink(marker); await appendLog(dir, { op: \"restore\"",
       "kills": [
-        "withdrawMatching withdraws only the asker's open deposits that carry one of the keys"
+        "restoreDeposit opens a withdrawn deposit again and logs the restore after the withdraw",
+        "restoreDeposit leaves the deposit withdrawn when the restore cannot be logged"
       ]
     }
   ]
