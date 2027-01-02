@@ -5,7 +5,7 @@ import { defineCommand, type CommandContext } from '../registry/index.js';
 import { splitByShown, unrestrictedScan } from '../sessions/visibility.js';
 import { createDepFinder, openDeps } from '../tasks/blockers.js';
 import { closedStatusIds } from './_categories.js';
-import taskList from './task-list.js';
+import { readTasksNaming } from './_task-dependents.js';
 import { TaskSchema, type Task } from '../schemas/task.js';
 import { getActiveRoot, getInitiativeDir, getLockPath } from '../utils/paths.js';
 import { withFileLock } from '../utils/fs-atomic.js';
@@ -36,12 +36,12 @@ interface Unblocked {
 }
 
 /**
- * The non-closed tasks, in any initiative, whose last open dep was `done`. The scan reuses task.list's
- * parse cache; an initiative the caller may not see is counted so its ids do not leak.
+ * The non-closed tasks, in any initiative, whose last open dep was `done`. An initiative the caller may
+ * not see is scanned too and counted, so its ids do not leak.
  */
 async function findUnblocked(done: Task, ctx: CommandContext): Promise<Unblocked> {
   const activeRoot = getActiveRoot();
-  const { tasks } = await taskList.run({ all_initiatives: true, status: 'all' }, unrestrictedScan(ctx));
+  const tasks = await readTasksNaming(activeRoot, done.id, unrestrictedScan(ctx));
   const lookup = { closed: await closedStatusIds(activeRoot), find: createDepFinder(activeRoot) };
   const ready: Array<Task & { slug: string }> = [];
   for (const task of tasks) {
