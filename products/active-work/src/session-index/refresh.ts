@@ -92,11 +92,23 @@ export interface RefreshOptions {
    * the event loop to readers. Defaults to one `setImmediate` turn.
    */
   yieldPoint?: () => Promise<void>;
+  /** `withRefreshLock`'s signal: once it aborts the lock is lost, and the pass rejects before its next write. */
+  signal?: AbortSignal;
   /** Replaces phases of the pass; for tests. Unset steps run the real ones. */
   steps?: Partial<RefreshSteps>;
 }
 
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+function stoppingYield(
+  yieldPoint: () => Promise<void>,
+  signal: AbortSignal | undefined,
+): () => Promise<void> {
+  return async () => {
+    await yieldPoint();
+    signal?.throwIfAborted();
+  };
+}
 
 export interface RefreshSummary {
   /** `delta` when the pass visited only the transcripts it was handed. */
@@ -166,11 +178,13 @@ export interface RefreshSummary {
  * corpus on every 60-second daemon poll.
  */
 export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshSummary> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const startedAt = new Date().toISOString();
   const started = Date.now();
   const graph = options.graph ?? openGraph(options.dbPath ?? defaultGraphPath());
   const owned = options.graph === undefined;
-  const yieldPoint = options.yieldPoint ?? yieldToEventLoop;
+  const yieldPoint = stoppingYield(options.yieldPoint ?? yieldToEventLoop, signal);
   const steps = refreshSteps(options.steps);
   const lap = lapTimer();
   const phases: Record<string, number> = {};
@@ -187,6 +201,7 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshS
         activeRoot: options.activeRoot,
         skipWorkspace: options.skipWorkspace,
         onIndexed: options.onIndexed,
+        signal,
         steps,
       });
     }
@@ -213,15 +228,17 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshS
           retiredSessions(),
           undefined,
           new Set(options.dirtyPaths),
+          signal,
         );
     const visiting = unsealed.slice(0, options.limit ?? unsealed.length);
     // Discovery just listed these files, so the missing sweep needs no stat for the ones the walk skipped.
     const present = discovered.map((transcript) => transcript.displayPath);
     const verify = options.verifyHashes ?? options.full ?? false;
 
+    signal?.throwIfAborted();
     syncPrices(graph, PRICE_TABLE, { tableVersion: PRICE_TABLE_VERSION });
     // A rebuild rolls up every session itself; it has also just reset every turn.
-    const resumedTurns = options.full ? 0 : await rollupUnfinishedTurns(graph, yieldPoint);
+    const resumedTurns = options.full ? 0 : await rollupUnfinishedTurns(graph, yieldPoint, undefined, signal);
     const offsetsBefore = snapshotOffsets(graph);
     phases.discover = lap();
     const prErrors: string[] = [];
@@ -243,6 +260,7 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshS
           }),
       facetLimit: options.facetLimit,
       yieldPoint,
+      signal,
       present,
     });
     if (summary.indexed + summary.rewound > 0) clearDocumentFrequency(graph.db.name);
@@ -267,6 +285,7 @@ export async function runRefresh(options: RefreshOptions = {}): Promise<RefreshS
       : await steps.refreshWorkspace(graph, {
           activeRoot: options.activeRoot ?? options.taskRoot,
           full: options.full,
+          signal,
         });
 
     phases.workspace = lap();
