@@ -30,7 +30,7 @@
       "kills": ["the visibility boundary in active-work reads the active root directly only in the commands and discovery that say why"]
     },
     {
-      "name": "another command borrows the owner view for a scan, reads the charter and reads the caller",
+      "name": "another command borrows the owner view, reads the charter and the caller",
       "file": "products/active-work/src/commands/artifact-list.ts",
       "find": "import { listSlugsForCaller } from '../sessions/visibility.js';",
       "replace": "import { listSlugsForCaller, unrestrictedScan } from '../sessions/visibility.js';\nexport { loadHumanOnlyInitiatives } from '../sessions/charter.js';\nexport const callerOf = (ctx: { caller?: string }) => ctx.caller;",

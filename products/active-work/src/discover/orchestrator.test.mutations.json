@@ -18,6 +18,7 @@
       "find": "(matches.length > 0 ? matches : [null]).every",
       "replace": "[matches[0] ?? null].every",
       "kills": [
+        "runDiscovery visibility returns no hit for an owner-only initiative session to an agent",
         "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
       ]
     }
