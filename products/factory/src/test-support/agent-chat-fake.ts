@@ -4,8 +4,6 @@ import { join } from "node:path";
 /**
  * A fake `agent-chat`: logs each call, serves `agent ls --json` from `roster.json`, and on a spawn or resume plays the
  * agent scripted in `behave/<name>.json`: an optional commit in its cwd, then transcript turns naming the commit.
- * With `unregistered` it records the agent as exited and exits 1, like a broker whose attach window ran out on a child it
- * left running; the test plays that child. With `hang` it never answers and leaves the roster as it was, like a broker that is slow to start the agent.
  */
 const FAKE = `
 const fs = require("fs"), path = require("path"), cp = require("child_process");
@@ -17,7 +15,6 @@ const log = (extra) => fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.str
 if (args[1] === "ls") { log({}); process.stdout.write(JSON.stringify(roster)); process.exit(0); }
 const name = args[2];
 const behave = JSON.parse(fs.readFileSync(path.join(dir, "behave", name + ".json"), "utf8"));
-if (behave.hang) { log({}); setTimeout(() => {}, 60_000); return; }
 let row = roster.find((r) => r.name === name);
 let brief;
 if (args[1] === "spawn") {
@@ -26,19 +23,15 @@ if (args[1] === "spawn") {
     cwd: process.cwd(), sessionId: "s-" + name, generation: 1, transcriptPath: path.join(dir, "t-" + name + ".jsonl") };
   roster.push(row);
 }
-const save = () => {
-  // Rename, not truncate-and-write: a concurrent \`agent ls\` must see the old roster or the new one, never half of it.
-  fs.writeFileSync(rosterPath + "." + process.pid, JSON.stringify(roster));
-  fs.renameSync(rosterPath + "." + process.pid, rosterPath);
-};
-if (behave.unregistered) { log({}); save(); process.stderr.write(name + " never registered"); process.exit(1); }
 const g = (...a) => cp.execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: row.cwd, encoding: "utf8" }).trim();
 log({ head: g("rev-parse", "HEAD"), brief });
 if (behave.commit) { fs.writeFileSync(path.join(row.cwd, name + ".txt"), args[1]); g("add", "-A"); g("commit", "-qm", "work"); }
 const head = g("rev-parse", "HEAD");
 if (behave.pending) { row.presence = "live"; row.state = "live"; }
 for (const turn of behave.turns || []) fs.appendFileSync(row.transcriptPath, turn.replace("{HEAD}", head) + "\\n");
-save();
+// Rename, not truncate-and-write: a concurrent \`agent ls\` must see the old roster or the new one, never half of it.
+fs.writeFileSync(rosterPath + "." + process.pid, JSON.stringify(roster));
+fs.renameSync(rosterPath + "." + process.pid, rosterPath);
 `;
 
 /** Replaces the fake's roster the way the fake itself does, so a reader never sees a partial file. */

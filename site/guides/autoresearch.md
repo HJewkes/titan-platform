@@ -95,15 +95,17 @@ MCP tools on serve; `start` is not, because it spends a run budget.
 - **`recovery_required`.** The run is parked for a person. `resume` tries it again. When the error
   starts with `replay diverged`, the records no longer match the workflow and a resume parks it
   again: `close` it and start a new run.
-- **An idea tree that was not released.** A failed release is recorded on its `ar-release` step as
-  `failed` and logged by the process driving the run. The idea keeps its verdict. Files the
-  implementer left uncommitted are discarded with the checkout, with a warning that counts them;
-  the idea's branch is kept. A tree whose agent is not confirmed exited is never removed. That
-  includes one whose spawn or resume failed after it was sent, since the agent may still be
-  starting. It is held with a git worktree lock that names the agent, and it can sit at a resumed winner's old
-  path. `git worktree list --verbose` in the clone shows it. Once the agent has exited and its
-  files are saved or unwanted, run `git worktree unlock` and `git worktree remove` on it, because
-  a held tree keeps its slot in the tree budget.
+- **An idea tree that was not released.** A release never forces the removal, so git keeps a tree
+  that is locked or holds uncommitted files, and a tree that is a live agent's working directory
+  is not removed. The failure is recorded on the idea's `ar-release` step as `failed` and logged by the
+  process driving the run. The idea keeps its verdict and the run goes on. The kept tree holds one
+  of the clone's four idea-tree slots until you remove it, and with too few slots left new ideas stop with
+  `error:ar-alloc`. To clean up:
+  1. Run `git worktree list` in the target's clone and find the tree under `.worktrees/autoresearch/`.
+  2. Check that no agent is still working in it.
+  3. Commit or copy any files you want from it. The idea's branch keeps what was committed.
+  4. Run `git worktree remove --force <tree>` in the clone. Run `git worktree unlock <tree>` first
+     if the tree is locked.
 
 ## Config
 
