@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isProcessAlive } from "@titan-design/daemon";
 import { EXIT } from "@titan-design/registry";
 import { openDatabase, type Db } from "@titan-design/store-sqlite";
 import { z } from "zod";
@@ -99,7 +100,7 @@ export function tryLock(lockPath: string): "acquired" | LockHolder | null {
       if (errorCode(err) !== "EEXIST") throw err;
     }
     const holder = readHolder(lockPath);
-    if (holder && isRunning(holder.pid)) return holder;
+    if (holder && isProcessAlive(holder.pid)) return holder;
     rmSync(lockPath, { force: true });
   }
   return readHolder(lockPath);
@@ -110,15 +111,6 @@ function readHolder(lockPath: string): LockHolder | null {
     return lockHolder.parse(JSON.parse(readFileSync(lockPath, "utf8")));
   } catch {
     return null;
-  }
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return errorCode(err) === "EPERM";
   }
 }
 
