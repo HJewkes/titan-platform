@@ -54,6 +54,7 @@
     "@titan-design/github": "workspace:^",
     "@titan-design/health": "workspace:^",
     "@titan-design/hitl": "workspace:^",
+    "@titan-design/machine-pressure": "workspace:^",
     "@titan-design/owner-queue": "workspace:^",
     "@titan-design/pm": "workspace:^",
     "@titan-design/png-delta": "workspace:^",

@@ -1,36 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { awaitLift, machineStopWatch, stopReason } from "./machine-stop.js";
+import { awaitLift, machineStopWatch } from "./machine-stop.js";
 import type { MachineReadings } from "./spawn-limits.js";
 import { DEFAULT_HOLD_WAIT_MS } from "./review-wait.js";
 
 const CLEAR: MachineReadings = { load5: 1, pressureLevel: 1, freeMemoryPct: 50 };
 const STOPPED: MachineReadings = { load5: 40, pressureLevel: 1, freeMemoryPct: 50 };
-
-describe("stopReason", () => {
-  it("names a load5 past the limit", () => {
-    expect(stopReason({ ...CLEAR, load5: 29 })).toBe("load5 29 (limit 28)");
-  });
-
-  it("is clear at a load5 equal to the limit", () => {
-    expect(stopReason({ ...CLEAR, load5: 28 })).toBeUndefined();
-  });
-
-  it("stops at the warn pressure level even under a low load", () => {
-    expect(stopReason({ ...CLEAR, pressureLevel: 2 })).toBe("memory pressure level 2 (limit 2)");
-  });
-
-  it("stops when free memory is under the floor", () => {
-    expect(stopReason({ ...CLEAR, freeMemoryPct: 19 })).toBe("free memory 19% (limit 20%)");
-  });
-
-  it("never stops on an unread pressure or free memory reading", () => {
-    expect(stopReason({ load5: 1 })).toBeUndefined();
-  });
-
-  it("applies the limits it is given", () => {
-    expect(stopReason({ ...CLEAR, load5: 11 }, { load5: 10, pressureLevel: 2, freeMemoryPct: 20 })).toBe("load5 11 (limit 10)");
-  });
-});
 
 describe("machineStopWatch ledger", () => {
   const watch = () => machineStopWatch({ read: () => CLEAR });

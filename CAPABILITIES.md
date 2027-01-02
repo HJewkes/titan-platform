@@ -29,6 +29,7 @@ Before adding code:
 | [`evidence`](#cap-evidence) | 0 | A model returns cited evidence (file and line claims) and code must verify the citations, group overlapping findings or score planted controls before trusting it. |
 | [`fix-proof`](#cap-fix-proof) | 0 | You must decide whether a fix pull request's added or changed tests fail on the merge base and pass at head. |
 | [`locator`](#cap-locator) | 0 | You read an append-mostly file (a transcript, a log, a JSONL export) incrementally and need to resume exactly where you stopped, or to point back at the bytes that produced a row. |
+| [`machine-pressure`](#cap-machine-pressure) | 0 | You are about to start heavy work (an agent spawn, a test run, a transcription) and need to know whether this machine can take it: `readMachine` for load, memory pressure and free memory (macOS sysctl or Linux `/proc` and PSI), `readLoad5` for load alone, and `stopReason` against your own limits. |
 | [`openai-account`](#cap-openai-account) | 0 | You need token-free Codex account state from an explicit CODEX_HOME: parse `codex login status`, validate rollout token_count rate_limits evidence and refuse admission when its observation freshness cannot be verified. |
 | [`owner-proof`](#cap-owner-proof) | 0 | You must accept an action only when the owner signed a statement for it with an ECDSA P-256 key (such as the Secure Enclave key behind Touch ID). |
 | [`png-delta`](#cap-png-delta) | 0 | You hold two untrusted PNG screenshots, a base and a head, and need to know how much of the rendered content changed (`snapshotShare`), see which pixels moved (`pixelDelta`, drawn by pixelmatch, then `encodePng`), or decode one PNG under a hard pixel cap (`decodePngBounded`). |
@@ -389,6 +390,23 @@ Key exports:
 - `transcript-table`: `emptyTable`, `resumePoint`, `transcriptIndexFor`
 - `read-locator`: `readLocatorBytes`, `readLocatorText`
 - More in the [reference page](https://hjewkes.github.io/titan-platform/reference/locator)
+
+<a id="cap-machine-pressure"></a>
+
+### `machine-pressure`
+
+Tier 0, private, `packages/machine-pressure`. One machine load, memory and PSI read, with the stop rule that says when to start nothing
+
+**Use this when:**
+
+You are about to start heavy work (an agent spawn, a test run, a transcription) and need to know whether this machine can take it: `readMachine` for load, memory pressure and free memory (macOS sysctl or Linux `/proc` and PSI), `readLoad5` for load alone, and `stopReason` against your own limits. For reporting a service's health over HTTP use `health`.
+
+Key exports:
+
+- `linux`: `ReadFile`
+- `read`: `readLoad5`, `readMachine`
+- `readings`: `MachineReadings`
+- `stop`: `stopReason`, `StopLimits`
 
 <a id="cap-openai-account"></a>
 

@@ -1,15 +1,6 @@
-import { DEFAULT_SPAWN_LIMITS, type MachineReadings, type SpawnLimits } from "./spawn-limits.js";
+import { stopReason, type MachineReadings, type StopLimits } from "@titan-design/machine-pressure";
+import { DEFAULT_SPAWN_LIMITS } from "./spawn-limits.js";
 import { DEFAULT_HOLD_WAIT_MS, type PollTiming } from "./review-wait.js";
-
-type StopLimits = Pick<SpawnLimits, "load5" | "pressureLevel" | "freeMemoryPct">;
-
-/** Pure: the machine-stop breach these readings show, worded for a log line, or undefined when clear; an unread reading never stops. */
-export function stopReason(readings: MachineReadings, limits: StopLimits = DEFAULT_SPAWN_LIMITS): string | undefined {
-  if (readings.load5 > limits.load5) return `load5 ${readings.load5} (limit ${limits.load5})`;
-  if (readings.pressureLevel !== undefined && readings.pressureLevel >= limits.pressureLevel) return `memory pressure level ${readings.pressureLevel} (limit ${limits.pressureLevel})`;
-  if (readings.freeMemoryPct !== undefined && readings.freeMemoryPct < limits.freeMemoryPct) return `free memory ${readings.freeMemoryPct}% (limit ${limits.freeMemoryPct}%)`;
-  return undefined;
-}
 
 /**
  * The stops this process has seen, so a step that ends later can ask whether one applied while it ran. It is fed by whoever

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { readLoad5 } from "@titan-design/machine-pressure";
 import { Command, CommanderError } from "commander";
 import { addEvalCommands } from "./eval-cli.js";
 import { isOnTrial, type Watchlist } from "./config.js";
@@ -79,7 +79,7 @@ function addTranscribeCommand(program: Command, write: Write): void {
           ytRoot: opts.root ?? ytRoot(),
           runner: execRunner,
           now: () => new Date(),
-          load5: () => os.loadavg()[1]!,
+          load5: () => readLoad5(),
           sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
           random: Math.random,
           breaker: sqliteBreaker(db),

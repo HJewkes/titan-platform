@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { listAgents, type AgentRow } from "@titan-design/agent-dispatch";
 import { readAccounts } from "@titan-design/anthropic-account/node";
+import { readMachine, type ReadFile } from "@titan-design/machine-pressure";
 import { GitHubRequestError, POOL_PRIORITY, githubApiPool, isPoolUnavailable, sharedOctokit, type GitHubClient, type GithubApiPool, type PoolAnswer } from "@titan-design/github";
 import { z } from "zod";
-import type { ReadFile } from "../shepherd/machine-linux.js";
-import { readMachine } from "../shepherd/spawn-gate.js";
 import type { MachineReadings } from "../shepherd/spawn-limits.js";
 import type { AccountHeadroom, RepoQueue, ResourceSignals, SignalName } from "./back-pressure.js";
 

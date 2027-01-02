@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the machine-pressure package leaves the listed table",
+      "file": "products/factory/src/shepherd/g10-class-rules.ts",
+      "find": "  \"packages/machine-pressure/src/**\",\n",
+      "replace": "",
+      "kills": ["the G10 hold on code moved out of the factory tree holds every machine-pressure module, which the closure walk cannot reach"]
+    }
+  ]
+}

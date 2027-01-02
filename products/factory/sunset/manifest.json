@@ -1206,18 +1206,6 @@
   },
   {
    "repo": "titan-platform",
-   "path": "products/factory/src/shepherd/machine-linux.test.ts",
-   "fate": "kept",
-   "reason": "GitHub read, check or utility code; v9.1 builds the github-api pool (D-M1a-03) beside it and names no deletion"
-  },
-  {
-   "repo": "titan-platform",
-   "path": "products/factory/src/shepherd/machine-linux.ts",
-   "fate": "kept",
-   "reason": "GitHub read, check or utility code; v9.1 builds the github-api pool (D-M1a-03) beside it and names no deletion"
-  },
-  {
-   "repo": "titan-platform",
    "path": "products/factory/src/shepherd/machine-stop.test.ts",
    "fate": "kept",
    "reason": "GitHub read, check or utility code; v9.1 builds the github-api pool (D-M1a-03) beside it and names no deletion"

@@ -29,7 +29,8 @@
           "packages/openai-account",
           "packages/review-burden",
           "packages/png-delta",
-          "packages/seat-spec"
+          "packages/seat-spec",
+          "packages/machine-pressure"
         ],
         "1": [
           "packages/retrieval",
@@ -127,7 +128,8 @@
           "packages/openai-account",
           "packages/review-burden",
           "packages/png-delta",
-          "packages/seat-spec"
+          "packages/seat-spec",
+          "packages/machine-pressure"
         ],
         [
           "packages/retrieval",
