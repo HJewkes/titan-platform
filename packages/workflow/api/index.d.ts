@@ -55,6 +55,14 @@ interface StepResult<TData extends Record<string, unknown> = Record<string, unkn
     usage?: StepUsage;
     /** The dispatch attempt that produced this result, so a trace can name it; absent reads as 0. */
     attempt?: number;
+    /** Set only on a dispatch that failed under `recordFailure`: it has no output, and a replay throws it again. */
+    failure?: StepFailure;
+}
+/** Why a recorded dispatch failed: the `StepFailedError` fields a replay rebuilds it from. */
+interface StepFailure {
+    error: string;
+    retryable: boolean;
+    errorClass?: string;
 }
 interface ActiveStepBase {
     stepId: string;
@@ -117,6 +125,11 @@ interface DispatchOptions<T = Record<string, unknown>> {
     vars?: Record<string, string>;
     /** Parses the output as JSON into `data`; a payload that fails it fails the step without a retry. */
     schema?: ZodType<T>;
+    /**
+     * Records a failed step with its error, and a replay throws that failure again rather than running the step live. Set
+     * it wherever the workflow catches a `StepFailedError` and goes on. A cancelled step is never recorded.
+     */
+    recordFailure?: boolean;
 }
 interface AssistedOptions {
     /** Validates the resolution payload; stored as JSON Schema on the gate. */
@@ -368,6 +381,8 @@ interface StepFailureDetail {
     usage?: StepUsage;
     /** The host's class for this failure, set where it failed, so no reader has to classify the text. */
     errorClass?: string;
+    /** Read back from the record, so it was already reported when the step failed live. */
+    replayed?: boolean;
 }
 declare class StepFailedError extends Error {
     readonly stepId: string;
@@ -376,6 +391,7 @@ declare class StepFailedError extends Error {
     readonly retryable: boolean;
     readonly usage: StepUsage | undefined;
     readonly errorClass: string | undefined;
+    readonly replayed: boolean;
     constructor(stepId: string, iteration: number, reason: string, detail?: StepFailureDetail);
 }
 type StepOutputFailureKind = "not_json" | "schema" | "too_large";
@@ -825,4 +841,4 @@ interface RunTraceSources {
  */
 declare function projectRunTrace(run: WorkflowRun, sources: RunTraceSources): TraceRecord[];
 
-export { AUTHORITY_TABLE_NAME, type ActiveStep, type AgentRunnerOptions, type AssistedOptions, AuthorityDeniedError, AuthorityRefusedError, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, CapabilityLeakError, CapabilityOutsideStepError, CapabilityVault, type CodeRecord, type CodeRouteOptions, type CodeStepEnvelope, CodeStepFailure, DEFAULT_RUN_TABLE, DEFAULT_SIGNAL_PATTERNS, type DispatchOptions, type DurableHarnessRunnerOptions, type DurableStepOutcome, EMPTY_OUTPUT_SIGNAL, GATE_CANCELLED_SIGNAL, type LegacyActiveStep, type LegacyStepRunner, type MapItemFailure, type MapItemFn, type MapItemResult, type MapOptions, type MapResult, type RecoverableActiveStep, type RecoverableStepDispatchInput, type RecoverableStepRunner, type RestartRule, type RouteRunner, type RoutedRunner, type RoutedStepInput, type RunTraceSources, type SeedResult, type SignalMatcher, type SignalParser, type SignalSetParser, type StepDispatchAck, StepFailedError, type StepFailureDetail, type StepOperation, type StepOutputFailureKind, StepOutputInvalidError, type StepReconcileOutcome, type StepResult, type StepRoute, type StepRunInput, type StepRunOutcome, type StepRunner, type StepUsage, TRACE_ARTIFACTS_KEY, TRACE_GATES_KEY, type TemplateRenderer, type WorkflowAuthorityOptions, WorkflowCancelledError, type WorkflowCapability, type WorkflowContext, type WorkflowEvent, type WorkflowFn, WorkflowNonDeterminismError, WorkflowNotOwnedError, type WorkflowOwnerFence, type WorkflowOwnerLease, WorkflowOwnershipLostError, WorkflowRecoveryRequiredError, type WorkflowRun, WorkflowRunStore, WorkflowRuntime, type WorkflowRuntimeOptions, WorkflowSchemaDriftError, type WorkflowStartOptions, type WorkflowStatus, WorkflowStoreSchemaOutdated, agentRunner, buildStepVars, codeRecordRoute, codeRoute, codeStep, createSignalParser, createSignalSetParser, durableHarnessRunner, gateIdFor, idempotentRunner, inlineRunner, mapItems, memoKey, mustacheRenderer, parseSignal, parseSignals, projectRunTrace, routedRunner, unfilledVariables, workflowDefinitionVersionMigration, workflowErrorClassMigration, workflowMigration, workflowNameIndexMigration, workflowOwnershipMigration, workflowRunTableDdl, workflowStepRequestKey };
+export { AUTHORITY_TABLE_NAME, type ActiveStep, type AgentRunnerOptions, type AssistedOptions, AuthorityDeniedError, AuthorityRefusedError, type AuthorizeOptions, type AuthorizeRequest, type AuthorizeResult, CapabilityLeakError, CapabilityOutsideStepError, CapabilityVault, type CodeRecord, type CodeRouteOptions, type CodeStepEnvelope, CodeStepFailure, DEFAULT_RUN_TABLE, DEFAULT_SIGNAL_PATTERNS, type DispatchOptions, type DurableHarnessRunnerOptions, type DurableStepOutcome, EMPTY_OUTPUT_SIGNAL, GATE_CANCELLED_SIGNAL, type LegacyActiveStep, type LegacyStepRunner, type MapItemFailure, type MapItemFn, type MapItemResult, type MapOptions, type MapResult, type RecoverableActiveStep, type RecoverableStepDispatchInput, type RecoverableStepRunner, type RestartRule, type RouteRunner, type RoutedRunner, type RoutedStepInput, type RunTraceSources, type SeedResult, type SignalMatcher, type SignalParser, type SignalSetParser, type StepDispatchAck, StepFailedError, type StepFailure, type StepFailureDetail, type StepOperation, type StepOutputFailureKind, StepOutputInvalidError, type StepReconcileOutcome, type StepResult, type StepRoute, type StepRunInput, type StepRunOutcome, type StepRunner, type StepUsage, TRACE_ARTIFACTS_KEY, TRACE_GATES_KEY, type TemplateRenderer, type WorkflowAuthorityOptions, WorkflowCancelledError, type WorkflowCapability, type WorkflowContext, type WorkflowEvent, type WorkflowFn, WorkflowNonDeterminismError, WorkflowNotOwnedError, type WorkflowOwnerFence, type WorkflowOwnerLease, WorkflowOwnershipLostError, WorkflowRecoveryRequiredError, type WorkflowRun, WorkflowRunStore, WorkflowRuntime, type WorkflowRuntimeOptions, WorkflowSchemaDriftError, type WorkflowStartOptions, type WorkflowStatus, WorkflowStoreSchemaOutdated, agentRunner, buildStepVars, codeRecordRoute, codeRoute, codeStep, createSignalParser, createSignalSetParser, durableHarnessRunner, gateIdFor, idempotentRunner, inlineRunner, mapItems, memoKey, mustacheRenderer, parseSignal, parseSignals, projectRunTrace, routedRunner, unfilledVariables, workflowDefinitionVersionMigration, workflowErrorClassMigration, workflowMigration, workflowNameIndexMigration, workflowOwnershipMigration, workflowRunTableDdl, workflowStepRequestKey };
