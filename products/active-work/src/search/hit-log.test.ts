@@ -58,7 +58,8 @@ describe('servedHitEntries', () => {
   it('leaves task and section out when not given', () => {
     const [entry] = servedHitEntries([hit], { ...context, query: 'q' });
 
-    expect(Object.keys(entry as object)).not.toContain('task');
-    expect(Object.keys(entry as object)).not.toContain('section');
+    assert.isDefined(entry);
+    expect(Object.keys(entry)).not.toContain('task');
+    expect(Object.keys(entry)).not.toContain('section');
   });
 });

@@ -14,6 +14,13 @@
       "find": "invalidArgsCode: EXIT.USAGE,",
       "replace": "invalidArgsCode: EXIT.USAGE, formatInvalidArgs: (issues) => JSON.stringify(issues),",
       "kills": ["cli integration names the field and reason when an argument fails validation"]
+    },
+    {
+      "name": "the usage line logs a fixed command name",
+      "file": "products/active-work/src/program.ts",
+      "find": "command: cmd.name,",
+      "replace": "command: 'unknown',",
+      "kills": ["cli integration writes a structured line to usage.jsonl on every invocation"]
     }
   ]
 }
