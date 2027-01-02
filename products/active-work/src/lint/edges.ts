@@ -183,7 +183,40 @@ function describeHomes(homes: readonly string[], shown: Shown): string {
   return named.length === 0 ? counted : `${named.join(', ')} and ${counted}`;
 }
 
-function describe(id: string, error: Finding, shown: Shown): string {
+type MayName = (id: string) => boolean;
+
+/**
+ * An id is named when the linted task references it, or every initiative filing it is shown, since a
+ * withheld copy may be where its edges came from (TP-5556).
+ */
+function mayNameFor(
+  entry: EdgeIndex['entries'][number],
+  { own }: Graph,
+  homes: EdgeIndex['homes'],
+  shown: Shown,
+): MayName {
+  const { parent, dep } = own.get(entry)!;
+  const referenced = new Set([entry.task.id, parent, ...dep]);
+  return (id) => referenced.has(id) || (homes.get(id)?.every((slug) => shown(slug)) ?? false);
+}
+
+/** A cycle path with each run of ids the caller may not see collapsed into its count. */
+function describePath(ids: readonly string[], mayName: MayName): string {
+  const steps: string[] = [];
+  let hidden = 0;
+  for (const id of ids) {
+    if (!mayName(id)) {
+      hidden++;
+      continue;
+    }
+    if (hidden > 0) steps.push(`${hidden} hidden ${hidden === 1 ? 'task' : 'tasks'}`);
+    hidden = 0;
+    steps.push(id);
+  }
+  return steps.join(' -> ');
+}
+
+function describe(id: string, error: Finding, shown: Shown, mayName: MayName): string {
   if (error.kind === 'duplicate-id') {
     const homes = describeHomes(error.homes, shown);
     return `task ${id} ${error.field} ${error.ref} is filed in more than one initiative: ${homes}`;
@@ -191,7 +224,8 @@ function describe(id: string, error: Finding, shown: Shown): string {
   if (error.kind === 'unknown-id') {
     return `task ${id} ${error.field} ${error.ref} is not a known task id`;
   }
-  return `task ${id} is in a ${error.field} cycle: ${[...error.ids, error.ids[0]].join(' -> ')}`;
+  const steps = describePath([...error.ids, error.ids[0]], mayName);
+  return `task ${id} is in a ${error.field} cycle: ${steps}`;
 }
 
 /**
@@ -205,9 +239,10 @@ export function lintEdges(slug: string, index: TaskIndex, shown: Shown): LintFin
   for (const entry of index.entries) {
     if (entry.slug !== slug) continue;
     const { task } = entry;
+    const mayName = mayNameFor(entry, graph, index.homes, shown);
     for (const error of errorsFor(entry, graph, index.homes)) {
       if (error.kind === 'unknown-id' && index.archived.has(error.ref)) continue;
-      const message = describe(task.id, error, shown);
+      const message = describe(task.id, error, shown, mayName);
       findings.push({ level: 'warn', slug, file: file(task.id), message });
     }
   }

@@ -123,6 +123,47 @@ describe('runDoctor lint check', () => {
     expect(check?.detail).toContain('lantern-works/tasks/XX-1.yml');
   });
 
+  /** A dep cycle that leaves the visible initiative and returns through a withheld one. */
+  async function seedCycle(): Promise<void> {
+    await initiative('orchard-notes');
+    await initiative('lantern-works', '');
+    await task('orchard-notes', 'OR-1', ['dep: [XX-1]']);
+    await task('lantern-works', 'XX-1', ['dep: [XX-7]']);
+    await task('lantern-works', 'XX-7', ['dep: [OR-1]']);
+  }
+
+  it('counts the withheld ids of a cycle for an agent, without naming them', async () => {
+    await seedCycle();
+
+    const check = await lintCheck('agent');
+
+    expect(check?.detail).toMatch(/is in a dep cycle: OR-1 -> XX-1 -> 1 hidden task -> OR-1$/);
+    expect(check?.detail).not.toContain('XX-7');
+  });
+
+  it('names every id of a cycle for the owner', async () => {
+    await seedCycle();
+
+    const check = await lintCheck('owner');
+
+    expect(check?.detail).toContain('is in a dep cycle: OR-1 -> XX-1 -> XX-7 -> OR-1');
+  });
+
+  it('counts an id whose edges may come from a withheld copy', async () => {
+    await initiative('orchard-notes');
+    await initiative('tin-workshop', '');
+    await task('orchard-notes', 'OR-1', ['dep: [XX-1]']);
+    await task('orchard-notes', 'XX-1', ['dep: [XX-2]']);
+    await task('orchard-notes', 'XX-2');
+    await task('tin-workshop', 'XX-2', ['dep: [XX-7]']);
+    await task('tin-workshop', 'XX-7', ['dep: [OR-1]']);
+
+    const check = await lintCheck('agent');
+
+    expect(check?.detail).toContain('is in a dep cycle: OR-1 -> XX-1 -> 2 hidden tasks -> OR-1');
+    expect(check?.detail).not.toContain('XX-7');
+  });
+
   it('keeps the other findings when one initiative cannot be linted', async () => {
     await initiative('orchard-notes');
     await task('orchard-notes', 'OR-1', ['dep: [ZZ-9]']);

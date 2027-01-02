@@ -21,6 +21,9 @@
         "runDoctor lint check counts a withheld home of a duplicate id for an agent, without naming it",
         "runDoctor lint check counts every home for an agent when all of them are withheld",
         "runDoctor lint check names every home of a duplicate id for the owner",
+        "runDoctor lint check counts the withheld ids of a cycle for an agent, without naming them",
+        "runDoctor lint check names every id of a cycle for the owner",
+        "runDoctor lint check counts an id whose edges may come from a withheld copy",
         "runDoctor lint check keeps the other findings when one initiative cannot be linted"
       ]
     },
@@ -40,6 +43,16 @@
       "replace": "detail: `the lint could not run (${code}) ${String(err)}` };",
       "kills": [
         "runDoctor lint check names no path when a withheld initiative stops the lint"
+      ]
+    },
+    {
+      "name": "a cycle names every id to any caller",
+      "file": "products/active-work/src/lint/edges.ts",
+      "find": "if (!mayName(id)) {",
+      "replace": "if (!mayName(id) && id === '') {",
+      "kills": [
+        "runDoctor lint check counts the withheld ids of a cycle for an agent, without naming them",
+        "runDoctor lint check counts an id whose edges may come from a withheld copy"
       ]
     }
   ]
