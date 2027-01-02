@@ -141,12 +141,12 @@ async function effortSeen(options: ClaudePrintJudgeOptions, spec: JudgeSpec, ses
   }
 }
 
-/** One tool-less `claude -p` call per question; effort rides in the env because the harness has no effort flag. */
+/** One tool-less `claude -p` call per question, at the judge's table effort. */
 export function claudePrintJudge(options: ClaudePrintJudgeOptions): JudgeFn {
   return async (spec, request) => {
-    const env = { ...(options.baseEnv ?? process.env), CLAUDE_CONFIG_DIR: options.configDir, CLAUDE_CODE_EFFORT_LEVEL: spec.effort };
+    const env = { ...(options.baseEnv ?? process.env), CLAUDE_CONFIG_DIR: options.configDir };
     const result = await (options.run ?? runAgent)(
-      { harness: "claude-print", prompt: request.prompt, cwd: options.cwd, model: spec.model, outputSchema: request.schema, maxTurns: 2, maxBudgetUsd: options.maxBudgetUsd ?? 2 },
+      { harness: "claude-print", prompt: request.prompt, cwd: options.cwd, model: spec.model, effort: spec.effort, outputSchema: request.schema, maxTurns: 2, maxBudgetUsd: options.maxBudgetUsd ?? 2 },
       { env },
     );
     const costUsd = result.usage?.totalCostUsd ?? 0;
