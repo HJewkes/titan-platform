@@ -34,11 +34,12 @@ function failureText(failure: PollFailure): string {
   return `poll failed: ${failure.failure}`;
 }
 
-// A profile dir with no login, such as one made before its first login, has nothing to poll;
-// `status` still reports it. Failing on it would fail every timer tick.
+// A profile dir with no login, such as one made before its first login, or one that is signed
+// out has nothing to poll; `status` still reports it. Failing on it would fail every timer tick.
 function skippedText(entry: PollAllEntry): string | null {
   if (entry.result.ok) return null;
   if (entry.result.failure === "missing") return "no login, skipped";
+  if (entry.result.failure === "logged-out") return "logged out, skipped";
   if (entry.result.failure !== "backoff" || entry.backoffUntil === undefined) return null;
   return `rate limited, skipped until ${new Date(entry.backoffUntil * 1000).toISOString()}`;
 }

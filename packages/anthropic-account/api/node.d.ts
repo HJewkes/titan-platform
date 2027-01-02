@@ -57,7 +57,7 @@ declare const DEFAULT_TIMEOUT_MS = 10000;
 declare const MAX_RESPONSE_BYTES: number;
 declare const EXPIRY_MARGIN_MS = 60000;
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
-type PollFailureKind = "expired" | "missing" | "refused" | "network" | "malformed" | "io" | "backoff" | `http-${number}`;
+type PollFailureKind = "expired" | "missing" | "logged-out" | "refused" | "network" | "malformed" | "io" | "backoff" | `http-${number}`;
 type PollFailure = {
     ok: false;
     failure: "refused";
@@ -121,7 +121,7 @@ type RefreshResult = {
     status: "locked";
 } | {
     status: "skipped";
-    reason: "missing" | "not-refreshable" | RefusedReason;
+    reason: "missing" | "logged-out" | "not-refreshable" | RefusedReason;
 } | {
     status: "failed";
     failure: RefreshFailureKind;

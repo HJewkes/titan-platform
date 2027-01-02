@@ -71,7 +71,7 @@ export type RefreshResult =
   | { status: "refreshed-elsewhere" }
   // Claude Code, or another refresher, holds the refresh lock.
   | { status: "locked" }
-  | { status: "skipped"; reason: "missing" | "not-refreshable" | RefusedReason }
+  | { status: "skipped"; reason: "missing" | "logged-out" | "not-refreshable" | RefusedReason }
   | { status: "failed"; failure: RefreshFailureKind; deposited: boolean };
 
 export interface RefreshOptions {
@@ -114,7 +114,7 @@ function failed(failure: RefreshFailureKind): Failed {
   return { status: "failed", failure, deposited: false };
 }
 
-function skipped(reason: "missing" | "not-refreshable" | RefusedReason): RefreshResult {
+function skipped(reason: Extract<RefreshResult, { status: "skipped" }>["reason"]): RefreshResult {
   return { status: "skipped", reason };
 }
 
@@ -178,7 +178,7 @@ function decide(configDir: string, settings: Settings): RefreshResult | { plan: 
   const state = loginStateFromCredentials(credentials, settings.now);
   if (state.status === "missing") return skipped("missing");
   if (state.status === "refused") return skipped(state.reason);
-  if (state.status === "logged-out") return failed("login-required");
+  if (state.status === "logged-out") return skipped("logged-out");
   if (!needsRefresh(state, settings.now, settings.marginMs)) return { status: "fresh" };
   if (!state.canRefresh) return failed("login-required");
   return planFrom(read.text, credentials);
