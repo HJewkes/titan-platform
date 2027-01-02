@@ -64,7 +64,7 @@ function windowOf(now: number, dayStart: string, days: number): DayWindow {
   return { ...today, from };
 }
 
-export function groupByDay(rows: readonly LogRow[]): LogView["days"] {
+function groupByDay(rows: readonly LogRow[]): LogView["days"] {
   const days = new Map<string, LogRow[]>();
   for (const row of rows) days.set(row.day, [...(days.get(row.day) ?? []), row]);
   return [...days].map(([date, dayRows]) => ({ date, rows: dayRows }));
