@@ -5,12 +5,12 @@
     "bump": 27
   },
   "merge": {
-    "closure": "aab5f1f01cdf610e1b6640c068046b675f3484e4f3bb0574dca9c9c604cb4029",
+    "closure": "869478f362dfa9c07a15b9fa5ee31fb93e27bf5d6f40a3dad38c2a2856b8c526",
     "schemaHash": "653b05d2233a372f6a61ca09ffcb45d5e8716ff2d1a8b61b06f131a1fd2bfbcf",
     "bump": 10
   },
   "sh-await-verdict": {
-    "closure": "468cc50b488ea07334b5526510fefdd8528f30653bf8f339b2f865f62b83c6ce",
+    "closure": "2560f88809d075b6c0696d763a73c230881bfcabc800b2223d7c5bd15bd1e08d",
     "schemaHash": "6f4d75d5cca4f78c055944d7c010146786701b94b787f8cdc950e3117fcb7dac",
     "bump": 16
   }
