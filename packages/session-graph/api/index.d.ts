@@ -122,6 +122,8 @@ interface BackfillOptions {
     version?: number;
     /** Rewrite `context_block` rows. Default false, matching `IndexOptions.contextBlocks`. */
     contextBlocks?: boolean;
+    /** Once aborted, the backfill rejects before its next write. */
+    signal?: AbortSignal;
 }
 interface BackfillSummary {
     backfilled: number;
@@ -220,9 +222,10 @@ declare function rollupSessions(graph: SessionGraph, sessionIds: readonly string
  * `rollupSessions` one session per transaction, yielding after each: the rollup
  * recomputes rather than accumulates, so slicing it changes no row. A throw at
  * a yield (a shutdown abort) rolls up the rest before it propagates, so no
- * continued turn keeps stale aggregates.
+ * continued turn keeps stale aggregates. An aborted `signal` means the caller may
+ * no longer write, so then the rest is left for a later pass.
  */
-declare function rollupYielding(graph: SessionGraph, sessionIds: readonly string[], yieldPoint: () => Promise<void>): Promise<number>;
+declare function rollupYielding(graph: SessionGraph, sessionIds: readonly string[], yieldPoint: () => Promise<void>, signal?: AbortSignal): Promise<number>;
 interface ReconcileCounts {
     prMerges: number;
     prCreates: number;
@@ -299,8 +302,9 @@ declare function prsNeedingOutcome(graph: SessionGraph): PrDue[];
  * it sees the merges the transcripts witnessed and only adds what they missed.
  * Updates rows and never inserts one: a PR enters the graph from a transcript.
  * A resolver that throws costs this pass its outcomes and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-declare function enrichPrs(graph: SessionGraph, resolver: PrResolver | undefined): Promise<PrEnrichment>;
+declare function enrichPrs(graph: SessionGraph, resolver: PrResolver | undefined, signal?: AbortSignal): Promise<PrEnrichment>;
 
 /**
  * Who started a session and why, as a launcher such as agent-chat recorded it.
@@ -401,8 +405,9 @@ declare function sessionsNeedingOrigin(graph: SessionGraph): string[];
  * stored origin into `spawned` edges and `subagent` rows. Projecting from the
  * table, not from this pass's answer, restores rows a parent transcript's purge
  * removed. A resolver that throws costs this pass its origins and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-declare function resolveOrigins(graph: SessionGraph, resolver: OriginResolver | undefined): Promise<OriginEnrichment>;
+declare function resolveOrigins(graph: SessionGraph, resolver: OriginResolver | undefined, signal?: AbortSignal): Promise<OriginEnrichment>;
 
 /** Decides from a sender's `session_origin.profile` whether its chat verdicts count. */
 type ReviewerProfilePredicate = (profile: string) => boolean;
@@ -472,8 +477,9 @@ declare function allTaskIds(graph: SessionGraph): string[];
  * transaction because a resolver is async; a crash between the two leaves rows
  * un-enriched, which the next pass corrects. A resolver that throws costs this
  * pass its enrichment and nothing else.
+ * An aborted `signal` rejects before anything the resolver returned is written.
  */
-declare function enrichTasks(graph: SessionGraph, resolver: TaskResolver | undefined, taskIds: readonly string[]): Promise<TaskEnrichment>;
+declare function enrichTasks(graph: SessionGraph, resolver: TaskResolver | undefined, taskIds: readonly string[], signal?: AbortSignal): Promise<TaskEnrichment>;
 
 interface IndexOptions {
     /** Re-hash the already-read prefix to catch same-length rewrites. O(file), so opt in. */
@@ -494,6 +500,11 @@ interface IndexOptions {
     contextBlocks?: boolean;
     /** Awaited between bounded synchronous steps so a daemon caller can hand the event loop to readers. Absent, each step runs in one go. */
     yieldPoint?: () => Promise<void>;
+    /**
+     * Aborts when the caller may no longer write, such as when it lost its lock. The pass then rejects
+     * before its next write. A throwing `yieldPoint` is milder: it still rolls up what it indexed.
+     */
+    signal?: AbortSignal;
 }
 interface RefreshOptions extends IndexOptions {
     /** Which sender profiles' chat verdicts count toward review rounds. Defaults to `reviewer` and `*-reviewer`. */
