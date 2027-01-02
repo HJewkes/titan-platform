@@ -87,4 +87,12 @@ describe("the shipped registries' prompt slices", () => {
 
     expect(leaked).toEqual([]);
   });
+
+  it("gives a build the headline style Q-D7 does not check, and not the half it does", () => {
+    const { base } = sliceForStage(registry, qRules, { stage: "build", type: "repo-tour", beats: registry.vocabulary.beats });
+
+    const headlineRules = base.map((rule) => rule.id).filter((id) => id.startsWith("talks-T1"));
+
+    expect(headlineRules).toEqual(["talks-T1.2"]);
+  });
 });

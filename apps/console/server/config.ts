@@ -12,6 +12,7 @@ import { coordinatorFilePath } from "./config-store/materialize.js";
 import { coordinatorRootsFrom, type CoordinatorRoots } from "./config-surfaces/coordinator.js";
 import { hostSurfaceRootsFrom, type HostSurfaceRoots } from "./config-surfaces/host.js";
 import { coordinatorDayFrom, type CoordinatorDayConfig } from "./coord-day.js";
+import { pushModeFrom, type PushConfig } from "./push/policy.js";
 import type { ScorecardConfig } from "./scorecard-view.js";
 
 /** Off 7400, which the active-work daemon and `titan-miner serve` both default to. */
@@ -28,7 +29,7 @@ export const DEFAULT_CODEWATCH_URL = "http://127.0.0.1:7433";
 /** Where the repo-review skill writes its folders, under the active-work root. */
 const REVIEWS_UNDER_ROOT = ["titan-platform", "sources", "research", "repo-review"];
 
-export interface ConsoleConfig extends BlockerConfig, CoordinatorDayConfig, ScorecardConfig {
+export interface ConsoleConfig extends BlockerConfig, CoordinatorDayConfig, PushConfig, ScorecardConfig {
   /** 0 binds an ephemeral port. */
   port: number;
   /**
@@ -163,7 +164,7 @@ export function resolveConfig(
     codewatchUrl: urlFrom(env, "TITAN_CONSOLE_CODEWATCH_URL", DEFAULT_CODEWATCH_URL),
     ...lanOptionsFrom(env, home, stateDir, machine),
     ...dataDirsFrom(env, home, platform, stateDir),
-    ...ownerOptionsFrom(env, home),
+    ...ownerOptionsFrom(env, home), push: pushModeFrom(env.TITAN_CONSOLE_PUSH),
     configStore: configStoreFrom(env, home, platform),
     ...surfaceRootsFrom(env, home, stateDir),
   };

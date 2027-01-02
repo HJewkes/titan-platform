@@ -77,6 +77,9 @@ interface TaskClassFacts {
 type SizeBand = "<=1" | "2" | "3" | ">=4" | "none";
 declare function sizeBand(estimate: number | null | undefined): SizeBand;
 
+declare const DEFAULT_HALF_LIFE_DAYS = 21;
+declare const DEFAULT_MIN_N = 20;
+
 interface Quantiles {
     p10: number;
     p50: number;
@@ -84,8 +87,6 @@ interface Quantiles {
     p90: number;
 }
 
-declare const DEFAULT_HALF_LIFE_DAYS = 21;
-declare const DEFAULT_MIN_N = 20;
 type BackoffLevel = "class" | "kind" | "band" | "initiative" | "global";
 interface LevelStats {
     /** Rows at this level. */

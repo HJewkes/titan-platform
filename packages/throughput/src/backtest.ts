@@ -9,6 +9,7 @@ import {
   widen,
 } from "./backtest-metrics.js";
 import { classFor, classTable, type ClassTable, type ThroughputConfig } from "./class-table.js";
+import { parseMs, validHorizon } from "./fit.js";
 import { classKey, isEligible, normalizeKind, sizeBand, type TaskClassFacts, type ThroughputRow } from "./rows.js";
 import { weightedQuantiles } from "./weighted-quantiles.js";
 
@@ -152,12 +153,6 @@ interface OriginFit {
   global: Interval;
   hoursPerPoint: number | null;
   trainPeaks: Map<string, number[]>;
-}
-
-function parseMs(value: string, what: string): number {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new RangeError(`${what} ${JSON.stringify(value)} is not a date`);
-  return ms;
 }
 
 function keyOf(facts: TaskClassFacts): string {
@@ -336,11 +331,6 @@ function scoredOrigin(base: OriginBase, fit: OriginFit, rows: readonly ScoredRow
 function pooled(rows: readonly ScoredRow[]): BacktestResult["pooled"] {
   const both = (group: readonly ScoredRow[]) => ({ coverage: coverageOf(group, (row) => row.model), widenedCoverage: coverageOf(group, (row) => row.widened) });
   return { ...both(rows), classes: Object.fromEntries([...groupBy(rows, (row) => row.key)].map(([key, group]) => [key, both(group)])) };
-}
-
-function validHorizon(horizonDays: number): number {
-  if (!(horizonDays > 0) || !Number.isFinite(horizonDays)) throw new RangeError(`horizonDays must be a positive number, got ${horizonDays}`);
-  return horizonDays;
 }
 
 /**
