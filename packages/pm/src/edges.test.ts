@@ -58,7 +58,7 @@ describe("checkEdges", () => {
 
   it("accepts a change whose edges resolve and form no cycle", () => {
     const result = checkEdges(tasks, { id: "AA-1", parent: "AA-2", dep: ["AA-3"] });
-    expect(result).toEqual({ errors: [], warnings: [] });
+    expect(result).toEqual({ errors: [] });
   });
 
   it("reports each unknown id with its field", () => {
@@ -101,16 +101,12 @@ describe("checkEdges", () => {
     expect(checkEdges(graph, { id: "AA-1", dep: ["AA-2", "AA-4"] }).errors).toEqual([]);
   });
 
-  it("accepts a cross-initiative dep with no warning", () => {
-    expect(checkEdges(tasks, { id: "AA-1", dep: ["BB-1"] })).toEqual({ errors: [], warnings: [] });
+  it("accepts a cross-initiative dep", () => {
+    expect(checkEdges(tasks, { id: "AA-1", dep: ["BB-1"] })).toEqual({ errors: [] });
   });
 
-  it("warns, without failing, on a cross-initiative parent", () => {
-    const result = checkEdges(tasks, { id: "AA-1", parent: "BB-1" });
-    expect(result).toEqual({
-      errors: [],
-      warnings: [{ kind: "cross-initiative-parent", id: "AA-1", parent: "BB-1" }],
-    });
+  it("accepts a cross-initiative parent", () => {
+    expect(checkEdges(tasks, { id: "AA-1", parent: "BB-1" })).toEqual({ errors: [] });
   });
 
   it("starts the cycle at the changed task and follows the other tasks' current edges", () => {
@@ -120,8 +116,8 @@ describe("checkEdges", () => {
   });
 
   it("clears a parent when the change sets it to null", () => {
-    const graph = [task("AA-1", { parent: "BB-1" }), task("BB-1")];
-    expect(checkEdges(graph, { id: "AA-1", parent: null }).warnings).toEqual([]);
+    const graph = [task("AA-1", { parent: "BB-1" }), task("BB-1", { parent: "AA-1" })];
+    expect(checkEdges(graph, { id: "AA-1", parent: null }).errors).toEqual([]);
   });
 
   it("checks a task that is not yet in the list", () => {

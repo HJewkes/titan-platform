@@ -19,15 +19,8 @@ export type EdgeError =
   | { kind: "unknown-id"; id: string; field: EdgeField; ref: string }
   | { kind: "cycle"; field: EdgeField; ids: string[] };
 
-export interface CrossInitiativeParentWarning {
-  kind: "cross-initiative-parent";
-  id: string;
-  parent: string;
-}
-
 export interface EdgeCheck {
   errors: EdgeError[];
-  warnings: CrossInitiativeParentWarning[];
 }
 
 const PARENT_TAG_PREFIXES = ["epic:", "parent:"];
@@ -55,9 +48,6 @@ export function readEdges(task: Task): Edges {
   const dep = task.dep ?? [...new Set(tagValues(tags, DEP_TAG_PREFIXES))];
   return { parent, dep: [...dep] };
 }
-
-// Ids are initiative-prefixed (TP-12), so the prefix stands in for the initiative.
-const initiativeOf = (id: string): string => id.slice(0, id.lastIndexOf("-"));
 
 const applyChange = (tasks: readonly Task[], change: EdgeChange): Map<string, Edges> => {
   const graph = new Map(tasks.map((task) => [task.id, readEdges(task)]));
@@ -116,16 +106,9 @@ const cycles = (graph: Map<string, Edges>, start: string): EdgeError[] => {
 /**
  * Checks a proposed edge change against the current tasks. Errors are fatal: an edge to an id
  * not in `tasks`, or a cycle through the changed task, listed as the ids on the cycle in edge
- * order from the changed task. A dep may cross initiatives. A parent in another initiative is
- * returned as a `cross-initiative-parent` warning, not an error, until the owner rules on it.
+ * order from the changed task. Initiatives are not checked here.
  */
 export function checkEdges(tasks: readonly Task[], change: EdgeChange): EdgeCheck {
   const graph = applyChange(tasks, change);
-  const errors = [...unknownRefs(graph, change), ...cycles(graph, change.id)];
-  const parent = graph.get(change.id)?.parent ?? null;
-  const warnings: CrossInitiativeParentWarning[] =
-    parent !== null && initiativeOf(parent) !== initiativeOf(change.id)
-      ? [{ kind: "cross-initiative-parent", id: change.id, parent }]
-      : [];
-  return { errors, warnings };
+  return { errors: [...unknownRefs(graph, change), ...cycles(graph, change.id)] };
 }
