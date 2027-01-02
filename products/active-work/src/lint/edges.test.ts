@@ -4,6 +4,7 @@ import type { Task } from '@titan-design/pm';
 import { assert, describe, expect, it } from 'vitest';
 import { buildEdgeIndex } from '../tasks/edge-index.js';
 import { withEmptyActiveRoot } from '../test-support/test-helpers.js';
+import { ownerShown } from '../test-support/visibility.js';
 import { lintEdges, loadTaskIndex, type TaskIndex } from './edges.js';
 
 interface Spec {
@@ -38,7 +39,8 @@ async function lintBoth(
   }
   const slugs = Object.keys(specs);
   const index = await loadTaskIndex(root, slugs);
-  return Object.fromEntries(slugs.map((s) => [s, lintEdges(s, index).map((f) => f.message)]));
+  const shown = await ownerShown(root);
+  return Object.fromEntries(slugs.map((s) => [s, lintEdges(s, index, shown).map((f) => f.message)]));
 }
 
 function memoryIndex(slugCount: number, perSlug: number): TaskIndex {
@@ -166,7 +168,9 @@ describe('lintEdges', () => {
 
       const index = await loadTaskIndex(given, ['alpha', 'beta']);
 
-      expect(lintEdges('alpha', index).map((f) => f.message)).toEqual([
+      const shown = await ownerShown(given);
+
+      expect(lintEdges('alpha', index, shown).map((f) => f.message)).toEqual([
         'task AA-1 dep ZZ-9 is not a known task id',
       ]);
     });
@@ -217,20 +221,20 @@ describe('lintEdges', () => {
     });
   });
 
-  it('reports one cycle for a 5000-task dep ring', () => {
+  it('reports one cycle for a 5000-task dep ring', async () => {
     const index = memoryIndex(1, 5000);
     const [first] = index.entries;
     assert.isDefined(first);
     first.task.dep = ['AA-4999'];
 
-    const findings = lintEdges('s0', index);
+    const findings = lintEdges('s0', index, await ownerShown(''));
 
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain('AA-0 -> AA-4999 -> AA-4998');
   });
 
   // Counted reads, not a clock: one graph build per index reads each task's `dep` field once.
-  it('reads the edges of 5000 tasks once across 500 initiatives', { timeout: 120_000 }, () => {
+  it('reads the edges of 5000 tasks once across 500 initiatives', { timeout: 120_000 }, async () => {
     const index = memoryIndex(500, 10);
     const slugs = [...new Set(index.entries.map((entry) => entry.slug))];
     let reads = 0;
@@ -239,7 +243,9 @@ describe('lintEdges', () => {
       Object.defineProperty(task, 'dep', { get: () => (reads++, dep) });
     }
 
-    const findings = slugs.flatMap((slug) => lintEdges(slug, index));
+    const shown = await ownerShown('');
+
+    const findings = slugs.flatMap((slug) => lintEdges(slug, index, shown));
 
     expect(reads).toBe(5000);
     expect(findings).toEqual([]);
