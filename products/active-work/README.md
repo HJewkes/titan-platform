@@ -28,7 +28,7 @@ active-work setup
 5. **Install the skill** — copy `skill/` into `~/.claude/skills/active-work/` (the npm postinstall already does this if `~/.claude/` exists; this step is idempotent).
 6. **Register the MCP server** — adds an entry to your Claude Code MCP config so Claude can call `active-work` tools.
 7. **Start the daemon** — launches `active-work mcp serve --detach` and (on macOS) optionally installs a launchd plist so the daemon restarts at login.
-8. **Optional ingestion walkthrough** — spawns a Claude session at the active root with a discovery prompt, helpful when adopting `active-work` for an existing pile of in-flight work.
+8. **Optional ingestion walkthrough** — prints how to run `active-work discover` in your own terminal and triage the hits with Claude, helpful when adopting `active-work` for an existing pile of in-flight work.
 
 For non-interactive environments (CI, dotfile bootstrap scripts) use `active-work setup --yes`. To re-run after an upgrade and pick up new defaults, use `active-work setup --update`.
 
@@ -158,7 +158,7 @@ The most-used surface, grouped by purpose. Run `active-work <command> --help` fo
 | Daemon | `active-work mcp serve [--detach]` | Start the HTTP + MCP daemon |
 | Daemon | `active-work mcp status` | Health-check the running daemon |
 | Daemon | `active-work mcp stop` | Stop the daemon |
-| Discover | `active-work discover` | Scan gh / git / projects / Claude sessions for untracked work |
+| Discover | `active-work discover` | Scan gh / git / projects / Claude sessions for untracked work; run it in your own terminal, since an agent is not shown untracked work |
 | Discover | `active-work audit` | Cross-initiative health summary |
 | Discover | `active-work context graph <id> [--slug S]` | Trace every exact-ID reference to a task id, session, or loop ref |
 | Discover | `active-work why <path>:<line>[-<end>] [--cwd D]` | Blame the lines at HEAD and map each commit to its PR, tasks and sessions, with the rung that found each; owner-only rows are counted, not shown, for agents |
