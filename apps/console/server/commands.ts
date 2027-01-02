@@ -19,6 +19,7 @@ import { graphCommands } from "./graph.js";
 import { inboxCommands, type InboxSource } from "./inbox.js";
 import { inboxActionCommands, type InboxActionOptions } from "./inbox-actions.js";
 import { prTapCommands } from "./pr-tap.js";
+import { pushCommands, type PushStatusSource } from "./push/status.js";
 import { retireTapCommands } from "./retire-tap.js";
 import { inboxViewCommands, type InboxSources } from "./inbox-view.js";
 import type { Invalidation } from "./invalidation.js";
@@ -105,6 +106,8 @@ export interface ConsoleSources {
   configStore?: ConfigStoreSource;
   /** Optional so test sources need not build one; absent, the `scorecard.*` reads are not served. */
   scorecard?: ScorecardSource;
+  /** The daemon's push service, which it wires itself; absent, `push.status` is not served. */
+  push?: PushStatusSource;
   /** Hours before `blockers.banner` shows an item; absent means 12. */
   blockerHours?: number;
 }
@@ -228,8 +231,13 @@ function coordinatorReads(coordinator: CoordinatorSource | undefined, shipped: S
   };
 }
 
+/** What the console reads from files of its own host, each served only when its source is wired. */
+function selfReads(scorecard: ScorecardSource | undefined, push: PushStatusSource | undefined) {
+  return { ...(scorecard === undefined ? {} : scorecardCommands(scorecard)), ...(push === undefined ? {} : pushCommands(push)) };
+}
+
 /** Every command the console daemon serves, keyed by name so the browser's hooks can be typed from it. */
-export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard }: ConsoleSources) {
+export function consoleCommands({ upstreams, agents, sessions, activeWork, evidence, inbox, rounds, shepherd, autoresearch, coordinatorRoots, factory, decisionLog, listeners, hostSurfaces, hostReports, reviews, inboxActions, inboxCache, videos, videoNotify, explainerBin, work, coordinator, configStore, shipped, invalidation, blockerHours, scorecard, push }: ConsoleSources) {
   const configReaders = surfaceReaders(coordinatorRoots, hostSurfaces);
   const cache = inboxCache ?? inboxReadCache({ factory, rounds, inbox, shepherd, agents });
   return {
@@ -256,7 +264,7 @@ export function consoleCommands({ upstreams, agents, sessions, activeWork, evide
     ...(reviews === undefined ? {} : reviewsCommands(reviews)),
     ...workCommands(activeWork, work),
     ...coordinatorReads(coordinator, shipped, shepherd, cache),
-    ...(scorecard === undefined ? {} : scorecardCommands(scorecard)),
+    ...selfReads(scorecard, push),
   };
 }
 

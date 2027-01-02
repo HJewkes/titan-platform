@@ -46,6 +46,7 @@ const CHARTER_READERS: Record<string, string> = {
   'sessions/charter.ts': 'defines the charter read',
   'commands/_list-scope.ts': 'sets the human_only export flag on rows already filtered through Shown',
   'decider/extract.ts': 'excludes human-only answers from the precedent ledger it writes',
+  'doctor/checks-data.ts': 'reports only whether the list can be read; names no initiative on it',
 };
 
 const WIRE_EMITTERS: Record<string, string> = {
@@ -58,7 +59,8 @@ const CALLER_READERS: Record<string, string> = {
   'commands/_task-provenance.ts': "records who filed a task: provenance",
   'commands/_task-related.ts': 'attaches related refs to tasks an agent files: provenance',
   'commands/_task-apply-run.ts': 'applies the draft-promotion write gate to a batch',
-  'commands/precedent-search.ts': 'only the owner may widen to precedents no initiative claims; rows go through Shown',
+  'commands/plan-intent.ts': "only the owner's plain terminal may write a digest outside the active root: a write gate",
+  'commands/precedent-search.ts':'only the owner may widen to precedents no initiative claims; rows go through Shown',
   'commands/precedent-show.ts': 'only the owner may open a precedent no initiative claims; rows go through Shown',
   'commands/search.ts': 'records who searched in the query log: provenance',
   'commands/set.ts': 'owner-only fields refuse agent writes: a write gate',

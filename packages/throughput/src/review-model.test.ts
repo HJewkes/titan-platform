@@ -33,6 +33,17 @@ describe("reviewFeatureKey", () => {
   });
 });
 
+describe("reviewTable refusals", () => {
+  it.each([
+    [{ asOf: "garbage" }, {}, 'asOf "garbage" is not a date'],
+    [{ halfLifeDays: 0 }, {}, "halfLifeDays must be a positive number, got 0"],
+    [{ minN: -1 }, {}, "minN must be a non-negative number, got -1"],
+    [{}, { taskId: "T-9", doneAt: "yesterday" }, 'task T-9: doneAt "yesterday" is not a date'],
+  ])("refuses config %o with row %o", (config, overrides, message) => {
+    expect(() => reviewTable([row(overrides)], { key: "diff", ...config })).toThrow(new RangeError(message));
+  });
+});
+
 describe("reviewTable with the diff key", () => {
   const corpus = [
     ...times(30, () => row({ prClass: "g10", touches: ["large"], reviewAgentHours: { capped: 2 } })),

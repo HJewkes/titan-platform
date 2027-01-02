@@ -1,5 +1,6 @@
 import type { BacktestMetric } from "./backtest.js";
 import { classFor, type BackoffLevel, type ClassTable } from "./class-table.js";
+import { parseMs, recencyWeight } from "./fit.js";
 import { classKey, isEligible, normalizeKind, sizeBand, type TaskClassFacts, type ThroughputRow } from "./rows.js";
 
 const MS_PER_DAY = 86_400_000;
@@ -53,12 +54,6 @@ interface ClosureRow {
   closed: boolean;
 }
 
-function parseMs(value: string, taskId: string): number {
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) throw new RangeError(`task ${taskId}: ${JSON.stringify(value)} is not a date`);
-  return ms;
-}
-
 // Float sums depend on order, so rows are summed in one canonical order whatever the input order.
 function byKey<T extends { key: string }>(a: T, b: T): number {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
@@ -94,14 +89,14 @@ export function closureRates(actuals: readonly ThroughputRow[], table: ClassTabl
   const asOfMs = Date.parse(table.asOf);
   const rows = actuals
     .map((row): ClosureRow => {
-      const age = Math.max(0, asOfMs - parseMs(row.doneAt, row.taskId)) / MS_PER_DAY;
+      const doneMs = parseMs(row.doneAt, `task ${row.taskId}:`);
       const closed = !isEligible(row);
       return {
         key: JSON.stringify([row.taskId, row.initiative, row.doneAt, closed, row.kind ?? "", row.estimate ?? -1]),
         kind: normalizeKind(row.kind),
         band: sizeBand(row.estimate),
         initiative: row.initiative,
-        weight: 0.5 ** (age / table.halfLifeDays),
+        weight: recencyWeight(asOfMs, doneMs, table.halfLifeDays),
         closed,
       };
     })
@@ -134,7 +129,7 @@ export function closureFor(rates: ClosureRates, facts: TaskClassFacts): ClosureL
 }
 
 function isoWeek(row: ThroughputRow): string {
-  return isoWeekOf(parseMs(row.firstImplAt ?? row.doneAt, row.taskId));
+  return isoWeekOf(parseMs(row.firstImplAt ?? row.doneAt, `task ${row.taskId}:`));
 }
 
 /** The UTC ISO week holding `ms`, as the date of its Monday. */

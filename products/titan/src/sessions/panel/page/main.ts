@@ -1,6 +1,5 @@
-import { z } from "zod";
+// Must stay the first import: contract.ts builds its zod objects while it is imported, and zod reads the jitless setting then.
+import "./zod-jitless.js";
 import { startPanel } from "./panel-page.js";
 
-// zod otherwise probes for eval, which the page's content security policy reports as a violation.
-z.config({ jitless: true });
 startPanel();

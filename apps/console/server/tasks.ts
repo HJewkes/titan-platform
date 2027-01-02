@@ -127,15 +127,28 @@ export async function readEvidence(activeWork: ActiveWork, reader: EvidenceReade
 }
 
 async function readTasks(source: TasksSource, reader: EvidenceReader, args: TasksArgs): Promise<TasksResult> {
-  const [list, closed, repos, keeps] = await Promise.all([
+  const [list, parked, closed, repos, keeps] = await Promise.all([
     source.activeWork.read("task.list", { all_initiatives: true }),
+    otherLiveTasks(source.activeWork),
     closedStatuses(source.activeWork),
     readEvidence(source.activeWork, reader),
     keepsSlug(source.activeWork, source.work ?? {}),
   ]);
-  const evidence = stageEvidence(list.tasks, repos, closed);
+  const evidence = stageEvidence([...list.tasks, ...parked], repos, closed);
   const rows = list.tasks.filter((task) => keeps(task.slug)).map((task) => listRow({ ...stagedRow(task, evidence), ...ownerTagOf(task.tags) }));
   return { fetchedAt: new Date().toISOString(), ...listPage(rows, args), evidence: summary(repos) };
+}
+
+/** `task.list` answers one status, open by default, so each other live status is its own read. For stage evidence only, never a listed row. */
+export async function otherLiveTasks(activeWork: ActiveWork): Promise<WireTask[]> {
+  const statuses = await activeWork.read("category.list", { axis: "status" }).catch((error: unknown) => {
+    // A daemon without category.list has no registry, so no status beyond open and done.
+    if (error instanceof Error && "code" in error && error.code === EXIT.USAGE) return [];
+    throw error;
+  });
+  const live = statuses.filter((status) => !status.closed && status.id !== "open");
+  const lists = await Promise.all(live.map(({ id }) => activeWork.read("task.list", { all_initiatives: true, status: id })));
+  return lists.flatMap((list) => list.tasks);
 }
 
 /** readEdges and taskTree read only the wire fields copied here; the wire answer has no dates to fill `created` or `done_at`. */
@@ -174,14 +187,14 @@ function stageEvidence(tasks: readonly WireTask[], repos: readonly RepoEvidence[
 
 async function readTask(source: TasksSource, reader: EvidenceReader, id: string): Promise<TaskDetail> {
   const { activeWork } = source;
-  const { open, keeps, task } = await lookUpTask(source, id);
+  const { open, parked, keeps, task } = await lookUpTask(source, id);
   const [closed, repos, sessions, joined] = await Promise.all([
     closedStatuses(activeWork),
     readEvidence(activeWork, reader),
     sessionsForTask(source.sessions, id, SESSION_LIMIT),
     joinDeliverables(activeWork, task.deliverables ?? []),
   ]);
-  const evidence = stageEvidence(open, repos, closed);
+  const evidence = stageEvidence([...open, ...parked], repos, closed);
   return {
     fetchedAt: new Date().toISOString(),
     task: detailRow(task, evidence),
@@ -195,21 +208,23 @@ async function readTask(source: TasksSource, reader: EvidenceReader, id: string)
   };
 }
 
-/** The open list is what the stage needs anyway, and holds the task unless it is done. It is read before the other
- *  legs because active-work answers on one event loop, and context.graph beside it pushes it past the read timeout. */
-async function lookUpTask(source: TasksSource, id: string): Promise<{ open: WireTask[]; keeps: (slug: string) => boolean; task: WireTask }> {
+/** The live lists are what the stage needs anyway, and the open one holds the task unless it has another status. They
+ *  are read before the other legs because active-work answers on one event loop, and context.graph beside them pushes
+ *  them past the read timeout. */
+async function lookUpTask(source: TasksSource, id: string): Promise<{ open: WireTask[]; parked: WireTask[]; keeps: (slug: string) => boolean; task: WireTask }> {
   const { activeWork } = source;
   const [open, keeps] = await Promise.all([activeWork.read("task.list", { all_initiatives: true }), keepsSlug(activeWork, source.work ?? {})]);
+  const parked = await otherLiveTasks(activeWork);
   const task = open.tasks.find((entry) => entry.id === id) ?? (await findDoneTask(activeWork, id));
   if (!task || !keeps(task.slug)) throw failure(`No task ${id} in any initiative`, EXIT.NOINPUT);
-  return { open: open.tasks, keeps, task };
+  return { open: open.tasks, parked, keeps, task };
 }
 
 function detailRow(task: WireTask, evidence: StageEvidence): TaskDetail["task"] {
   return { ...stagedRow(task, evidence), ...(task.notes !== undefined ? { notes: task.notes } : {}), ...(task.done_when !== undefined ? { doneWhen: task.done_when } : {}) };
 }
 
-/** A done task is not in the open list: its id prefix names the initiative, and `task.show` reads that one file. */
+/** A task that is not open is not in the open list: its id prefix names the initiative, and `task.show` reads that one file. */
 async function findDoneTask(activeWork: ActiveWork, id: string): Promise<WireTask | undefined> {
   for (const slug of await slugsForPrefix(activeWork, id.slice(0, id.lastIndexOf("-")))) {
     const found = await showTask(activeWork, slug, id);
