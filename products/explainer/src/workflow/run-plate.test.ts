@@ -3,9 +3,13 @@ import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { RenderPlate } from "../render/plate-track.js";
 import { RenderManifestSchema } from "../render/render-manifest.js";
+import { sha256 } from "./artifacts.js";
 import type { RunOutcome } from "./host.js";
 import { runRunCli } from "./run-cli.js";
 import { cloneFixture, dropSeeds, fakeHost, fakeRender, fakeScriptModel, seededRun, type Fixture } from "./run-fakes.test-helpers.js";
+
+/** The fake render writes these bytes as its plate track. */
+const FAKE_TRACK_SHA = sha256("plate");
 
 let fx: Fixture;
 afterEach(() => fx.cleanup());
@@ -46,7 +50,7 @@ describe("explainer run with a plate", { timeout: 60_000 }, () => {
     const code = await rerender(base, "--plate", plateFile("whole.mp4", "whole plate"));
 
     expect(code).toBe(0);
-    expect(plateSha(outcomes[0])).toMatch(/^[0-9a-f]{64}$/);
+    expect(plateSha(outcomes[0])).toBe(FAKE_TRACK_SHA);
     expect(videoBytes(renders[0]?.plate)).toBe("whole plate");
     expect(renders[0]?.timeline.beats.every((beat) => beat.plate === true)).toBe(true);
   });
@@ -59,7 +63,7 @@ describe("explainer run with a plate", { timeout: 60_000 }, () => {
     const code = await rerender(base, "--plate-beats", map);
 
     expect(code).toBe(0);
-    expect(plateSha(outcomes[0])).toMatch(/^[0-9a-f]{64}$/);
+    expect(plateSha(outcomes[0])).toBe(FAKE_TRACK_SHA);
     const plate = renders[0]?.plate;
     const files = plate && "beats" in plate ? Object.entries(plate.beats).map(([id, file]) => [id, readFileSync(file, "utf8")]) : [];
     expect(files).toEqual([[beats[1], "one beat's plate"]]);

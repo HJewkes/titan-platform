@@ -43,7 +43,8 @@
       "find": "render: [\"code\", \"slots\", \"generated-slots\", \"custom-layers\", \"voice\", \"plate\"]",
       "replace": "render: [\"code\", \"slots\", \"generated-slots\", \"voice\", \"plate\"]",
       "kills": [
-        "the render stage's custom layers bundles a custom beat's layer into the served page and names it from the timeline beat"
+        "the render stage's custom layers bundles a custom beat's layer into the served page and names it from the timeline beat",
+        "the render stage's custom layers rejects naming the module when the tree lacks the file its index names"
       ]
     }
   ]
