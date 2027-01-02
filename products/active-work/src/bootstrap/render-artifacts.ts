@@ -156,6 +156,28 @@ function renderTimedOut(artifacts: Artifacts, slug: string, deadlineMs: number):
   return body ? `${body}\n\n${note}` : note;
 }
 
+/** The fetch's statuses, or `TIMED_OUT` with the fetch's signal aborted. */
+async function fetchWithinDeadline(
+  fetcher: LiveStatusFetcher,
+  branches: BranchEntry[],
+  deadlineMs: number,
+  timer: Timer,
+): Promise<LiveBranchStatus[] | typeof TIMED_OUT> {
+  let handle: TimerHandle | undefined;
+  const abandon = new AbortController();
+  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+    handle = timer.setTimeout(() => {
+      resolve(TIMED_OUT);
+      abandon.abort();
+    }, deadlineMs);
+  });
+  try {
+    return await Promise.race([fetcher(branches, abandon.signal), deadline]);
+  } finally {
+    if (handle !== undefined) timer.clearTimeout(handle);
+  }
+}
+
 export async function renderArtifactsBody(args: {
   artifacts: Artifacts;
   slug: string;
@@ -170,18 +192,12 @@ export async function renderArtifactsBody(args: {
   if (!includeLiveStatus || artifacts.branches.length === 0) {
     return renderStaticArtifacts(artifacts, slug);
   }
-  let handle: TimerHandle | undefined;
-  const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    handle = timer.setTimeout(() => resolve(TIMED_OUT), deadlineMs);
-  });
   try {
-    const statuses = await Promise.race([fetcher(artifacts.branches), deadline]);
+    const statuses = await fetchWithinDeadline(fetcher, artifacts.branches, deadlineMs, timer);
     if (statuses === TIMED_OUT) return renderTimedOut(artifacts, slug, deadlineMs);
     return renderLiveArtifacts(artifacts, statuses, slug);
   } catch {
     // Live fetch failed entirely — degrade to static rendering.
     return renderStaticArtifacts(artifacts, slug);
-  } finally {
-    if (handle !== undefined) timer.clearTimeout(handle);
   }
 }
