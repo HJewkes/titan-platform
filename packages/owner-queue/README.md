@@ -94,8 +94,10 @@ below; the `package-layers` rule in `.codewatch/check.json` enforces this in CI.
   malformed fact fails the parse. `byRecPolicySchema` (`titan/auto-by-rec-policy@1`) is the
   owner's policy file (`off` or `shadow`, `afterHours` 24 or more; exclusion values are spelled
   as the facts are, and a `source`, `class` or `path` no fact can hold fails the parse), `byRecRowSchema`
-  (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution. Nothing in the
-  package decides or answers by recommendation yet.
+  (`titan/auto-by-rec@1`) the log row and `BY_REC_RESOLVER` its attribution.
+- `byRecDecision(facts, now, policy)` says whether silence may settle one question by its
+  recommendation. Every fact must be in its allow set; anything else refuses. Nothing calls it or
+  answers yet. Slang for money can still pass its text check.
 - `observeSilence(record, pass)` is the clock for the owner's silence: pure, it takes the last
   record and one complete pass and returns the next. Every wait restarts when the record is
   unreadable or its last pass is in the future or over two intervals old, and one question's
