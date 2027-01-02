@@ -10,21 +10,20 @@
         "briefSessions a session cwd under a non-default activeRoot maps to its initiative",
         "briefSessions a session linked to a task in an initiative of unknown visibility is withheld",
         "briefSessions a session linked to a visible and an owner-only task is withheld",
+        "briefSessions for a named task context.brief resolves a shared task key in the caller's initiative first",
+        "briefSessions for a named task lists the sessions on a file only the task done_when names",
         "briefSessions lists only recent sessions in an initiative the agent view shows, newest first",
         "context.brief with named files returns a ref for each code neighbour and recent session it shows"
       ]
     },
     {
-      "name": "the most-named edge decides",
+      "name": "a named task's files are not searched",
       "file": "products/active-work/src/search/brief-sessions.ts",
-      "find": "return row.tasks.every((task) => shown(task.initiative));",
-      "replace": "return shown(sessionInitiative(row.tasks, row.cwd));",
+      "find": "text: input.text,",
+      "replace": "text: input.text.replace(/[A-Z]+-\\d+/g, ''),",
       "kills": [
-        "briefSessions a session cwd under a non-default activeRoot maps to its initiative",
-        "briefSessions a session linked to a task in an initiative of unknown visibility is withheld",
-        "briefSessions a session linked to a visible and an owner-only task is withheld",
-        "briefSessions lists only recent sessions in an initiative the agent view shows, newest first",
-        "context.brief with named files returns a ref for each code neighbour and recent session it shows"
+        "briefSessions for a named task context.brief resolves a shared task key in the caller's initiative first",
+        "briefSessions for a named task lists the sessions on a file only the task done_when names"
       ]
     },
     {
@@ -46,7 +45,10 @@
       "file": "products/active-work/src/search/brief-sessions.ts",
       "find": "refs: [...block.refs, ...refs]",
       "replace": "refs: block.refs",
-      "kills": ["context.brief with named files returns a ref for each code neighbour and recent session it shows"]
+      "kills": [
+        "briefSessions for a named task context.brief resolves a shared task key in the caller's initiative first",
+        "context.brief with named files returns a ref for each code neighbour and recent session it shows"
+      ]
     }
   ]
 }

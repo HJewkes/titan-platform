@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "work.tasks derives stages from open tasks only",
+      "file": "apps/console/server/tasks.ts",
+      "find": "stageEvidence([...list.tasks, ...parked], repos, closed)",
+      "replace": "stageEvidence(list.tasks, repos, closed)",
+      "kills": [
+        "a dependency on a live task that is not open blocks the listed task, and the dependency itself is not listed"
+      ]
+    },
+    {
+      "name": "work.task derives its stage from open tasks only",
+      "file": "apps/console/server/tasks.ts",
+      "find": "stageEvidence([...open, ...parked], repos, closed)",
+      "replace": "stageEvidence(open, repos, closed)",
+      "kills": [
+        "a dependency on a live task that is not open blocks ZZ-1 on its own page",
+        "a dependency on a live task that is not open blocks ZZ-3 on its own page"
+      ]
+    }
+  ]
+}

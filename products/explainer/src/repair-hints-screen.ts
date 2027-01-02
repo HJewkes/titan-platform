@@ -1,4 +1,4 @@
-import { CLAIM_CARD, cuelessKind, FILL_FLOOR, heldBeats, longestCueGapS, scriptPacing, underfilledBeats, voicedBudget } from "./lint-cadence.js";
+import { CLAIM_CARD, cuelessKind, FILL_FLOOR, heldBeats, longestCueGapS, scriptPacing, scriptVoiceRate, underfilledBeats, voicedBudget } from "./lint-cadence.js";
 import { REFLECTION_CHAPTER } from "./lint-coverage.js";
 import { BEAT_SECONDS } from "./lint-flow.js";
 import { PACING_DEFAULTS } from "./qa/timing-gates.js";
@@ -45,8 +45,8 @@ const cuelessLead = (beat: ScriptBeat, kind: string): string =>
   kind === CLAIM_CARD ? `${beat.id} is a ${kind} with no cue, and heldS does not excuse its stretch` : `${beat.id} is a ${kind}, which takes no cue, and heldS does not excuse its stretch`;
 
 // heldS excuses no cue gap, so a cue-less kind's moves are its claim cue, a trim, a split or a cued kind.
-function cuelessMove(beat: ScriptBeat, kind: string, failS: number): string {
-  const budget = voicedBudget(beat);
+function cuelessMove(beat: ScriptBeat, kind: string, failS: number, voiceRate: number): string {
+  const budget = voicedBudget(beat, voiceRate);
   const lead = `${cuelessLead(beat, kind)}: ${kind === CLAIM_CARD ? CLAIM_CUE : ""}`;
   if (!budget) return `${lead}split it into ${kind} beats of at most ${failS} s of words each, or draw it as a list whose rows each land on a cue`;
   const cap = Math.floor(failS * budget.wordsPerS + 1e-9);
@@ -68,10 +68,11 @@ export function splitKeeps(beat: ScriptBeat): string {
 function cueGapHint(script: ScriptV1, row: Parameters<Hint>[1]): string {
   const failS = scriptPacing(script)?.pictureChangeFailS ?? PACING_DEFAULTS.pictureChangeFailS;
   const beats = namedBeats(script, row);
-  const named = beats.map((beat) => `${beat.id} (${seconds(longestCueGapS(beat) ?? beat.plannedS)}, ${beatCues(beat.visual).length} cues)`);
+  const voiceRate = scriptVoiceRate(script);
+  const named = beats.map((beat) => `${beat.id} (${seconds(longestCueGapS(beat, voiceRate) ?? beat.plannedS)}, ${beatCues(beat.visual).length} cues)`);
   const cueless = beats.flatMap((beat) => {
     const kind = cuelessKind(beat);
-    return kind === undefined ? [] : [cuelessMove(beat, kind, failS)];
+    return kind === undefined ? [] : [cuelessMove(beat, kind, failS, voiceRate)];
   });
   const fix = `Add a cue on a spoken word inside each long stretch, one per item the beat reveals, or split the beat so no stretch runs past ${failS} s`;
   return [`beats with a planned stretch of more than ${failS} s and no cue: ${named.join(", ")}. ${fix}`, ...cueless].join("; ");
@@ -93,7 +94,7 @@ function onScreen(script: ScriptV1, beat: ScriptBeat): string {
 }
 
 const stillBeatText = (script: ScriptV1, { beat, stretches }: { beat: ScriptBeat; stretches: StillStretch[] }): string => {
-  const words = spokenWords(beat);
+  const words = spokenWords(beat, scriptVoiceRate(script));
   return `${beat.id} ${stretches.map((stretch) => stretchText(words, stretch)).join(", ")}${onScreen(script, beat)}`;
 };
 
@@ -142,7 +143,7 @@ function heldHint(script: ScriptV1, row: Parameters<Hint>[1]): string {
 // Holding a beat excuses no cue gap (qa's picture-change has no held exemption), so only a beat Q-D17 passes is offered.
 function holdable(script: ScriptV1, held: readonly string[]): string {
   const failS = scriptPacing(script)?.pictureChangeFailS ?? PACING_DEFAULTS.pictureChangeFailS;
-  const candidates = bodyBeats(script.beats).filter((beat) => !held.includes(beat.id) && (longestCueGapS(beat) ?? Infinity) <= failS);
+  const candidates = bodyBeats(script.beats).filter((beat) => !held.includes(beat.id) && (longestCueGapS(beat, scriptVoiceRate(script)) ?? Infinity) <= failS);
   const pieces = `a piece of a long beat split so no stretch runs past ${failS} s`;
   if (candidates.length === 0) return `such as ${pieces}; no beat now keeps every stretch within ${failS} s`;
   const still = candidates.filter((beat) => beatCues(beat.visual).length === 0).map((beat) => beat.id);
@@ -151,7 +152,7 @@ function holdable(script: ScriptV1, held: readonly string[]): string {
 
 function fillHint(script: ScriptV1, row: Parameters<Hint>[1]): string {
   const ids = new Set(row.detail_beats);
-  const named = underfilledBeats(script.beats)
+  const named = underfilledBeats(script.beats, scriptVoiceRate(script))
     .filter(({ beat }) => ids.has(beat.id))
     .map(({ beat, budget }) => `${beat.id} ${budget.words}/${budget.cap} words (write at least ${Math.ceil(FILL_FLOOR * budget.cap)})`);
   return `beats speaking under ${Math.round(FILL_FLOOR * 100)} % of their word cap: ${named.join(", ")}. Write each closer to its cap, more of the point and not filler, so the runtime holds when each beat ends after its last word; or lower plannedS and give the seconds to a beat that needs them`;

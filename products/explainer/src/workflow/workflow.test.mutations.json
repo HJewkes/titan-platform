@@ -11,15 +11,6 @@
       ]
     },
     {
-      "name": "the repair prompt drops what a failing check found",
-      "file": "products/explainer/src/workflow/failure-list.ts",
-      "find": "return hint ? `\\n  Found: ${hint}` : \"\";",
-      "replace": "return \"\";",
-      "kills": [
-        "explainer run tells the repair what a failing check found where its row alone is opaque"
-      ]
-    },
-    {
       "name": "the repair rounds never see the words the voice cannot say",
       "file": "products/explainer/src/workflow/model-stages.ts",
       "find": ", unknownWordsRow(g2p, spellScript(script))];",
@@ -43,6 +34,13 @@
       "find": "{ \"generated-slots\": store.putText(generated, \"generated-slots\", input.from) }",
       "replace": "{ slots: store.putText(generated, \"generated-slots\", input.from) }",
       "kills": ["explainer run --from fills fresh at resolve after a base that went past resolve, since its stored generated slots are not a pin"]
+    },
+    {
+      "name": "render never stores the page's marks",
+      "file": "products/explainer/src/render/render-stage.ts",
+      "find": "...(marks.length > 0 ? {",
+      "replace": "...(marks.length > 99 ? {",
+      "kills": ["the render stage cuts the contact sheets by the page's marks, with no pin"]
     }
   ]
 }

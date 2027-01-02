@@ -165,10 +165,10 @@ describe("cachedActiveWork", () => {
     await cached.read("inventory");
 
     clock.at = 3 * 60_000;
-    expect(await cached.read("inventory")).toEqual({ inventory: "kept" });
+    expect(await cached.read("inventory").catch((error: unknown) => error)).toEqual({ inventory: "kept" });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    await expect(cached.read("inventory")).rejects.toThrow("active-work down");
+    expect(await cached.read("inventory").catch((error: unknown) => error)).toEqual(new Error("active-work down"));
     expect(calls).toBe(3);
   });
 });
