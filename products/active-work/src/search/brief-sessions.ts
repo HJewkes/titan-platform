@@ -15,9 +15,10 @@ import type { RelatedDegradation } from './related.js';
 
 /**
  * The spawn brief's recent-sessions section (TP-5453 P11b): sessions that touched the files the
- * assignment or a task it names points at, in the last two weeks. A session is listed only when every initiative its task
- * edges name is one the agent view shows (or, with no task edges, its cwd's initiative is), so one
- * that touched an owner-only initiative at all, or maps to none, never reaches a spawn.
+ * assignment or a task it names points at, in the last two weeks. A session is listed only when
+ * every initiative its task edges name is one the agent view shows (or, with no task edges, its
+ * cwd's initiative is), so one that touched an owner-only initiative at all, or maps to none,
+ * never reaches a spawn.
  */
 
 const SESSIONS_SHARE_BYTES = 500;
