@@ -1,3 +1,4 @@
+import { wilson } from "@titan-design/evidence/stats";
 import { latencyStats, type LatencyStats } from "./score.js";
 import type { ReplySpan } from "./score-echo.js";
 
@@ -67,17 +68,14 @@ export interface BargeInScore {
   falseStops: PerMinute | undefined;
 }
 
-const Z95 = 1.959963984540054;
 const UPPER_TAIL = 0.05;
 const US_PER_MINUTE = 60_000_000;
 
-function wilson(count: number, trials: number): Proportion | undefined {
+function proportion(count: number, trials: number): Proportion | undefined {
+  // evidence's wilson throws on zero trials; a score with nothing to count has no proportion.
   if (trials === 0) return undefined;
-  const rate = count / trials;
-  const z2n = (Z95 * Z95) / trials;
-  const centre = (rate + z2n / 2) / (1 + z2n);
-  const half = (Z95 / (1 + z2n)) * Math.sqrt((rate * (1 - rate)) / trials + z2n / (4 * trials));
-  return { count, trials, rate, lower: count === 0 ? 0 : centre - half, upper: count === trials ? 1 : centre + half };
+  const { estimate, lower, upper } = wilson(count, trials);
+  return { count, trials, rate: estimate, lower, upper };
 }
 
 function poissonCdf(count: number, mean: number): number {
@@ -144,8 +142,8 @@ function interruptionScore(takes: readonly BargeTake[], options: BargeOptions, d
   return {
     takes: takes.length,
     preEmpted: takes.length - live.length,
-    missedDuck: wilson(missedDucks, live.length),
-    missedStop: wilson(missedStops, live.length),
+    missedDuck: proportion(missedDucks, live.length),
+    missedStop: proportion(missedStops, live.length),
     duckLatencyMs: latencyStats(duckBy === "duck" ? ducks : []),
     stopLatencyMs: latencyStats(stops),
   };
