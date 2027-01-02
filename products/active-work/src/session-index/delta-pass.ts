@@ -37,6 +37,8 @@ interface DeltaPassOptions {
   skipWorkspace?: boolean;
   /** Called once scan and rollup have committed, before the episode step. */
   onIndexed?: () => void;
+  /** The refresh lock's signal; `yieldPoint` must also reject once it aborts. */
+  signal?: AbortSignal;
   steps: RefreshSteps;
 }
 
@@ -85,26 +87,28 @@ const NO_PRESERVED = { restored: 0, merged: 0, skipped: 0 };
 /**
  * Index each transcript in turn. A throw mid-scan (a shutdown abort at the
  * yield point) still rolls up the sessions already committed: their offsets
- * have advanced, so no later delta pass would revisit them (TP-791).
+ * have advanced, so no later delta pass would revisit them (TP-791). Not once
+ * `signal` aborts: the lock is lost, and the next full pass rolls them up.
  */
 async function scanTranscripts(
   graph: WorkspaceGraph,
   transcripts: readonly DiscoveredTranscript[],
   yieldPoint: () => Promise<void>,
+  signal: AbortSignal | undefined,
 ): Promise<{ counts: Record<IndexStatus, number>; touched: string[]; facts: number }> {
   const counts = { indexed: 0, unchanged: 0, rewound: 0, missing: 0, quarantined: 0 };
   const touched: string[] = [];
   let facts = 0;
   try {
     for (const transcript of transcripts) {
-      const outcome = await indexTranscript(graph, transcript);
+      const outcome = await indexTranscript(graph, transcript, { signal });
       counts[outcome.status] += 1;
       facts += outcome.facts;
       touched.push(...outcome.sessionIds);
       await yieldPoint();
     }
   } catch (err) {
-    rollupSessions(graph, touched);
+    if (!signal?.aborted) rollupSessions(graph, touched);
     throw err;
   } finally {
     if (counts.indexed + counts.rewound > 0) clearDocumentFrequency(graph.db.name);
@@ -119,7 +123,7 @@ async function scanTranscripts(
  * replay and the quarantine report.
  */
 export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSummary> {
-  const { graph, transcripts, yieldPoint, steps } = options;
+  const { graph, transcripts, yieldPoint, steps, signal } = options;
   const startedAt = new Date().toISOString();
   const started = Date.now();
   const offsetsBefore = snapshotOffsets(graph);
@@ -127,11 +131,11 @@ export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSu
   const lap = lapTimer();
   const phases: Record<string, number> = {};
   const tasksBefore = new Set(allTaskIds(graph));
-  const { counts, touched, facts } = await scanTranscripts(graph, transcripts, yieldPoint);
+  const { counts, touched, facts } = await scanTranscripts(graph, transcripts, yieldPoint, signal);
   phases.scan = lap();
-  const turnsRolledUp = await rollupYielding(graph, touched, yieldPoint);
+  const turnsRolledUp = await rollupYielding(graph, touched, yieldPoint, signal);
   const newTasks = allTaskIds(graph).filter((id) => !tasksBefore.has(id));
-  const tasks = await enrichTasks(graph, taskResolver(options.taskRoot), newTasks);
+  const tasks = await enrichTasks(graph, taskResolver(options.taskRoot), newTasks, signal);
   phases.rollup = lap();
   options.onIndexed?.();
   const episodes = await steps.refreshEpisodes(
@@ -145,7 +149,7 @@ export async function runDeltaPass(options: DeltaPassOptions): Promise<RefreshSu
   phases.episodes = lap();
   const workspace =
     options.activeRootChanged && !options.skipWorkspace
-      ? await steps.refreshWorkspace(graph, { activeRoot: options.activeRoot ?? options.taskRoot })
+      ? await steps.refreshWorkspace(graph, { activeRoot: options.activeRoot ?? options.taskRoot, signal })
       : null;
   phases.workspace = lap();
   return {

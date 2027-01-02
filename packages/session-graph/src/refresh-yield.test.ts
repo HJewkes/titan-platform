@@ -116,6 +116,33 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
   });
 });
 
+describe("refreshCorpus with a signal (TP-7240)", () => {
+  const RESOLVERS = {
+    resolveOrigins: () => ({ origins: { a: { originSystem: "synthetic" } } }),
+    resolvePrs: () => new Map([["pr:acme/demo#7", { state: "closed" }]]),
+    resolveTasks: () => new Map([["AL-1", { title: "synthetic" }]]),
+  };
+
+  it.each(["resolveOrigins", "resolvePrs", "resolveTasks"] as const)("writes nothing after the signal aborts inside %s", async (name) => {
+    const graph = openGraph();
+    graph.db.exec("INSERT INTO pr (pr_ref, number, repo) VALUES ('pr:acme/demo#7', 7, 'acme/demo')");
+    const controller = new AbortController();
+    const lost = new Error("lock lost");
+    const changes = () => count(graph, "SELECT total_changes() AS n");
+    let changesAtAbort = -1;
+    const abortInside = async () => {
+      changesAtAbort = changes();
+      controller.abort(lost);
+      return RESOLVERS[name]();
+    };
+
+    const outcome = await refreshCorpus(graph, [writeTranscript("a", 2)], { ...RESOLVERS, [name]: abortInside, signal: controller.signal }).catch((err: unknown) => err);
+
+    expect(changes()).toBe(changesAtAbort);
+    expect(outcome).toBe(lost);
+  });
+});
+
 const PRICE: PriceInput = { modelPrefix: "m", effectiveFrom: "2025-01-01", input: 5, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10, output: 25 };
 
 /** One more response in the turn already open: no new prompt, so a rolled-up turn keeps its `ended_at`. */

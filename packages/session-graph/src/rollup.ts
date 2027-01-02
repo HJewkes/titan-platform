@@ -109,17 +109,19 @@ export function rollupSessions(graph: SessionGraph, sessionIds: readonly string[
  * `rollupSessions` one session per transaction, yielding after each: the rollup
  * recomputes rather than accumulates, so slicing it changes no row. A throw at
  * a yield (a shutdown abort) rolls up the rest before it propagates, so no
- * continued turn keeps stale aggregates.
+ * continued turn keeps stale aggregates. An aborted `signal` means the caller may
+ * no longer write, so then the rest is left for a later pass.
  */
-export async function rollupYielding(graph: SessionGraph, sessionIds: readonly string[], yieldPoint: () => Promise<void>): Promise<number> {
+export async function rollupYielding(graph: SessionGraph, sessionIds: readonly string[], yieldPoint: () => Promise<void>, signal?: AbortSignal): Promise<number> {
   const unique = [...new Set(sessionIds)];
   let updated = 0;
   for (const [i, sessionId] of unique.entries()) {
     updated += rollupSessions(graph, [sessionId]);
     try {
       await yieldPoint();
+      signal?.throwIfAborted();
     } catch (err) {
-      rollupSessions(graph, unique.slice(i + 1));
+      if (!signal?.aborted) rollupSessions(graph, unique.slice(i + 1));
       throw err;
     }
   }

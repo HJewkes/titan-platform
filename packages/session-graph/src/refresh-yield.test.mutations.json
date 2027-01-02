@@ -32,7 +32,7 @@
     {
       "name": "the corpus rollup runs in one transaction despite a yieldPoint",
       "file": "packages/session-graph/src/refresh.ts",
-      "find": "perTranscript.yieldPoint ? await rollupYielding(graph, rollupIds, perTranscript.yieldPoint) : rollupSessions",
+      "find": "yieldPoint ? await rollupYielding(graph, rollupIds, yieldPoint, signal) : rollupSessions",
       "replace": "rollupSessions",
       "kills": [
         "refreshCorpus with a yieldPoint (TP-4175) yields between sessions of the rollup and finishes every session when that yield throws"
@@ -41,7 +41,7 @@
     {
       "name": "a throw at a rollup yield leaves the remaining sessions unrolled",
       "file": "packages/session-graph/src/rollup.ts",
-      "find": "      rollupSessions(graph, unique.slice(i + 1));\n",
+      "find": "      if (!signal?.aborted) rollupSessions(graph, unique.slice(i + 1));\n",
       "replace": "",
       "kills": [
         "refreshCorpus with a yieldPoint (TP-4175) yields between sessions of the rollup and finishes every session when that yield throws"

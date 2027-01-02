@@ -173,7 +173,8 @@ function workspaceRefresh(
 ): () => Promise<unknown> {
   return () =>
     withRefreshLock(
-      async () => refreshWorkspace(await currentGraph(), { activeRoot: getActiveRoot() }),
+      async (lost) =>
+        refreshWorkspace(await currentGraph(), { activeRoot: getActiveRoot(), signal: lost }),
       { retries: 0, signal },
     );
 }

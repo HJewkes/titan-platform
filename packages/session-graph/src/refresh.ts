@@ -33,6 +33,11 @@ export interface IndexOptions {
   contextBlocks?: boolean;
   /** Awaited between bounded synchronous steps so a daemon caller can hand the event loop to readers. Absent, each step runs in one go. */
   yieldPoint?: () => Promise<void>;
+  /**
+   * Aborts when the caller may no longer write, such as when it lost its lock. The pass then rejects
+   * before its next write. A throwing `yieldPoint` is milder: it still rolls up what it indexed.
+   */
+  signal?: AbortSignal;
 }
 
 export interface RefreshOptions extends IndexOptions {
@@ -58,9 +63,12 @@ export type TranscriptOutcome =
  * quarantines the transcript instead of poisoning the pass.
  */
 export async function indexTranscript(graph: SessionGraph, transcript: DiscoveredTranscript, options: IndexOptions = {}): Promise<TranscriptOutcome> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const row = graph.transcripts.ensure(transcript.displayPath);
   const entry = { path: transcript.displayPath, lastByteOffset: row.lastOffset, prefixHash: row.prefixHash, mtime: row.fileMtime };
   const point = await resumePoint(entry, transcript.absolutePath, { verifyHash: options.verifyHash });
+  signal?.throwIfAborted();
   const base = { transcriptId: row.sourceId, sessionIds: [] as string[], tasks: NO_ENRICHMENT };
   if (point.state === "missing") {
     graph.transcripts.markStatus(transcript.displayPath, "missing", "source file no longer exists");
@@ -84,6 +92,7 @@ export async function indexTranscript(graph: SessionGraph, transcript: Discovere
       toolSpans: options.indexToolSpans ?? false,
       contextBlocks: options.contextBlocks ?? false,
     });
+    signal?.throwIfAborted();
     // Two ways to learn a transcript was rewritten, and both must purge. `resumePoint`
     // catches a file that shrank; `extractTranscript` re-hashes the prefix it was asked
     // to skip and restarts from zero on its own when the bytes moved — a rotation that
@@ -97,19 +106,22 @@ export async function indexTranscript(graph: SessionGraph, transcript: Discovere
     await applyTranscriptDelta(graph, row.sourceId, delta, transcript, options);
     advanceFacet(graph.db, row.sourceId, rewound ? 0 : point.start, delta.lastByteOffset);
     const stat = await fs.stat(transcript.absolutePath);
+    const wholeFileHash = options.withContentHash ? await contentHash(transcript.absolutePath) : null;
+    signal?.throwIfAborted();
     graph.transcripts.advance(transcript.displayPath, {
       lastOffset: delta.lastByteOffset,
       prefixHash: delta.prefixHash,
       fileSize: stat.size,
       fileMtime: stat.mtime.toISOString(),
-      contentHash: options.withContentHash ? await contentHash(transcript.absolutePath) : null,
+      contentHash: wholeFileHash,
     });
     const sessionIds = [...handedOff, ...delta.sessions.map((s) => s.sessionId)];
     const taskIds = delta.tasks.map((t) => t.taskId);
-    const tasks = taskIds.length > 0 ? await enrichTasks(graph, options.resolveTasks, taskIds) : NO_ENRICHMENT;
+    const tasks = taskIds.length > 0 ? await enrichTasks(graph, options.resolveTasks, taskIds, signal) : NO_ENRICHMENT;
     return { ...base, sessionIds, tasks, status: rewound ? "rewound" : "indexed", facts: delta.facts.length };
   } catch (err) {
     if (!(err instanceof TranscriptParseError)) throw err;
+    signal?.throwIfAborted();
     graph.transcripts.markStatus(transcript.displayPath, "quarantined", err.message);
     return { ...base, status: "quarantined", facts: 0, reason: err.message };
   }
@@ -117,7 +129,7 @@ export async function indexTranscript(graph: SessionGraph, transcript: Discovere
 
 async function applyTranscriptDelta(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, transcript: DiscoveredTranscript, options: IndexOptions): Promise<void> {
   const source = { account: transcript.account, indexSdkPrompts: options.indexSdkPrompts };
-  if (options.yieldPoint) await applyDeltaYielding(graph, transcriptId, delta, source, options.yieldPoint);
+  if (options.yieldPoint) await applyDeltaYielding(graph, transcriptId, delta, source, options.yieldPoint, options.signal);
   else applyDelta(graph, transcriptId, delta, source);
 }
 
@@ -155,29 +167,31 @@ export interface RefreshSummary {
  */
 export async function refreshCorpus(graph: SessionGraph, transcripts: readonly DiscoveredTranscript[], options: RefreshOptions = {}): Promise<RefreshSummary> {
   const { resolveTasks, resolveOrigins: originResolver, resolvePrs, isReviewerProfile, full, facetLimit, homeDir, present, ...perTranscript } = options;
-  const pause = perTranscript.yieldPoint ?? noPause;
+  const { yieldPoint, signal } = perTranscript;
+  const pause = async (): Promise<void> => {
+    await yieldPoint?.();
+    signal?.throwIfAborted();
+  };
   const { counts, touched, facts } = await indexAll(graph, transcripts, perTranscript, pause);
   // The backfill deletes and rewrites `context_block`, so it must follow the same policy as the forward read.
-  const facets = await backfillFacets(graph, transcripts, { limit: facetLimit, contextBlocks: perTranscript.contextBlocks });
+  const facets = await backfillFacets(graph, transcripts, { limit: facetLimit, contextBlocks: perTranscript.contextBlocks, signal });
   touched.push(...facets.sessionIds);
   const rollupIds = full ? allSessionIds(graph) : touched;
-  const turnsRolledUp = perTranscript.yieldPoint ? await rollupYielding(graph, rollupIds, perTranscript.yieldPoint) : rollupSessions(graph, rollupIds);
+  const turnsRolledUp = yieldPoint ? await rollupYielding(graph, rollupIds, yieldPoint, signal) : rollupSessions(graph, rollupIds);
   // Before reconcile, so a worker's subagent row gets its ended_at in the same pass.
-  const origins = await resolveOrigins(graph, originResolver);
+  const origins = await resolveOrigins(graph, originResolver, signal);
   await pause();
   const reconciled = reconcile(graph);
   await pause();
   // After reconcile, so a merge a transcript witnessed is already sticky when the forge answers.
-  const prs = await enrichPrs(graph, resolvePrs);
+  const prs = await enrichPrs(graph, resolvePrs, signal);
   const reviews = projectReviewRounds(graph, { isReviewerProfile });
   await pause();
-  const tasks = await enrichTasks(graph, resolveTasks, allTaskIds(graph));
-  const markedMissing = await markMissing(graph, transcripts, homeDir ?? os.homedir(), present);
+  const tasks = await enrichTasks(graph, resolveTasks, allTaskIds(graph), signal);
+  const markedMissing = await markMissing(graph, transcripts, homeDir ?? os.homedir(), present, signal);
   const facetSummary = { facetsBackfilled: facets.backfilled, facetBacklog: facets.backlog };
   return { transcripts: transcripts.length, ...counts, facts, turnsRolledUp, reconciled, tasks, origins, prs, reviews, markedMissing, ...facetSummary };
 }
-
-const noPause = async (): Promise<void> => {};
 
 async function indexAll(graph: SessionGraph, transcripts: readonly DiscoveredTranscript[], options: IndexOptions, pause: () => Promise<void>) {
   const counts = { indexed: 0, unchanged: 0, rewound: 0, missing: 0, quarantined: 0 };
@@ -194,7 +208,7 @@ async function indexAll(graph: SessionGraph, transcripts: readonly DiscoveredTra
 }
 
 /** Rows absent from discovery are only nominated; an `fs.stat` decides, so an empty scan cannot condemn the corpus. */
-async function markMissing(graph: SessionGraph, discovered: readonly DiscoveredTranscript[], homeDir: string, alsoPresent: Iterable<string> = []): Promise<number> {
+async function markMissing(graph: SessionGraph, discovered: readonly DiscoveredTranscript[], homeDir: string, alsoPresent: Iterable<string> = [], signal?: AbortSignal): Promise<number> {
   const present = new Set([...discovered.map((t) => t.displayPath), ...alsoPresent]);
   const hasNormalized = hasTable(graph.db, "normalized_source");
   const byPath = new Map(discovered.map((t) => [t.displayPath, t.absolutePath]));
@@ -204,6 +218,7 @@ async function markMissing(graph: SessionGraph, discovered: readonly DiscoveredT
     const normalized = hasNormalized ? graph.db.prepare<[number], { descriptor: string }>("SELECT descriptor FROM normalized_source WHERE transcript_id = ?").get(row.sourceId) : undefined;
     const absolute = normalized ? parseDescriptorPath(normalized.descriptor) : byPath.get(row.sourceKey) ?? row.sourceKey;
     if (await exists(expandHome(absolute, homeDir))) continue;
+    signal?.throwIfAborted();
     graph.transcripts.markStatus(row.sourceKey, "missing", "source file no longer exists");
     marked += 1;
   }

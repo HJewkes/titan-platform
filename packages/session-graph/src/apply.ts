@@ -29,14 +29,16 @@ export function applyDelta(graph: SessionGraph, transcriptId: number, delta: Tra
  * about 2.6 s on a loaded CI runner (TP-4175). Rows written so far are visible
  * on this connection during a yield; the refresh lock keeps other writers out.
  * Inside a caller's transaction it runs in one go, as a savepoint cannot span a yield safely.
+ * An aborted `signal` rolls the delta back at the next yield.
  */
-export async function applyDeltaYielding(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource, yieldPoint: () => Promise<void>): Promise<void> {
+export async function applyDeltaYielding(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, source: DeltaSource, yieldPoint: () => Promise<void>, signal?: AbortSignal): Promise<void> {
   if (graph.db.inTransaction) return applyDelta(graph, transcriptId, delta, source);
   graph.db.exec("BEGIN");
   try {
     for (const step of deltaSteps(graph, transcriptId, delta, source)) {
       step();
       await yieldPoint();
+      signal?.throwIfAborted();
     }
     graph.db.exec("COMMIT");
   } catch (err) {
