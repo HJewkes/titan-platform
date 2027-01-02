@@ -59,7 +59,7 @@ export function resolveLaunchCwd(activeRoot: string, slug: string): string {
 }
 
 /** True when `child` is `parent` itself or nested beneath it. */
-function isInside(child: string, parent: string): boolean {
+export function isInside(child: string, parent: string): boolean {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
@@ -70,7 +70,7 @@ function isInside(child: string, parent: string): boolean {
  * symlink-resolved path on macOS (e.g. `/var` → `/private/var`) while a brief
  * may store the un-resolved form — matching them requires both canonicalized.
  */
-async function canonicalize(p: string): Promise<string> {
+export async function canonicalize(p: string): Promise<string> {
   try {
     return await fs.realpath(p);
   } catch {

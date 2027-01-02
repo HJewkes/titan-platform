@@ -8,6 +8,7 @@ import { HostsSection } from "./ConfigHosts.js";
 import { PerfTab } from "./ConfigPerf.js";
 import { ConfigRowCard, DuplicateCard, type ConfigRow, type DuplicateRow } from "./ConfigRows.js";
 import { PHONE_TAP } from "./phone.js";
+import { PushSettings } from "./PushSettings.js";
 
 type Surfaces = ConsoleCommands["config.surfaces"]["result"];
 type ConfigFile = Surfaces["files"][number];
@@ -65,6 +66,7 @@ function ConfigSettings(): ReactNode {
         <DriftSections rows={drift.data.rows} />
       )}
       <HostsSection />
+      <PushSettings />
       {surfaces.status === "loading" ? (
         <Spinner size="sm" label="Loading config" />
       ) : surfaces.data === undefined ? (
