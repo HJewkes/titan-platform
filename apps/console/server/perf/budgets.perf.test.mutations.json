@@ -36,6 +36,15 @@
       "kills": [
         "console read budgets on the large-state fixture work.tasks answers within its bytes and upstream-call budgets"
       ]
+    },
+    {
+      "name": "push.status refuses its read whenever push is not off",
+      "file": "apps/console/server/push/status.ts",
+      "find": "if (mode === \"off\") return { mode };",
+      "replace": "if (mode !== \"off\") throw new Error(\"refused\");",
+      "kills": [
+        "console read budgets on the large-state fixture push.status answers within its bytes and upstream-call budgets"
+      ]
     }
   ]
 }
