@@ -161,8 +161,11 @@ describe('task.done reports what it unblocks', () => {
       writeFileSync(path.join(root, 'other-initiative', 'tasks', 'BAD-1.yml'), 'dep: [SI-1\n', 'utf8');
       const c = ctx(root);
 
-      const result = await taskDone.run({ slug: 'sample-initiative', id: 'SI-1' }, c);
+      const result = await taskDone
+        .run({ slug: 'sample-initiative', id: 'SI-1' }, c)
+        .catch((error: unknown) => error);
 
+      expect(result).not.toBeInstanceOf(Error);
       expect(asTask(result)).toMatchObject({ id: 'SI-1', status: 'done' });
       expect(c.warnings).toEqual([expect.stringContaining('could not list what SI-1 unblocks')]);
     });
