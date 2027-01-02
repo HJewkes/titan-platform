@@ -32,7 +32,7 @@
     {
       "name": "the round's row does not list the gates folded into it",
       "file": "apps/console/server/inbox-blocking.ts",
-      "find": "{ ...each, item: { ...each.item, foldedGates: gates } }",
+      "find": "{ ...each, item: { ...each.item, foldedGates: gates.map((gate) => gate.id), covers: gates.flatMap((gate) => gate.sources) } }",
       "replace": "each",
       "kills": [
         "a round only review-schema 0.3 reads, in the inbox (TP-4356) folds each PR gate at the head the round pins into the round's row",
