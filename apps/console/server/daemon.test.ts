@@ -109,6 +109,7 @@ const SHEPHERD_ROW = {
 /** An indexed session whose transcript edits each path once, beside a clone of `widget` at `<dir>/checkout`. */
 async function seedSessionTouching(files: readonly string[]): Promise<readonly string[]> {
   await mkdir(path.join(dir, "checkout", ".git"), { recursive: true });
+  await writeFile(path.join(dir, "checkout", ".git", "HEAD"), "ref: refs/heads/main\n");
   await writeFile(path.join(dir, "checkout", ".git", "config"), '[remote "origin"]\n\turl = https://example.com/acme/widget.git\n');
   const transcript = path.join(dir, `${SESSION}.jsonl`);
   const calls = files.map((file, i) => ({ type: "tool_use", id: `edit-${i}`, name: "Edit", input: { file_path: file } }));
@@ -195,7 +196,7 @@ describe("the console daemon", () => {
   });
 
   it("links a session's touched files to codewatch node pages over /rpc", async () => {
-    const touched = await seedSessionTouching([path.join(dir, "checkout", ".worktrees", "gone", "src", "a.ts"), path.join(dir, "notes.md")]);
+    const touched = await seedSessionTouching([path.join(dir, "checkout", ".worktrees", "gone", "src", "a.ts"), "/outside-any-repo/notes.md"]);
     handle = await startConsoleDaemon({ config, logger: silentLogger });
     const client = createRpcClient<ConsoleCommands>(liveSource({ origin: origin() }));
     const result = await client.call("sessions.timeline", { sessionId: SESSION });

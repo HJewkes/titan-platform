@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { startGhRun } from "@titan-design/github";
 
 /** Runs `gh` with the given arguments and returns its stdout; throws on a non-zero exit. */
 export type GhExec = (args: readonly string[]) => string;
@@ -13,7 +14,17 @@ export const MAX_READ_FILES = 20;
 
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
-const ghExec: GhExec = (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: MAX_FILE_BYTES, timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
+const ghExec: GhExec = (args) => {
+  const logged = startGhRun(args);
+  let code = 1;
+  try {
+    const text = execFileSync("gh", args, { encoding: "utf8", maxBuffer: MAX_FILE_BYTES, timeout: 30_000, stdio: ["ignore", "pipe", "pipe"] });
+    code = 0;
+    return text;
+  } finally {
+    logged({ code });
+  }
+};
 
 function splitLines(text: string): string[] {
   const lines = text.split(/\r?\n/);

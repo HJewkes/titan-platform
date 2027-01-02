@@ -64,12 +64,14 @@ async function isSealed(
   row: WatermarkRow,
   retiredAt: number,
   absolutePath: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (row.status !== 'ok' || row.lastOffset !== row.fileSize) return false;
   const stat = await fs.stat(absolutePath).catch(() => null);
   if (!stat || stat.size !== row.fileSize) return false;
   if (row.lastIndexedAt !== null && Date.parse(row.lastIndexedAt) >= retiredAt) return true;
   if (stat.mtime.toISOString() !== row.fileMtime) return false;
+  signal?.throwIfAborted();
   graph.transcripts.advance(row.sourceKey, {
     lastOffset: row.lastOffset,
     prefixHash: row.prefixHash,
@@ -107,6 +109,7 @@ export async function sealedFilter(
   retired: Map<string, number>,
   graceMs: number = SEAL_GRACE_MS,
   dirtyPaths: ReadonlySet<string> = new Set(),
+  signal?: AbortSignal,
 ): Promise<DiscoveredTranscript[]> {
   if (retired.size === 0) return discovered;
   const now = Date.now();
@@ -122,7 +125,7 @@ export async function sealedFilter(
       now - retiredAt > graceMs &&
       row !== undefined &&
       current.has(row.sourceId) &&
-      (await isSealed(graph, row, retiredAt, transcript.absolutePath));
+      (await isSealed(graph, row, retiredAt, transcript.absolutePath, signal));
     if (!sealed) kept.push(transcript);
   }
   return kept;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { evalVersion, readRubric } from "./eval-evidence.js";
 import { JudgeConfigSchema, judgeLabel, type JudgeConfig, type JudgeHarness, type JudgeReply } from "./eval-harness.js";
-import { spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
 import type { GateRow } from "./writing-gate.js";
 import type { GateSeverity } from "./writing-gate-policy.js";
 import { verifyMarks, verifyTerms, type PlacedMark, type PlacedTerm } from "./writing-judge-verify.js";

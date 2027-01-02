@@ -71,6 +71,7 @@
   "packages/agent/src/image-attachments.ts",
   "packages/agent/src/index.ts",
   "packages/agent/src/launch-identity.ts",
+  "packages/agent/src/mention-escape.ts",
   "packages/agent/src/orphan-reap.ts",
   "packages/agent/src/preflight.ts",
   "packages/agent/src/run.ts",

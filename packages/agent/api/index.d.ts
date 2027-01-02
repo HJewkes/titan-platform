@@ -141,6 +141,8 @@ interface AgentRunConfig<T = string> {
     /** Required: the SDK's own default is unlimited. Must be positive. */
     maxBudgetUsd: number;
     model?: string;
+    /** Passed as `claude --effort`; omitted keeps the CLI default. Only the `claude-print` harness accepts it. */
+    effort?: "low" | "medium" | "high" | "xhigh" | "max";
     /** Turns on the SDK's `json_schema` output format, which retries on its own until the answer validates. */
     outputSchema?: ZodType<T>;
     /** The built-in tool set; `[]` runs with no tools at all. Omitted keeps the SDK default. */
@@ -158,6 +160,11 @@ interface AgentRunConfig<T = string> {
     signal?: AbortSignal;
     /** Ends the run when no message arrives for this long. Defaults to 600_000. */
     inactivityTimeoutMs?: number;
+    /**
+     * Fails the call when its fresh, cache-read and cache-creation input tokens, over all turns, exceed this or were not
+     * reported. Checked after the call, so the spend has happened. Only the `claude-print` harness reads it.
+     */
+    maxInputTokens?: number;
     /** Keeps `ANTHROPIC_API_KEY` in the child env and bills the API account. */
     allowApiKeyBilling?: boolean;
     /** Defaults to `[]`: nothing is read off the filesystem unless asked for. */

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runEvalCli } from "./eval-cli.js";
-import { WRITING_METRICS, type WritingMetric } from "./lint-writing.js";
+import { WRITING_METRICS, type WritingMetric } from "@titan-design/prose";
 import { migrateSpike } from "./migrate.js";
 import { parseWritingCheck, type BucketName } from "./writing-calibrate.js";
 import { scoreWriting, type WritingBeat, type WritingReport } from "./writing-check.js";

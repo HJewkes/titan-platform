@@ -76,12 +76,12 @@ describe("renderPrompt", () => {
 });
 
 describe("claudePrintJudge", () => {
-  it("runs a tool-less claude-print call with the profile and effort in the env", async () => {
+  it("runs a tool-less claude-print call with the table effort and the profile in the env", async () => {
     runAgent.mockResolvedValue({ ok: true, output: { criteria: [] }, sessionId: "s1", usage: { totalCostUsd: 0.02 } });
     const judge = claudePrintJudge({ configDir: "/srv/x/profile", cwd: "/srv/x/missing-cwd", baseEnv: { PATH: "/usr/bin" }, run: runAgent });
     const call = await judge({ model: SONNET, effort: "high" }, judgeRequest(question));
-    const env = { PATH: "/usr/bin", CLAUDE_CONFIG_DIR: "/srv/x/profile", CLAUDE_CODE_EFFORT_LEVEL: "high" };
-    expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({ harness: "claude-print", model: SONNET, cwd: "/srv/x/missing-cwd" }), { env });
+    const env = { PATH: "/usr/bin", CLAUDE_CONFIG_DIR: "/srv/x/profile" };
+    expect(runAgent).toHaveBeenCalledWith(expect.objectContaining({ harness: "claude-print", model: SONNET, effort: "high", cwd: "/srv/x/missing-cwd" }), { env });
     expect(runAgent).toHaveBeenCalledWith(expect.not.objectContaining({ tools: expect.anything() }), { env });
     expect(call).toEqual({ ok: true, answer: { criteria: [] }, costUsd: 0.02, sessionId: "s1", effortSeen: null });
   });

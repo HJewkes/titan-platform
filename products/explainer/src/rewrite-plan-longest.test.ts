@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runL0 } from "./eval-l0.js";
-import { REGISTER_BANDS, registerCheck, spokenText } from "./lint-register.js";
+import { REGISTER_BANDS, spokenText } from "@titan-design/prose";
+import { registerCheck } from "./lint-register.js";
 import { MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import { planRegisterEdits } from "./rewrite-plan.js";
 import type { ScriptV1 } from "./script-schema.js";

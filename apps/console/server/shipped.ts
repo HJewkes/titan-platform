@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { inFlightLimit } from "./bounded.js";
 import { dateArg, DEFAULT_DAY_START, dayWindow, type DayWindow } from "./coord-day.js";
+import { approvalOf, type ApprovalRead } from "./log-approval.js";
 import { readCommand } from "./owner-guard.js";
 import type { ShepherdSource } from "./shepherd.js";
 
@@ -59,30 +61,53 @@ const PHASE_TRAIL_SLACK_MS = 6 * 60 * 60 * 1000;
 
 const isMerged = (row: FinishedRow): boolean => outcomeOf.safeParse(row).data?.outcome.kind === "merged";
 
-/** A run's `sh-landed` time never changes once written, so each source reads a run's timeline at most once. */
-const landedCache = new WeakMap<object, Map<string, number>>();
-
-async function landedAt(shepherd: Pick<ShepherdSource, "timeline">, row: FinishedRow, known: Map<string, number>): Promise<number | undefined> {
-  const cached = known.get(row.runId);
-  if (cached !== undefined) return cached;
-  const { entries } = await shepherd.timeline(row.repo, row.pr!).catch(() => ({ entries: [] as unknown[] }));
-  const landed = entries.map((entry) => landedStep.safeParse(entry)).flatMap((parsed) => (parsed.success ? [Date.parse(parsed.data.completedAt)] : []));
-  const time = landed.at(-1);
-  if (time === undefined || Number.isNaN(time)) return undefined;
-  known.set(row.runId, time);
-  return time;
+/** What one read of a merged run's timeline tells: when it landed, absent without an `sh-landed` step, and how it was approved. */
+interface MergedFacts {
+  landedAt?: number;
+  approval: ApprovalRead;
 }
 
-/**
- * When each merged run that could belong to the window landed, from its local timeline's `sh-landed` step; a run whose timeline
- * has no such step or cannot be read is left out, and bucketing falls back to its `phaseSince`.
- */
-export async function mergeTimes(shepherd: Pick<ShepherdSource, "timeline">, rows: readonly FinishedRow[], window: DayWindow): Promise<Map<string, number>> {
-  const known = landedCache.get(shepherd) ?? new Map<string, number>();
-  landedCache.set(shepherd, known);
+/** A landed run's timeline no longer changes either fact, so each source reads it once, even for reads that overlap. */
+const factsCache = new WeakMap<object, Map<string, Promise<MergedFacts | undefined>>>();
+
+/** A busy window holds hundreds of runs, and the factory answers every one from the same process. */
+const TIMELINE_READS = 16;
+
+async function readFacts(shepherd: Pick<ShepherdSource, "timeline">, row: FinishedRow): Promise<MergedFacts | undefined> {
+  const timeline = await shepherd.timeline(row.repo, row.pr!).catch(() => undefined);
+  if (timeline === undefined) return undefined;
+  const landed = timeline.entries.flatMap((entry) => landedStep.safeParse(entry).data ?? []).at(-1);
+  const landedAt = Date.parse(landed?.completedAt ?? "");
+  return { ...(!Number.isNaN(landedAt) && { landedAt }), approval: approvalOf(timeline.entries) };
+}
+
+/** Each merged run that could belong to the window, by run id; a run whose timeline cannot be read is left out. */
+export async function mergedFacts(shepherd: Pick<ShepherdSource, "timeline">, rows: readonly FinishedRow[], window: DayWindow): Promise<Map<string, MergedFacts>> {
+  const known = factsCache.get(shepherd) ?? new Map<string, Promise<MergedFacts | undefined>>();
+  factsCache.set(shepherd, known);
+  const limited = inFlightLimit(TIMELINE_READS);
+  const factsOf = (row: FinishedRow): Promise<MergedFacts | undefined> => {
+    const kept = known.get(row.runId);
+    if (kept !== undefined) return kept;
+    const read = limited(() => readFacts(shepherd, row)).then((facts) => {
+      if (facts?.landedAt === undefined) known.delete(row.runId);
+      return facts;
+    });
+    known.set(row.runId, read);
+    return read;
+  };
   const candidates = rows.filter((row) => row.pr !== null && isMerged(row) && Date.parse(row.phaseSince) >= window.from && Date.parse(row.phaseSince) < window.to + PHASE_TRAIL_SLACK_MS);
-  const times = await Promise.all(candidates.map(async (row) => [row.runId, await landedAt(shepherd, row, known)] as const));
-  return new Map(times.flatMap(([runId, time]) => (time === undefined ? [] : [[runId, time] as const])));
+  const facts = await Promise.all(candidates.map(async (row) => [row.runId, await factsOf(row)] as const));
+  return new Map(facts.flatMap(([runId, read]) => (read === undefined ? [] : [[runId, read] as const])));
+}
+
+/** The landing times alone; a run whose timeline gave none is left out, and bucketing falls back to its `phaseSince`. */
+export const mergeTimesOf = (facts: ReadonlyMap<string, MergedFacts>): Map<string, number> =>
+  new Map([...facts].flatMap(([runId, { landedAt }]) => (landedAt === undefined ? [] : [[runId, landedAt] as const])));
+
+/** When each merged run that could belong to the window landed, from its local timeline's `sh-landed` step. */
+export async function mergeTimes(shepherd: Pick<ShepherdSource, "timeline">, rows: readonly FinishedRow[], window: DayWindow): Promise<Map<string, number>> {
+  return mergeTimesOf(await mergedFacts(shepherd, rows, window));
 }
 
 /** Shepherd's finished runs whose outcome is `merged` and whose merge time (`mergedAt`, else `phaseSince`) falls inside the window. */

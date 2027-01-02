@@ -1,6 +1,7 @@
 import type { L0Result } from "./eval-l0.js";
 import { hallmarkHits } from "./lint-hallmarks.js";
-import { MAX_SPOKEN_NUMBERS_PER_BEAT, REGISTER_BANDS, numberSpans, phraseSpans, spokenText, triadSpans } from "./lint-register.js";
+import { REGISTER_BANDS, numberSpans, phraseSpans, spokenText, triadSpans } from "@titan-design/prose";
+import { MAX_SPOKEN_NUMBERS_PER_BEAT } from "./lint-register.js";
 import { MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import { withoutCuts, type BeatRejectionRule } from "./rewrite-guard.js";
 import { collapsible, cuedWordsIn, numberUnits } from "./rewrite-spans.js";

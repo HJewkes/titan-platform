@@ -1,8 +1,15 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { silentLogger } from "@titan-design/daemon";
+import { startGhRun } from "@titan-design/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startSweep } from "./sweep.js";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("startSweep", () => {
   it("halt stops future ticks but leaves the in-flight one", async () => {
@@ -33,5 +40,20 @@ describe("startSweep", () => {
     sweep.halt();
 
     expect(errors).toEqual(["test sweep failed"]);
+  });
+
+  it("names the GitHub calls a tick makes after the sweep", async () => {
+    const state = mkdtempSync(join(tmpdir(), "sweep-gh-calls-"));
+    vi.useFakeTimers({ now: Date.parse("2027-01-02T08:00:00Z"), toFake: ["Date"] });
+    vi.stubEnv("XDG_STATE_HOME", state);
+    vi.stubEnv("PATH", "");
+    const sweep = startSweep(async () => startGhRun(["api", "user"])({ code: 0 }), 60_000, "test sweep", silentLogger);
+
+    await sweep.tick();
+    sweep.halt();
+
+    const logged: unknown = JSON.parse(readFileSync(join(state, "gh-calls", "2027-01-02.jsonl"), "utf8"));
+    rmSync(state, { recursive: true });
+    expect(logged).toMatchObject({ caller: "titan-factory test sweep" });
   });
 });
