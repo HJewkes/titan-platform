@@ -250,6 +250,37 @@ describe("runPrVideoTrigger --visual-path cost and failure containment", () => {
   });
 });
 
+describe("runPrVideoTrigger --visual-path with an unreadable PR list", () => {
+  const sweep = async (readPrs: () => Promise<unknown>, readWaiting: () => Promise<unknown> = async () => waiting([gate()])) => {
+    const start = recordingStart();
+    const options = { dataDir: await dataDir(), readWaiting, readPrs, readFiles: async () => ["a.css"], visualPaths: ["**/*.css"], start };
+    return runPrVideoTrigger(options).then((rows) => rows.map((r) => [r.pr, r.outcome]), String);
+  };
+  const unreadable = async (): Promise<unknown> => {
+    throw new Error("titan-factory exited 69");
+  };
+
+  it.each([
+    ["fails", unreadable],
+    ["cannot be parsed", async () => ({ error: "no snapshot" })],
+  ])("still starts the owner-gate PR when the list read at sweep start %s", async (_name, readPrs) => {
+    expect(await sweep(readPrs)).toEqual([[`${REPO}#7`, "started"]]);
+  });
+
+  it("skips only the visual-path target whose check before the start cannot read the list", async () => {
+    const listed = async () => [prRow(), prRow({ number: 12 })];
+    const reads = [listed, unreadable, listed];
+
+    const rows = await sweep(() => reads.shift()!());
+
+    expect(rows).toEqual([[`${REPO}#7`, "started"], [`${REPO}#11`, "moved"], [`${REPO}#12`, "started"]]);
+  });
+
+  it("still fails the sweep when the waiting list cannot be read", async () => {
+    expect(await sweep(async () => [prRow()], unreadable)).toBe("Error: titan-factory exited 69");
+  });
+});
+
 describe("prChangedFiles", () => {
   it("lists a PR's changed file names through gh pr diff --name-only", async () => {
     const calls: string[][] = [];
