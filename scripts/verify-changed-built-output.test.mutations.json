@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a built-output test is not added for its sources",
+      "file": "scripts/verify-changed.mjs",
+      "find": "const files = [...new Set([...sources, ...built])];",
+      "replace": "const files = sources;",
+      "kills": [
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/draw.ts",
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/index.html",
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/main.ts",
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/panel-page.ts",
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/panel.css",
+        "a diff of only the sessions panel page sources hands the built bundle's test to vitest related for products/titan/src/sessions/panel/page/zod-jitless.ts"
+      ]
+    }
+  ]
+}
