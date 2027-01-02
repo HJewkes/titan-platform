@@ -5,7 +5,7 @@ import type { RecallCitation } from "./citation.js";
 import { aboutKeys } from "./entities.js";
 import { transcriptDocument, type RecallDocument } from "./index-documents.js";
 import { EVENTS_KEY, type LineageIndex, type RecallPorts } from "./index-store.js";
-import { addsTask, asksIn, messagesOfKind, type KindDocument, type KindLog, type KindMatch, type LoggedMessage, type RecallBasis, type RecallKind } from "./kinds.js";
+import { addsTask, asksIn, decidedQuestions, decisionsIn, messagesOfKind, type KindDocument, type KindLog, type KindMatch, type LoggedMessage, type RecallBasis, type RecallKind } from "./kinds.js";
 import { nameHolder } from "./snapshot.js";
 import type { EventRow } from "./snapshot-types.js";
 
@@ -57,7 +57,7 @@ const DEFAULT_NEIGHBOURS = 3;
 const QUOTE_CHARS = 400;
 /** How much of a quote may come before the word it was found by. */
 const LEAD_CHARS = 80;
-/** Event ids asked for at once, well under SQLite's limit on bound values. */
+/** Event ids or message ids asked for at once, well under SQLite's limit on bound values. */
 const EVENT_BATCH = 500;
 
 const JOINS = "JOIN recall_span s ON s.span_id = d.doc_id LEFT JOIN recall_source src ON src.source_id = s.source_id";
@@ -93,6 +93,7 @@ export async function recall(index: LineageIndex, { query, about, kind, generati
 /** Every line of the lineage that is of this kind. A message whose event is gone is of none. */
 async function matchesOf(index: LineageIndex, ports: RecallPorts, kind: RecallKind): Promise<ReadonlyMap<number, KindMatch>> {
   const log = await readLog(index, ports);
+  if (kind === "decided") return decisionsIn(log, await inBatches(decidedQuestions(log), (refs) => ports.eventsAbout(refs)));
   if (kind !== "asked") return messagesOfKind(kind, log);
   const prompts = documentsIn(index, "prompt").map(toKindDocument);
   return asksIn(log, prompts, await lastTaskAdds(index, ports));
@@ -106,14 +107,14 @@ const toKindDocument = (row: DocumentRow): KindDocument => ({ docId: row.doc_id,
 async function readLog(index: LineageIndex, ports: RecallPorts): Promise<KindLog> {
   const mine = nameHolder(index.lineage);
   const documents = new Map(documentsIn(index, "message").map((row) => [row.byte_offset, toKindDocument(row)]));
-  const rows = (await eventsOf(ports, [...documents.keys()])).sort((a, b) => a.eventId - b.eventId);
+  const rows = (await inBatches([...documents.keys()], (ids) => ports.eventsById(ids))).sort((a, b) => a.eventId - b.eventId);
   const messages = rows.map((row): LoggedMessage => ({ ...documents.get(row.eventId)!, row }));
   return { sent: messages.filter(({ row }) => mine(row.actor, row.at)), received: messages.filter(({ row }) => mine(row.target, row.at)) };
 }
 
-async function eventsOf(ports: RecallPorts, ids: readonly number[]): Promise<EventRow[]> {
+async function inBatches<T>(keys: readonly T[], read: (batch: readonly T[]) => ReturnType<RecallPorts["eventsById"]>): Promise<EventRow[]> {
   const rows: EventRow[] = [];
-  for (let i = 0; i < ids.length; i += EVENT_BATCH) rows.push(...(await ports.eventsById(ids.slice(i, i + EVENT_BATCH))));
+  for (let i = 0; i < keys.length; i += EVENT_BATCH) rows.push(...(await read(keys.slice(i, i + EVENT_BATCH))));
   return rows;
 }
 
@@ -198,7 +199,8 @@ function excerpt(text: string, marks: readonly string[]): string {
   const whole = text.trim();
   if (whole.length <= QUOTE_CHARS) return whole;
   const found = marks.flatMap((mark) => {
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${mark.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu");
+    // `-` stays as it is: under the `u` flag, escaping it is a syntax error.
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${mark.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu");
     return [...whole.matchAll(pattern)].map(({ index }) => ({ mark, index }));
   });
   const marksFrom = (from: number) => new Set(found.filter((f) => f.index >= from && f.index + f.mark.length <= from - LEAD_CHARS + QUOTE_CHARS).map((f) => f.mark)).size;

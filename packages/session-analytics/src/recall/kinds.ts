@@ -93,21 +93,28 @@ function sentencesOf(text: string): string[] {
   return own.split(/(?<=[.!?:;])\s+|\n+/).map((s) => s.replace(/^\s*(?:[-*+]|\d+\.)?\s+/, "").trim()).filter(Boolean);
 }
 
-/** The matches of a kind that the message log alone decides, by document. */
-export function messagesOfKind(kind: Exclude<RecallKind, "asked">, log: KindLog): Matches {
+/** The matches of a kind that the lineage's own messages decide, by document. */
+export function messagesOfKind(kind: Exclude<RecallKind, "asked" | "decided">, log: KindLog): Matches {
   if (kind === "promised") return promisedIn(log);
-  const found = { decided: decidedIn, owed: owedIn, reported: reportedIn }[kind](log);
-  return new Map(found.map((m) => [m.docId, { basis: "structural" }]));
+  return structural({ owed: owedIn, reported: reportedIn }[kind](log));
 }
+
+const structural = (found: readonly LoggedMessage[]): Matches => new Map(found.map((m) => [m.docId, { basis: "structural" }]));
 
 const reportedIn = ({ received }: KindLog): LoggedMessage[] => received.filter(({ row }) => row.kind === "message" && parseReport(textOf(row)).status !== "unknown");
 
-/** An agent that is the decider sends its decisions; every other agent receives them. */
-function decidedIn({ sent, received }: KindLog): LoggedMessage[] {
+/** The questions a decider answered, to or from the lineage. */
+export const decidedQuestions = ({ sent, received }: KindLog): string[] => [...new Set([...sent, ...received].flatMap(({ row }) => (row.kind === "decided" && row.ref !== null ? [row.ref] : [])))];
+
+/**
+ * An agent that is the decider sends its decisions; every other agent receives them. `aboutDecided` holds every row
+ * about `decidedQuestions`: an overrule goes to the asker, so the decider's own log does not have it.
+ */
+export function decisionsIn({ sent, received }: KindLog, aboutDecided: readonly EventRow[]): Matches {
   const answers = received.filter(({ row }) => row.kind === "answer");
-  const overruled = ({ row }: LoggedMessage) => answers.some((a) => a.row.ref === row.ref && a.row.eventId > row.eventId);
+  const overruled = ({ row }: LoggedMessage) => aboutDecided.some((a) => a.kind === "answer" && a.ref === row.ref && a.eventId > row.eventId);
   const isDecision = (m: LoggedMessage) => (m.row.kind === "decided" && !overruled(m)) || (m.row.kind === "message" && m.row.meta.provenance === "human-endorsed");
-  return [...answers, ...sent.filter(isDecision), ...received.filter(isDecision)];
+  return structural([...answers, ...sent.filter(isDecision), ...received.filter(isDecision)]);
 }
 
 /** A clean final report asks for nothing. Any later message to the asker counts as the reply, since many name no thread. */

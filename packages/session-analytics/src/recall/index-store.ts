@@ -19,6 +19,8 @@ export interface RecallPorts {
   /** Every row after event `afterEventId` whose actor or target is one of `names`. */
   eventsNaming(names: readonly string[], afterEventId: number): readonly EventRow[] | Promise<readonly EventRow[]>;
   eventsById(eventIds: readonly number[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+  /** Every row whose `ref` is one of `refs`, whoever it is from or to. */
+  eventsAbout(refs: readonly string[]): readonly EventRow[] | Promise<readonly EventRow[]>;
 }
 
 const SPANS = { name: "recall", contentlessDelete: true } as const;

@@ -228,7 +228,7 @@ fields make it a hit, `phrase` when its wording does.
 | `decided` | the owner's answers, a decider's answers the owner did not overrule (sent or received), and endorsed messages | `structural` |
 | `owed` | messages and questions to the agent with no later message from it to the asker | `structural` |
 | `promised` | the agent's messages that say what it will do, with no later message to the same recipient on the same pull request, task or message id | `phrase` |
-| `asked` | what the owner typed in a session or sent from the console; `filed` is true when a message to the owner or an `active-work task add` followed in the same generation | `structural` |
+| `asked` | what the owner typed in a session or sent from the console; `filed` is true when a message to the owner or an active-work task add (command or MCP tool) followed in the same generation | `structural` |
 | `reported` | messages received that open with a `Status:` line | `structural` |
 
 - **A reply in any thread clears `owed`**, since many replies name no thread. So does the asker taking the ask
@@ -236,6 +236,7 @@ fields make it a hit, `phrase` when its wording does.
   as the owner, and `Status: DONE` reports are never owed.
 - **A promise that names no pull request, task or message** stays open until a later message replies to it or to
   the same message it replied to.
+- **An overrule goes to the asker, not to the decider**, so `decided` reads it through `RecallPorts.eventsAbout`.
 - **`filed: false` means no filing was found.** An answer given only in the session's own text is not counted, and
   neither is a task add in a transcript that is gone.
 - **The phrase lists are measured** on invented, labelled messages in `src/recall/kinds-fixture.ts`; the test prints

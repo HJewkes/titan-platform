@@ -41,6 +41,17 @@ describe("recall by kind", () => {
     expect(await quotesOf(world, "decided")).toEqual(["No, make it ten"]);
   });
 
+  it("decided: leaves out the agent's own decision that the owner overruled in an answer to the asker", async () => {
+    const world = worldOf(
+      message(110, "seat", "peer", "Keep the cap at eight", { kind: "decided", ref: "m-109" }),
+      message(111, "seat", "peer", "Take the smaller design", { kind: "decided", ref: "m-108" }),
+      message(115, "ann", "peer", "Eight seems low", { ref: "m-108" }),
+      message(120, "human", "peer", "No, make it ten", { kind: "answer", ref: "m-109" }),
+    );
+
+    expect(await quotesOf(world, "decided")).toEqual(["Take the smaller design"]);
+  });
+
   it("owed: clears on any later message to the asker, in any thread, and not on one to someone else", async () => {
     const world = worldOf(
       message(110, "ann", "seat", "Which branch is it on?"),
@@ -119,6 +130,13 @@ describe("recall by kind", () => {
     ]);
   });
 
+  it.each(["mcp__active-work__active__task__add", "mcp__plugin_active-work_active-work__task_add"])("asked: marks an ask filed by a task add through %s", async (tool) => {
+    const world = new World();
+    world.write(pathOf(1), [typed(101, "Please track the cap"), calls(102, tool, { initiative: "demo", title: "Track the cap" }), typed(103, "Also the queue")]);
+
+    expect((await hitsOf(world, "asked")).map((h) => [h.quote, h.filed])).toEqual([["Also the queue", false], ["Please track the cap", true]]);
+  });
+
   it("reported: finds the Status reports the agent received, and not its own or a message about one", async () => {
     const world = worldOf(
       message(110, "worker", "seat", "Status: DONE_WITH_CONCERNS\nOne flaky test."),
@@ -127,6 +145,12 @@ describe("recall by kind", () => {
     );
 
     expect(await hitsOf(world, "reported")).toMatchObject([{ speaker: "worker", quote: "Status: DONE_WITH_CONCERNS\nOne flaky test.", basis: "structural" }]);
+  });
+
+  it.each(["DEMO-7", "tp-operator", "m-105", "acme/demo#41", "src/a-b.ts"])("quotes a long report from where it names %s", async (about) => {
+    const world = worldOf(message(110, "worker", "seat", `Status: BLOCKED\n${"Background line. ".repeat(60)}Waiting on ${about} now.`));
+
+    expect((await quotesOf(world, "reported", { about }))[0]).toContain(`Waiting on ${about} now.`);
   });
 
   it("types the messages of a past generation under another name whose transcript was gone before the first refresh", async () => {

@@ -50,6 +50,7 @@ export class World {
     },
     eventsNaming: (names, after) => this.counted(this.events.filter((e) => e.eventId > after && (names.includes(e.actor) || names.includes(e.target ?? "")))),
     eventsById: async (ids) => this.counted(this.events.filter((e) => ids.includes(e.eventId))),
+    eventsAbout: async (refs) => this.counted(this.events.filter((e) => e.ref !== null && refs.includes(e.ref))),
   };
 
   private counted(rows: EventRow[]): EventRow[] {
