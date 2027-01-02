@@ -15,7 +15,7 @@ import {
 } from '../utils/git-gh.js';
 import type { CommandContext } from '../registry/index.js';
 import { SNAPSHOT } from '../test-support/fixtures/loop-ledger.js';
-import { lookup, withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test-helpers.js';
+import { withTempActiveRoot, writeAgentVisibleBrief } from '../test-support/test-helpers.js';
 
 const SLUG = 'sample-initiative';
 const OPENED = '2026-07-20T10:00:00Z';
@@ -52,7 +52,7 @@ function ghWithStates(states: Record<string, string>): { runner: CommandRunner; 
   const runner: CommandRunner = (_bin, args) => {
     const key = `${args[4]}#${args[2]}`;
     calls.push(key);
-    const state = lookup(states, key);
+    const state = states[key];
     return Promise.resolve(
       state === undefined
         ? { code: 1, stdout: '', stderr: 'no pull requests found' }

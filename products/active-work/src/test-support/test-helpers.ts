@@ -104,11 +104,6 @@ export async function withEmptyActiveRoot<T>(fn: (activeRoot: string) => Promise
   return withRoot(() => {}, fn);
 }
 
-/** Reads a record by key typed as possibly missing, which `noUncheckedIndexedAccess` would do but this package leaves off. */
-export function lookup<T>(table: Record<string, T>, key: string): T | undefined {
-  return table[key];
-}
-
 /**
  * A minimal agent-visible brief, so a fixture's foreign initiative is served (TP-5453 P6). Agents
  * are served nothing without a readable charter (TP-5556), so it writes an empty one if none exists.

@@ -10,7 +10,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { enrichPrs, prsNeedingOutcome } from '@titan-design/session-graph';
-import { lookup } from '../test-support/test-helpers.js';
 import type { CommandResult, RunCommand } from '../utils/run-command.js';
 import { openGraph, type WorkspaceGraph } from './graph.js';
 import { selectMaybe } from '../test-support/session-index/query.js';
@@ -44,7 +43,7 @@ function fakeGh(answers: Record<string, GhAnswer>): RunCommand & { asked: string
   const run = (_bin: string, args: string[]): Promise<CommandResult> => {
     const key = `${args[args.indexOf('--repo') + 1] ?? ''}#${args[2] ?? ''}`;
     asked.push(key);
-    const answer = lookup(answers, key);
+    const answer = answers[key];
     if (answer instanceof Error) return Promise.reject(answer);
     if (isCommandResult(answer)) return Promise.resolve(answer);
     return Promise.resolve({ code: 0, stdout: JSON.stringify(answer ?? {}), stderr: '' });
