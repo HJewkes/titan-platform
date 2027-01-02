@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
+import { partialFake } from "@titan-design/test-kit";
+import type { AgentsSource } from "../agents.js";
 import { inboxItems, type WatchRow } from "../inbox-view.js";
+import type { ShepherdSource } from "../shepherd.js";
 import { pushItems, readPushItems } from "./items.js";
 import { planSweep } from "./policy.js";
 
@@ -90,12 +93,12 @@ describe("a rounds dir holding more closed rounds than are read", () => {
   };
   const readPush = () =>
     readPushItems({
-      agents: { broker: { queue: async () => [{ msgId: "m1", kind: "question", from: "seat", text: "", at: OPENED, meta: {} }] } },
-      factory: { list: async () => ({ items: [chatAsk], gaps: [] }) },
+      agents: partialFake<AgentsSource>({ broker: partialFake<AgentsSource["broker"]>({ queue: async () => [{ msgId: "m1", kind: "question", from: "seat", text: "", at: OPENED, meta: {} }] }) }),
+      factory: { list: async () => ({ items: [chatAsk], gaps: [], fyiCount: 0 }) },
       inbox: { dir: path.join(root, "inbox") },
       rounds: { dir: rounds },
-      shepherd: { list: async () => [] },
-    } as unknown as Parameters<typeof readPushItems>[0]);
+      shepherd: partialFake<ShepherdSource>({ list: async () => [] }),
+    });
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(tmpdir(), "console-push-cap-"));
