@@ -20,6 +20,15 @@
         "workspace edges by diff leaves every edge row and the max edge id alone on passes over an unchanged workspace",
         "workspace edges by diff leaves another writer's edge untouched across passes"
       ]
+    },
+    {
+      "name": "the workspace pass rebuilds edges after its signal aborts",
+      "file": "products/active-work/src/workspace-index/refresh.ts",
+      "find": "  signal?.throwIfAborted();\n  const edges",
+      "replace": "  const edges",
+      "kills": [
+        "refreshWorkspace with a signal writes nothing after the signal aborts, whichever file read it aborts at"
+      ]
     }
   ]
 }
