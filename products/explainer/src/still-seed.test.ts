@@ -129,6 +129,6 @@ describe("Q-D22's hint gives the repair what to point at", () => {
 
     const hint = repairHint(l0Row(script, "Q-D22"), script) ?? "";
 
-    expect(hint).toMatch(/ships-2 2\.7 s to 6\.4 s after "matcher" \(3\.7 s, saying "where it took forty, and the slow tail is nearly gone\."\) with "old match", "new match", "slow tail", "40", "12", "3" on screen/);
+    expect(hint).toMatch(/ships-2 2\.7 s to 5\.8 s after "matcher" \(3\.1 s, saying "it took forty, and the slow tail is nearly gone\."\) with "old match", "new match", "slow tail", "40", "12", "3" on screen/);
   });
 });

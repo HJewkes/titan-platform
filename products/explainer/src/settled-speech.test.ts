@@ -97,22 +97,22 @@ describe("Q-D22 excuses a settled frame under speech, up to 6 s, as static-windo
     expect(found).toEqual([]);
   });
 
-  it("fails a 5.2 s stretch between reveals", () => {
+  it("fails a 4.7 s stretch between reveals", () => {
     const script = lane("The switch stays on through the night and the morning shift.", "through");
 
     const found = stillOf(script, "lanes-1");
 
     expect(found).toMatchObject([{ after: "merged" }]);
-    expect(lengths(found)).toEqual([5.2]);
+    expect(lengths(found)).toEqual([4.7]);
   });
 
-  it("fails a 7.2 s stretch after the last reveal even while the voice speaks", () => {
+  it("fails a 6.6 s stretch after the last reveal even while the voice speaks", () => {
     const script = lane("The switch stays on through the night and the morning.", "kept");
 
     const found = stillOf(script, "lanes-1");
 
     expect(found).toMatchObject([{ after: "kept" }]);
-    expect(lengths(found)).toEqual([7.2]);
+    expect(lengths(found)).toEqual([6.6]);
   });
 
   // catches: Q-D22 refusing at script time a custom layer qa now excuses (vc-6, TP-4611)

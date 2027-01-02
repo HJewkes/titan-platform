@@ -5,6 +5,7 @@ import { cueElement, loadBeatSpecs } from "./beat-load.js";
 import { runL0 } from "./eval-l0.js";
 import { uncuedTargets } from "./lead-beats.js";
 import { repairHint } from "./l0-repair-hints.js";
+import * as cadence from "./lint-cadence.js";
 import { pictureChange, timingProfile } from "./qa/timing-gates.js";
 import { loadRuleRegistry } from "./rules.js";
 import { parseSpine } from "./spine-schema.js";
@@ -25,7 +26,7 @@ describe("Q-D17 planned cue gaps", () => {
     const hint = repairHint(row, script);
 
     expect(row).toMatchObject({ severity: "error", pass: false, detail_beats: ["lanes-1"] });
-    expect(hint).toMatch(/more than 8 s and no cue: lanes-1 \(15(\.\d)? s, 1 cues\)/);
+    expect(hint).toMatch(/more than 8 s and no cue: lanes-1 \(13(\.\d)? s, 1 cues\)/);
   });
 
   it("passes once a cue lands inside each long stretch, as its hint asks", () => {
@@ -161,7 +162,7 @@ describe("Q-D19 fill floor", () => {
 
     expect(row.detail_beats).toContain("lanes-1");
     expect(row.detail_beats).not.toContain("ask-1");
-    expect(hint).toContain("lanes-1 19/50 words (write at least 40)");
+    expect(hint).toContain("lanes-1 19/55 words (write at least 44)");
   });
 
   it("passes a beat written to the floor its hint names", () => {
@@ -178,5 +179,31 @@ describe("Q-D19 fill floor", () => {
     const row = l0Row(script, "Q-D19");
 
     expect(row.detail_beats).not.toContain("reflection-2");
+  });
+});
+
+describe("the planned speech clock at the profile's voice rate", () => {
+  const beat = dailyWith("lanes-1", { spoken: LONG_LANE, visual: { cues: [cue("rows-1", "lunch")] } }).beats.find(({ id }) => id === "lanes-1")!;
+
+  it("times a cue sooner at rate 1.1 than the same beat at rate 1", () => {
+    const fast = cadence.plannedCues(beat, 1.1)!;
+    const even = cadence.plannedCues(beat, 1)!;
+
+    expect(fast.cues[0]!.s).toBeLessThan(even.cues[0]!.s);
+    expect(fast.speechS).toBeCloseTo(even.speechS / 1.1, 5);
+  });
+
+  it("caps the fill floor at the words the profile's voice speaks in the beat", () => {
+    const script = dailyScript();
+
+    const hint = repairHint(l0Row(script, "Q-D19"), script);
+
+    expect(hint).toContain("lanes-1 19/55 words (write at least 44)");
+  });
+
+  it("reads the rate of the script's profile, and 1 for a profile the doctrine does not hold", () => {
+    const rates = ["daily-overview", "no-such-profile"].map((profile) => cadence.scriptVoiceRate({ ...dailyScript(), profile }));
+
+    expect(rates).toEqual([1.1, 1]);
   });
 });

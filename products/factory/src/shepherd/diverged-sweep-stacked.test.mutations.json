@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the owner-answer merge names no stacked child",
+      "file": "products/factory/src/shepherd/diverged-sweep.ts",
+      "find": "sweep.merged.push({ ...carried.merged, ...(await stackedLeft(ctx.shepherd!, known.repo, pr)) });",
+      "replace": "sweep.merged.push({ ...carried.merged });",
+      "kills": [
+        "restartDivergedRuns on an owner-answer merge of a parent with a stacked child (TP-6833) merges the parent and names the open child based on its branch"
+      ]
+    }
+  ]
+}
