@@ -1,5 +1,5 @@
 import { hasColumn, openDatabase, runMigrations } from "@titan-design/store-sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   WorkflowOwnershipLostError,
   WorkflowRunStore,
@@ -258,5 +258,27 @@ describe("WorkflowRunStore narrow reads", () => {
     expect(first.map((run) => run.id)).toEqual(["a", "d"]);
     expect(second.map((run) => run.id)).toEqual(["e"]);
     expect(store.page(["completed", "running"], { limit: 10 }).map((run) => run.id)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("answers a page by completion time from the finished index alone, never from the rows that hold step results", () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, [workflowMigration(1)]);
+    const prepare = vi.spyOn(db, "prepare");
+
+    new WorkflowRunStore(db).page(["completed", "failed"], { limit: 50, completedSince: "2026-10-02T00:00:00.000Z" });
+
+    const sql = prepare.mock.calls[0]![0];
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('["completed"]', "2026-10-02T00:00:00.000Z", "", 50);
+    expect(JSON.stringify(plan)).toContain("USING COVERING INDEX workflow_run_finished");
+  });
+
+  it("builds the finished index once on a table created before it", () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db, [workflowMigration(1)]);
+    db.exec("DROP INDEX workflow_run_finished");
+    const store = new WorkflowRunStore(db);
+
+    expect([store.ensureFinishedIndex(), store.ensureFinishedIndex()]).toEqual([true, false]);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'workflow_run_finished'").all()).toHaveLength(1);
   });
 });

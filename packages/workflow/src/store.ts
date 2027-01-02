@@ -27,7 +27,13 @@ export function workflowRunTableDdl(name: string = DEFAULT_RUN_TABLE): string {
     CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_status`)} ON ${t}(status);
     CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_owner_lease`)} ON ${t}(owner_lease_until);
     ${workflowNameIndexDdl(name)}
+    ${finishedIndexDdl(name)}
   `;
+}
+
+/** Holds everything `page` filters and sorts on. `completed_at` is stored after the step results, so reading it from a row reads them too. */
+function finishedIndexDdl(name: string): string {
+  return `CREATE INDEX IF NOT EXISTS ${quoteIdent(`${name}_finished`)} ON ${quoteIdent(name)}(status, completed_at, id);`;
 }
 
 function workflowNameIndexDdl(name: string): string {
@@ -235,13 +241,35 @@ export class WorkflowRunStore {
    * given; a caller reads a long history a page at a time instead of holding every run at once.
    */
   page(statuses: readonly WorkflowStatus[], { after = "", limit, completedSince }: { after?: string; limit: number; completedSince?: string }): WorkflowRun[] {
-    // `+status` keeps SQLite off the status index: through it, every page sorted all matching runs and read each one's
-    // completed_at past its step results, so a page cost as much as the whole history. The id walk stops at `limit`.
-    const ids = this.db.prepare(
-      `SELECT id FROM ${this.table} WHERE +status IN (SELECT value FROM json_each(?)) AND id > ?
-       AND (? IS NULL OR completed_at >= ?) ORDER BY id LIMIT ?`,
-    ).pluck().all(JSON.stringify(statuses), after, completedSince ?? null, completedSince ?? null, limit);
+    const ids = completedSince === undefined ? this.idsFrom(statuses, after, limit) : this.idsFinishedSince(statuses, completedSince, after, limit);
     return ids.flatMap((id) => (typeof id === "string" ? (this.get(id) ?? []) : []));
+  }
+
+  /** `+status` keeps SQLite off the status index, through which every page sorted all matching runs; the id walk stops at `limit`. */
+  private idsFrom(statuses: readonly WorkflowStatus[], after: string, limit: number): unknown[] {
+    return this.db.prepare(`SELECT id FROM ${this.table} WHERE +status IN (SELECT value FROM json_each(?)) AND id > ? ORDER BY id LIMIT ?`)
+      .pluck().all(JSON.stringify(statuses), after, limit);
+  }
+
+  /** Answered from the finished index alone; without that index it is still right, but reads past every matching run's step results. */
+  private idsFinishedSince(statuses: readonly WorkflowStatus[], since: string, after: string, limit: number): unknown[] {
+    return this.db.prepare(
+      `SELECT id FROM ${this.table} WHERE status IN (SELECT value FROM json_each(?)) AND completed_at >= ? AND id > ? ORDER BY id LIMIT ?`,
+    ).pluck().all(JSON.stringify(statuses), since, after, limit);
+  }
+
+  hasFinishedIndex(): boolean {
+    return this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(`${this.name}_finished`) !== undefined;
+  }
+
+  /**
+   * Builds the index `page` reads by completion time on a table created before it, and says whether it did. Not a
+   * migration: the build reads every stored run, too long to hold up a host that must answer while it starts.
+   */
+  ensureFinishedIndex(): boolean {
+    if (this.hasFinishedIndex()) return false;
+    this.db.exec(finishedIndexDdl(this.name));
+    return true;
   }
 
   release(run: WorkflowRun, fence: WorkflowOwnerFence): void {

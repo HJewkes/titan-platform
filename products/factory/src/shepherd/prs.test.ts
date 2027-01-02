@@ -1,12 +1,12 @@
 import { fakeGitHub, fakeSha, githubPort, successRun, type CommitStatus, type FakeGitHub } from "@titan-design/github";
 import { partialFake } from "@titan-design/test-kit";
 import type { StepResult, WorkflowRun } from "@titan-design/workflow";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openFactoryHost, type FactoryHost } from "../host.js";
 import { H1, REPO } from "../test-support/land.js";
 import { BRANCH, callCommand, shepherdFixture, type FixtureOptions } from "../test-support/shepherd.js";
 import { prSnapshot, type PrSnapshot } from "../workflows/pr-snapshot.js";
-import { MERGED_WINDOW_MS, shepherdPrs, type PrRow, type PrsSources, type ShepherdedRun } from "./prs.js";
+import { MERGED_WINDOW_MS, hostPrsSources, shepherdPrs, type PrRow, type PrsSources, type ShepherdedRun } from "./prs.js";
 import { configuredStatusContexts, withStatusChecks } from "./status-checks.js";
 import type { Registration } from "./store.js";
 
@@ -264,6 +264,19 @@ describe("shepherd.prs", () => {
     const answer = await w.call<PrRow[]>("shepherd.prs", { repo: REPO });
 
     expect(answer).toMatchObject({ ok: true, data: [{ number: 1, registered: true, runId: registered.data.runId }, { number: 2, registered: false }] });
+  });
+
+  it("lists a run that finishes between the live read and the finished read once, as finished", async () => {
+    const w = served({ snapshot: true, frozen: true });
+    w.fake.addPr({ headSha: H1, headRef: BRANCH });
+    const registered = await w.call<{ runId: string }>("shepherd.register", { repo: REPO, pr: 1, task: "demo/T-1", implementer: "impl-a" });
+    if (!registered.ok) throw new Error(registered.error);
+    const run = w.host.runtime.status(registered.data.runId)!;
+    vi.spyOn(w.host.runs, "page").mockReturnValue([{ ...run, status: "completed", completedAt: new Date(NOW).toISOString() }]);
+
+    const runs = await hostPrsSources(w.host, w.routes.shepherd!, world().snapshot).shepherded(NOW - MERGED_WINDOW_MS);
+
+    expect(runs.map((found) => [found.run.id, found.run.status])).toEqual([[run.id, "completed"]]);
   });
 
   it("refuses on a host with no snapshot wired rather than reading GitHub", async () => {

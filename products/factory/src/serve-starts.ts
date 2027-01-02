@@ -1,7 +1,10 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Logger } from "@titan-design/daemon";
 import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
+import type { GithubHealth } from "./github-health.js";
+import type { FactoryHost } from "./host.js";
 
 /** Kept beside the daemon pid file, so each state directory, and so each serve, counts its own starts. */
 const SERVE_STARTS_FILE = "serve-starts.json";
@@ -74,5 +77,51 @@ export function recordStartOrWarn(stateDir: string, start: { unclean: boolean; n
   } catch (err) {
     log.warn({ err }, "could not record the serve start");
     return undefined;
+  }
+}
+
+/** Time enough for the loop to poll, which is when Node hands a waiting signal to its listener. */
+const SIGNAL_DELIVERY_MS = 10;
+/** How long serve answers requests before the build blocks it: the deployer polls /health every 250 ms, then reads the build sha once more. */
+const INDEX_SETTLE_MS = 5_000;
+
+/** What a start does between listening and adopting its first run. */
+export interface StartOptions {
+  /** Resync Shepherd's runs and gates with GitHub before the first adoption; defaults to true. */
+  resyncOnStart?: boolean;
+  /** How long serve answers requests before it builds a missing finished index; defaults to 5 seconds. */
+  indexSettleMs?: number;
+}
+
+/**
+ * Builds the finished index on a database made before it, which blocks serve for as long as SQLite reads every run.
+ * Listening is not enough first: the deployer rolls a start back unless /health answers with its GitHub check done. So
+ * this waits for that check, then serves for `indexSettleMs`. Reads stay right without the index, so a failure is only logged.
+ */
+export async function indexFinishedRuns({ runs }: Pick<FactoryHost, "runs">, github: GithubHealth, log: Logger, options: StartOptions = {}): Promise<void> {
+  try {
+    if (runs.hasFinishedIndex()) return;
+    await github.refresh();
+    await sleep(options.indexSettleMs ?? INDEX_SETTLE_MS);
+    const startedAt = performance.now();
+    await holdingStopSignals(() => runs.ensureFinishedIndex());
+    log.info({ ms: Math.round(performance.now() - startedAt) }, "indexed finished runs by completion time");
+  } catch (err) {
+    log.warn({ err }, "could not index finished runs; reads of recent history stay slow until the next start");
+  }
+}
+
+/** Runs `work` to its end, then raises again any SIGTERM or SIGINT that came during it, so a stop never throws a long build away. */
+async function holdingStopSignals(work: () => void): Promise<void> {
+  const caught = new Set<NodeJS.Signals>();
+  const hold = (signal: NodeJS.Signals): void => void caught.add(signal);
+  process.on("SIGTERM", hold).on("SIGINT", hold);
+  try {
+    work();
+    // A signal that came while `work` blocked the loop reaches its listener only once the loop has polled.
+    await sleep(SIGNAL_DELIVERY_MS);
+  } finally {
+    process.off("SIGTERM", hold).off("SIGINT", hold);
+    for (const signal of caught) process.kill(process.pid, signal);
   }
 }

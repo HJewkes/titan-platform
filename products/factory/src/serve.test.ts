@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import type { AnswersPage, AskRequest } from "@titan-design/agent-dispatch";
 import { memoryPoolStateStore } from "@titan-design/github";
 import { DaemonAlreadyRunningError, silentLogger } from "@titan-design/daemon";
-import type { StepRoute } from "@titan-design/workflow";
+import { WorkflowRunStore, type StepRoute } from "@titan-design/workflow";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toJSONSchema, z } from "zod";
 import { isObjectLike } from "@titan-design/rpc-protocol/narrow";
@@ -75,6 +75,32 @@ describe("titan-factory serve", () => {
     expect(second.host.runtime.status(runId)?.status).toBe("completed");
     expect(scenario.outcomes.at(-1)).toMatchObject({ kind: "merged" });
     expect(scenario.fake.effects.merge).toBe(1);
+  });
+
+  it("a start on a database made before the finished index answers /health, then builds the index before it returns", async () => {
+    const dbPath = dbFile();
+    const first = await serve(dbPath, landScenario());
+    first.host.db.exec("DROP INDEX workflow_run_finished");
+    await first.close();
+    const order: string[] = [];
+    const build = WorkflowRunStore.prototype.ensureFinishedIndex;
+    const ensure = vi.spyOn(WorkflowRunStore.prototype, "ensureFinishedIndex").mockImplementation(function (this: WorkflowRunStore) {
+      order.push("build");
+      return build.call(this);
+    });
+    cleanups.push(() => ensure.mockRestore());
+    let answered = (): void => undefined;
+    const healthAnswered = new Promise<void>((resolve) => (answered = resolve));
+    const info = (fields: unknown, message?: string): void => {
+      if (message !== "daemon started" || !isObjectLike(fields)) return;
+      void fetch(`http://127.0.0.1:${String(fields.port)}/health`).then((answer) => order.push(`health ${answer.status}`)).then(answered);
+    };
+
+    const github = { status: () => "ok", refresh: () => healthAnswered };
+    const second = await serve(dbPath, landScenario(), { logger: { ...silentLogger, info }, github, indexSettleMs: 0 });
+
+    expect(order).toEqual(["health 200", "build"]);
+    expect(second.host.runs.hasFinishedIndex()).toBe(true);
   });
 
   it("the sweep adopts a run whose owner died once its lease lapses, after the start-up adoption missed it", async () => {
