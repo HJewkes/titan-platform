@@ -103,8 +103,9 @@ export function numbersIn(text: string, loose: boolean): string[] {
   return found;
 }
 
-/** An id compares whole; a commit hash or uuid by its first seven characters, as people shorten them. */
-const idNorm = (raw: string): string => (/^[0-9a-f-]{7,}$/.test(raw) ? raw.slice(0, 7) : raw.toLowerCase());
+/** An id such as "fade-123" compares whole; a commit hash or uuid by its first seven characters, as people shorten them. */
+const HASH_OR_UUID = /^(?:[0-9a-f]{7,40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+const idNorm = (raw: string): string => (HASH_OR_UUID.test(raw) ? raw.slice(0, 7) : raw.toLowerCase());
 
 interface SentenceScan {
   facts: Fact[];

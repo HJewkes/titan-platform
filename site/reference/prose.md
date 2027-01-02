@@ -43,8 +43,9 @@ strictSentence("Orwell wrote the preface.", "He wrote the preface."); // ["name 
 ```
 
 `compareFacts` lists the numbers, ids, names, paths, code spans, flags and negations it could not find in the rewrite.
-Each is a candidate for a person or a model to rule on, since a fact can be reworded. `strictSentence` needs no second
-look: it refuses any one-sentence edit that loses or adds a fact, and some that do neither.
+Each is a candidate for a person or a model to rule on, since a fact can be reworded. `strictSentence` is for a
+one-sentence edit: it refuses one that loses or adds a listed fact, states a number more or less often, or changes the
+count of negations. It also refuses some edits that do none of these. The gotchas below say what both functions miss.
 
 ## What it deliberately does not do
 
@@ -58,8 +59,10 @@ look: it refuses any one-sentence edit that loses or adds a fact, and some that 
 - Under `MIN_REGISTER_WORDS` (150 words) one match moves a rate a long way. Report the value, but do not judge it.
 - A measure returns `undefined` when the text cannot carry it, which is not the same as `0`.
 - `not-x-tails` counts per text. The other device metrics are per 1,000 words.
-- An empty `missing` list does not prove a rewrite is faithful. Code cannot see a swapped actor, a reversed comparison,
-  two numbers that traded places, or a changed unit other than percent.
+- An empty result from `compareFacts` or `strictSentence` does not prove a rewrite is faithful. Code cannot see a swapped
+  actor, a reversed comparison, two numbers that traded places, or a changed unit other than percent.
+- Short labels such as `v2` or `P1` are not read as facts, so `v2` becoming `v3` goes unseen.
+- `added` does not list another mention of a number the original already states by itself.
 - `spokenText` reads `[word](target)` as speech markup, so a Markdown link loses its target.
 
 ## Where it came from

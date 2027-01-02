@@ -35,8 +35,11 @@ strictSentence("Orwell wrote the preface.", "He wrote the preface."); // ["name 
 - `extractFacts(text)` lists numbers, ids, names, paths, code spans, flags and negated sentences.
 - `compareFacts(original, rewrite, context)` lists what the code could not find and what the rewrite added. A `missing`
   fact is a candidate: it may have been reworded, so have a person or a model rule on it. An empty list is not proof that
-  nothing changed, because code cannot see a swapped actor or a reversed comparison.
-- `strictSentence(before, after)` is for an edit to one sentence that nothing else will check. It refuses more than it must.
+  nothing changed, because code cannot see a swapped actor or a reversed comparison. `added` does not list another mention
+  of a number the original already states by itself.
+- `strictSentence(before, after)` is for an edit to one sentence. It also refuses a number stated more or less often than
+  before, and it refuses more than it must. It cannot see two facts that traded places.
+- Short labels such as `v2` or `P1` are not read as facts, so neither function sees `v2` become `v3`.
 
 The stock phrases are data, in `genres/narration/voice-phrases.json`. The bands and phrases were measured on spoken
 explainer scripts; another kind of writing needs its own.

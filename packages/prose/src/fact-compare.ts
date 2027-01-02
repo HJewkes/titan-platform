@@ -101,7 +101,8 @@ function finderFor(text: string, looseNumbers: boolean): Finder {
   };
 }
 
-const timesStated = (text: string, norm: string): number => numbersIn(text, true).filter((value) => value === norm).length;
+const timesStated = (text: string, norm: string, loose: boolean): number =>
+  numbersIn(text, loose).filter((value) => value === norm).length;
 
 /**
  * Lists what a rewrite may have lost and what it added. A number or a negation must also survive, as often as it was
@@ -116,23 +117,47 @@ export function compareFacts(original: string, rewrite: string, context = ""): F
     const kept = keptPassages.get(fact.sentence);
     if (fact.kind === "negation") return kept === undefined || countNegations(kept) < countNegations(fact.sentence);
     if (!inRewrite(fact)) return true;
-    return fact.kind === "number" && kept !== undefined && timesStated(kept, fact.norm) < timesStated(fact.sentence, fact.norm);
+    return fact.kind === "number" && kept !== undefined && timesStated(kept, fact.norm, true) < timesStated(fact.sentence, fact.norm, true);
   };
-  const inOriginal = finderFor(original, true);
+  const facts = extractFacts(original);
   const inContext = finderFor(context, true);
   return {
-    missing: extractFacts(original).filter(isMissing),
-    added: extractFacts(rewrite).filter((fact) => !inOriginal(fact)).map((fact) => ({ fact, inContext: inContext(fact) })),
+    missing: facts.filter(isMissing),
+    added: addedFacts(original, facts, rewrite).map((fact) => ({ fact, inContext: inContext(fact) })),
   };
 }
 
 /**
+ * A number the original holds only inside an id, path or code span is added once the rewrite states it more often: the
+ * 45 of "AB-45" does not support "failed 45 times". One the original states by itself may be repeated, since an
+ * explanation often does.
+ */
+function addedFacts(original: string, originalFacts: readonly Fact[], rewrite: string): Fact[] {
+  const inOriginal = finderFor(original, true);
+  const stated = new Set(originalFacts.filter((fact) => fact.kind === "number").map((fact) => fact.norm));
+  return extractFacts(rewrite).filter((fact) => {
+    if (!inOriginal(fact)) return true;
+    if (fact.kind !== "number" || stated.has(fact.norm)) return false;
+    const times = timesStated(original, fact.norm, false);
+    return times > 0 && timesStated(rewrite, fact.norm, false) > times;
+  });
+}
+
+/** Facts of `from` that `to` does not hold, or for a number, states less often: "40 of 40" is not kept by one "40". */
+function strictlyAbsent(from: string, to: string): Fact[] {
+  const inTo = finderFor(to, false);
+  return extractFacts(from).filter((fact) =>
+    fact.kind === "number" ? timesStated(to, fact.norm, false) < timesStated(from, fact.norm, false) : !inTo(fact));
+}
+
+/**
  * Code only, for an edit to one sentence: every reason `after` may not replace `before`. Empty means the code found no
- * lost or added fact and the same count of negations. It cannot see two facts that traded places.
+ * lost or added fact, each number stated as often as before, and the same count of negations. It cannot see two facts
+ * that traded places, or anything `extractFacts` does not list.
  */
 export function strictSentence(before: string, after: string): string[] {
-  const lost = extractFacts(before).filter((fact) => !finderFor(after, false)(fact));
-  const added = extractFacts(after).filter((fact) => !finderFor(before, false)(fact));
+  const lost = strictlyAbsent(before, after);
+  const added = strictlyAbsent(after, before);
   const negationsMoved = countNegations(before) !== countNegations(after);
   return [
     ...lost.map((fact) => `${fact.kind} lost: ${fact.raw}`),

@@ -22,6 +22,25 @@
       ]
     },
     {
+      "name": "a strict edit may drop or add a mention of a number",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "timesStated(to, fact.norm, false) < timesStated(from, fact.norm, false)",
+      "replace": "timesStated(to, fact.norm, false) === 0",
+      "kills": [
+        "strictSentence refuses an edit that drops or adds one mention of a repeated number",
+        "strictSentence refuses an edit that drops or adds one mention of a number that is also in an id"
+      ]
+    },
+    {
+      "name": "a number inside an id supports the same number added by itself",
+      "file": "packages/prose/src/fact-compare.ts",
+      "find": "return times > 0 && timesStated",
+      "replace": "return times < 0 && timesStated",
+      "kills": [
+        "compareFacts lists an added number that the original holds only inside an id"
+      ]
+    },
+    {
       "name": "one negation stands in for another beside it",
       "file": "packages/prose/src/fact-compare.ts",
       "find": "countNegations(kept) < countNegations(fact.sentence)",

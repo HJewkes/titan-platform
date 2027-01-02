@@ -82,6 +82,24 @@ describe("compareFacts", () => {
     expect(added.map(({ fact, inContext }) => [fact.raw, inContext])).toEqual([["farm/pump.ts", true], ["9", false]]);
   });
 
+  it("lists an added number that the original holds only inside an id", () => {
+    const addedTo = (original: string, rewrite: string): string[] => compareFacts(original, rewrite).added.map(({ fact }) => fact.raw);
+
+    expect(addedTo("The gate AB-45 failed often.", "The gate AB-45 failed 45 times.")).toEqual(["45"]);
+    expect(addedTo("The gate AB-45 failed often.", "The gate in ticket 45 failed often.")).toEqual([]);
+  });
+
+  it.each(["fade-123", "cafe-4567", "AB-45", "#45", "barn-owl-2", "3f9c2ab71d", "1b4e28ba-2fa1-41d2-883f-0016d3cca427"])("finds %s unchanged in an unchanged text", (id) => {
+    const text = `The note on ${id} is short.`;
+
+    expect(compareFacts(text, text)).toEqual({ missing: [], added: [] });
+    expect(strictSentence(text, text)).toEqual([]);
+  });
+
+  it("does not shorten a ticket id made of hash letters", () => {
+    expect(missingFrom("The note on fade-123 is short.", "The note on fade-12 is short.")).toEqual(["id: fade-123"]);
+  });
+
   it("lists every fact when the rewrite is empty", () => {
     expect(missingFrom("The pump did not run for 14 hours.", "")).toEqual(["number: 14", "negation: The pump did not run for 14 hours."]);
   });
@@ -96,6 +114,21 @@ describe("strictSentence", () => {
     ["a path moves to another folder", "Edit north/config.yaml first.", "First edit south/config.yaml.", ["path lost: north/config.yaml", "path added: south/config.yaml"]],
   ])("refuses an edit where %s", (_scenario, before, after, reasons) => {
     expect(strictSentence(before, after)).toEqual(reasons);
+  });
+
+  it.each([
+    ["a repeated number", "40", "All 40 of 40 checks passed.", "All 40 checks passed."],
+    ["a number that is also a label", "3", "Pump 3 failed 3 times.", "Pump 3 failed many times."],
+    ["a number that is also in an id", "45", "The gate AB-45 failed 45 times.", "The gate AB-45 failed often."],
+  ])("refuses an edit that drops or adds one mention of %s", (_scenario, number, more, fewer) => {
+    expect(strictSentence(more, fewer)).toEqual([`number lost: ${number}`]);
+    expect(strictSentence(fewer, more)).toEqual([`number added: ${number}`]);
+  });
+
+  it("refuses every planted number loss", () => {
+    const accepted = PLANTS.filter(([kind, , original, , planted]) => kind === "number" && strictSentence(original, planted).length === 0);
+
+    expect(accepted).toEqual([]);
   });
 
   it("accepts a rewording that keeps every fact", () => {
