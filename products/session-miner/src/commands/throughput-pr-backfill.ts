@@ -7,7 +7,6 @@ import { openSessionGraph } from "@titan-design/session-graph";
 import { z } from "zod";
 import type { MinerContext } from "../context.js";
 import { isoTime } from "../insights/define.js";
-import { loggedGitHubPort } from "../insights/gh-call-log.js";
 
 const CACHE_FILE = "pr-diffs.json";
 const DEFAULT_CONCURRENCY = 4;
@@ -53,7 +52,7 @@ function writeCache(file: string, entries: ReadonlyMap<string, CacheEntry>): voi
 
 export interface BackfillDeps {
   wire: GitHubWire;
-  /** Defaults to the port's unlogged read; the command passes the gh-calls-logged one. */
+  /** Defaults to the port's read; a test stubs it. */
   getPr?: GitHubPort["getPr"];
   /** Read before each batch; the run stops at `floor` rather than let the wire sleep out the hour. */
   budget: Pick<RateBudget, "remaining">;
@@ -183,8 +182,7 @@ export const throughputPrBackfill = defineCommand<BackfillArgs, BackfillResult |
     const refs = mergedRefs(ctx.config.dbPath, args.since);
     if (args.dryRun) return render(ctx, planBackfill(refs, cachePath));
     const wire = ghCliWire();
-    const getPr = loggedGitHubPort(githubPort(wire)).getPr;
-    return render(ctx, await backfillPrDiffs(refs, cachePath, { wire, getPr, budget: sharedRateBudget, ...(args.limit !== undefined && { limit: args.limit }) }));
+    return render(ctx, await backfillPrDiffs(refs, cachePath, { wire, budget: sharedRateBudget, ...(args.limit !== undefined && { limit: args.limit }) }));
   },
 });
 

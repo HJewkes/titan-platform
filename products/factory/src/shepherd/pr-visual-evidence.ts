@@ -4,6 +4,7 @@
 // under byte, entry, shot and pixel caps, and a reason never echoes a name or a string from the artifact.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { loggedGhRun } from "@titan-design/github";
 import { decodePngBounded, overPixels, pixelDelta, type Decoded } from "@titan-design/png-delta";
 import { z } from "zod";
 import { bounded } from "./codewatch-questions.js";
@@ -49,8 +50,8 @@ const unmeasured = (reason: string): PrVisualEvidence => ({ measured: false, rea
 
 export function execPrVisualGh(gh = "gh"): PrVisualGh {
   return {
-    text: async (args, timeoutMs) => (await run(gh, [...args], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 16 * MI })).stdout,
-    bytes: async (args, timeoutMs, maxBytes) => (await run(gh, [...args], { encoding: "buffer", timeout: timeoutMs, maxBuffer: maxBytes })).stdout,
+    text: async (args, timeoutMs) => (await loggedGhRun(args, () => run(gh, [...args], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 16 * MI }))).stdout,
+    bytes: async (args, timeoutMs, maxBytes) => (await loggedGhRun(args, () => run(gh, [...args], { encoding: "buffer", timeout: timeoutMs, maxBuffer: maxBytes }))).stdout,
   };
 }
 
