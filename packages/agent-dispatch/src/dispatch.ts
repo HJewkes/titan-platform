@@ -106,13 +106,20 @@ export function isBrokerUnavailable(result: SafeExecResult): boolean {
 }
 
 /**
- * The CLI's own message when the broker misses a reply window (BrokerClient.request).
- * The frame may have landed, so it is a timeout, not a refusal. stderr only, whole line.
+ * The CLI's own messages when the broker misses a reply window (BrokerTimeoutError, which may
+ * append ": <advice>") or drops after the frame was written (deliveryUnknownError).
+ * The frame may have landed, so each is a timeout, not a refusal. stderr only, whole line.
  */
-const BROKER_REPLY_TIMEOUT_LINE = /^broker did not answer [a-z_]+_result$/m;
+const BROKER_REPLY_TIMEOUT_LINES = [
+  /^broker did not answer [a-z_]+_result(?:: .*)?$/m,
+  /^broker restarting: the connection to the agent-chat broker was lost before its reply arrived\. Delivery is unknown — .*$/m,
+];
 
 export function isBrokerReplyTimeout(result: SafeExecResult): boolean {
-  return result.status !== 0 && BROKER_REPLY_TIMEOUT_LINE.test(result.stderr);
+  return (
+    result.status !== 0 &&
+    BROKER_REPLY_TIMEOUT_LINES.some((pattern) => pattern.test(result.stderr))
+  );
 }
 
 /**
