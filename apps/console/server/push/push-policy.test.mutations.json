@@ -35,7 +35,8 @@
       "replace": "return rule.expiresAfterMs === undefined ? null : openedAt + Infinity;",
       "kills": [
         "the push policy a prompt's push expires 25 minutes after it opened, and an older prompt is not pushed",
-        "the push policy a synthetic week gives the expected send list"
+        "the push policy a synthetic week gives the expected send list",
+        "the push policy a prompt that joins a notified row gets its own notice, expiring by its own open time"
       ]
     },
     {
