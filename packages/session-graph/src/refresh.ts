@@ -1,9 +1,9 @@
 import { promises as fs } from "node:fs";
-import { hasTable } from "@titan-design/store-sqlite";
+import { hasTable, type WatermarkAdvance } from "@titan-design/store-sqlite";
 import os from "node:os";
 import { contentHash, resumePoint } from "@titan-design/locator";
-import { TranscriptParseError, expandHome, extractTranscript, type DiscoveredTranscript, type TranscriptDelta } from "@titan-design/session-read";
-import { applyDelta, applyDeltaYielding } from "./apply.js";
+import { TranscriptParseError, expandHome, extractTranscript, type DiscoveredTranscript } from "@titan-design/session-read";
+import { deltaSteps, runSteps, runStepsYielding, type WriteStep } from "./apply.js";
 import { advanceFacet, backfillFacets } from "./facet.js";
 import { allSessionIds, type SessionGraph } from "./graph.js";
 import { enrichPrs, type PrEnrichment, type PrResolver } from "./outcomes.js";
@@ -13,6 +13,8 @@ import { projectReviewRounds, type ReviewerProfilePredicate, type ReviewProjecti
 import { reconcile, rollupSessions, rollupYielding, type ReconcileCounts } from "./rollup.js";
 import { allTaskIds, enrichTasks, NO_ENRICHMENT, type TaskEnrichment, type TaskResolver } from "./tasks.js";
 import { parseDescriptorPath } from "./stored-json.js";
+
+type ExtractedDelta = Awaited<ReturnType<typeof extractTranscript>>;
 
 export interface IndexOptions {
   /** Re-hash the already-read prefix to catch same-length rewrites. O(file), so opt in. */
@@ -59,7 +61,7 @@ export type TranscriptOutcome =
 
 /**
  * Bring one transcript up to date: read from its watermark (or byte 0 after a
- * rewrite), apply the delta, advance the watermark. A malformed line
+ * rewrite), then apply the delta and advance the watermark in one transaction. A malformed line
  * quarantines the transcript instead of poisoning the pass.
  */
 export async function indexTranscript(graph: SessionGraph, transcript: DiscoveredTranscript, options: IndexOptions = {}): Promise<TranscriptOutcome> {
@@ -100,21 +102,11 @@ export async function indexTranscript(graph: SessionGraph, transcript: Discovere
     // file onto rows that were never removed, which is the accumulation purge exists
     // to prevent, reached by a different road.
     const rewound = point.state === "rewritten" || delta.restartedFromZero;
-    // After extraction, never before: a parse failure quarantines the transcript,
-    // and purging first would destroy rows we could then no longer rebuild.
-    const handedOff = rewound ? purgeTranscript(graph, row.sourceId) : [];
-    await applyTranscriptDelta(graph, row.sourceId, delta, transcript, options);
-    advanceFacet(graph.db, row.sourceId, rewound ? 0 : point.start, delta.lastByteOffset);
-    const stat = await fs.stat(transcript.absolutePath);
-    const wholeFileHash = options.withContentHash ? await contentHash(transcript.absolutePath) : null;
+    // Every await comes before the write: a stop between the rows and the watermark would make
+    // the next pass apply the same bytes again and double the session counters.
+    const watermark = await nextWatermark(transcript.absolutePath, delta, options.withContentHash ?? false);
     signal?.throwIfAborted();
-    graph.transcripts.advance(transcript.displayPath, {
-      lastOffset: delta.lastByteOffset,
-      prefixHash: delta.prefixHash,
-      fileSize: stat.size,
-      fileMtime: stat.mtime.toISOString(),
-      contentHash: wholeFileHash,
-    });
+    const handedOff = await writeTranscript(graph, transcript, { transcriptId: row.sourceId, from: rewound ? 0 : point.start, rewound, delta, watermark }, options);
     const sessionIds = [...handedOff, ...delta.sessions.map((s) => s.sessionId)];
     const taskIds = delta.tasks.map((t) => t.taskId);
     const tasks = taskIds.length > 0 ? await enrichTasks(graph, options.resolveTasks, taskIds, signal) : NO_ENRICHMENT;
@@ -127,10 +119,44 @@ export async function indexTranscript(graph: SessionGraph, transcript: Discovere
   }
 }
 
-async function applyTranscriptDelta(graph: SessionGraph, transcriptId: number, delta: TranscriptDelta, transcript: DiscoveredTranscript, options: IndexOptions): Promise<void> {
+interface TranscriptWrite {
+  transcriptId: number;
+  /** First byte the delta covers. */
+  from: number;
+  rewound: boolean;
+  delta: ExtractedDelta;
+  watermark: WatermarkAdvance;
+}
+
+async function nextWatermark(absolutePath: string, delta: ExtractedDelta, withContentHash: boolean): Promise<WatermarkAdvance> {
+  const stat = await fs.stat(absolutePath);
+  return {
+    lastOffset: delta.lastByteOffset,
+    prefixHash: delta.prefixHash,
+    fileSize: stat.size,
+    fileMtime: stat.mtime.toISOString(),
+    contentHash: withContentHash ? await contentHash(absolutePath) : null,
+  };
+}
+
+/** Purge, rows, facet and watermark commit together or not at all. Returns the sessions a purge handed to another transcript. */
+async function writeTranscript(graph: SessionGraph, transcript: DiscoveredTranscript, write: TranscriptWrite, options: IndexOptions): Promise<string[]> {
+  const { transcriptId, delta } = write;
   const source = { account: transcript.account, indexSdkPrompts: options.indexSdkPrompts };
-  if (options.yieldPoint) await applyDeltaYielding(graph, transcriptId, delta, source, options.yieldPoint, options.signal);
-  else applyDelta(graph, transcriptId, delta, source);
+  const handedOff: string[] = [];
+  function* steps(): Generator<WriteStep> {
+    // After extraction, never before: a parse failure quarantines the transcript,
+    // and purging first would destroy rows we could then no longer rebuild.
+    if (write.rewound) yield () => void handedOff.push(...purgeTranscript(graph, transcriptId));
+    yield* deltaSteps(graph, transcriptId, delta, source);
+    yield () => {
+      advanceFacet(graph.db, transcriptId, write.from, delta.lastByteOffset);
+      graph.transcripts.advance(transcript.displayPath, write.watermark);
+    };
+  }
+  if (options.yieldPoint) await runStepsYielding(graph.db, steps(), options.yieldPoint, options.signal);
+  else runSteps(graph.db, steps());
+  return handedOff;
 }
 
 export interface RefreshSummary {

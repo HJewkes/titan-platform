@@ -1,8 +1,8 @@
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, promises, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { DiscoveredTranscript } from "@titan-design/session-read";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openSessionGraph, type SessionGraph } from "./graph.js";
 import { syncPrices, type PriceInput } from "./prices.js";
 import { indexTranscript, refreshCorpus } from "./refresh.js";
@@ -53,6 +53,7 @@ beforeEach(() => {
   graphs = [];
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const graph of graphs) graph.db.close();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -144,6 +145,71 @@ describe("refreshCorpus with a signal (TP-7240)", () => {
 
     expect(changes()).toBe(changesAtAbort);
     expect(outcome).toBe(lost);
+  });
+});
+
+function publishExchange(sessionId: string, command: string, n: number): unknown[] {
+  const common = { sessionId, cwd: "/synthetic", gitBranch: "main" };
+  const toolUse = { type: "tool_use", id: `p-${n}`, name: "Bash", input: { command } };
+  const result = { type: "tool_result", tool_use_id: toolUse.id, content: "[main abc1234] synthetic" };
+  return [
+    { ...common, type: "user", uuid: `pu-${n}`, timestamp: `2026-01-02T00:0${n}:00.000Z`, message: { role: "user", content: `publish ${n}` } },
+    { ...common, type: "assistant", uuid: `pa-${n}`, timestamp: `2026-01-02T00:0${n}:01.000Z`, requestId: `preq-${n}`, message: { id: `pm-${n}`, role: "assistant", model: "m", usage: { input_tokens: 3, output_tokens: 2 }, content: [toolUse] } },
+    { ...common, type: "user", timestamp: `2026-01-02T00:0${n}:02.000Z`, message: { role: "user", content: [result] } },
+  ];
+}
+
+const PUBLISHED = [publishExchange("a", "git commit -m synthetic", 1), publishExchange("a", "git push origin main", 2)]
+  .flat().map((line) => `${JSON.stringify(line)}\n`).join("");
+
+describe("indexTranscript interrupted at an await (TP-7240)", () => {
+  const SESSION = "SELECT turn_count, commit_count, push_count, (SELECT COUNT(*) FROM fact) AS facts FROM session";
+
+  /** Index, change the file, then index again, aborting at the `abortAt`th file stat or yield. */
+  async function interruptedGraph(change: "appended" | "rewritten", yields: boolean, abortAt: number) {
+    const graph = openGraph();
+    const transcript = writeTranscript("a", 4);
+    await refreshCorpus(graph, [transcript]);
+    if (change === "rewritten") writeTranscript("a", 1);
+    appendFileSync(transcript.absolutePath, PUBLISHED);
+    const controller = new AbortController();
+    let awaits = 0;
+    const reach = () => {
+      awaits += 1;
+      if (awaits === abortAt) controller.abort(new Error("lock lost"));
+    };
+    const stat = promises.stat.bind(promises);
+    const spy = vi.spyOn(promises, "stat").mockImplementation(async (...args: Parameters<typeof stat>) => {
+      const found = await stat(...args);
+      reach();
+      return found;
+    });
+    const yieldPoint = yields ? async () => reach() : undefined;
+    await indexTranscript(graph, transcript, { signal: controller.signal, yieldPoint }).catch((err: unknown) => {
+      if (err !== controller.signal.reason) throw err;
+    });
+    spy.mockRestore();
+    await refreshCorpus(graph, [transcript]);
+    return { graph, aborted: controller.signal.aborted };
+  }
+
+  it.each([
+    ["appended", "without yielding", false],
+    ["appended", "while yielding", true],
+    ["rewritten", "without yielding", false],
+    ["rewritten", "while yielding", true],
+  ] as const)("a clean second pass over a transcript %s %s counts the session once, whichever await the abort hit", async (change, _label, yields) => {
+    const { graph: uninterrupted } = await interruptedGraph(change, yields, Infinity);
+    const expected = uninterrupted.db.prepare(SESSION).all();
+    expect(expected).toEqual([change === "appended" ? { turn_count: 6, commit_count: 1, push_count: 1, facts: 18 } : { turn_count: 3, commit_count: 1, push_count: 1, facts: 9 }]);
+
+    let abortAt = 1;
+    for (; ; abortAt += 1) {
+      const { graph, aborted } = await interruptedGraph(change, yields, abortAt);
+      expect(graph.db.prepare(SESSION).all()).toEqual(expected);
+      if (!aborted) break;
+    }
+    expect(abortAt).toBeGreaterThan(yields ? 4 : 2);
   });
 });
 
