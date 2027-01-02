@@ -1,13 +1,11 @@
 import type { L0Result } from "./eval-l0.js";
-import { hallmarkHits } from "./lint-hallmarks.js";
-import { REGISTER_BANDS, numberSpans, phraseSpans, spokenText, triadSpans } from "@titan-design/prose";
+import { REGISTER_BANDS, hallmarkHits, humanSignalRowsAt, numberSpans, phraseSpans, spokenText, triadSpans } from "@titan-design/prose";
 import { MAX_SPOKEN_NUMBERS_PER_BEAT } from "./lint-register.js";
 import { MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import { withoutCuts, type BeatRejectionRule } from "./rewrite-guard.js";
 import { collapsible, cuedWordsIn, numberUnits } from "./rewrite-spans.js";
 import type { ScriptBeat } from "./script-schema.js";
 import { spokenIds } from "./spoken-ids.js";
-import { humanSignalRowsAt } from "./writing-statuses.js";
 
 /** The Q-V11 rows the rewrite pass works on; every other register row is left to the writer. */
 export const REWRITE_TARGET_ROWS = [

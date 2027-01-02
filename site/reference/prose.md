@@ -1,6 +1,6 @@
 # prose
 
-**Tier 2.** No titan dependencies yet.
+**Tier 2.** Depends on [`evidence`](/reference/evidence) for statistics.
 
 ```sh
 npm install @titan-design/prose
@@ -31,9 +31,27 @@ const over = rate !== undefined && rate > REGISTER_BANDS.semicolons.max; // true
 const where = deviceSpans("semicolons", text.text); // [{ index: 22, text: ";" }]
 ```
 
+## Score a whole text
+
+```ts
+import { readFileSync } from "node:fs";
+import { WRITING_CHECK_FILE, parseWritingCheck, scoreWriting } from "@titan-design/prose";
+
+const table = parseWritingCheck(readFileSync(WRITING_CHECK_FILE, "utf8"));
+const report = scoreWriting([{ id: "b1", spoken: "The desk checks a scan." }], table);
+
+report.verdict.pass; // true: under 150 words the calibrated and gate rows only report
+```
+
+The verdict has two sources. The calibrated rows take their status from the table, which records how well each measure
+separates machine text from human text at that length. The gate rows take their thresholds from `writing-gate.json`:
+sentence length and shape, and counts of phrase patterns such as a naming refrain or a teaser.
+
+`calibrateWriting` rebuilds the table from a labelled corpus that the caller reads. Its output holds numbers only.
+
 ## What it deliberately does not do
 
-- It gives no verdict. It reports values and ranges, and the caller decides what to do with them.
+- It judges narration only. The shipped table and gate were measured on spoken explainer scripts.
 - It calls no model.
 - It does not rewrite anything.
 

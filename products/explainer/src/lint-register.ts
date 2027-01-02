@@ -1,10 +1,9 @@
 import {
-  MIN_REGISTER_WORDS, REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, numberSpans, sentenceLengths, spokenText,
+  MIN_REGISTER_WORDS, REGISTER_BANDS, REGISTER_MEASURES, REGISTER_METRICS, numberSpans, reportedOnlyRowsAt, sentenceLengths, spokenText,
   type Band, type RegisterMetric, type SpokenText,
 } from "@titan-design/prose";
 import type { L0Check, L0Result } from "./eval-l0.js";
 import { ruleRow } from "./lint-text.js";
-import { reportedOnlyRowsAt } from "./writing-statuses.js";
 
 /** A beat may speak one number; the rest belong on screen (TP-3813). A beat over this is "crowded". */
 export const MAX_SPOKEN_NUMBERS_PER_BEAT = 1;
@@ -33,7 +32,7 @@ export function endsOnShortest(spoken: string): boolean {
 const below = (value: number, band: Band): boolean => band.min !== undefined && value < band.min;
 
 /**
- * A row whose status in `doctrine/writing-check.json` is report-only or drop at the script's own length bucket is
+ * A row whose status in the prose package's `writing-check.json` is report-only or drop at the script's own length bucket is
  * reported against its band but never warns: it does not separate AI from human text at that length (TP-4662).
  */
 function registerRow(metric: RegisterMetric, s: SpokenText, reportedOnly: ReadonlySet<string>): L0Result {

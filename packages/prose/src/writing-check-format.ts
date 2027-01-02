@@ -1,4 +1,5 @@
-import type { Band, WritingMetric } from "@titan-design/prose";
+import type { Band } from "./measures.js";
+import type { WritingMetric } from "./lint-writing.js";
 import type { HumanStanding, WritingDimension, WritingReport, WritingRow } from "./writing-check.js";
 import type { GateRow } from "./writing-gate.js";
 import type { GateSeverity } from "./writing-gate-policy.js";
@@ -75,5 +76,5 @@ export function formatWritingReport(report: WritingReport, source: { script: str
     seen.add(row.dimension);
     return rowLine(row, label);
   });
-  return [header, ...shortNote, ...rows, "writing gate (doctrine/writing-gate.json)", ...report.gate.map(gateLine), verdictLine(report)].join("\n");
+  return [header, ...shortNote, ...rows, "writing gate (genres/narration/writing-gate.json)", ...report.gate.map(gateLine), verdictLine(report)].join("\n");
 }

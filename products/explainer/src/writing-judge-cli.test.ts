@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runEvalCli } from "./eval-cli.js";
 import type { JudgeCall, JudgeHarness, JudgeReply } from "./eval-harness.js";
-import { WRITING_METRICS } from "@titan-design/prose";
-import { parseWritingCheck, WRITING_BUCKETS } from "./writing-calibrate.js";
+import { parseWritingCheck, WRITING_BUCKETS, WRITING_CHECK_FILE, WRITING_METRICS } from "@titan-design/prose";
 import { useReportOnlyGate } from "./writing-gate-fixtures.test-helpers.js";
 
 // Only the judged rows can fail here: the calibrated and deterministic gate rows are all report-only.
@@ -15,7 +14,7 @@ const CLEAN_LINE = "The parser reads each record and hands it to the queue for t
 const CANARY_LINE = "That is called the derailleur.";
 
 function reportOnlyTable(): string {
-  const table = parseWritingCheck(readFileSync(new URL("../doctrine/writing-check.json", import.meta.url), "utf8"));
+  const table = parseWritingCheck(readFileSync(WRITING_CHECK_FILE, "utf8"));
   for (const metric of WRITING_METRICS) for (const { name } of WRITING_BUCKETS) table.statusByBucket[metric][name] = "report-only";
   return JSON.stringify(table);
 }

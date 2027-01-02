@@ -148,7 +148,7 @@ describe("Q-V9 vetted cap", () => {
   const q9 = (n: number, speechClean?: (s: string) => boolean) =>
     voice(spoken("w2", sentence(n)), [voiceCheckWith([], { speechClean })]).get("Q-V9");
 
-  it("reads both caps from doctrine/writing-gate.json (round tp5721-qv9-sentence-length-r1)", () => {
+  it("reads both caps from the shipped writing-gate.json (round tp5721-qv9-sentence-length-r1)", () => {
     const { plainMax, vettedMax } = shippedGatePolicy()["sentence-cap"];
 
     expect([MAX_SENTENCE_WORDS, MAX_VETTED_SENTENCE_WORDS]).toEqual([plainMax, vettedMax]);

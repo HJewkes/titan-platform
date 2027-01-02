@@ -1,4 +1,4 @@
-import { textHallmarkRows } from "./lint-hallmarks.js";
+import { textHallmarkRows } from "@titan-design/prose";
 
 const ADDED_HALLMARKS = ["hallmark:naming-refrain", "hallmark:label-first", "hallmark:teaser"];
 

@@ -1,8 +1,8 @@
+import { hallmarkSentences, isNamingRefrain, writingGatePolicy } from "@titan-design/prose";
 import type { L0Result } from "./eval-l0.js";
-import { earlyTerms, hallmarkSentences, isNamingRefrain } from "./lint-hallmarks.js";
+import { earlyTerms } from "./lint-hallmarks.js";
 import { clipped, listed, namedBeats, type Hint } from "./repair-hint.js";
 import type { ScriptV1 } from "./script-schema.js";
-import { writingGatePolicy } from "./writing-gate-policy.js";
 
 function namingQuotes(script: ScriptV1, row: L0Result): string {
   const { maxWords } = writingGatePolicy().hallmarks["naming-refrain"];
