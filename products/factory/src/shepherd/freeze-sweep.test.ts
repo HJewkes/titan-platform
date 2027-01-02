@@ -56,6 +56,28 @@ describe("freeze sweep", () => {
     expect(notes).toEqual([]);
   });
 
+  it("stays frozen on a newer head with a failed check", async () => {
+    const r = rig(NEWER);
+    r.freezes.freeze(A, RED);
+    r.fake.setRuns(NEWER, [successRun("validate", 1, undefined, "failure"), successRun("dag-check", 2)]);
+
+    const notes = await sweepFreezes(r.port, r.freezes, 0);
+
+    expect(r.freezes.isFrozen(A)).toBe(true);
+    expect(notes).toEqual([]);
+  });
+
+  it("stays frozen on a newer head with an unfinished check", async () => {
+    const r = rig(NEWER);
+    r.freezes.freeze(A, RED);
+    r.fake.setRuns(NEWER, [{ ...successRun("validate", 1), status: "in_progress", conclusion: null, completedAt: null }, successRun("dag-check", 2)]);
+
+    const notes = await sweepFreezes(r.port, r.freezes, 0);
+
+    expect(r.freezes.isFrozen(A)).toBe(true);
+    expect(notes).toEqual([]);
+  });
+
   it("thaws a cancel-only red at its own sha", async () => {
     const r = rig(RED);
     r.freezes.freeze(A, RED, true);
