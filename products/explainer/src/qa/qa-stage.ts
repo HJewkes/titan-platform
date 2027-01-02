@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseTimeline } from "../composition/timeline.js";
+import { RenderManifestSchema } from "../render/render-manifest.js";
 import type { ArtifactStore } from "../workflow/artifacts.js";
 import type { ModelStageInput } from "../workflow/model-stages.js";
 import type { StageOutcome } from "../workflow/records.js";
@@ -32,6 +34,16 @@ const json = (input: QaInput, sha: string): unknown => JSON.parse(input.store.re
 /** The render's caption track; a render that made none is the caption check's finding, not the stage's error. */
 const vttText = (input: QaInput): string | undefined => (input.artifacts.vtt === undefined ? undefined : input.store.readText(input.artifacts.vtt));
 
+/**
+ * The beats the render showed over a plate: marked `plate: true`, and only when the manifest says a plate track was composited,
+ * since a marked beat of an unplated render is an empty stage.
+ */
+function platedByRender(input: QaInput, timeline: unknown): Set<string> {
+  const sha = input.artifacts["render-manifest"];
+  if (sha === undefined || RenderManifestSchema.parse(json(input, sha)).shas.plate === undefined) return new Set();
+  return new Set(parseTimeline(timeline).beats.filter((beat) => beat.plate === true).map((beat) => beat.id));
+}
+
 /** Lays the render's page tree out in `dir` with its timeline beside it, and names the page to open on it. */
 function pageQuery(input: QaInput, dir: string): string {
   input.store.materialise(need(input, "page"), dir);
@@ -48,7 +60,7 @@ async function servedReport(input: QaInput, engine: QaEngine, config: QaConfig, 
   try {
     const sources = {
       pageUrl: `${served.origin}/${query}`, mp4, timeline, words: json(input, need(input, "words")),
-      script: json(input, need(input, "script")), resolved: json(input, need(input, "resolved")), vtt: vttText(input), lead: leadLineBeats(input), cropDir: path.join(scratch, "crops"),
+      script: json(input, need(input, "script")), resolved: json(input, need(input, "resolved")), vtt: vttText(input), lead: leadLineBeats(input), plated: platedByRender(input, timeline), cropDir: path.join(scratch, "crops"),
       put: (name: string, text: string) => (outputs[name] = input.store.putText(text, name, input.from)),
     };
     return await qaCoreRun(sources, engine, config);
