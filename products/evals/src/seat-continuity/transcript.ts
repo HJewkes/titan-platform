@@ -11,7 +11,7 @@ const RowSchema = z.looseObject({
   attachment: z.unknown().optional(),
   compactMetadata: z.looseObject({ preTokens: z.number() }).optional(),
 });
-export type TranscriptRow = z.infer<typeof RowSchema>;
+type TranscriptRow = z.infer<typeof RowSchema>;
 
 const BlockSchema = z.looseObject({ type: z.string(), text: z.string().optional(), name: z.string().optional(), input: z.unknown(), content: z.unknown() }).partial({ input: true, content: true });
 type Block = z.infer<typeof BlockSchema>;
@@ -36,7 +36,7 @@ interface ToolUse {
   input: string;
 }
 
-export function toolUses(row: TranscriptRow): ToolUse[] {
+function toolUses(row: TranscriptRow): ToolUse[] {
   if (row.type !== "assistant") return [];
   return blocksOf(row.message?.content).flatMap((block) => (block.type === "tool_use" && block.name ? [{ name: block.name, input: JSON.stringify(block.input ?? {}) }] : []));
 }
@@ -76,7 +76,7 @@ export interface CutPoint {
   model: string;
 }
 
-export interface Compaction extends CutPoint {
+interface Compaction extends CutPoint {
   /** 1 for the session's first compaction. */
   ordinal: number;
 }

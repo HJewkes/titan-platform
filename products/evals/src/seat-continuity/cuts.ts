@@ -79,7 +79,7 @@ const SESSION_FILE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jsonl$/;
 const MAX_DEPTH = 4;
 
 /** Session id to transcript path. The depth stops short of a session's own `subagents/` files. */
-export function findTranscripts(root: string, depth = 1): Map<string, string> {
+function findTranscripts(root: string, depth = 1): Map<string, string> {
   const found = new Map<string, string>();
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
@@ -210,7 +210,7 @@ interface WrittenCopy {
 }
 
 /** Writes the copy that ends at the cut, and returns the text the seat had seen by then. */
-export async function writeCutCopy(source: string, point: CutPoint, target: string): Promise<WrittenCopy> {
+async function writeCutCopy(source: string, point: CutPoint, target: string): Promise<WrittenCopy> {
   const out = await open(target, "wx", 0o600);
   const written: WrittenCopy = { segments: [], lines: 0, lateRows: 0, sha256: "" };
   const hash = createHash("sha256");

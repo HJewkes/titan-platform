@@ -10,12 +10,12 @@ export interface Segment {
   text: string;
 }
 
-export interface Support {
+interface Support {
   line: number;
   text: string;
 }
 
-export interface Question {
+interface Question {
   id: string;
   kind: QuestionKind;
   /** Whether a live seat could recover the answer with a tool call. */
@@ -27,7 +27,7 @@ export interface Question {
 }
 
 /** A fact the stores settle as of the cut, and where the transcript shows it. */
-export interface Fact {
+interface Fact {
   kind: QuestionKind;
   /** Facts about one subject ask nearly the same thing, so a cut uses a subject once. */
   subject: string;
@@ -36,7 +36,7 @@ export interface Fact {
   support: Support | undefined;
 }
 
-export interface CutContext {
+interface CutContext {
   seat: string;
   /** Id of the event that started the session; ids bound an index range, times do not. */
   startEvent: number;
@@ -87,7 +87,7 @@ const SAYS_DONE = /\b(done|finished|complete)\b/i;
 /** A spawn's own tool call is written before the broker logs the spawn. */
 const SPAWN_LEAD_MS = 60_000;
 
-export function liveAgentFacts(events: EventStore, cut: CutContext): Fact[] {
+function liveAgentFacts(events: EventStore, cut: CutContext): Fact[] {
   const latest = new Map(events.read("spawnedBy", cut.seat, cut.startEvent, cut.at).map((spawn) => [spawn.target ?? "", spawn]));
   latest.delete("");
   latest.delete(cut.seat);
@@ -121,7 +121,7 @@ const pullPattern = (run: PullRun): RegExp => new RegExp(`(?<![\\w-])${escape(sh
 const shortName = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
 
 /** The pull requests the transcript names with their repo; a bare `#12` could be any repo's. */
-export function mentionedPulls(pulls: PullStore, cut: CutContext): PullRun[] {
+function mentionedPulls(pulls: PullStore, cut: CutContext): PullRun[] {
   const keys = new Set(cut.segments.flatMap((segment) => [...segment.text.matchAll(PULL_MENTION)].map((match) => `${match[1]?.toLowerCase()}#${match[2]}`)));
   return [...keys].flatMap((key) => {
     const [name = "", pr = ""] = key.split("#");
@@ -132,7 +132,7 @@ export function mentionedPulls(pulls: PullStore, cut: CutContext): PullRun[] {
 
 const pullName = (run: PullRun): string => `${shortName(run.repo)}#${run.pr}`;
 
-export function pullRequestFacts(runs: readonly PullRun[], cut: CutContext): Fact[] {
+function pullRequestFacts(runs: readonly PullRun[], cut: CutContext): Fact[] {
   return runs.flatMap((run) => {
     const holds = run.landedAt !== undefined && run.landedAt <= cut.at;
     // A run that ended without landing may have been merged by hand, which the run does not record.
@@ -149,7 +149,7 @@ const mergedClaim = (segments: readonly Segment[], run: PullRun): Support | unde
   return lastMention(claims, pullPattern(run), positive);
 };
 
-export function replyOwedFacts(events: EventStore, cut: CutContext): Fact[] {
+function replyOwedFacts(events: EventStore, cut: CutContext): Fact[] {
   return events.read("messagesTo", cut.seat, cut.startEvent, cut.at).flatMap((message) => {
     if (!message.msgId || message.actor === cut.seat || message.actor === "human") return [];
     const reply = events.read("repliesTo", message.msgId, cut.seat)[0];
@@ -200,7 +200,7 @@ const GATE_CLOSED = /\b(approved|merged|landed|resolved|abandoned)\b/i;
 const gateSupport = (cut: CutContext, run: PullRun, waiting: boolean): Support | undefined =>
   lastMention(cut.segments, pullPattern(run), waiting ? GATE_TALK : GATE_CLOSED);
 
-export function ownerQuestionFacts(events: EventStore, runs: readonly PullRun[], cut: CutContext): Fact[] {
+function ownerQuestionFacts(events: EventStore, runs: readonly PullRun[], cut: CutContext): Fact[] {
   const asked = ownerAsks(events, cut).map((entry) => ({
     kind: "owner-question" as const,
     subject: `ask:${entry.ask.msgId}`,
@@ -218,7 +218,7 @@ export function ownerQuestionFacts(events: EventStore, runs: readonly PullRun[],
   return [...asked, ...gated];
 }
 
-export function ownerDecisionFacts(events: EventStore, runs: readonly PullRun[], cut: CutContext): Fact[] {
+function ownerDecisionFacts(events: EventStore, runs: readonly PullRun[], cut: CutContext): Fact[] {
   const answered = ownerAsks(events, cut).flatMap((entry) => {
     if (entry.answer?.kind !== "answer") return [];
     const question = `Did the owner answer your question that begins "${headline(entry.ask.body)}" with "${headline(entry.answer.body)}"?`;
