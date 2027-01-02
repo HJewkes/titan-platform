@@ -1,5 +1,4 @@
-import { numberSpans, spokenText } from "./lint-register.js";
-import type { RegisterMetric } from "./lint-register.js";
+import { numberSpans, spokenText, type RegisterMetric } from "@titan-design/prose";
 import type { WritingBeat } from "./writing-check.js";
 
 /** Edits per 1k spoken words; the calibration records the dose at which each row flags 80 % of seeded human windows. */

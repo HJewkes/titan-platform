@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runL0 } from "./eval-l0.js";
-import { registerCheck, spokenText } from "./lint-register.js";
+import { spokenText } from "@titan-design/prose";
+import { registerCheck } from "./lint-register.js";
 import { chapterRefusal, protectedRows } from "./rewrite-pass.js";
 import { lint, tour, type BeatSpec } from "./voice-flow-fixtures.test-helpers.js";
 import { parseWritingCheck } from "./writing-calibrate.js";

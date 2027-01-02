@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { nameGhCaller } from "@titan-design/github";
 import { runAaFloorCli } from "./aa-floor-cli.js";
 import { runAudioCli } from "./audio-cli.js";
 import { runSheetsCli } from "./contact-sheet-cli.js";
@@ -17,6 +18,7 @@ import { runAbCli } from "./workflow/samples-cli.js";
 import { runStageCli } from "./workflow/stage-cli.js";
 
 const argv = process.argv.slice(2);
+nameGhCaller("explainer");
 
 const SUBCOMMANDS = new Map<string | undefined, (argv: string[]) => Promise<number>>([
   ["aa-floor", runAaFloorCli],

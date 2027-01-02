@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "products/session-miner/src/insights/gh-call-log.ts": {
-    "titan/max-line-length": {
-      "count": 1
-    }
-  },
   "products/session-miner/src/insights/probes.ts": {
     "titan/max-line-length": {
       "count": 1

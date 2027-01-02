@@ -83,7 +83,8 @@
           "packages/autoresearch",
           "packages/review-workflow",
           "packages/render-qa",
-          "packages/session-layout"
+          "packages/session-layout",
+          "packages/prose"
         ],
         "ui": [
           "packages/react-app"
@@ -181,7 +182,8 @@
           "packages/autoresearch",
           "packages/review-workflow",
           "packages/render-qa",
-          "packages/session-layout"
+          "packages/session-layout",
+          "packages/prose"
         ],
         [
           "packages/react-app"

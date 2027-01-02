@@ -1,4 +1,5 @@
 import type { Logger } from "@titan-design/daemon";
+import { withGhCaller } from "@titan-design/github";
 
 export interface Sweep {
   readonly name: string;
@@ -20,7 +21,7 @@ export function startSweep(tickOnce: (signal: AbortSignal) => Promise<void>, eve
   let halted = false;
   const tick = (): Promise<void> => {
     if (halted) return inFlight ?? Promise.resolve();
-    return (inFlight ??= tickOnce(controller.signal)
+    return (inFlight ??= withGhCaller(`titan-factory ${name}`, () => tickOnce(controller.signal))
       .catch((err: unknown) => log.error({ err }, `${name} failed`))
       .finally(() => (inFlight = null)));
   };

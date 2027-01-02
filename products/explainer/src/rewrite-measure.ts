@@ -1,4 +1,5 @@
-import { MAX_CROWDED_BEAT_SHARE, REGISTER_BANDS, type Band } from "./lint-register.js";
+import { REGISTER_BANDS, type Band } from "@titan-design/prose";
+import { MAX_CROWDED_BEAT_SHARE } from "./lint-register.js";
 import { REWRITE_TARGET_ROWS } from "./rewrite-plan.js";
 import type { TargetRow } from "./rewrite-pass.js";
 
