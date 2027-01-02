@@ -18,7 +18,8 @@
       "find": "keepsSlug(source.activeWork, source.work ?? {}),",
       "replace": "() => true,",
       "kills": [
-        "work.tasks leaves out a task whose initiative the inventory does not list, for an export"
+        "work.tasks leaves out a task whose initiative the inventory does not list, for an export",
+        "work.tasks leaves out a personal initiative's tasks for an export"
       ]
     },
     {
