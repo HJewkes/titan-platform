@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a bad line's own error is rethrown",
+      "file": "apps/console/server/push/log.ts",
+      "find": "throw new Error(\"the push log is malformed\");",
+      "replace": "return pushEntry.parse(JSON.parse(line));",
+      "kills": [
+        "a push log with a whole line of broken JSON fails push.status with a fixed error that quotes none of the line",
+        "a push log with a whole line of broken JSON logs the failed sweep with the fixed error and none of the line",
+        "a push log with a whole line of JSON of the wrong shape fails push.status with a fixed error that quotes none of the line",
+        "a push log with a whole line of JSON of the wrong shape logs the failed sweep with the fixed error and none of the line"
+      ]
+    }
+  ]
+}
