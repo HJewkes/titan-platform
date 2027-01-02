@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runBrief } from '../commands/context-brief.js';
 import { openGraph, type WorkspaceGraph } from '../session-index/graph.js';
@@ -9,6 +9,12 @@ import { writeCharter } from '../test-support/visibility.js';
 import { scaffold, writeFile } from '../test-support/workspace-index/fixture.js';
 import { utf8Bytes } from './brief-block.js';
 import { briefSessions, withSessions } from './brief-sessions.js';
+import { taskFiles } from './brief-task-files.js';
+
+vi.mock('./brief-task-files.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./brief-task-files.js')>();
+  return { ...actual, taskFiles: vi.fn(actual.taskFiles) };
+});
 
 /**
  * Sessions that touched the named file, seen through the agent view. `alpha` is agent-visible;
@@ -128,6 +134,64 @@ describe('briefSessions', () => {
 
     expect(result.lines).toEqual([]);
     expect(result.degraded).toContainEqual(expect.objectContaining({ source: 'sessions', reason: 'missing' }));
+  });
+});
+
+function writeTask(slug: string, id: string): void {
+  writeFile(
+    root,
+    `${slug}/tasks/${id}.yml`,
+    `id: ${id}\ntitle: A task\npriority: 1\nstatus: open\ncreated: 2026-10-01\nupdated: 2026-10-01\ndone_at: null\ndone_when: ${FILE} renders\n`,
+  );
+}
+
+const SHOWN_REFS = ['alpha-cwd-session', 'alpha-task-session'];
+
+describe('briefSessions for a named task', () => {
+  afterEach(() => {
+    vi.mocked(taskFiles).mockReset();
+  });
+
+  it('lists the sessions on a file only the task done_when names', async () => {
+    writeTask('alpha', 'AL-9');
+
+    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath });
+
+    expect(result.refs).toEqual(SHOWN_REFS);
+  });
+
+  it('resolves no files from a task in an owner-only initiative', async () => {
+    writeTask(HIDDEN, 'HW-3');
+
+    const result = await briefSessions({ text: 'Work HW-3.', activeRoot: root, now: NOW, dbPath });
+
+    expect(result).toEqual({ lines: [], refs: [], degraded: [] });
+  });
+
+  it('a task-file lookup that fails is a degraded source, not a rejection', async () => {
+    vi.mocked(taskFiles).mockRejectedValueOnce(new Error('unreadable tasks'));
+
+    const result = await briefSessions({ text: 'Work AL-9.', activeRoot: root, now: NOW, dbPath }).catch(
+      (err: unknown) => err,
+    );
+
+    expect(result).toEqual({
+      lines: [],
+      refs: [],
+      degraded: [{ source: 'sessions', reason: 'error', message: 'unreadable tasks' }],
+    });
+  });
+
+  it("context.brief resolves a shared task key in the caller's initiative first", async () => {
+    writeFile(root, 'alpha/tasks/ZZ-1.yml', 'id: ZZ-1\ntitle: A task\npriority: 1\nstatus: open\ncreated: 2026-10-01\nupdated: 2026-10-01\ndone_at: null\n');
+    writeTask('beta', 'ZZ-1');
+
+    const result = await runBrief(
+      { for: 'Work ZZ-1.', initiative: 'beta' },
+      { activeRoot: root, dbPath, now: NOW, hitLog: async () => null, ensureFresh: async () => 'fresh' },
+    );
+
+    expect(result.refs.filter((ref) => ref.source === 'sessions').map((ref) => ref.ref)).toEqual(SHOWN_REFS);
   });
 });
 
