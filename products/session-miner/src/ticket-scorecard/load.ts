@@ -46,7 +46,10 @@ export function closeSources(sources: Sources): void {
   for (const db of [sources.events, sources.factory, sources.graph]) db?.close();
 }
 
-export function notMeasured(sources: Sources): SourceName[] {
+/** A source, or one initiative whose task files are absent while others were read. */
+export type NotMeasured = SourceName | `tasks:${string}`;
+
+export function notMeasured(sources: Sources): NotMeasured[] {
   const missing: [SourceName, unknown][] = [
     ["events", sources.events],
     ["factory", sources.factory],
@@ -55,7 +58,9 @@ export function notMeasured(sources: Sources): SourceName[] {
     ["tasks", sources.tasks],
     ["labels", sources.labels],
   ];
-  return missing.filter(([, value]) => value === null).map(([name]) => name);
+  const absent = missing.filter(([, value]) => value === null).map(([name]) => name);
+  const partial = (sources.tasks?.missing ?? []).map((initiative) => `tasks:${initiative}` as const);
+  return [...absent, ...partial];
 }
 
 /** The sources a task row needs, all present. */
