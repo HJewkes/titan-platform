@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "list leaves task_prefix off each item",
+      "file": "products/active-work/src/commands/list.ts",
+      "find": "task_prefix: fm.task_prefix,",
+      "replace": "",
+      "kills": ["list returns the task_prefix of a focused and a paused initiative"]
+    }
+  ]
+}
