@@ -64,8 +64,9 @@ export function renderCostReportSections(report: CostReport, sections: readonly 
 
 function header(report: CostReport): string {
   const { since, until } = report.window;
-  const { requests, sessions, costUsd } = report.totals;
-  return `Cost report, ${since ?? "beginning"} to ${until ?? "now"}\nTotal ${usd(costUsd)} over ${requests} requests in ${sessions} sessions`;
+  const { requests, sessions, costUsd, unpricedRequests } = report.totals;
+  const unpriced = `Unpriced: ${unpricedRequests} of ${requests} requests (${share(unpricedRequests, requests)}) matched no price row`;
+  return `Cost report, ${since ?? "beginning"} to ${until ?? "now"}\nTotal ${usd(costUsd)} over ${requests} requests in ${sessions} sessions\n${unpriced}`;
 }
 
 function bucketTable(title: string, buckets: readonly CostBucket[], total: number): string {

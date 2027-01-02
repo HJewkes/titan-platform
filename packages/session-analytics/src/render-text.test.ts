@@ -61,11 +61,18 @@ describe("renderCostReportText", () => {
     expect(lines.some((line) => /^worker:implementer\s+\$\S+\s+100\.0%$/.test(line))).toBe(true);
   });
 
+  it("prints the share of requests that matched no price row", () => {
+    const text = renderCostReportText(costReport(fixture.openReadOnly(), SCENARIO_WINDOW));
+
+    expect(text.split("\n")).toContain("Unpriced: 1 of 6 requests (16.7%) matched no price row");
+  });
+
   it("says none for an empty window instead of printing empty tables", () => {
     const text = renderCostReportText(costReport(fixture.openReadOnly(), { since: "2030-01-01" }));
 
     expect(text).toContain("By model: none");
     expect(text).toContain("Unpriced models: none");
+    expect(text).toContain("Unpriced: 0 of 0 requests (-) matched no price row");
     expect(text).toContain(LIST_PRICE_CAVEAT);
   });
 

@@ -9,6 +9,8 @@ const rates = (input: number, cacheWrite5m: number, cacheWrite1h: number, cacheR
 
 describe("published 2026 rates", () => {
   it.each([
+    ["claude-opus-5-6", rates(4, 5, 8, 0.2, 20)],
+    ["claude-sonnet-5-6", rates(2, 2.5, 4, 0.1, 10)],
     ["claude-opus-5-5", rates(4, 5, 8, 0.2, 20)],
     ["claude-opus-5", rates(5, 6.25, 10, 0.5, 25)],
     ["claude-sonnet-5-5", rates(2, 2.5, 4, 0.1, 10)],

@@ -24,7 +24,7 @@ export interface LongPromptPrice {
 }
 
 /** Bump on any edit to PRICE_TABLE. The cost report prints it in its footer. */
-export const PRICE_TABLE_VERSION = 6;
+export const PRICE_TABLE_VERSION = 7;
 
 const OPUS = { input: 5.0, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10.0, output: 25.0 };
 const OPUS_5_5 = { input: 4.0, cacheRead: 0.2, cacheWrite5m: 5.0, cacheWrite1h: 8.0, output: 20.0 };
@@ -37,6 +37,8 @@ const FABLE_5 = { ...FABLE_5_1, cacheRead: 1.0 };
 const FABLE_5_2 = { input: 8.0, cacheRead: 0.2, cacheWrite5m: 10.0, cacheWrite1h: 16.0, output: 40.0 };
 const SONNET_5_5 = { input: 2.0, cacheRead: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4.0, output: 10.0 };
 const SONNET_5_5_CHEAP_READ = { ...SONNET_5_5, cacheRead: 0.1 };
+const OPUS_5_6 = { input: 4.0, cacheRead: 0.2, cacheWrite5m: 5.0, cacheWrite1h: 8.0, output: 20.0 };
+const SONNET_5_6 = { input: 2.0, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4.0, output: 10.0 };
 const HAIKU = { input: 1.0, cacheRead: 0.1, cacheWrite5m: 1.25, cacheWrite1h: 2.0, output: 5.0 };
 const HAIKU_5_5 = {
   input: 0.1, cacheRead: 0.01, cacheWrite5m: 0.125, cacheWrite1h: 0.2, output: 0.5,
@@ -49,6 +51,9 @@ const GENESIS = "2026-01-01";
 export const PRICE_TABLE: readonly PriceRow[] = [
   // Opus, Sonnet, Fable, Mythos and Haiku 5.5 rows checked against the platform.claude.com pricing
   // page and release notes, read 2026-10-29. Sonnet 5's $2/$10 rate is permanent from 2026-08-10.
+  // Opus 5.6 and Sonnet 5.6, from https://platform.claude.com/docs/en/about-claude/pricing, read 2027-01-01.
+  { modelPrefix: "claude-opus-5-6", effectiveFrom: GENESIS, ...OPUS_5_6 },
+  { modelPrefix: "claude-sonnet-5-6", effectiveFrom: GENESIS, ...SONNET_5_6 },
   { modelPrefix: "claude-opus-5-5", effectiveFrom: GENESIS, ...OPUS_5_5 },
   { modelPrefix: "claude-opus-5", effectiveFrom: GENESIS, ...OPUS },
   { modelPrefix: "claude-opus-4-8", effectiveFrom: GENESIS, ...OPUS },
