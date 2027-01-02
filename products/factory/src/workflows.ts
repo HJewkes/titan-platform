@@ -1,5 +1,5 @@
 import { consoleInboxDir } from "@titan-design/app-paths";
-import { githubPort, octokitWire, sharedOctokit } from "@titan-design/github";
+import { githubPort, octokitWire, sharedOctokit, type GitHubPort } from "@titan-design/github";
 import { writeDeposit } from "@titan-design/owner-queue/spool";
 import type { ReviewTarget } from "@titan-design/review-panel";
 import { join } from "node:path";
@@ -59,7 +59,7 @@ import { systemChorePorts } from "./workflows/post-merge-chore.js";
 import { devicePrWorkflow } from "./workflows/device-pr.js";
 import { buildSurfaceWorkflow } from "./build-surface/index.js";
 import { tickPacing } from "./tick-pacing.js";
-import { prSnapshot } from "./workflows/pr-snapshot.js";
+import { prSnapshot, type PrSnapshot } from "./workflows/pr-snapshot.js";
 import { pushSignal } from "./shepherd/push-signal.js";
 import { localBasementSuite, suiteRules } from "./shepherd/suite-host.js";
 import { configuredVisualDelivery } from "./shepherd/visual-delivery-sweep.js";
@@ -144,6 +144,11 @@ const ownBin = (): string => fileURLToPath(new URL("./bin.js", import.meta.url))
 /** The post-merge chore wrapper, built beside bin.js as its own entry. */
 const ownChoreMain = (): string => fileURLToPath(new URL("./chore-main.js", import.meta.url));
 
+/** How the spawn gate learns a queued review's head: the shared open list for the whole queue, a live read for its front. */
+function queuedHeads(port: GitHubPort, snapshot: PrSnapshot) {
+  return { movedPast: movedPastOnList((repo) => snapshot.cachedOpen?.(repo)), listedHead: openHeadOnList(port, snapshot), liveHead: openHeadOnPort(port) };
+}
+
 /**
  * The production route set: the post-merge chore and the reviewer come from the config file; the seat book is re-read per
  * registration and per spawn. Every port over the configured `agent-chat` shares one roster reader, so concurrent runs
@@ -162,9 +167,7 @@ export function configuredRoutes(env: NodeJS.ProcessEnv, overrides: Partial<Fact
   const port = withStatusChecks(overrides.port ?? githubPort(octokitWire({ client })), configuredStatusContexts(() => config.get().shepherd?.repos));
   const pacing = tickPacing({ now: overrides.now });
   const snapshot = prSnapshot(port, { now: overrides.now, tickMs: pacing.tickMs });
-  const movedPast = movedPastOnList((repo) => snapshot.cachedOpen?.(repo));
-  const heads = { movedPast, listedHead: openHeadOnList(port, snapshot), liveHead: openHeadOnPort(port) };
-  const gate = overrides.spawnGate ?? spawnGate({ limits, disk: reviewCheckoutDisk(reviewCheckoutRoot()), onStop: machineStop.note, ...heads });
+  const gate = overrides.spawnGate ?? spawnGate({ limits, disk: reviewCheckoutDisk(reviewCheckoutRoot()), onStop: machineStop.note, ...queuedHeads(port, snapshot) });
   const store = overrides.store ?? shepherdStoreRef();
   const freeze = overrides.freeze ?? freezeStoreRef(overrides.now);
   const review = configuredReview(shepherd, config, seats, repos, roster, gate, fixerReview(freeze, store), machineStop, env);
