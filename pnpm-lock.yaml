@@ -1056,6 +1056,12 @@ importers:
       '@titan-design/agent-protocol':
         specifier: workspace:^
         version: link:../agent-protocol
+      '@titan-design/evidence':
+        specifier: workspace:^
+        version: link:../evidence
+      '@titan-design/retrieval':
+        specifier: workspace:^
+        version: link:../retrieval
       '@titan-design/review-panel':
         specifier: workspace:^
         version: link:../review-panel

@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "an unchanged transcript is read again",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "if (!stat || (known.fileSize === stat.size && known.fileMtime === String(stat.mtimeMs))) return;",
+      "replace": "if (!stat) return;",
+      "kills": [
+        "refreshLineageIndex reads nothing when no source changed, even with a half-written last line",
+        "refreshLineageIndex resumes from the index file and stores no text in it"
+      ]
+    },
+    {
+      "name": "a transcript shorter than the watermark is taken as appended to",
+      "file": "packages/session-analytics/src/recall/index-lineage.ts",
+      "find": "if (size < lastOffset) return false;",
+      "replace": "if (size < lastOffset) return true;",
+      "kills": [
+        "refreshLineageIndex indexes a transcript again from its start when it is shorter than the watermark"
+      ]
+    }
+  ]
+}

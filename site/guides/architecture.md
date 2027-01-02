@@ -194,6 +194,8 @@ graph TD
   rpcClient --> rpcProtocol
   serviceSupervisor --> daemon
   sessionAnalytics --> agentProtocol
+  sessionAnalytics --> evidence
+  sessionAnalytics --> retrieval
   sessionAnalytics --> reviewPanel
   sessionAnalytics --> rpcProtocol
   sessionAnalytics --> sessionGraph
