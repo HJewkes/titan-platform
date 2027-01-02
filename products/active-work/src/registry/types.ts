@@ -31,8 +31,12 @@ export interface CommandContext extends BaseContext {
   remote?: true;
 }
 
-export type Command<Args = unknown, Result = unknown> = PkgCommand<Args, Result, CommandContext>;
-export type AnyCommand = PkgAnyCommand<CommandContext>;
+export type Command<Args = unknown, Result = unknown> = PkgCommand<Args, Result, CommandContext> & {
+  // The CLI's human mode prints this text in place of the result. No other surface calls it,
+  // so `run` returns the same object everywhere.
+  renderHuman?(result: Result): string;
+};
+export type AnyCommand = PkgAnyCommand<CommandContext> & { renderHuman?(result: unknown): string };
 
 export function defineCommand<Args, Result>(cmd: Command<Args, Result>): Command<Args, Result> {
   return pkgDefineCommand<Args, Result, CommandContext>(cmd);

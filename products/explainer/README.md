@@ -675,12 +675,15 @@ With `--visual-path` (repeatable; `**` crosses directories, `*` and `?` stay in 
 `titan-factory shepherd prs --json` and each one's changed files from `gh pr diff --name-only`, once per sweep, and starts
 every non-draft PR at its current head with a changed file matching a glob, owner gate or not; its `brief.json` records
 trigger `visual-path`. A PR whose files cannot be read is skipped. A PR found by both routes starts once.
+A `shepherd prs` read that fails or does not parse skips every `--visual-path` target: the cause is printed as one warning
+line on stderr, owner-gate starts still run, and the exit code does not change.
 Every other PR, seat gates and other owner holds included, is on request only. A start writes
 `<data-dir>/pr-briefs/<owner>--<repo>--<N>--<head12>/brief.json` (profile `pr-overview`, cut `decision-brief`), then
 runs an `explainer-video` run from `gather` to `audition` (`briefRunStart`). `--through script` opts in to the script as well, planned on the spine the audition writes from its pick, at about $1 more a head; it is off by default while most champion scripts still fail L0 (TP-4095), so most such runs would pay to end `refused`: the gather stage writes `facts.jsonl` and
 `gather.json` into the same directory, and `run.json` names the run, its status and each stage's status. A directory
 that already holds `brief.json` is `already`, so a repeated sweep starts each head once. Right before each start the
-sweep reads the gates (or, for a `--visual-path` PR, Shepherd's PR list) again and compares heads only, and a head no longer current there is `moved`. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
+sweep reads the gates (or, for a `--visual-path` PR, Shepherd's PR list) again and compares heads only, and a head no longer current there is `moved`. A `--visual-path` PR is also `moved` when that second read of the PR list
+fails or does not parse, with the same warning, repeated for each such PR. `--dry-run` prints `would-start` rows and writes nothing. Nothing schedules the sweep:
 run it by hand, or from whatever the owner wires. Exit 0, or 1 when a start was refused.
 
 `explainer eval pace <script.json> [--format spike|v1] [--timing <words.json>] [--config <id>]
