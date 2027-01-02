@@ -749,6 +749,9 @@ importers:
 
   packages/media-replay:
     dependencies:
+      '@titan-design/evidence':
+        specifier: workspace:^
+        version: link:../evidence
       '@titan-design/speech-stt':
         specifier: workspace:^
         version: link:../speech-stt
