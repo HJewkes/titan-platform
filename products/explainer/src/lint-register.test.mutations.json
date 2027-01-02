@@ -27,6 +27,15 @@
       "kills": [
         "Q-V11 register rows warns on one \"no X\" negation in a 157-word script and passes the same script without it"
       ]
+    },
+    {
+      "name": "the L0 register check claims an adjacent-delta row",
+      "file": "products/explainer/src/lint-register.ts",
+      "find": "NUMBERS_PER_BEAT_ID, SHORTEST_LAST_ID];",
+      "replace": "NUMBERS_PER_BEAT_ID, SHORTEST_LAST_ID, \"register:adjacent-delta\"];",
+      "kills": [
+        "Q-V11 register rows keeps adjacent-delta out of the L0 register check, so the script stage never warns on it"
+      ]
     }
   ]
 }
