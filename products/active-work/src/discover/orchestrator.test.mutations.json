@@ -21,7 +21,9 @@
       "replace": "[matches[0] ?? null].every",
       "kills": [
         "runDiscovery visibility returns no hit for an owner-only initiative session to an agent",
-        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative"
+        "runDiscovery visibility withholds from an agent a hit that names both a shown and an owner-only initiative",
+        "runDiscovery withheld warning counts the hits withheld from an agent without naming them",
+        "runDiscovery withheld warning prints the count to stderr when an agent reads human output"
       ]
     },
     {
