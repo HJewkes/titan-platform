@@ -19,23 +19,12 @@
       "count": 1
     }
   },
-  "products/active-work/src/commands/_open-helpers.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "products/active-work/src/commands/_task-apply-plan.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 4
     }
   },
   "products/active-work/src/commands/_task-apply-run.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 2
     }
@@ -43,11 +32,6 @@
   "products/active-work/src/commands/archive.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
-    }
-  },
-  "products/active-work/src/commands/artifact-add-branch.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "products/active-work/src/commands/context-graph.ts": {
@@ -101,9 +85,6 @@
     }
   },
   "products/active-work/src/commands/set.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -143,16 +124,6 @@
       "count": 2
     }
   },
-  "products/active-work/src/commands/track.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "products/active-work/src/dashboard/components/StateBadge.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    }
-  },
   "products/active-work/src/dashboard/utils/api.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -171,14 +142,6 @@
       "count": 7
     }
   },
-  "products/active-work/src/discover/git.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "products/active-work/src/discover/triaged-log.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -191,11 +154,6 @@
   },
   "products/active-work/src/drain/transcript-reader.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "products/active-work/src/launcher-init.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -214,11 +172,6 @@
       "count": 2
     }
   },
-  "products/active-work/src/lint/zero-loops.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
   "products/active-work/src/migrations/v1-to-v2-artifacts.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -229,14 +182,9 @@
       "count": 1
     }
   },
-  "products/active-work/src/migrations/v3-repairs.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
   "products/active-work/src/program.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
@@ -263,9 +211,6 @@
     }
   },
   "products/active-work/src/session-index/dispatch-records.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
@@ -303,39 +248,14 @@
       "count": 4
     }
   },
-  "products/active-work/src/sessions/loop-ledger.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "products/active-work/src/sessions/loop-pr-state.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
-  "products/active-work/src/sessions/recover-session.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
-  "products/active-work/src/sessions/report-resolves.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
   "products/active-work/src/sessions/resolve-session-location.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 1
     }
   },
-  "products/active-work/src/sessions/worker-rollup.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
-    }
-  },
   "products/active-work/src/setup/supervision-launchd.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -343,15 +263,10 @@
   },
   "products/active-work/src/setup/supervision-systemd.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "products/active-work/src/setup/supervision.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
     }
   },
   "products/active-work/src/utils/coerce-dates.ts": {
@@ -377,18 +292,10 @@
   "products/active-work/src/utils/map-concurrent.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "products/active-work/src/utils/read-stdin-json.ts": {
     "@typescript-eslint/no-unsafe-type-assertion": {
-      "count": 1
-    }
-  },
-  "products/active-work/src/utils/registered-worktrees.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -397,15 +304,7 @@
       "count": 2
     }
   },
-  "products/active-work/src/utils/slug.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "products/active-work/src/utils/task-seq.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-type-assertion": {
       "count": 3
     }
