@@ -201,6 +201,20 @@ function registerMilestone(group: Command, verbs: Verbs): void {
     });
 }
 
+function registerClose(group: Command, verbs: Verbs): void {
+  group
+    .command("close <runId>")
+    .description("end an unfinished run that nothing drives, keeping its records, so its target can start again; refused while a process holds its lease")
+    .requiredOption("--reason <text>", "why the run is closed; recorded as its error")
+    .option("--port <n>", "port titan-factory serve listens on", parsePort, FACTORY_PORT)
+    .action(async (runId: string, opts: { reason: string; port: number }) => {
+      const answer = await call(verbs, opts.port, "autoresearch.close", { runId, reason: opts.reason }, { db: true });
+      if (answer === undefined) return;
+      const closed = Started.parse(answer);
+      verbs.io.stdout(`run ${closed.runId} closed: ${closed.status}\n`);
+    });
+}
+
 /** Runs here, never on serve: it records no run and touches no database. */
 async function planDryRunVerb(verbs: Verbs, target: string, opts: { minPool?: number }): Promise<void> {
   const config = routesOf(verbs.deps).autoresearch;
@@ -223,5 +237,5 @@ function registerPlanDryRun(group: Command, verbs: Verbs): void {
 /** `titan-factory autoresearch`: every verb goes to serve when it answers, and only the reads and writes that are safe here fall back in-process. */
 export function registerAutoresearch(program: Command, verbs: Verbs): void {
   const group = program.command("autoresearch").description("start, watch, steer and validate autoresearch runs");
-  for (const register of [registerStart, registerResume, registerStatus, registerAddIdea, registerMilestone, registerPlanDryRun]) register(group, verbs);
+  for (const register of [registerStart, registerResume, registerStatus, registerAddIdea, registerMilestone, registerClose, registerPlanDryRun]) register(group, verbs);
 }

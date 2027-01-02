@@ -27,6 +27,20 @@
       "find": "up: (db) => db.exec(workflowNameIndexDdl(name)) };",
       "replace": "up: () => undefined };",
       "kills": ["WorkflowRunStore listByWorkflow adds the index to an existing table, and a second run is a no-op"]
+    },
+    {
+      "name": "save refuses a lapsed lease nobody claimed",
+      "file": "packages/workflow/src/store.ts",
+      "find": "         AND owner_generation = @generation`,",
+      "replace": "         AND owner_generation = @generation AND owner_lease_until > @at`,",
+      "kills": ["WorkflowRunStore ownership lets an owner whose lease lapsed renew and save while no other runtime has claimed the run"]
+    },
+    {
+      "name": "renew ignores the revision and the owner",
+      "file": "packages/workflow/src/store.ts",
+      "find": "SET revision = ?, owner_lease_until = ?\n       WHERE id = ? AND revision = ? AND owner_runtime_id = ? AND owner_generation = ?`,",
+      "replace": "SET revision = ?, owner_lease_until = ?\n       WHERE id = ? AND ? IS NOT NULL AND ? IS NOT NULL AND ? IS NOT NULL`,",
+      "kills": ["WorkflowRunStore ownership refuses a lapsed owner's renewal once another runtime has claimed the run"]
     }
   ]
 }

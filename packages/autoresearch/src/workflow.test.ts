@@ -186,6 +186,34 @@ describe("autoresearch on a fixture target at $0", () => {
     expect([...outcomes.values()].filter((outcome) => outcome.reason === "error:ar-implement:1/" + ports.calls.implement[0])).toHaveLength(1);
   });
 
+  it("records a release that failed with its error, keeps the L0 verdict, and replays past it after a restart", async () => {
+    const held = latch();
+    let killed = false;
+    const beforePlan = async (round: number) => {
+      if (killed || round !== 2) return;
+      killed = true;
+      held.open();
+      await new Promise(() => undefined);
+    };
+    const { repo, ports } = await world(["no-test"], { beforePlan });
+    ports.releaseTree = () => Promise.reject(new Error("[release-fixture] the tree is dirty"));
+    const dir = mkdtempSync(join(tmpdir(), "ar-release-"));
+    dirs.push(dir);
+    const first = openHost(ports, join(dir, "runs.db"));
+    const runId = start(first, repo, { ...CONFIG, rounds: 2 });
+    await held.opened;
+    first.close();
+
+    const second = openHost(ports, join(dir, "runs.db"));
+    await second.adopt();
+    const run = await second.runtime.wait(runId);
+
+    expect(run).toMatchObject({ status: "completed", error: null });
+    expect(dispatchedOf(run, `ar-release:1/${id("no-test")}`)).toEqual({ failed: "[release-fixture] the tree is dirty" });
+    expect(outcomes(run).get(id("no-test"))).toMatchObject({ verdict: "rejected", reason: expect.stringMatching(/^rejected:post:/), rungReached: "L0", lesson: "no-test applied" });
+    expect(ports.calls.implement).toEqual([id("no-test")]);
+  });
+
   it("records the diff size L0 measured and rejects a frozen-file edit at L0", async () => {
     const policy: Policy = { ...POLICY, mechanisms: { ...POLICY.mechanisms, "edit-measure": { files: { "src/gate/measure.py": "# fixed\n", "tests/test_gate.py": "# fixed\n" } } } };
     const { outcomes } = await loop(["better", "edit-measure"], {}, CONFIG, policy);

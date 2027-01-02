@@ -125,6 +125,30 @@ describe("idea trees", () => {
     expect(existsSync(tree)).toBe(true);
   });
 
+  it("are kept, files and all, and the refusal logged when the implementer left uncommitted files", async () => {
+    const warnings: string[] = [];
+    const p = ports({ warn: (message) => warnings.push(message) });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[1]!, lane: 1 }, signal);
+    writeFileSync(join(tree, "file.txt"), "half an edit");
+    writeFileSync(join(tree, "scratch.txt"), "left behind");
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("contains modified or untracked files");
+
+    expect(readFileSync(join(tree, "file.txt"), "utf8")).toBe("half an edit");
+    expect(readFileSync(join(tree, "scratch.txt"), "utf8")).toBe("left behind");
+    expect(warnings).toEqual([expect.stringMatching(/^\[release\] .* was not released: .*contains modified or untracked files/s)]);
+  });
+
+  it("are kept when git has the worktree locked", async () => {
+    const p = ports({ warn: () => {} });
+    const { tree } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[1]!, lane: 1 }, signal);
+    git(clone, "worktree", "lock", tree);
+
+    await expect(p.releaseTree({ tree }, signal)).rejects.toThrow("locked");
+
+    expect(existsSync(tree)).toBe(true);
+  });
+
   it("are released with their branch kept", async () => {
     const p = ports();
     const { tree, branch } = await p.allocTree({ runId: "run-1", ideaId: "i-aaa", base: bases[1]!, lane: 1 }, signal);

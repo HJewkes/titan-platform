@@ -7,11 +7,11 @@ import { redactForEvidence } from "../redact.js";
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * Port error codes a later attempt can clear: a tree is live only until its agent exits. Every other code, a
- * frozen-file drift or a missing pin among them, needs a person, so a retry would only repeat it. A pin's `git fetch`
- * fails only while origin is unreachable, unlike a pin that is not on main.
+ * Port error codes a later attempt can clear. A pin's `git fetch` fails only while origin is unreachable, unlike a pin
+ * that is not on main. Every other code, a frozen-file drift or a missing pin among them, needs a person, so a retry
+ * would only repeat it.
  */
-const RETRYABLE_CODES: readonly string[] = ["tree-live", "pin-fetch"];
+const RETRYABLE_CODES: readonly string[] = ["pin-fetch"];
 const retryableOf = (message: string): boolean => RETRYABLE_CODES.some((code) => message.startsWith(`[${code}] `));
 
 interface PortSpend {
