@@ -148,6 +148,23 @@ describe("lazy local backing candidates", () => {
     expect(Object.isFrozen(values)).toBe(false);
     expect(Object.isFrozen(values[1])).toBe(false);
   });
+  it("skips a malformed oid and keeps the valid candidate beside it", async () => {
+    const f = fixture();
+    const result = await parkWorktree(
+      f.target,
+      undefined,
+      options(async () => [
+        { oid: "not-a-commit-id", ref: "malformed" },
+        ...candidate(f, "selected"),
+      ])
+    );
+    expect(result).toEqual({
+      ok: true,
+      head: f.head,
+      branch: f.branch,
+      backingRef: "selected",
+    });
+  });
   it.each(["tracked", "no-origin", "dirty", "detached"] as const)(
     "keeps the reader lazy for %s",
     async (kind) => {
@@ -202,6 +219,7 @@ describe("lazy local backing candidates", () => {
     "sparse",
     "partial",
     "getter",
+    "non-string",
   ] as const)(
     "rejects %s candidates after actually invoking the reader",
     async (kind) => {
@@ -226,6 +244,8 @@ describe("lazy local backing candidates", () => {
       if (kind === "option") value = [{ oid: "--help", ref: "option" }];
       if (kind === "sparse") value = new Array(1);
       if (kind === "partial") value = [...candidate(f), null];
+      if (kind === "non-string")
+        value = [...candidate(f), { oid: 1, ref: "number" }];
       if (kind === "getter")
         value = [
           {
