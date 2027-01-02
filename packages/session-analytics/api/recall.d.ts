@@ -92,4 +92,139 @@ type LineageSubject = {
 /** The subject's links and those of every agent before it, oldest first; empty when the log does not know the subject. */
 declare function resolveLineage(ports: LineagePorts, subject: LineageSubject): Promise<LineageLink[]>;
 
-export { type CompactionBoundary, type ExitRow, type HandoffRow, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type RecallCitation, type ResumeRow, type SpawnRow, formatCitation, parseCitation, resolveLineage };
+/** One row of agent-chat's `events` table, with `meta` parsed. */
+interface EventRow {
+    eventId: number;
+    at: string;
+    kind: string;
+    actor: string;
+    target: string | null;
+    msgId: string | null;
+    ref: string | null;
+    body: string | null;
+    meta: Readonly<Record<string, unknown>>;
+}
+type PullRequestState = "open" | "merged" | "closed";
+/** A pull request entering a state, or moving its head, at a time. */
+interface PullRequestStateRow {
+    /** `<owner>/<repo>#<number>`; case does not matter. */
+    pr: string;
+    at: string;
+    state: PullRequestState;
+    head: string | null;
+}
+/** What the snapshot is read from. The host may return rows from after the cut; they are ignored. */
+interface SnapshotPorts {
+    /** Every row whose actor or target is one of `names`. */
+    eventsNaming(names: readonly string[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+    /** Every row whose `ref` is one of `refs`. */
+    eventsAbout(refs: readonly string[]): readonly EventRow[] | Promise<readonly EventRow[]>;
+    /** State changes of the named pull requests, each at the time it happened. */
+    pullRequestStates(prs: readonly string[]): readonly PullRequestStateRow[] | Promise<readonly PullRequestStateRow[]>;
+    /** Every line of the file, blank ones included, without its newline. */
+    transcriptLines(transcriptPath: string): Iterable<string> | AsyncIterable<string>;
+}
+/** The moment the context was replaced; what happened at `at` itself is still before it. */
+interface SnapshotCut {
+    at: string;
+    /** The last event row before the cut, when the host knows it. */
+    eventId?: number;
+    /** The size in bytes of the subject's transcript at the cut, when the host knows it. */
+    byteOffset?: number;
+}
+/** `at` is when the item last changed, which is what a renderer drops the oldest by. */
+interface SnapshotItem {
+    at: string;
+    citation: RecallCitation;
+}
+interface SnapshotAgent extends SnapshotItem {
+    name: string;
+    agentId: string;
+    state: "spawning" | "live" | "detached" | "exited" | "retired";
+    report: (SnapshotItem & {
+        firstLine: string;
+    }) | null;
+}
+interface SnapshotPullRequest extends SnapshotItem {
+    pr: string;
+    opened: boolean;
+    state: PullRequestState;
+    /** False when no state row reached the host by the cut; `state` is then `open` by assumption. */
+    stateRecorded: boolean;
+    head: string | null;
+}
+interface SnapshotMessage extends SnapshotItem {
+    from: string;
+    /** Null for a message typed straight into the session. */
+    msgId: string | null;
+    text: string;
+}
+interface SnapshotQuestion extends SnapshotItem {
+    msgId: string;
+    text: string;
+}
+interface SnapshotAnsweredQuestion extends SnapshotQuestion {
+    answer: SnapshotItem & {
+        by: string;
+        text: string;
+    };
+}
+interface SnapshotDecision extends SnapshotItem {
+    basis: "owner" | "decider" | "endorsed";
+    by: string;
+    text: string;
+    /** The message it answers, when the log holds it. */
+    question: string | null;
+}
+interface SnapshotClaim extends SnapshotItem {
+    /** Null for the worktree the session runs in. */
+    worktreePath: string | null;
+    /** Empty for a claim on the whole worktree. */
+    patterns: string[];
+}
+interface SnapshotTouch extends SnapshotItem {
+    id: string;
+}
+interface SnapshotCursor extends SnapshotItem {
+    /** The newest inbox message a read receipt names. */
+    msgId: string;
+    /** Inbox messages that arrived after it, which no receipt names. */
+    later: number;
+}
+/** Each section is oldest first. */
+interface SnapshotSections {
+    agents: SnapshotAgent[];
+    pullRequests: SnapshotPullRequest[];
+    owed: SnapshotMessage[];
+    openQuestions: SnapshotQuestion[];
+    answeredQuestions: SnapshotAnsweredQuestion[];
+    decisions: SnapshotDecision[];
+    ownerMessages: SnapshotMessage[];
+    claims: SnapshotClaim[];
+    tasks: SnapshotTouch[];
+    branches: SnapshotTouch[];
+    inboxCursor: SnapshotCursor[];
+}
+interface StateSnapshot {
+    agentName: string;
+    cutAt: string;
+    sections: SnapshotSections;
+}
+
+/**
+ * What the last link of `lineage` must not lose at `cut`, from event rows and its transcript. Events cover the whole
+ * lineage; the transcript is read for the current generation only, back through its resumes. Throws when no link had
+ * started by the cut.
+ */
+declare function buildSnapshot(ports: SnapshotPorts, lineage: readonly LineageLink[], cut: SnapshotCut): Promise<StateSnapshot>;
+
+/**
+ * The snapshot as text of at most `maxChars` characters, each line ending in its citation. Over the limit, the longest
+ * section gives up its oldest item first, so a long section cannot push out a short one. Throws when `maxChars` cannot
+ * hold the section headers.
+ */
+declare function renderSnapshot(snapshot: StateSnapshot, { maxChars }?: {
+    maxChars?: number;
+}): string;
+
+export { type CompactionBoundary, type EventRow, type ExitRow, type HandoffRow, type LineageLink, type LineageOrigin, type LineagePorts, type LineageSubject, type PullRequestStateRow, type RecallCitation, type ResumeRow, type SnapshotCut, type SnapshotPorts, type SnapshotSections, type SpawnRow, type StateSnapshot, buildSnapshot, formatCitation, parseCitation, renderSnapshot, resolveLineage };
