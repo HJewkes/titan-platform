@@ -14,7 +14,7 @@ import { FINISHED_PHASES } from "../shepherd/step-phase.js";
 import { waitingGates } from "../shepherd/waiting.js";
 import { LIST_FILTER, runFinished, waitingFilter, watchRows } from "../shepherd/watch-rows.js";
 import type { LaneScope, LaneSignalRead, LaneSignals, RepoQueue, ResourceSignals, SignalName } from "./back-pressure.js";
-import { laneComponents } from "./lane-components.js";
+import { laneComponents, MAPPED_INITIATIVES } from "./lane-components.js";
 import { readActionsQueues, readMachineSignals, resourcePorts, type ResourcePorts } from "./resource-signals.js";
 
 /** The factory config's `shepherd.repos`, as `laneComponents` reads it. */
@@ -104,10 +104,10 @@ interface QueueRepos {
   mapped: string[];
 }
 
-/** The lower-cased repos that the lanes of every initiative named in the config or by a registration land in. */
-function mappedRepos(registrations: readonly { task: string }[], configured: ConfiguredRepos): string[] {
+/** The lower-cased repos that the lanes of every initiative named in the lane map or the config land in. */
+function mappedRepos(configured: ConfiguredRepos): string[] {
   const tagged = Object.values(configured).flatMap(({ initiative }) => (initiative === undefined ? [] : [initiative]));
-  const initiatives = new Set([...tagged, ...registrations.map(({ task }) => task.split("/")[0] ?? "")]);
+  const initiatives = new Set([...MAPPED_INITIATIVES, ...tagged]);
   const components = [...initiatives].flatMap((initiative) => laneComponents({ initiative }, undefined, configured) ?? []);
   return components.flatMap((component) => (component === "factory-deploy" ? [] : [component.slice("main:".length).toLowerCase()]));
 }
@@ -123,7 +123,7 @@ function queueRepos(host: FactoryHost, routes: FactoryRoutes, configured: Config
   };
   const active = registrations.filter((registration) => registration.updatedAt >= since || live(registration.runId));
   const recent = new Set(active.map((registration) => registration.repo.toLowerCase()));
-  const mapped = new Set(mappedRepos(registrations, configured).filter((repo) => !recent.has(repo)));
+  const mapped = new Set(mappedRepos(configured).filter((repo) => !recent.has(repo)));
   return { recent: [...recent], mapped: [...mapped] };
 }
 
