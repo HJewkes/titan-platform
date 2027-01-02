@@ -86,6 +86,7 @@ const ROOT_READERS: Record<string, string> = {
   'commands/new.ts': 'reads ranks to pick the next one and returns no other initiative',
   'commands/sessions-browser.ts': 'uses initiative roots only to exclude sessions under them',
   'commands/_focus-helpers.ts': 'focus, pause, unfocus and unpause renumber the whole focused list',
+  'discover/index.ts': 'matches hits against every slug, then serves only those Shown allows',
 };
 
 function sourceFiles(dir: string): string[] {
@@ -145,8 +146,10 @@ describe('the visibility boundary in active-work', () => {
     expect(filesMatching(CALLER_WRITE)).toEqual(Object.keys(SURFACES).sort());
   });
 
-  it('reads the active root directly only in the commands that say why', () => {
-    const readers = filesMatching(ROOT_READDIR).filter((file) => file.startsWith('commands/'));
+  it('reads the active root directly only in the commands and discovery that say why', () => {
+    const readers = filesMatching(ROOT_READDIR).filter(
+      (file) => file.startsWith('commands/') || file === 'discover/index.ts',
+    );
 
     expect(readers).toEqual(Object.keys(ROOT_READERS).sort());
   });
