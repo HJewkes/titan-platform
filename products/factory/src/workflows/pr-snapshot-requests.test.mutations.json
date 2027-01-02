@@ -29,6 +29,24 @@
         "what one write costs 50 waiting runs re-reads each other PR once and no head's checks after one of 50 merges",
         "a write to one PR hides nothing shows every other PR behind after the merge that moved its base"
       ]
+    },
+    {
+      "name": "a retargeted base does not make a detail stale",
+      "file": "products/factory/src/workflows/pr-snapshot.ts",
+      "find": "\"headSha\", \"baseRef\", \"draft\"",
+      "replace": "\"headSha\", \"draft\"",
+      "kills": [
+        "a write to one PR hides nothing shows another PR's changed base on the next read"
+      ]
+    },
+    {
+      "name": "a push to a parent leaves its child's detail standing",
+      "file": "products/factory/src/workflows/pr-snapshot.ts",
+      "find": "cached.parentHead !== parentHead || ",
+      "replace": "",
+      "kills": [
+        "a write to one PR hides nothing shows a stacked PR behind after a push to its parent, and reads no unrelated PR again"
+      ]
     }
   ]
 }

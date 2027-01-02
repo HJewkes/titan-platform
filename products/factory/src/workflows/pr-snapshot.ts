@@ -68,6 +68,8 @@ interface Detail {
   at: number;
   epoch: number;
   checksVersion: number;
+  /** The head of the open PR this one is stacked on, when the detail was read; a push to it moves this PR's base. */
+  parentHead: string | undefined;
 }
 
 interface Checks {
@@ -188,16 +190,27 @@ async function snapshotPr(port: GitHubPort, timing: Timing, repo: RepoSlug, stat
   const row = state.list?.rows.get(number);
   if (!row) return port.getPr(repo, number);
   const cached = state.details.get(number);
-  if (cached && !detailStale(cached, row, state, timing)) return { ...cached.pr };
+  const parentHead = parentHeadOf(repo, state, row);
+  if (cached && !detailStale(cached, row, parentHead, state, timing)) return { ...cached.pr };
   const { epoch, generation } = state;
   const checksVersion = state.checks.get(row.headSha)?.version ?? 0;
   const pr = await port.getPr(repo, number);
-  if (generation === state.generation) state.details.set(number, { pr, at: timing.now(), epoch, checksVersion });
+  if (generation === state.generation) state.details.set(number, { pr, at: timing.now(), epoch, checksVersion, parentHead });
   return { ...pr };
 }
 
-function detailStale(cached: Detail, row: PullRequest, state: RepoState, timing: Timing): boolean {
-  if (cached.pr.headSha !== row.headSha || cached.pr.draft !== row.draft || cached.epoch !== state.epoch) return true;
+/** The list-row fields callers act on. A write to another PR drops no detail, so a change to one of these must show here. */
+const ROW_FIELDS = ["headSha", "baseRef", "draft", "autoMerge"] as const satisfies readonly (keyof PullRequest)[];
+
+/** A fork's branch may share the base's name, so only a head in this repo counts. */
+function parentHeadOf(repo: RepoSlug, state: RepoState, row: PullRequest): string | undefined {
+  const rows = [...(state.list?.rows.values() ?? [])];
+  return rows.find((pr) => pr.headRef === row.baseRef && pr.headRepo?.toLowerCase() === repo.toLowerCase())?.headSha;
+}
+
+function detailStale(cached: Detail, row: PullRequest, parentHead: string | undefined, state: RepoState, timing: Timing): boolean {
+  if (ROW_FIELDS.some((field) => cached.pr[field] !== row[field])) return true;
+  if (cached.parentHead !== parentHead || cached.epoch !== state.epoch) return true;
   if ((state.checks.get(row.headSha)?.version ?? 0) !== cached.checksVersion) return true;
   const ttl = cached.pr.mergeableState === "unknown" ? timing.pendingMs : timing.settledMs;
   return timing.now() - cached.at >= ttl;

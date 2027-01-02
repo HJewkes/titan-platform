@@ -72,6 +72,32 @@ describe("a write to one PR hides nothing", () => {
     expect((await read(8)).pr.headSha).toBe(fakeSha("moved"));
   });
 
+  it.each([
+    ["base", { baseRef: "release" }],
+    ["draft state", { draft: true }],
+    ["auto-merge", { autoMerge: true }],
+  ])("shows another PR's changed %s on the next read", async (_field, change) => {
+    const { fake, snapshot, read } = await waiting();
+    Object.assign(fake.pr(8), change);
+    snapshot.invalidate(REPO, 7);
+
+    expect((await read(8)).pr).toMatchObject(change);
+  });
+
+  it("shows a stacked PR behind after a push to its parent, and reads no unrelated PR again", async () => {
+    const { fake, snapshot, read, poll } = await waiting();
+    fake.pr(7).headRepo = REPO;
+    fake.pr(8).baseRef = fake.pr(7).headRef;
+    snapshot.invalidate(REPO);
+    await poll();
+    fake.pushHead(7, fakeSha("pushed"));
+    fake.pr(8).behind = true;
+    snapshot.invalidate(REPO, 7);
+
+    expect(await poll()).toMatchObject({ getPr: 2 });
+    expect((await read(8)).pr.behind).toBe(true);
+  });
+
   it("reads the written PR's checks again after a re-run at the same head", async () => {
     const { fake, snapshot, read } = await waiting();
     fake.setRuns(headOf(7), [successRun("validate", 2)]);
