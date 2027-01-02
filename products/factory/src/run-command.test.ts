@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -30,15 +30,16 @@ describe("runCommand", () => {
     const state = mkdtempSync(join(tmpdir(), "run-command-gh-"));
     writeFileSync(join(state, "gh"), "#!/bin/sh\necho 'gh: Forbidden (HTTP 403)' >&2\nexit 1\n");
     chmodSync(join(state, "gh"), 0o755);
+    vi.useFakeTimers({ now: Date.parse("2027-01-02T08:00:00Z"), toFake: ["Date"] });
     vi.stubEnv("XDG_STATE_HOME", state);
     vi.stubEnv("PATH", `${state}:${process.env.PATH}`);
 
     await runCommand("gh", ["api", "repos/octo/demo/commits/main/pulls"]);
 
+    vi.useRealTimers();
     vi.unstubAllEnvs();
-    const dir = join(state, "gh-calls");
-    const logged = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as unknown);
+    const logged: unknown = JSON.parse(readFileSync(join(state, "gh-calls", "2027-01-02.jsonl"), "utf8"));
     rmSync(state, { recursive: true });
-    expect(logged).toMatchObject([{ route: "repos/{o}/{r}/commits/main/pulls", status: 403 }]);
+    expect(logged).toMatchObject({ route: "repos/{o}/{r}/commits/main/pulls", status: 403 });
   });
 });

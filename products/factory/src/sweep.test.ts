@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { silentLogger } from "@titan-design/daemon";
@@ -44,6 +44,7 @@ describe("startSweep", () => {
 
   it("names the GitHub calls a tick makes after the sweep", async () => {
     const state = mkdtempSync(join(tmpdir(), "sweep-gh-calls-"));
+    vi.useFakeTimers({ now: Date.parse("2027-01-02T08:00:00Z"), toFake: ["Date"] });
     vi.stubEnv("XDG_STATE_HOME", state);
     vi.stubEnv("PATH", "");
     const sweep = startSweep(async () => startGhRun(["api", "user"])({ code: 0 }), 60_000, "test sweep", silentLogger);
@@ -51,9 +52,8 @@ describe("startSweep", () => {
     await sweep.tick();
     sweep.halt();
 
-    const dir = join(state, "gh-calls");
-    const logged = readdirSync(dir).map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as unknown);
+    const logged: unknown = JSON.parse(readFileSync(join(state, "gh-calls", "2027-01-02.jsonl"), "utf8"));
     rmSync(state, { recursive: true });
-    expect(logged).toMatchObject([{ caller: "titan-factory test sweep" }]);
+    expect(logged).toMatchObject({ caller: "titan-factory test sweep" });
   });
 });
