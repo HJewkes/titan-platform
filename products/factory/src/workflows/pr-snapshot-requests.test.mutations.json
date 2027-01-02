@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a write to one PR drops every PR's reads",
+      "file": "products/factory/src/workflows/pr-snapshot.ts",
+      "find": "      if (state) markStale(state, number);",
+      "replace": "      if (state) markStale(state, undefined);",
+      "kills": [
+        "what one write costs 50 waiting runs re-reads only the written PR when one of 50 is pushed to",
+        "what one write costs 50 waiting runs re-reads each other PR once and no head's checks after one of 50 merges"
+      ]
+    },
+    {
+      "name": "a PR read that a write overtook is kept as fresh",
+      "file": "products/factory/src/workflows/pr-snapshot.ts",
+      "find": "  if (generation === state.generation) state.details.set(",
+      "replace": "  if (generation >= 0) state.details.set(",
+      "kills": [
+        "a write to one PR hides nothing does not keep a PR read that the write overtook"
+      ]
+    },
+    {
+      "name": "a merge leaves the other PRs' reads standing",
+      "file": "products/factory/src/workflows/pr-snapshot.ts",
+      "find": "some((number) => !rows.has(number))) state.epoch += 1;",
+      "replace": "some((number) => !rows.has(number))) state.epoch += 0;",
+      "kills": [
+        "what one write costs 50 waiting runs re-reads each other PR once and no head's checks after one of 50 merges",
+        "a write to one PR hides nothing shows every other PR behind after the merge that moved its base"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import type { GitHubPort } from "@titan-design/github";
-import type { LiveHead } from "./review-dispatcher.js";
+import type { PrSnapshot } from "../workflows/pr-snapshot.js";
+import type { ListedHead, LiveHead } from "./review-dispatcher.js";
 import type { QueuedTarget, ReviewAsk } from "./ports.js";
 
 type Admission = { admit: true } | { admit: false; reason: string };
@@ -27,10 +28,20 @@ export function movedPastOnList(cached: CachedOpenList): MovedPast {
   };
 }
 
-/** The open PR's head read through the port, for a queued review whose head the cached list has not shown moving. */
+/** The open PR's head read through the port, for the review about to start. */
 export const openHeadOnPort = (port: GitHubPort): LiveHead => async ({ repo, pr }) => {
   const read = await port.getPr(repo, pr);
   return read.state === "open" ? read.headSha : undefined;
+};
+
+/**
+ * The head of each review in the queue, from the repo's shared open list: a row still at the asked head costs no PR read, so
+ * a pass costs the same however long the queue is (TP-7331). Any other row is confirmed through the port, since the list may
+ * be a tick stale and a stale row must not drop a review at the live head.
+ */
+export const openHeadOnList = (port: GitHubPort, snapshot: Pick<PrSnapshot, "openPrs">): ListedHead => async (target) => {
+  const row = (await snapshot.openPrs(target.repo)).find((pr) => pr.number === target.pr);
+  return row !== undefined && row.headSha === target.head ? row.headSha : openHeadOnPort(port)(target);
 };
 
 /** Pure: fixers first, then by the time their intent was recorded. */

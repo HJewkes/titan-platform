@@ -38,12 +38,22 @@
       ]
     },
     {
-      "name": "the pass does not read the live head of a queued review",
+      "name": "the pass does not read the live head of the queue's front",
       "file": "products/factory/src/shepherd/review-dispatcher.ts",
-      "find": "  await dropMovedLive(ports, book);\n",
+      "find": "      await dropIfMoved(book, front.name, front.review, ports.liveHead);\n",
       "replace": "",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue"
+        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
+        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving"
+      ]
+    },
+    {
+      "name": "every queued review's pull request is read each pass",
+      "file": "products/factory/src/shepherd/review-queue.ts",
+      "find": "  return row !== undefined && row.headSha === target.head ? row.headSha : openHeadOnPort(port)(target);\n",
+      "replace": "  return row === undefined ? undefined : openHeadOnPort(port)(target);\n",
+      "kills": [
+        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
       ]
     }
   ]

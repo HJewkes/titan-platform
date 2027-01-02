@@ -27,7 +27,7 @@ import { readShepherdLimits } from "./shepherd/limits-read.js";
 import { machineStopWatch, type MachineStopWatch } from "./shepherd/machine-stop.js";
 import { readMachine, spawnGate } from "./shepherd/spawn-gate.js";
 import type { SpawnLimits } from "./shepherd/spawn-limits.js";
-import { movedPastOnList, openHeadOnPort } from "./shepherd/review-queue.js";
+import { movedPastOnList, openHeadOnList, openHeadOnPort } from "./shepherd/review-queue.js";
 import { reviewCheckoutRoot } from "./shepherd/review-checkout.js";
 import { reviewCheckoutDisk } from "./shepherd/review-checkout-disk.js";
 import { workflowModeOf } from "./shepherd/review-shadow.js";
@@ -163,7 +163,7 @@ export function configuredRoutes(env: NodeJS.ProcessEnv, overrides: Partial<Fact
   const pacing = tickPacing({ now: overrides.now });
   const snapshot = prSnapshot(port, { now: overrides.now, tickMs: pacing.tickMs });
   const movedPast = movedPastOnList((repo) => snapshot.cachedOpen?.(repo));
-  const gate = overrides.spawnGate ?? spawnGate({ limits, disk: reviewCheckoutDisk(reviewCheckoutRoot()), onStop: machineStop.note, movedPast, liveHead: openHeadOnPort(port) });
+  const gate = overrides.spawnGate ?? spawnGate({ limits, disk: reviewCheckoutDisk(reviewCheckoutRoot()), onStop: machineStop.note, movedPast, listedHead: openHeadOnList(port, snapshot), liveHead: openHeadOnPort(port) });
   const store = overrides.store ?? shepherdStoreRef();
   const freeze = overrides.freeze ?? freezeStoreRef(overrides.now);
   const review = configuredReview(shepherd, config, seats, repos, roster, gate, fixerReview(freeze, store), machineStop, env);

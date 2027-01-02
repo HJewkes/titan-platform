@@ -1,5 +1,5 @@
 import type { WaitingReview } from "./review-queue.js";
-import type { ReviewAsk, ReviewStart } from "./ports.js";
+import type { QueuedTarget, ReviewAsk, ReviewStart } from "./ports.js";
 
 /** The queued review's pull request moved to a new head or closed before its turn, so it never started. */
 export class ReviewSuperseded extends Error {
@@ -14,6 +14,9 @@ export class ReviewSuperseded extends Error {
 /** The open PR's head now; undefined when it cannot be read or is no longer open. */
 export type LiveHead = (target: { repo: string; pr: number }) => Promise<string | undefined>;
 
+/** A queued review's head, from a list every waiter shares; it may be a tick old. Undefined as for `LiveHead`. */
+export type ListedHead = (target: QueuedTarget) => Promise<string | undefined>;
+
 /** What the dispatcher needs from the gate: the one queue, and the verdict that admits or defers the review at its front. */
 interface DispatcherPorts {
   enter(name: string, review: ReviewAsk): void;
@@ -22,7 +25,9 @@ interface DispatcherPorts {
   /** Throws `deferred` when the machine or the slots would not take the review now. */
   admit(name: string, running: readonly number[], review: ReviewAsk): void;
   deferred: (error: unknown) => boolean;
-  /** Absent means no live read is made. */
+  /** Read once per pass for every waiter; absent means only the front's head is read. */
+  listedHead?: ListedHead;
+  /** Read for the front alone, before it may start; absent means no live read is made. */
   liveHead?: LiveHead;
   /** Thrown to a review still queued after `holdMs`, so its step can give up as it did on a long machine hold. */
   expired: (waitedMs: number) => Error;
@@ -69,17 +74,12 @@ function waiterBook(ports: DispatcherPorts, onTick: () => void) {
 
 type Book = ReturnType<typeof waiterBook>;
 
-/** Gives up each waiter whose PR now stands at another head; one that cannot be read stays queued. */
-async function dropMovedLive(ports: DispatcherPorts, book: Book): Promise<void> {
-  const { liveHead } = ports;
-  if (!liveHead) return;
-  await Promise.all([...book.waiting].map(async ([name, { review }]) => {
-    const { target } = review;
-    if (!target?.head) return;
-    const current = await liveHead(target).catch(() => undefined);
-    if (current === undefined || current === target.head || !book.waiting.has(name)) return;
-    book.settle(name, new ReviewSuperseded(`superseded: the pull request moved from head ${target.head} to ${current}`, { from: target.head, to: current }));
-  }));
+/** Gives up the waiter when `headOf` shows its PR at another head; one that cannot be read stays queued. */
+async function dropIfMoved(book: Book, name: string, { target }: ReviewAsk, headOf: ListedHead | undefined): Promise<void> {
+  if (!headOf || !target?.head) return;
+  const current = await headOf(target).catch(() => undefined);
+  if (current === undefined || current === target.head || !book.waiting.has(name)) return;
+  book.settle(name, new ReviewSuperseded(`superseded: the pull request moved from head ${target.head} to ${current}`, { from: target.head, to: current }));
 }
 
 /** The queue's front that still has a waiter; undefined when none does. */
@@ -89,13 +89,15 @@ function frontOf(ports: DispatcherPorts, { waiting }: Book): (Waiter & { name: s
   return name === undefined || !waiter ? undefined : { ...waiter, name };
 }
 
-/** One pass over the front of the queue: gives up the expired, then admits and launches until the gate defers one. */
+/** One pass over the front of the queue: gives up the moved and the expired, then admits and launches until the gate defers one. The front's head is read live, so none starts at a head the list has not shown moving. */
 async function pass(ports: DispatcherPorts, book: Book): Promise<void> {
   const at = ports.now();
-  await dropMovedLive(ports, book);
+  await Promise.all([...book.waiting].map(([name, { review }]) => dropIfMoved(book, name, review, ports.listedHead)));
   for (const [name, waiter] of book.waiting) if (at - waiter.since >= ports.holdMs) book.settle(name, ports.expired(at - waiter.since));
   for (let front = frontOf(ports, book); front; front = frontOf(ports, book)) {
     try {
+      await dropIfMoved(book, front.name, front.review, ports.liveHead);
+      if (!book.waiting.has(front.name)) continue;
       const reviewers = await front.running();
       if (!book.waiting.has(front.name)) continue;
       ports.admit(front.name, reviewers, front.review);
