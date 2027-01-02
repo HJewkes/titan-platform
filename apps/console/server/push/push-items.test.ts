@@ -2,13 +2,18 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { silentLogger } from "@titan-design/daemon";
 import { consolidate, mergeByKeys, type OwnerItem } from "@titan-design/owner-queue";
 import { partialFake } from "@titan-design/test-kit";
 import type { AgentsSource } from "../agents.js";
 import { inboxItems, type WatchRow } from "../inbox-view.js";
 import type { ShepherdSource } from "../shepherd.js";
+import { addressStore } from "./addresses.js";
 import { pushItems, readPushItems } from "./items.js";
+import { pushLog } from "./log.js";
 import { planSweep } from "./policy.js";
+import { createPushService } from "./service.js";
+import { pushCommands } from "./status.js";
 
 const MINUTE = 60_000;
 const OPENED = new Date(2031, 0, 6, 10, 0).getTime();
@@ -110,11 +115,18 @@ describe("a rounds dir holding more closed rounds than are read", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("reads the cap line as more rounds existing, so the notice still goes out", async () => {
-    const read = await readPush();
+  it("reads the cap line as more rounds existing, so the notice goes out and the card reports no unreadable source", async () => {
+    const sent: string[] = [];
+    const service = createPushService({
+      mode: "shadow", read: readPush, log: pushLog(path.join(root, "push.jsonl")), addresses: addressStore(path.join(root, "addresses.json")),
+      sender: { send: async ({ sentence }) => (sent.push(sentence), { gone: [] }) }, logger: silentLogger, now: () => NOW,
+    });
 
-    expect(read.gaps).toBe(0);
-    expect(planSweep({ ...read, history: [], now: NOW }).map((entry) => entry.type)).toEqual(["notice"]);
+    await service.sweep();
+    const status = await pushCommands(service.status)["push.status"].run({}, { warnings: [], format: "json" });
+
+    expect(sent).toEqual(["An agent has a question"]);
+    expect(status).toMatchObject({ gaps: 0, failed: false });
   });
 
   it("still counts a round it could not read beside the cap line", async () => {

@@ -37,7 +37,7 @@
       "find": "!ROUND_CAP_LINE.test(gap)",
       "replace": "true",
       "kills": [
-        "a rounds dir holding more closed rounds than are read reads the cap line as more rounds existing, so the notice still goes out",
+        "a rounds dir holding more closed rounds than are read reads the cap line as more rounds existing, so the notice goes out and the card reports no unreadable source",
         "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line"
       ]
     },
