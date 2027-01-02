@@ -31,7 +31,7 @@ describe("signal emitter", () => {
       ["command_heads", "git commit;git push;gh pr create", "t11", 1],
     ]);
     expect(signalsAt("2026-07-01T00:00:26Z")[0]).toEqual(["task_wrap", "wrap", "t12", 0]);
-    expect(toolUseSignals("Write", { file_path: "/tmp/app.ts" })).toEqual([{ signal: "file_write", detail: "/tmp/app.ts" }]);
+    expect(toolUseSignals("Write", { file_path: "/outside-any-repo/app.ts" })).toEqual([{ signal: "file_write", detail: "/outside-any-repo/app.ts" }]);
   });
 
   it("a gh pr merge or create that is only quoted or heredoc text emits no pr signal", () => {

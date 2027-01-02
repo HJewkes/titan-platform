@@ -75,6 +75,9 @@ interface Tree {
   attachWaiters: Map<string, Set<() => void>>;
   debounceTimer: NodeJS.Timeout | null;
   rescanTimer: NodeJS.Timeout | null;
+  walking: boolean;
+  /** A change landed during the current walk, which may already have passed that directory. */
+  changedDuringWalk: boolean;
   closed: boolean;
   crawl: Crawl;
 }
@@ -90,6 +93,8 @@ function createTree(root: string, onChange: () => void, options: WatchTreeOption
     attachWaiters: new Map(),
     debounceTimer: null,
     rescanTimer: null,
+    walking: false,
+    changedDuringWalk: false,
     closed: false,
     crawl: {
       isClosed: () => tree.closed,
@@ -146,12 +151,34 @@ function notifyNowCovered(tree: Tree): void {
   for (const dir of [...tree.attachWaiters.keys()]) if (covered(tree, dir)) notifyAttached(tree, dir);
 }
 
+/**
+ * One walk at a time. A walk can outlast the debounce window (47 s over 103k directories), and
+ * each one holds its directory listings, so overlapping walks grow the heap until the process
+ * aborts (TP-7329). Changes during a walk share one follow-up.
+ */
 function scheduleRescan(tree: Tree): void {
   if (tree.closed || tree.rescanTimer) return;
+  if (tree.walking) {
+    tree.changedDuringWalk = true;
+    return;
+  }
   tree.rescanTimer = setTimeout(() => {
     tree.rescanTimer = null;
-    void attachBelow(tree.crawl, tree.root);
+    void rescan(tree);
   }, tree.debounceMs);
+}
+
+async function rescan(tree: Tree): Promise<void> {
+  tree.walking = true;
+  try {
+    await attachBelow(tree.crawl, tree.root);
+  } finally {
+    tree.walking = false;
+    if (tree.changedDuringWalk) {
+      tree.changedDuringWalk = false;
+      scheduleRescan(tree);
+    }
+  }
 }
 
 function watchDir(tree: Tree, dir: string, recursive = false): void {

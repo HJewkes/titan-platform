@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { usePreCalibrationStatuses } from "./writing-statuses-fixtures.test-helpers.js";
 import { runL0 } from "./eval-l0.js";
-import { REGISTER_BANDS, registerCheck, spokenText } from "./lint-register.js";
+import { REGISTER_BANDS, spokenText } from "@titan-design/prose";
+import { registerCheck } from "./lint-register.js";
 import { MAX_VETTED_SENTENCE_WORDS } from "./lint-voice.js";
 import { MAX_REWRITE_ROUNDS, planRegisterEdits, type BeatDirective } from "./rewrite-plan.js";
 import type { ScriptV1 } from "./script-schema.js";

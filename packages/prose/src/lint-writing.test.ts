@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REGISTER_CHECK_IDS, spokenText } from "./lint-register.js";
+import { spokenText } from "./measures.js";
 import { adjacentDelta, WRITING_BANDS } from "./lint-writing.js";
 
 const measure = (...spoken: string[]): number | undefined => adjacentDelta(spokenText(spoken));
@@ -36,11 +36,5 @@ describe("adjacentDelta", () => {
     const value = measure(`One. ${Array.from({ length: 140 }, () => "word").join(" ")}. One.`);
 
     expect(value).toBeLessThanOrEqual(WRITING_BANDS["adjacent-delta"].max);
-  });
-});
-
-describe("the writing rows", () => {
-  it("keep adjacent-delta out of the L0 register check, so the script stage never warns on it", () => {
-    expect(REGISTER_CHECK_IDS).not.toContain("register:adjacent-delta");
   });
 });

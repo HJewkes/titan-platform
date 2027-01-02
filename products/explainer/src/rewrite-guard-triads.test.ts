@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spokenText, triadSpans } from "./lint-register.js";
+import { spokenText, triadSpans } from "@titan-design/prose";
 import { guardBeat, type BeatRejectionRule, type BeatRewrite } from "./rewrite-guard.js";
 import { ScriptSchema, type ScriptBeat } from "./script-schema.js";
 import { scriptWith } from "./script-fixtures.test-helpers.js";

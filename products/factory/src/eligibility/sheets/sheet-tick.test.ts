@@ -60,6 +60,21 @@ describe("shadow tick proposed-sheet basis", () => {
     expect(laneRows(home)).toEqual([expect.objectContaining({ kind: "would-dispatch", task: "alpha/AL-3", basis: "selected", bet: "alpha/B1" })]);
   });
 
+  it("a lane with selected bets has its plan and open tasks read once per tick", async () => {
+    at(W47);
+    const counts = async (home: ReturnType<typeof shadowHome>) => {
+      const rpc = fakeRpc({ tasks: [task(3)], bets: [selectedBet(1, 1, ["alpha/AL-3"])] });
+      await shadowTickCli(home, rpc.fetch);
+      return { betReads: rpc.commands.filter((command) => command === "plan.bet.list").length, taskReads: rpc.commands.filter((command) => command === "task.list").length };
+    };
+
+    const withSheets = await counts(sheetHome());
+    const withoutSheets = await counts(sheetHome({ source: "selected" }));
+
+    expect(withSheets.betReads).toBe(1);
+    expect(withSheets).toEqual(withoutSheets);
+  });
+
   it("the selected source never reads a sheet", async () => {
     at(W47);
     const home = sheetHome({ source: "selected" });

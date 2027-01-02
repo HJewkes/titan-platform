@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runEvalCli } from "./eval-cli.js";
-import { WRITING_METRICS } from "./lint-writing.js";
+import { WRITING_METRICS } from "@titan-design/prose";
 import { calibrateWriting, formatWritingCheck, metricsOf, parseWritingCheck, windowsOf, WRITING_BUCKETS, type CorpusDoc, type WritingCheck } from "./writing-calibrate.js";
 import { loadCorpus, readPrecision, readThresholds } from "./writing-calibrate-cli.js";
 import { rowStatus, type RowMetrics, type StatusThresholds } from "./writing-status.js";

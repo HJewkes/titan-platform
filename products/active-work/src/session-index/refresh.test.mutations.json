@@ -27,6 +27,16 @@
       "kills": [
         "withRefreshLock aborts the signal, fails the holder and keeps the holder file when the lock is compromised"
       ]
+    },
+    {
+      "name": "a pass goes on past a yield after its signal aborts",
+      "file": "products/active-work/src/session-index/refresh.ts",
+      "find": "    await yieldPoint();\n    signal?.throwIfAborted();\n  };",
+      "replace": "    await yieldPoint();\n  };",
+      "kills": [
+        "runRefresh a full pass writes nothing after its signal aborts, whichever yield it aborts at",
+        "runRefresh a delta pass writes nothing after its signal aborts, whichever yield it aborts at"
+      ]
     }
   ]
 }

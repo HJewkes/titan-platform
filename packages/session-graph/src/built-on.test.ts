@@ -17,6 +17,7 @@ beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "titan-session-graph-built-on-"));
   repo = path.join(dir, "repo");
   mkdirSync(path.join(repo, ".git"), { recursive: true });
+  writeFileSync(path.join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
   writeFileSync(path.join(repo, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme/demo.git\n');
   graph = openSessionGraph(":memory:");
 });

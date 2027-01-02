@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { runEvalCli } from "./eval-cli.js";
 import { formatWritingReport } from "./writing-check-format.js";
 import { overrideWritingGatePolicy } from "./writing-gate-policy.js";
-import { WRITING_METRICS } from "./lint-writing.js";
+import { WRITING_METRICS } from "@titan-design/prose";
 import { scriptWith } from "./script-fixtures.test-helpers.js";
 import { parseWritingCheck, type BucketName } from "./writing-calibrate.js";
 import { scoreWriting, type WritingBeat } from "./writing-check.js";
