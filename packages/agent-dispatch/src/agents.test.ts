@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { listAgentLineage, listAgents, retire } from "./agents.js";
+import { listAgentLineage, listAgents, refusal, retire } from "./agents.js";
 import { DispatchError, DispatchTimeoutError } from "./dispatch.js";
 import { installExecutable } from "./test-support.js";
 
@@ -66,6 +66,14 @@ describe("listAgents", () => {
     const error = await listAgents(bin, 10_000).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DispatchTimeoutError);
     expect(error).toMatchObject({ message: expect.stringContaining("agents_result") });
+  });
+
+  it("maps an advised resume timeout to a timeout for a resume refusal", () => {
+    // agent-chat's timeoutAdvice text for a resume frame; `resumeAgent` rejects through this `refusal`.
+    const stderr =
+      "broker did not answer resume_result: the broker may still resume item-42. Before retrying, check agent_list prefix:item-42 for a live row.\n";
+
+    expect(refusal("agent resume", { status: 1, stdout: "", stderr })).toBeInstanceOf(DispatchTimeoutError);
   });
 
   it("keeps the reply-timeout text on stdout a plain refusal", async () => {
