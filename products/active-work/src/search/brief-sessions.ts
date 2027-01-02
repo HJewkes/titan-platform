@@ -56,7 +56,7 @@ function cwdInitiative(cwd: string | null, activeRoot: string): string | null {
   if (!cwd) return null;
   const relative = path.relative(path.resolve(activeRoot), path.resolve(cwd));
   if (relative === '' || path.isAbsolute(relative)) return null;
-  const first = relative.split(path.sep)[0];
+  const first = relative.split(path.sep).at(0);
   return first === undefined || first === '..' ? null : first;
 }
 

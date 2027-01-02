@@ -77,8 +77,8 @@ async function queryLoop(
   context: LoopContext,
 ): Promise<RelatedHit[]> {
   const retriever = input.retriever ?? relatedContext;
-  const text = input.labels[index];
-  const loop = input.loops[index];
+  const text = input.labels.at(index);
+  const loop = input.loops.at(index);
   if (text === undefined || loop === undefined) return [];
   try {
     const result = await retriever({
@@ -135,7 +135,7 @@ function dealHits(loops: OpenLoop[], perLoop: RelatedHit[][]): DealtHit[] {
     before = dealt.size;
     perLoop.forEach((hits, i) => {
       const hit = hits.find((candidate) => !dealt.has(candidate.ref));
-      const loop = loops[i];
+      const loop = loops.at(i);
       if (hit !== undefined && loop !== undefined) dealt.set(hit.ref, { loop, hit });
     });
   } while (dealt.size > before);

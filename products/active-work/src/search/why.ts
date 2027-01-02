@@ -61,7 +61,7 @@ function parseBlame(porcelain: string): Map<string, number[]> {
   const bySha = new Map<string, number[]>();
   for (const line of porcelain.split('\n')) {
     const header = PORCELAIN_HEADER.exec(line);
-    const sha = header?.[1];
+    const sha = header?.at(1);
     if (!header || sha === undefined) continue;
     const lines = bySha.get(sha) ?? bySha.set(sha, []).get(sha)!;
     lines.push(Number(header[2]));
@@ -101,7 +101,7 @@ function linksOf(message: string, repoName: string | null): CommitLinks & { subj
     subject,
     prNumber: pr ? Number(pr[1]) : null,
     repoName,
-    trailerSessionIds: [...new Set(Array.from(message.matchAll(SESSION_TRAILER)).flatMap((m) => m[1] ?? []))],
+    trailerSessionIds: [...new Set(Array.from(message.matchAll(SESSION_TRAILER)).flatMap((m) => m.at(1) ?? []))],
     refTaskIds: [...new Set(REFS_LINE.exec(message)?.[1]?.match(TASK_ID) ?? [])],
   };
 }
