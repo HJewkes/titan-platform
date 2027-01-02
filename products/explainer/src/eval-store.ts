@@ -23,6 +23,7 @@ const isPlainObject = (value: object): boolean => {
  * The bench's canonical JSON: keys sorted by code point, no whitespace, undefined members dropped.
  * It matches Python's `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`,
  * which minted the pilot's existing shas, for every value that has been through `JSON.parse`.
+ * Not agent-protocol's `canonicalJson`: that one sorts by UTF-16 unit, which orders astral-plane keys differently.
  */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);

@@ -1,4 +1,4 @@
-import { conversationRef, type ConversationIdentity, type ExecutionRecord, type UsageMeasurement } from "@titan-design/agent-protocol";
+import { canonicalJson, conversationRef, type ConversationIdentity, type ExecutionRecord, type UsageMeasurement } from "@titan-design/agent-protocol";
 import { TRACE_SCHEMA_VERSION, TraceAttemptSchema, TraceRunSchema, type TraceAttempt, type TraceRecord, type TraceRun } from "@titan-design/agent-protocol/trace";
 import type { GateStore } from "@titan-design/hitl";
 import { isRecord } from "@titan-design/rpc-protocol/narrow";
@@ -44,10 +44,6 @@ function runRecord(run: WorkflowRun, sources: RunTraceSources): TraceRun {
     error: run.error,
     paramsSha256: sources.digest(canonicalJson(run.params)),
   });
-}
-
-function canonicalJson(params: Record<string, string>): string {
-  return JSON.stringify(Object.fromEntries(Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
 }
 
 function resultAttempts(run: WorkflowRun, result: StepResult, sources: RunTraceSources): TraceAttempt[] {
