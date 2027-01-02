@@ -13,6 +13,7 @@ export type {
   RecoverableStepRunner,
   SeedResult,
   StepDispatchAck,
+  StepFailure,
   StepOperation,
   StepReconcileOutcome,
   StepResult,

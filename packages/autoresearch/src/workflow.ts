@@ -30,7 +30,7 @@ import {
 import { frozenOverlap } from "./post-check.js";
 import { applyOps, quotaViolations } from "./queue.js";
 import { EMPTY_REGISTRIES, recordAnalysis, recordOutcome, type Registries } from "./registry.js";
-import { IdeaSchema, OutcomeSchema, QueueOpsSchema, resultSchemaFor, type ArResult, type Idea, type Outcome, type Proposal, type QueueOps } from "./schemas.js";
+import { IdeaSchema, isDeferred, OutcomeSchema, QueueOpsSchema, resultSchemaFor, type ArResult, type Idea, type Outcome, type Proposal, type QueueOps } from "./schemas.js";
 import { select } from "./select.js";
 import { cutIfDue, SnapshotSettingsSchema, startSnapshots, syncOpen, withKept, type SnapshotRun, type SnapshotState } from "./snapshot.js";
 import { dispatch, recorded, step } from "./steps.js";
@@ -284,30 +284,41 @@ function unpicked(queue: readonly Idea[], picks: readonly Idea[]): Idea[] {
   return queue.filter((idea) => !picked.has(idea.id));
 }
 
+/** Ideas a host refused for now run again next round under their own id, as a superseded winner does. */
+function deferredIdeas(outcomes: readonly Outcome[], ideas: ReadonlyMap<string, Idea>, round: number): Idea[] {
+  return outcomes.filter(isDeferred).map(({ ideaId }) => ({ ...ideas.get(ideaId)!, source: "requeue" as const, round: round + 1 }));
+}
+
+/** A round in which every pick was refused for now tried nothing, so it says nothing about gain. */
+function withoutGain(before: number, kept: readonly string[], outcomes: readonly Outcome[]): number {
+  if (kept.length > 0) return 0;
+  return outcomes.length > 0 && outcomes.every(isDeferred) ? before : before + 1;
+}
+
 async function runRound(run: Run, state: LoopState, round: number): Promise<LoopState> {
   const { ops, planned, cursor } = await roundOps(run, state, round);
   const queue = await nextQueue(run, state, ops, round);
   const { picks, draws } = await pick(run, queue, state, round);
   const ideas = new Map([...state.ideas, ...queue.map((idea) => [idea.id, idea] as const)]);
   const rc = roundContext(run, state, round, picks);
-  const sigma = rc.band.sigma;
   const stops = await fanOut(run, rc, picks, round);
   const moved = await settleWinners(rc, ideas, stops);
   await summarize(run, round, rc, planned, moved);
-  const outcomes = finalOutcomes(stops, { sigma, superseded: moved.superseded, reevals: moved.reevals });
+  const outcomes = finalOutcomes(stops, { sigma: rc.band.sigma, superseded: moved.superseded, reevals: moved.reevals });
   const registries = outcomes.reduce((acc, outcome) => recordOutcome(acc, ideas.get(outcome.ideaId)!, outcome, round), recordAnalysis(state.registries, ops.analysis, round));
-  const evidence = outcomes.map((outcome) => evidenceRow(round, outcome, run.pinned.target.digestMicro));
+  const tried = outcomes.filter((outcome) => !isDeferred(outcome));
+  const evidence = tried.map((outcome) => evidenceRow(round, outcome, run.pinned.target.digestMicro));
   const archived = await archive(run, round, { outcomes, digest: rc.digest, ops, draws, registries, evidence, ...(planned.planner ? { planner: planned.planner } : {}) });
   return {
     best: moved.best,
     noise: withPairs(state.noise, outcomes, run),
-    queue: [...unpicked(queue, picks), ...moved.requeue],
+    queue: [...unpicked(queue, picks), ...moved.requeue, ...deferredIdeas(outcomes, ideas, round)],
     ideas,
-    outcomes: [...state.outcomes, ...outcomes],
+    outcomes: [...state.outcomes, ...tried],
     evidence: [...state.evidence, ...evidence],
     registries,
     keptLastRound: moved.kept,
-    roundsWithoutGain: moved.kept.length > 0 ? 0 : state.roundsWithoutGain + 1,
+    roundsWithoutGain: withoutGain(state.roundsWithoutGain, moved.kept, outcomes),
     inboxCursor: cursor,
     spend: addSpend(state.spend, outcomes, planned.usage, moved.reevals),
     archives: archived === undefined ? state.archives : [...state.archives, archived],

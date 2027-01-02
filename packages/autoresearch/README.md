@@ -67,6 +67,11 @@ source diff moves the ratchet.
   `baselineDir`, the idea stops with `no-baseline-dir`. The ratchet input carries the move record:
   round, idea, Δ, σ, the kept runs' digests and the pin. Dead-end and bug rows name their idea and
   round.
+- **Failed steps.** Every dispatch step that fails is recorded with its error, so a restarted host
+  replays past it. A failure inside a ladder stops that idea with reason `error:<step id>` and the
+  text in `error`. A host that fails a step with the error class `retry-later:<code>` (prefix
+  `RETRY_LATER`) says the step was refused for now: the class becomes the reason, the idea goes back
+  in the queue for the next round, and it counts toward no stop, draw or digest.
 - **Optional ports.** `ar-load-wait` runs before each implement and `ar-archive` at each round's
   end, with `{outcomes, digest, ops, draws, registries, evidence}`. A host without `loadWait` or
   `archive` gets an immediate empty answer.

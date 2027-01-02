@@ -80,7 +80,7 @@ describe("a configured factory", () => {
 
     expect(run.status).toBe("failed");
     expect(run.error).toContain(`[pin-not-on-main] ${side}`);
-    expect(Object.values(run.stepResults).map((result) => result.stepId)).not.toContain("ar-pin");
+    expect(Object.values(run.stepResults)).toEqual([expect.objectContaining({ stepId: "ar-pin", failure: expect.objectContaining({ retryable: false }) })]);
   });
 
   it("binds a host and hears an event through both the routes' own hooks and autoresearch's", () => {

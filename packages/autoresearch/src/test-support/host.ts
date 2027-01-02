@@ -14,12 +14,15 @@ export interface TestHost {
   close(): void;
 }
 
+/** A port error may carry the class a real host would give it, as a refused spawn does. */
+const classOf = (error: unknown) => (error instanceof Error && "errorClass" in error ? { errorClass: String(error.errorClass) } : {});
+
 function route(handler: ArStepHandler): StepRoute {
   const run = async ({ prompt, signal }: { prompt: string; signal: AbortSignal }) => {
     try {
       return { ok: true as const, output: JSON.stringify({ result: await handler.run(JSON.parse(prompt), signal) }) };
     } catch (error) {
-      return { ok: false as const, error: error instanceof Error ? error.message : String(error), retryable: false };
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), retryable: false, ...classOf(error) };
     }
   };
   return { match: arStepId(handler.name), onRestart: handler.onRestart, runner: { run } };

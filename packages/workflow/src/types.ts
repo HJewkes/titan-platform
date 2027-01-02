@@ -56,6 +56,15 @@ export interface StepResult<TData extends Record<string, unknown> = Record<strin
   usage?: StepUsage;
   /** The dispatch attempt that produced this result, so a trace can name it; absent reads as 0. */
   attempt?: number;
+  /** Set only on a dispatch that failed under `recordFailure`: it has no output, and a replay throws it again. */
+  failure?: StepFailure;
+}
+
+/** Why a recorded dispatch failed: the `StepFailedError` fields a replay rebuilds it from. */
+export interface StepFailure {
+  error: string;
+  retryable: boolean;
+  errorClass?: string;
 }
 
 export interface ActiveStepBase {
@@ -121,6 +130,11 @@ export interface DispatchOptions<T = Record<string, unknown>> {
   vars?: Record<string, string>;
   /** Parses the output as JSON into `data`; a payload that fails it fails the step without a retry. */
   schema?: ZodType<T>;
+  /**
+   * Records a failed step with its error, and a replay throws that failure again rather than running the step live. Set
+   * it wherever the workflow catches a `StepFailedError` and goes on. A cancelled step is never recorded.
+   */
+  recordFailure?: boolean;
 }
 
 export interface AssistedOptions {

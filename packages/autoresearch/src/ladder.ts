@@ -4,7 +4,7 @@ import { implementerBrief, type Digest } from "./digest.js";
 import { confirmRule, improvement, keepRule, zeroToleranceHit, type Band, type KeepSettings } from "./keep.js";
 import { arStepId } from "./manifest.js";
 import { ImplementedSchema, LoadWaitSchema, ReleasedSchema, StaticCheckSchema, TreeSchema, type Fork, type Pinned, type RunPin } from "./ports.js";
-import { ArMicroSchema, microSignalArg, type ArMicro, type ArResult, type DiffSize, type Idea, type Outcome } from "./schemas.js";
+import { ArMicroSchema, microSignalArg, RETRY_LATER, type ArMicro, type ArResult, type DiffSize, type Idea, type Outcome } from "./schemas.js";
 import { recorded, step } from "./steps.js";
 
 /** The recorded pin an evaluator step names, so a restarted host can rebuild its evaluator; never a wall-clock value. */
@@ -149,9 +149,10 @@ async function climb(rc: RoundContext, idea: Idea, at: Lane): Promise<Outcome> {
   return caseRungs(rc, at.scope, ready);
 }
 
-const failedStop = (idea: Idea, error: StepFailedError): Outcome => ({
-  ideaId: idea.id, lineage: idea.lineage, cell: idea.cell, verdict: "stopped", reason: `error:${error.stepId}`, rungReached: "none", runs: [],
-});
+function failedStop({ id, lineage, cell }: Idea, { stepId, reason: error, errorClass }: StepFailedError): Outcome {
+  const reason = errorClass?.startsWith(RETRY_LATER) ? errorClass : `error:${stepId}`;
+  return { ideaId: id, lineage, cell, verdict: "stopped", reason, error, rungReached: "none", runs: [] };
+}
 
 async function allocated(rc: RoundContext, idea: Idea, scope: string, lane: number): Promise<Outcome> {
   const tree = await step(rc.ctx, `${arStepId("alloc")}:${scope}`, { runId: rc.ctx.runId, ideaId: idea.id, base: rc.best.head, lane }, TreeSchema);

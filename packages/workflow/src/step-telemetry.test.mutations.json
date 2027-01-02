@@ -3,9 +3,9 @@
   "mutations": [
     {
       "name": "a completed result drops its restart count",
-      "file": "packages/workflow/src/context.ts",
-      "find": "restarts: completed.restarts,",
-      "replace": "",
+      "file": "packages/workflow/src/step-failure.ts",
+      "find": "startedAt, firstStartedAt, restarts };",
+      "replace": "startedAt, firstStartedAt };",
       "kills": [
         "step timing on a completed result records a single try's start as both its start and its first start, with no restarts",
         "step timing on a completed result keeps the first start and the restart count after a restart re-dispatches the step"

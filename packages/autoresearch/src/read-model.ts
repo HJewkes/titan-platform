@@ -31,7 +31,8 @@ import type { ArEvalView, ArIdeaView, ArLadderView, ArMetricView, ArReevalView, 
 
 type Steps = ReadonlyMap<string, StepResult>;
 
-const indexSteps = (run: WorkflowRun): Steps => new Map(Object.values(run.stepResults).map((result) => [result.stepId, result]));
+/** A failed step answered nothing, so it reads as a step that never completed; its cost still counts in `spendOf`. */
+const indexSteps = (run: WorkflowRun): Steps => new Map(Object.values(run.stepResults).filter((result) => !result.failure).map((result) => [result.stepId, result]));
 
 function dispatched<T>(steps: Steps, stepId: string, schema: z.ZodType<T>): T | undefined {
   const result = steps.get(stepId);
