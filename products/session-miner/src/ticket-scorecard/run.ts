@@ -25,13 +25,12 @@ import { openDatabase, runMigrations, type Db } from "@titan-design/store-sqlite
 import { EXIT_LOCKED, tryLock } from "../graph-refresh.js";
 import { dirtySet } from "./dirty.js";
 import { freezeWeeks, type FreezeResult } from "./freeze.js";
-import { buildIndexes, closeSources, notMeasured, openSources, rowSources, type Indexes, type RowSources, type ScorecardPaths } from "./load.js";
+import { buildIndexes, closeSources, notMeasured, openSources, rowSources, type Indexes, type NotMeasured, type RowSources, type ScorecardPaths } from "./load.js";
 import type { PerRunSource } from "./per-run.js";
 import { snapshotPool } from "./pool.js";
 import { factoryHealthInput } from "./read-health.js";
 import type { OriginLinkCounts } from "./read-origin.js";
 import { computeRows } from "./rows.js";
-import type { SourceName } from "./sources.js";
 import { readMarks, writeMarks } from "./watermarks.js";
 
 /** sysexits' EX_UNAVAILABLE: a store a row needs is missing, so nothing was recomputed and the unit shows failed. */
@@ -56,8 +55,8 @@ export interface ScorecardRunResult {
   mode: "incremental" | "rebuild";
   ok: boolean;
   exitCode: number;
-  /** Stores that were absent or did not answer; their facts read as not measured. */
-  notMeasured: SourceName[];
+  /** Stores that were absent or did not answer, and initiatives with no task files; their facts read as not measured. */
+  notMeasured: NotMeasured[];
   /** Label rows read and lines that did not parse; null when the file is absent. */
   labels: { rows: number; invalid: number } | null;
   dirtyTasks: number;

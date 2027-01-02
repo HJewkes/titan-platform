@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "the render stage spec leaves the plate out of its inputs",
+      "file": "products/explainer/src/workflow/stage-spec.ts",
+      "find": "\"voice\", \"plate\"], qa:",
+      "replace": "\"voice\"], qa:",
+      "kills": [
+        "explainer run with a plate renders the whole video over --plate and records the plate track's sha",
+        "explainer run with a plate renders only the beats --plate-beats names over their plates and records the plate track's sha",
+        "explainer run with a plate keys the render on the plate's bytes, not its path",
+        "explainer run with a plate keeps the base run's plate when a rerun names none"
+      ]
+    },
+    {
+      "name": "the render body drops the plate its key names",
+      "file": "products/explainer/src/workflow/stage-workflows.ts",
+      "find": "...(input.artifacts.plate ? { plate: readPlate(input.artifacts.plate, input.artifacts, deps.store) } : {}),",
+      "replace": "",
+      "kills": [
+        "explainer run with a plate renders the whole video over --plate and records the plate track's sha",
+        "explainer run with a plate renders only the beats --plate-beats names over their plates and records the plate track's sha",
+        "explainer run with a plate keys the render on the plate's bytes, not its path",
+        "explainer run with a plate keeps the base run's plate when a rerun names none"
+      ]
+    },
+    {
+      "name": "a stored per-beat plate names no beat",
+      "file": "products/explainer/src/render/plate-artifact.ts",
+      "find": "{ beats: mapFiles(plate.beats, put) }",
+      "replace": "{ beats: {} }",
+      "kills": [
+        "explainer run with a plate renders only the beats --plate-beats names over their plates and records the plate track's sha"
+      ]
+    },
+    {
+      "name": "the run never stores the plate its flags name",
+      "file": "products/explainer/src/workflow/host-plan.ts",
+      "find": "...(request.plate ? { plate: storePlate(request.plate, store) } : {})",
+      "replace": "",
+      "kills": [
+        "explainer run with a plate renders the whole video over --plate and records the plate track's sha",
+        "explainer run with a plate renders only the beats --plate-beats names over their plates and records the plate track's sha",
+        "explainer run with a plate keys the render on the plate's bytes, not its path",
+        "explainer run with a plate keeps the base run's plate when a rerun names none"
+      ]
+    }
+  ]
+}

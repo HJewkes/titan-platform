@@ -119,6 +119,7 @@ describe('runDoctor', () => {
       'session-leases',
       'workspace-index',
       'charter',
+      'lint',
     ]);
   });
 
