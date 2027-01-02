@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./apns": {
+      "types": "./dist/apns/index.d.ts",
+      "import": "./dist/apns/index.js"
     }
   },
   "files": [

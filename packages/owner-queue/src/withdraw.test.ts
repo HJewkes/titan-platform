@@ -156,6 +156,19 @@ describe("restoreDeposit", () => {
     await writeDeposit(dir, deposit());
 
     expect(await restoreDeposit(dir, ID, { as: "seat-a", actor: OPS, now: NOW })).toEqual({ id: ID, outcome: "not-withdrawn" });
+    expect(await readdir(dir)).not.toContain(WITHDRAW_LOG);
+  });
+
+  it("leaves the deposit withdrawn when the restore cannot be logged", async () => {
+    await writeDeposit(dir, deposit());
+    await withdrawDeposit(dir, ID, { reason: "obsolete", as: "seat-a", actor: OPS, now: NOW });
+    await rm(join(dir, WITHDRAW_LOG));
+    await mkdir(join(dir, WITHDRAW_LOG));
+
+    const error = await restoreDeposit(dir, ID, { as: "seat-a", actor: OPS, now: LATER }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ code: "EISDIR" });
+    expect(await readWithdrawal(dir, ID)).toMatchObject({ reason: "obsolete" });
   });
 
   it("refuses a seat that did not file the deposit and leaves it withdrawn", async () => {
