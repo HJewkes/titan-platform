@@ -171,11 +171,15 @@ export async function renderArtifactsBody(args: {
     return renderStaticArtifacts(artifacts, slug);
   }
   let handle: TimerHandle | undefined;
+  const abandon = new AbortController();
   const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
-    handle = timer.setTimeout(() => resolve(TIMED_OUT), deadlineMs);
+    handle = timer.setTimeout(() => {
+      resolve(TIMED_OUT);
+      abandon.abort();
+    }, deadlineMs);
   });
   try {
-    const statuses = await Promise.race([fetcher(artifacts.branches), deadline]);
+    const statuses = await Promise.race([fetcher(artifacts.branches, abandon.signal), deadline]);
     if (statuses === TIMED_OUT) return renderTimedOut(artifacts, slug, deadlineMs);
     return renderLiveArtifacts(artifacts, statuses, slug);
   } catch {
