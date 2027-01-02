@@ -86,6 +86,13 @@ describe("graph-refresh", () => {
     expect(result).toMatchObject({ outcome: "ok", health: { sessions: 1 } });
   });
 
+  it.each([0, -1])("takes over a lock naming pid %i, which names a process group and not a holder", (pid) => {
+    mkdirSync(state, { recursive: true });
+    writeFileSync(lockPath, JSON.stringify({ pid, startedAt: "2026-10-08T00:00:00Z" }));
+
+    expect(tryLock(lockPath)).toBe("acquired");
+  });
+
   it("leaves the old graph intact and fails loudly when the refresh is killed mid-write", async () => {
     await minerRefresh();
     const marker = path.join(dir, "child.pid");
