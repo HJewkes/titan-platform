@@ -81,7 +81,7 @@ interface LineageLink {
     /** Byte offsets in the transcript of the compactions that fell inside this link, ascending. */
     compactionCuts: number[];
 }
-/** A name means its newest holder, a session the newest agent that ran it. */
+/** A name means its newest holder, never the successor of a teleport that has not landed; a session the newest agent that ran it. */
 type LineageSubject = {
     agentId: string;
 } | {
