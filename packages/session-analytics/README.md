@@ -54,7 +54,8 @@ priceRequest(
   match. Rules match a tool name, a Bash command head, or a read or written path.
 - `readRequestToolCalls(db, window)` — each request's tool calls as `ActionCall`s, with the
   `command_heads`, `file_read` and `file_write` signals session-read extracted for them.
-- `renderCostReportText(report)` — the same report as plain-text tables, ending with
+- `renderCostReportText(report)` — the same report as plain-text tables, headed by the share of
+  requests that matched no price row, ending with
   `LIST_PRICE_CAVEAT` and the price-table and coverage footer.
 - `renderCostReportSections(report, sections)`, `COST_REPORT_SECTIONS` — chosen sections of that
   text under the same header, with the caveat and footer last; one question's answer, not the
