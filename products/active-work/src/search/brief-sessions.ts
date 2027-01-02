@@ -10,14 +10,15 @@ import {
 import { defaultGraphPath } from '../session-index/graph.js';
 import { visibilityFor, type Shown } from '../sessions/visibility.js';
 import { utf8Bytes, type BriefBlock } from './brief-block.js';
-import { namedFiles } from './brief-task-files.js';
+import { taskFiles } from './brief-task-files.js';
 import type { RelatedDegradation } from './related.js';
 
 /**
  * The spawn brief's recent-sessions section (TP-5453 P11b): sessions that touched the files the
- * assignment names, in the last two weeks. A session is listed only when every initiative its task
- * edges name is one the agent view shows (or, with no task edges, its cwd's initiative is), so one
- * that touched an owner-only initiative at all, or maps to none, never reaches a spawn.
+ * assignment or a task it names points at, in the last two weeks. A session is listed only when
+ * every initiative its task edges name is one the agent view shows (or, with no task edges, its
+ * cwd's initiative is), so one that touched an owner-only initiative at all, or maps to none,
+ * never reaches a spawn.
  */
 
 const SESSIONS_SHARE_BYTES = 500;
@@ -34,8 +35,11 @@ const SECTION_GAP = '\n\n';
 interface BriefSessionsInput {
   text: string;
   activeRoot: string;
+  initiative?: string;
   now: Date;
   dbPath?: string;
+  /** Injected by tests to make the task lookup fail. */
+  resolveFiles?: typeof taskFiles;
 }
 
 export interface BriefSessions {
@@ -95,21 +99,33 @@ function readVisible(
   }
 }
 
+const NOTHING: BriefSessions = { lines: [], refs: [], degraded: [] };
+
+const degradedBy = (reason: string, message: string): BriefSessions => ({
+  ...NOTHING,
+  degraded: [{ source: 'sessions', reason, message }],
+});
+
+async function findSessions(input: BriefSessionsInput): Promise<BriefSessions> {
+  const named = await (input.resolveFiles ?? taskFiles)({
+    text: input.text,
+    activeRoot: input.activeRoot,
+    ...(input.initiative !== undefined ? { initiative: input.initiative } : {}),
+  });
+  const files: TouchedFileQuery[] = named.map((filePath) => ({ path: filePath }));
+  if (files.length === 0) return NOTHING;
+  const dbPath = input.dbPath ?? defaultGraphPath();
+  if (!existsSync(dbPath)) return degradedBy('missing', `no index at ${dbPath}`);
+  const shown = await visibilityFor({ activeRoot: input.activeRoot, warnings: [] });
+  return { ...readVisible({ ...input, dbPath }, files, shown), degraded: [] };
+}
+
 /** Always the agent view: `/rpc` runs every caller as the owner, so no caller is consulted. */
 export async function briefSessions(input: BriefSessionsInput): Promise<BriefSessions> {
-  const files: TouchedFileQuery[] = namedFiles(input.text).map((filePath) => ({ path: filePath }));
-  if (files.length === 0) return { lines: [], refs: [], degraded: [] };
-  const dbPath = input.dbPath ?? defaultGraphPath();
-  if (!existsSync(dbPath)) {
-    const missing = { source: 'sessions', reason: 'missing', message: `no index at ${dbPath}` };
-    return { lines: [], refs: [], degraded: [missing] };
-  }
-  const shown = await visibilityFor({ activeRoot: input.activeRoot, warnings: [] });
   try {
-    return { ...readVisible({ ...input, dbPath }, files, shown), degraded: [] };
+    return await findSessions(input);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { lines: [], refs: [], degraded: [{ source: 'sessions', reason: 'error', message }] };
+    return degradedBy('error', err instanceof Error ? err.message : String(err));
   }
 }
 
