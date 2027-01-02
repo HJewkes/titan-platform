@@ -145,25 +145,38 @@ const reportedPullRequest = (log: SnapshotLog) => (row: EventRow): PullRequestMe
   return pr ? [{ ...cite(row), pr, opened: log.mine(row.actor, row.at), head: report.head ?? null }] : [];
 };
 
-/** A spawned agent's clean final report asks for nothing and is already in the agents section. */
+/**
+ * Any later message from the lineage to the asker settles what the asker sent before it, since many answers carry no
+ * reply reference. A spawned agent's clean final report asks for nothing and is already in the agents section.
+ */
 function owedOf(log: SnapshotLog, spawned: ReadonlySet<string>): SnapshotMessage[] {
-  const parents = new Map([...log.sent, ...log.received].map((r) => [r.msgId, r.ref]));
-  const lastReply = new Map(log.sent.map((r) => [threadOf(parents, r), r.eventId]));
+  const lastSentTo = new Map(log.sent.map((r) => [r.target, r.eventId]));
+  const asks = log.received.filter((r) => r.kind === "message" && !isAutomated(r));
+  const takenBack = new Set([...groupBy(asks, (r) => r.actor).values()].flatMap(takenBackIn));
   const closes = (r: EventRow) => spawned.has(r.actor) && parseReport(bodyOf(r)).status === "DONE";
-  return log.received
-    .filter((r) => r.kind === "message" && !isAutomated(r) && !closes(r) && (lastReply.get(threadOf(parents, r)) ?? 0) < r.eventId)
-    .map(toMessage);
+  return asks.filter((r) => !closes(r) && !takenBack.has(r) && (lastSentTo.get(r.actor) ?? 0) < r.eventId).map(toMessage);
 }
 
-/** The id of the thread's first message that the log can reach. */
-function threadOf(parents: ReadonlyMap<string | null, string | null>, row: EventRow): string | null {
-  const seen = new Set<string | null>([row.msgId]);
-  let root = row.msgId;
-  for (let ref = row.ref; ref !== null && !seen.has(ref); ref = parents.get(ref) ?? null) {
-    seen.add(ref);
-    root = ref;
-  }
-  return root;
+/** A line that opens by taking something back; reports also use these verbs about code, so the verb alone proves nothing. */
+const TAKES_BACK = /^[ \t*-]*(?:please\s+)?(?:(?:i|this)\s+)?(?:withdr[ae]w[ns]?|withdrawing|supersed(?:es?|ing)|retract(?:s|ing)?|disregard|ignore|never\s?mind|scratch that)\b.*$/gim;
+/** Wording that means the asker's own message when the line gives no message id. */
+const OWN_MESSAGE = /\b(?:my|the above)\b|^[ \t*-]*(?:never\s?mind|scratch that)\b/i;
+const MESSAGE_ID = /\b[0-9a-f]{8}(?:-[0-9a-f-]+)?\b/gi;
+
+/**
+ * The messages of one asker that a later one of theirs withdraws or supersedes: those whose ids the line gives, else
+ * the one it replies to, else the one just before it. The later message itself stays owed, as it may ask anew.
+ */
+function takenBackIn(asks: readonly EventRow[]): EventRow[] {
+  return asks.flatMap((row, i) =>
+    (bodyOf(row).match(TAKES_BACK) ?? []).flatMap((line) => {
+      const earlier = asks.slice(0, i);
+      const ids = line.toLowerCase().match(MESSAGE_ID) ?? [];
+      const named = earlier.filter((r) => ids.some((id) => r.msgId?.toLowerCase().startsWith(id)));
+      if (named.length || ids.length || !OWN_MESSAGE.test(line)) return named;
+      return earlier.find((r) => r.msgId !== null && r.msgId === row.ref) ?? earlier.at(-1) ?? [];
+    }),
+  );
 }
 
 /** The broker's own notices, and automation that writes as the human under a `source` of its own. */

@@ -64,20 +64,45 @@ describe("buildSnapshot", () => {
 
   it("owes a message answered after the cut and not one answered before it", async () => {
     const events = [
-      message(1, "peer", "seat", "Which port?"), message(2, "peer", "seat", "Which host?"),
-      message(3, "seat", "peer", "Port 80.", { ref: "m1" }), message(30, "seat", "peer", "Host a.", { ref: "m2" }),
+      message(1, "peer", "seat", "Which port?"), message(2, "seat", "peer", "Port 80.", { ref: "m1" }),
+      message(3, "peer", "seat", "Which host?"), message(30, "seat", "peer", "Host a.", { ref: "m3" }),
     ];
 
-    expect((await sectionsAt(20, { events })).owed).toEqual([{ from: "peer", msgId: "m2", text: "Which host?", at: at(2), citation: e(2) }]);
+    expect((await sectionsAt(20, { events })).owed).toEqual([{ from: "peer", msgId: "m3", text: "Which host?", at: at(3), citation: e(3) }]);
     expect((await sectionsAt(40, { events })).owed).toEqual([]);
   });
 
-  it("follows the thread: a reply further down settles what came before it, and a new turn is owed again", async () => {
+  it("settles everything an asker sent before any later message to them, in whatever thread", async () => {
     const events = [
-      message(1, "peer", "seat", "First"), message(2, "peer", "seat", "Also", { ref: "m1" }), message(3, "seat", "peer", "Both done", { ref: "m2" }), message(4, "peer", "seat", "And this?", { ref: "m3" }),
+      message(1, "peer", "seat", "First"), message(2, "peer", "seat", "Second"), message(3, "seat", "peer", "Both done"),
+      message(4, "peer", "seat", "Third"), message(5, "peer", "seat", "Fourth", { ref: "m3" }),
     ];
 
-    expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m4"]);
+    expect((await sectionsAt(3, { events })).owed).toEqual([]);
+    expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m4", "m5"]);
+  });
+
+  it("still owes the asker when the later message went to another peer, even on the same thread", async () => {
+    const events = [message(1, "peer", "seat", "Which port?"), message(2, "seat", "other", "Peer asks which port", { ref: "m1" })];
+
+    expect((await sectionsAt(20, { events })).owed.map((m) => m.msgId)).toEqual(["m1"]);
+  });
+
+  it.each([
+    ["the message before it", "Never mind, found it.", {}, [1, 2, 4, 5]],
+    ["the message before it, on a later line", "Status: BLOCKED\n- Supersedes my last message. Which host?", {}, [1, 2, 4, 5]],
+    ["the message it replies to", "Please disregard my question.", { ref: "m2" }, [1, 3, 4, 5]],
+    ["the message whose id it gives", "Withdraw the merge request (aaaaaaaa).", {}, [2, 3, 4, 5]],
+    ["nothing when the id is not the asker's own", "Withdraw my request bbbbbbbb.", {}, [1, 2, 3, 4, 5]],
+    ["nothing when the line is about something else", "- ignore depth: 1 test fails", {}, [1, 2, 3, 4, 5]],
+    ["nothing when the line is quoted", "> Never mind my question.", {}, [1, 2, 3, 4, 5]],
+  ])("drops %s when the asker takes it back", async (_what, body, over, owed) => {
+    const events = [
+      message(1, "peer", "seat", "Merge it?", { msgId: "aaaaaaaa-0000-4000-8000-000000000000" }), message(2, "peer", "seat", "Which port?"), message(3, "peer", "seat", "Which host?"),
+      message(4, "other", "seat", "Which key?", { msgId: "bbbbbbbb-0000-4000-8000-000000000000" }), message(5, "peer", "seat", body, over),
+    ];
+
+    expect((await sectionsAt(20, { events })).owed.map((m) => m.citation)).toEqual(owed.map(e));
   });
 
   it("owes nothing to broker notices, automation or a spawned agent's clean report", async () => {
