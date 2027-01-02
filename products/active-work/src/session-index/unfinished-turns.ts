@@ -58,7 +58,8 @@ export async function rollupUnfinishedTurns(
   graph: WorkspaceGraph,
   yieldPoint: () => Promise<void>,
   pageSize = UNFINISHED_PAGE,
+  signal?: AbortSignal,
 ): Promise<number> {
   const sessions = await unfinishedSessions(graph, yieldPoint, pageSize);
-  return rollupYielding(graph, [...sessions], yieldPoint);
+  return rollupYielding(graph, [...sessions], yieldPoint, signal);
 }
