@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "deadline never aborts the fetch",
+      "file": "products/active-work/src/bootstrap/render-artifacts.ts",
+      "find": "      abandon.abort();\n",
+      "replace": "",
+      "kills": ["live status deadline aborts the git and gh commands the fetcher started when the deadline wins"]
+    },
+    {
+      "name": "gh runs without the signal",
+      "file": "products/active-work/src/bootstrap/live-status.ts",
+      "find": "getGhRunner()(\"gh\", args, { signal })",
+      "replace": "getGhRunner()(\"gh\", args)",
+      "kills": ["live status deadline aborts the git and gh commands the fetcher started when the deadline wins"]
+    },
+    {
+      "name": "branch probes run without the signal",
+      "file": "products/active-work/src/bootstrap/live-status.ts",
+      "find": "(b) => fetchGitStatus(b, signal)",
+      "replace": "(b) => fetchGitStatus(b)",
+      "kills": ["live status deadline aborts the git and gh commands the fetcher started when the deadline wins"]
+    }
+  ]
+}
