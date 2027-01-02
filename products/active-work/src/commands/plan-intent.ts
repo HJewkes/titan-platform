@@ -1,9 +1,10 @@
 import { INTENT_DIGEST_SCHEMA, INTENT_SECTIONS, IntentLineSchema, parseIntentDigest, type IntentLine } from '@titan-design/pm';
+import path from 'node:path';
 import { z } from 'zod';
 import { defineCommand, type CommandContext } from '../registry/index.js';
 import { NotFoundError, UsageError, ValidationError } from '../errors.js';
 import { atomicWrite } from '../utils/fs-atomic.js';
-import { isInitiativeSlug } from '../sessions/initiatives.js';
+import { canonicalize, isInitiativeSlug, isInside } from '../sessions/initiatives.js';
 import {
   appendOwnerMessages,
   legacyOwnerMessagesPath,
@@ -122,6 +123,18 @@ function renderDigest(lane: string, initiative: string, lines: readonly IntentLi
   return [...head, ...body, ''].join('\n');
 }
 
+/**
+ * Where `--out` may write: anywhere for the owner's plain terminal, else only under the active root.
+ * Returns the resolved path, because the kernel reads `link/..` differently from the path that was checked.
+ */
+async function digestTarget(ctx: CommandContext, out: string): Promise<string> {
+  if (ctx.caller === 'owner' && !ctx.remote) return out;
+  const resolved = path.resolve(out);
+  const parent = await canonicalize(path.dirname(resolved));
+  if (isInside(parent, await canonicalize(ctx.activeRoot))) return path.join(parent, path.basename(resolved));
+  throw new ValidationError(`--out must be inside the active root ${ctx.activeRoot}; only the owner's terminal may write outside it`);
+}
+
 const DigestArgsSchema = z.object({ initiative: text, out: text.optional(), lane: text.optional() });
 
 export const planIntentDigest = defineCommand({
@@ -144,7 +157,7 @@ export const planIntentDigest = defineCommand({
     const markdown = renderDigest(laneOf(args), args.initiative, lines);
     const parsed = parseIntentDigest(markdown);
     if (!parsed.ok) throw new ValidationError(parsed.errors.map((error) => `line ${error.line}: ${error.message}`).join('\n'));
-    if (args.out !== undefined) await atomicWrite(args.out, markdown);
+    if (args.out !== undefined) await atomicWrite(await digestTarget(ctx, args.out), markdown);
     return { initiative: args.initiative, lines: parsed.lines, markdown };
   },
 });
