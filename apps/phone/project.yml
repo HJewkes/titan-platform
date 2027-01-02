@@ -1,0 +1,51 @@
+# XcodeGen input. `xcodegen generate` writes TitanConsole.xcodeproj and App/Info.plist, both ignored by git.
+name: TitanConsole
+options:
+  deploymentTarget:
+    iOS: "17.0"
+configFiles:
+  Debug: Settings.xcconfig
+  Release: Settings.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  TitanConsole:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: design.titan.console
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Titan
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ConsoleHost: $(CONSOLE_HOST)
+        ConsolePort: $(CONSOLE_PORT)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: design.titan.console
+            CFBundleURLSchemes: [titan-console]
+    scheme:
+      testTargets: [LinkTests]
+  # No host app: the tests compile the address check directly, so running them never opens the console.
+  LinkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - App/ConsoleAddress.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: design.titan.console.linktests
+        GENERATE_INFOPLIST_FILE: YES
