@@ -138,6 +138,22 @@ describe("claude-print harness", () => {
     expect(within.ok).toBe(true);
   });
 
+  it.each([
+    ["absent", undefined],
+    ["null", null],
+    ["empty", {}],
+    ["all zeros", { "claude-sonnet-5": { inputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }],
+    ["missing a cache count", { "claude-sonnet-5": { inputTokens: 2, cacheReadInputTokens: 0 } }],
+  ])("refuses a call under maxInputTokens when its modelUsage is %s", async (_state, modelUsage) => {
+    writeFileSync(join(dir, "result.json"), JSON.stringify(cannedResult({ modelUsage })));
+
+    const limited = await runAgent(printConfig({ maxInputTokens: 100 }), { env: fakeEnv() });
+    const unlimited = await runAgent(printConfig(), { env: fakeEnv() });
+
+    expect(limited).toMatchObject({ ok: false, failure: { kind: "runtime_error", reason: expect.stringContaining("could not be measured") } });
+    expect(unlimited.ok).toBe(true);
+  });
+
   it("passes the requested effort to the CLI as --effort", async () => {
     const result = await runAgent(printConfig({ effort: "low" }), { env: fakeEnv() });
 

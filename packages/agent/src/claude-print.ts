@@ -220,6 +220,8 @@ function maxTurnsFailure(result: LooseResult, config: AgentRunConfig<unknown>): 
 function inputTokensFailure(usage: AgentUsage, limit: number | undefined): AgentFailure | undefined {
   if (limit === undefined) return undefined;
   const used = Object.values(usage.modelUsage).reduce((sum, m) => sum + m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens, 0);
+  // No call reads zero tokens, so a zero or NaN sum means the CLI left the counts out.
+  if (!(used > 0)) return { kind: "runtime_error", reason: `claude -p input tokens could not be measured against maxInputTokens ${limit}` };
   if (used <= limit) return undefined;
   return { kind: "runtime_error", reason: `claude -p read ${used} input tokens, over maxInputTokens ${limit}` };
 }
