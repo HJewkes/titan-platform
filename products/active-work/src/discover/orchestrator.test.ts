@@ -3,11 +3,18 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDiscovery } from './index.js';
-import { withEmptyActiveRoot, withTempActiveRoot } from '../test-support/test-helpers.js';
+import discoverCommand from '../commands/discover.js';
+import {
+  withEmptyActiveRoot,
+  withTempActiveRoot,
+  writeAgentVisibleBrief,
+} from '../test-support/test-helpers.js';
 import { discoverProjects } from './projects.js';
 import { discoverGit } from './git.js';
 import { discoverGitHub } from './github.js';
 import { discoverClaudeSessions } from './claude.js';
+import type { CommandContext } from '../registry/types.js';
+import { writeCharter } from '../test-support/visibility.js';
 
 const ORIG_CLAUDE_PROJECTS_ROOT = process.env.CLAUDE_PROJECTS_ROOT;
 
@@ -29,10 +36,12 @@ afterEach(() => {
   }
 });
 
+const OWNER: Pick<CommandContext, 'caller' | 'warnings'> = { caller: 'owner', warnings: [] };
+
 describe('runDiscovery', () => {
   it('returns empty hits and errors when no sources are configured', async () => {
     await withEmptyActiveRoot(async () => {
-      const result = await runDiscovery({});
+      const result = await runDiscovery({}, OWNER);
       expect(result.hits).toEqual([]);
       expect(result.errors).toEqual([]);
     });
@@ -47,7 +56,7 @@ describe('runDiscovery', () => {
         mkdirSync(path.join(projectsRoot, 'sample-initiative-work'));
         mkdirSync(path.join(projectsRoot, 'unrelated-project'));
 
-        const result = await runDiscovery({ projects_root: projectsRoot });
+        const result = await runDiscovery({ projects_root: projectsRoot }, OWNER);
 
         const matched = result.hits.find((h) => h.ref === 'sample-initiative-work');
         const unmatched = result.hits.find((h) => h.ref === 'unrelated-project');
@@ -75,7 +84,7 @@ describe('runDiscovery', () => {
           `2026-05-12T00:00:00.000Z\tdrop\tdropped-project\t-\n`,
         );
 
-        const result = await runDiscovery({ projects_root: projectsRoot });
+        const result = await runDiscovery({ projects_root: projectsRoot }, OWNER);
 
         const refs = result.hits.map((h) => h.ref);
         expect(refs).toContain('kept-project');
@@ -101,11 +110,102 @@ describe('runDiscovery', () => {
       ];
       writeFileSync(sessionFile, lines.join('\n') + '\n');
 
-      const result = await runDiscovery({});
+      const result = await runDiscovery({}, OWNER);
       const claudeHit = result.hits.find((h) => h.source === 'claude-session');
       expect(claudeHit).toBeDefined();
       expect(claudeHit?.slug_match).toBe('sample-initiative');
     });
+  });
+});
+
+function writeSession(cwd: string): void {
+  const dir = path.join(tempClaudeRoot, cwd.replaceAll('/', '-'));
+  mkdirSync(dir);
+  const record = { type: 'user', cwd, message: { content: 'plan the beds' } };
+  writeFileSync(path.join(dir, 'abcdef.jsonl'), JSON.stringify(record) + '\n');
+}
+
+function seedInitiatives(activeRoot: string): void {
+  writeCharter(activeRoot, []);
+  writeAgentVisibleBrief(activeRoot, 'orchard');
+  mkdirSync(path.join(activeRoot, 'orchard-ledger'));
+}
+
+async function claudeRefs(caller: CommandContext['caller'], cwds: string[]): Promise<string[]> {
+  cwds.forEach(writeSession);
+  let refs: string[] = [];
+  await withEmptyActiveRoot(async (activeRoot) => {
+    seedInitiatives(activeRoot);
+    const result = await runDiscovery({}, { caller, warnings: [] });
+    refs = result.hits.map((h) => h.ref).sort();
+  });
+  return refs;
+}
+
+describe('runDiscovery visibility', () => {
+  it('returns no hit for an owner-only initiative session to an agent', async () => {
+    expect(await claudeRefs('agent', ['/work/orchard-ledger'])).toEqual([]);
+  });
+
+  it('returns the owner-only initiative session to the owner', async () => {
+    expect(await claudeRefs('owner', ['/work/orchard-ledger'])).toEqual(['/work/orchard-ledger']);
+  });
+
+  it('returns a shown initiative session to an agent and withholds an unmatched one', async () => {
+    expect(await claudeRefs('agent', ['/work/orchard', '/work/scratch'])).toEqual(['/work/orchard']);
+  });
+
+  it('withholds from an agent a hit that names both a shown and an owner-only initiative', async () => {
+    expect(await claudeRefs('agent', ['/work/orchard/orchard-ledger'])).toEqual([]);
+  });
+});
+
+const WITHHELD =
+  "2 discovery hits withheld from a non-owner caller; run `active-work discover` from the owner's own terminal to see them";
+
+async function discoveryWarnings(
+  caller: CommandContext['caller'],
+  cwds: string[]
+): Promise<string[]> {
+  cwds.forEach(writeSession);
+  const warnings: string[] = [];
+  await withEmptyActiveRoot(async (activeRoot) => {
+    seedInitiatives(activeRoot);
+    await runDiscovery({}, { caller, warnings });
+  });
+  return warnings;
+}
+
+describe('runDiscovery withheld warning', () => {
+  const cwds = ['/work/orchard', '/work/orchard-ledger', '/work/scratch'];
+
+  it('counts the hits withheld from an agent without naming them', async () => {
+    const warnings = await discoveryWarnings('agent', cwds);
+
+    expect(warnings).toContain(WITHHELD);
+    expect(warnings.join('\n')).not.toMatch(/orchard|scratch/);
+  });
+
+  it('says nothing when an agent is served every hit', async () => {
+    const warnings = await discoveryWarnings('agent', ['/work/orchard']);
+
+    expect(warnings.filter((w) => w.includes('discovery'))).toEqual([]);
+  });
+
+  it('prints the count to stderr when an agent reads human output', async () => {
+    cwds.forEach(writeSession);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await withEmptyActiveRoot(async (activeRoot) => {
+        seedInitiatives(activeRoot);
+        const ctx: CommandContext = { activeRoot, warnings: [], format: 'human', caller: 'agent' };
+        await discoverCommand.run({}, ctx);
+      });
+
+      expect(stderr.mock.calls.map(([chunk]) => chunk)).toContain(`${WITHHELD}\n`);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });
 
