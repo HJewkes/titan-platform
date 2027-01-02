@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "mutations": [
+    {
+      "name": "a malformed oid discards the whole candidate list",
+      "file": "packages/worktree/src/park-local-backing.ts",
+      "find": "if (!isFullObjectId(oid)) continue;",
+      "replace": "if (!isFullObjectId(oid)) return undefined;",
+      "kills": [
+        "lazy local backing candidates skips a malformed oid and keeps the valid candidate beside it"
+      ]
+    }
+  ]
+}

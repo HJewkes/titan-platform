@@ -128,6 +128,20 @@ describe("explainer pr trigger", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it.each([
+    { name: "a failed", cause: "snapshot down", readPrs: async () => Promise.reject(new Error("snapshot down\nsecond line")) },
+    { name: "an unparseable", cause: "headSha", readPrs: async () => [{ repo: REPO, number: 11 }] },
+  ])("--visual-path warns once on stderr about $name PR list and still lists the owner gate", async ({ cause, readPrs }) => {
+    const { run, out, err } = cli({ readWaiting: async () => ({ owner: [gate()], seat: [] }), readPrs });
+
+    const code = await run("trigger", "--dry-run", "--json", "--data-dir", await scratch(), "--visual-path", "src/ui/**");
+
+    expect(code).toBe(0);
+    expect(JSON.parse(out.join(""))).toMatchObject([{ pr: `${REPO}#7`, outcome: "would-start" }]);
+    expect(err.join("")).toContain(cause);
+    expect(err.join("").trimEnd().split("\n")).toHaveLength(1);
+  });
+
   it("reads no PR list without --visual-path", async () => {
     const { run, out } = cli({
       readWaiting: async () => ({ owner: [], seat: [] }),
