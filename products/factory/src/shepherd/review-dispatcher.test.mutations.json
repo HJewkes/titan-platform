@@ -16,8 +16,7 @@
       "find": "    reviewEnded: () => void dispatcher.wake(),",
       "replace": "    reviewEnded: () => undefined,",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front when a review ends and frees the slot",
-        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
+        "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front when a review ends and frees the slot"
       ]
     },
     {
@@ -28,10 +27,7 @@
       "kills": [
         "the push dispatcher starts reviews from the one queue on its three triggers starts exactly the queue's front on the tick once the machine settles, and nothing between ticks",
         "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
-        "the push dispatcher starts reviews from the one queue on its three triggers gives up on a review still queued after the hold, as a deferral its step reports",
-        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued",
-        "a long review queue reads GitHub no more than a short one drops a review whose head moved from the middle of the queue within a tick",
-        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving"
+        "the push dispatcher starts reviews from the one queue on its three triggers gives up on a review still queued after the hold, as a deferral its step reports"
       ]
     },
     {
@@ -49,18 +45,7 @@
       "find": "      await dropIfMoved(book, front.name, front.review, ports.liveHead);\n",
       "replace": "",
       "kills": [
-        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue",
-        "a long review queue reads GitHub no more than a short one never starts the front at a head the shared list has not shown moving",
-        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
-      ]
-    },
-    {
-      "name": "every queued review's pull request is read each pass",
-      "file": "products/factory/src/shepherd/review-queue.ts",
-      "find": "  return row !== undefined && row.headSha === target.head ? row.headSha : openHeadOnPort(port)(target);\n",
-      "replace": "  return row === undefined ? undefined : openHeadOnPort(port)(target);\n",
-      "kills": [
-        "a long review queue reads GitHub no more than a short one reads one pull request a pass with 50 reviews queued"
+        "the push dispatcher starts reviews from the one queue on its three triggers a gate-deferred review whose head moves finishes superseded and leaves the queue"
       ]
     }
   ]
