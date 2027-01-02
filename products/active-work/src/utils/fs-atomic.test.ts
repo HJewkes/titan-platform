@@ -121,7 +121,7 @@ describe('withFileLock', () => {
     try {
       let signal: AbortSignal | undefined;
       // Rejecting on abort, as a cancellable fn would, must not displace the compromise error.
-      const fn = vi.fn((given: AbortSignal) => {
+      const fn = vi.fn((given?: AbortSignal) => {
         signal = given;
         return new Promise<string>((_, reject) =>
           given?.addEventListener('abort', () => reject(new Error('fn stopped'))),
