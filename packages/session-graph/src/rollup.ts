@@ -121,7 +121,8 @@ export async function rollupYielding(graph: SessionGraph, sessionIds: readonly s
       await yieldPoint();
       signal?.throwIfAborted();
     } catch (err) {
-      if (!signal?.aborted) rollupSessions(graph, unique.slice(i + 1));
+      if (signal?.aborted) throw err;
+      rollupSessions(graph, unique.slice(i + 1));
       throw err;
     }
   }

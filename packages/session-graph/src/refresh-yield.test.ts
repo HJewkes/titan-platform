@@ -93,7 +93,9 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
       if (calls === 2) throw new Error("shutdown");
     };
 
-    await expect(indexTranscript(graph, transcript, { yieldPoint: abort })).rejects.toThrow("shutdown");
+    const outcome = await indexTranscript(graph, transcript, { yieldPoint: abort }).catch((err: unknown) => err);
+
+    expect(outcome).toEqual(new Error("shutdown"));
 
     expect(graph.db.inTransaction).toBe(false);
     expect(count(graph, "SELECT COUNT(*) AS n FROM fact")).toBe(0);
@@ -109,7 +111,9 @@ describe("refreshCorpus with a yieldPoint (TP-4175)", () => {
       if (n > 0 && n < 6) throw new Error("shutdown");
     };
 
-    await expect(refreshCorpus(graph, transcripts, { yieldPoint: abortMidRollup })).rejects.toThrow("shutdown");
+    const outcome = await refreshCorpus(graph, transcripts, { yieldPoint: abortMidRollup }).catch((err: unknown) => err);
+
+    expect(outcome).toEqual(new Error("shutdown"));
 
     expect(count(graph, "SELECT COUNT(*) AS n FROM turn WHERE ended_at IS NULL")).toBe(0);
     expect(ended()).toBe(6);
