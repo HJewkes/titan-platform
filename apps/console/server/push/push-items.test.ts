@@ -76,6 +76,62 @@ describe("an ask whose inbox row changes while it stays open", () => {
     expect(planned([read([gateAsk]), merged, read([gateAsk])])).toEqual(["An agent has a question"]);
   });
 
+  describe("a new ask that merges into an already notified row", () => {
+    const chat = (ref: string, keys: string[], openedAt = OPENED): OwnerItem => ask(`chat:${ref}`, "agent-chat", ref, keys, { kind: "decide", lens: "blocking-agent", openedAt: new Date(openedAt).toISOString() });
+    const row = (msgId: string, kind: string, at = OPENED, meta: Record<string, string> = {}) => ({ msgId, kind, from: "seat", text: "", at, meta });
+    const prompt = (msgId: string, at = OPENED) => row(msgId, "approval_request", at, { source: "hook" });
+    type Sweep = [now: number, factory: OwnerItem[], rows: ReturnType<typeof row>[]];
+    const sent = (...sweeps: Sweep[]) => {
+      const history: ReturnType<typeof planSweep> = [];
+      for (const [now, factory, rows] of sweeps) history.push(...planSweep({ ...pushItems(inboxItems(consolidate(mergeByKeys(factory)).order, [shepherd]), rows), history, now }));
+      return history.map((entry) => (entry.type === "notice" ? `${entry.sentence}: ${entry.items.flat().join("+")}` : "Already answered"));
+    };
+    const LATER = OPENED + 10 * MINUTE;
+    const NOON = new Date(2031, 0, 6, 12, 0).getTime();
+    const AFTERNOON = NOON + 30 * MINUTE;
+    const gateNotice = `Items are waiting in the inbox: hitl:${GATE}`;
+
+    it("a later question sharing a notified question's task gets its own notice", () => {
+      const first = chat("m2", ["task:EX-1"]);
+      const both = [first, chat("m3", ["task:EX-1"], LATER)];
+
+      expect(sent([NOW, [first], [row("m2", "question")]], [LATER + 2 * MINUTE, both, [row("m2", "question"), row("m3", "question", LATER)]])).toEqual([
+        "An agent has a question: agent-chat:m2",
+        "An agent has a question: agent-chat:m3",
+      ]);
+    });
+
+    it("a later question sharing a notified merge gate's run is notified at once", () => {
+      const later = chat("m2", [`run:${RUN}`], AFTERNOON);
+
+      expect(sent([NOON, [gate], []], [AFTERNOON + 2 * MINUTE, [later, gate], [row("m2", "question", AFTERNOON)]])).toEqual([gateNotice, "An agent has a question: agent-chat:m2"]);
+    });
+
+    it("a later background prompt sharing a notified merge gate's run is notified at once", () => {
+      const later = chat("m2", [`run:${RUN}`], AFTERNOON);
+
+      expect(sent([NOON, [gate], []], [AFTERNOON + 2 * MINUTE, [later, gate], [prompt("m2", AFTERNOON)]])).toEqual([gateNotice, "An agent needs a yes or no: agent-chat:m2"]);
+    });
+
+    it("a gate's own notifier ask does not notify again, while a question beside it does", () => {
+      const own = row("m1", "question", AFTERNOON, { task: `gate:${GATE}` });
+      const other = chat("m2", [`run:${RUN}`], AFTERNOON);
+
+      expect(sent([NOON, [gate], []], [AFTERNOON + 2 * MINUTE, [gateAsk, other, gate], [own, row("m2", "question", AFTERNOON)]])).toEqual([gateNotice, "An agent has a question: agent-chat:m2"]);
+    });
+
+    it("a prompt opened after its row's first prompt expired is notified before its own expiry", () => {
+      const first = chat("m2", ["task:EX-1"]);
+      const late = OPENED + 40 * MINUTE;
+      const both = [first, chat("m3", ["task:EX-1"], late)];
+
+      expect(sent([NOW, [first], [prompt("m2")]], [late + 2 * MINUTE, both, [prompt("m2"), prompt("m3", late)]])).toEqual([
+        "An agent needs a yes or no: agent-chat:m2",
+        "An agent needs a yes or no: agent-chat:m3",
+      ]);
+    });
+  });
+
   it("a gate folded into a round's row stays open, with every ask merged into it", () => {
     const deposit = ask("z-deposit", "deposit", "seat/d-1", [`pr:${PR}@${HEAD}`]);
     const pinned = { ...gate, keys: [...gate.keys, `pr:${PR}@${HEAD}`] };

@@ -64,6 +64,19 @@ function kindOf(item: InboxItem, sources: readonly Source[], rows: QueueRows): P
   return KIND_ORDER.find((kind) => kinds.has(kind));
 }
 
+/** The gate notifier files its ask as `gate:<id>`; the gate's own notice stands for it. */
+const GATE_TASK = "gate:";
+
+/** The chat asks that notify even after their row has: a question or a background prompt some agent asked itself. */
+function ownAsks(sources: readonly Source[], rows: QueueRows): PushItem[] {
+  return sources.flatMap((source) => {
+    const row = source.system === "agent-chat" ? rows.get(source.ref) : undefined;
+    if (row === undefined || row.meta["task"]?.startsWith(GATE_TASK)) return [];
+    const kind = chatKind(row);
+    return kind === "question" || kind === "prompt" ? [{ keys: [keyOf(source)], kind, openedAt: row.at }] : [];
+  });
+}
+
 export function pushItems(inbox: readonly InboxItem[], queue: readonly BrokerEvent[]): Omit<PushRead, "gaps"> {
   const rows = new Map(queue.map((row) => [row.msgId, row]));
   /** The inbox may serve a kept read, so a chat ask the broker no longer lists is already closed. */
@@ -74,7 +87,7 @@ export function pushItems(inbox: readonly InboxItem[], queue: readonly BrokerEve
     if (kind === undefined) return [];
     /** A round's row names its own round only, so another round sharing a question with it still gets its notice. */
     const keys = keysOf(kind === "round" ? sources.slice(0, 1) : sources);
-    return [{ keys, kind, openedAt: Date.parse(item.openedAt) }];
+    return [{ keys, kind, openedAt: Date.parse(item.openedAt), asks: ownAsks(sources, rows) }];
   });
   return { items, open: new Set(inbox.flatMap((item) => keysOf(stillOpen([...item.sources, ...(item.covers ?? [])])))) };
 }

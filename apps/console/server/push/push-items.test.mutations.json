@@ -42,13 +42,12 @@
       ]
     },
     {
-      "name": "no gap line counts",
+      "name": "a gate's own notifier ask notifies on its own",
       "file": "apps/console/server/push/items.ts",
-      "find": "!ROUND_CAP_LINE.test(gap)",
-      "replace": "false",
+      "find": "|| row.meta[\"task\"]?.startsWith(GATE_TASK)",
+      "replace": "",
       "kills": [
-        "a rounds dir holding more closed rounds than are read still counts a round it could not read beside the cap line",
-        "a rounds dir holding more closed rounds than are read still counts a rounds dir that cannot be listed"
+        "an ask whose inbox row changes while it stays open a new ask that merges into an already notified row a gate's own notifier ask does not notify again, while a question beside it does"
       ]
     }
   ]
